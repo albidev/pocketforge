@@ -106,12 +106,14 @@ test-sdk-mipsel:
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-mipsel
 	$(QEMU) build/graphics-test-mipsel
 	$(QEMU) build/launcher-test-mipsel tests/fixtures
 	$(QEMU) build/catalog-test-mipsel $(CATALOG_FIXTURES) build/catalog-case-mipsel.pfc
 	$(QEMU) build/ui-test-mipsel
 	$(QEMU) build/storage-test-mipsel $(STORAGE_FIXTURES)
 	$(QEMU) build/runtime-test-mipsel tests/fixtures
+	$(QEMU) build/transport-test-mipsel tests/fixtures
 
 # Host C tests under AddressSanitizer + UndefinedBehaviorSanitizer (clang or gcc).
 SANITIZE_FLAGS = -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g
@@ -123,6 +125,7 @@ test-sanitize:
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-san
 	./build/graphics-test-san
 	./build/launcher-test-san tests/fixtures
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-san
@@ -130,6 +133,7 @@ test-sanitize:
 	./build/catalog-test-san $(CATALOG_FIXTURES) build/catalog-case-san.pfc
 	./build/storage-test-san $(STORAGE_FIXTURES)
 	./build/runtime-test-san tests/fixtures
+	./build/transport-test-san tests/fixtures
 
 # Q10 portable foreground lifecycle and resource lease tests.
 .PHONY: test-runtime
@@ -137,6 +141,13 @@ test-runtime:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test
 	./build/runtime-test tests/fixtures
+
+# Q16 portable mock transport and trust-policy contract tests.
+.PHONY: test-transport
+test-transport:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test
+	./build/transport-test tests/fixtures
 
 # Q08b offline metadata provider contract: synthetic provider fixtures + validator/build tests.
 .PHONY: test-metadata
@@ -146,7 +157,7 @@ test-metadata:
 
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
-check: test-graphics test-launcher test-catalog test-storage test-runtime test-e2e-oracle test-ui-tokens test-manifest test-deploy test-metadata
+check: test-graphics test-launcher test-catalog test-storage test-runtime test-transport test-e2e-oracle test-ui-tokens test-manifest test-deploy test-metadata
 
 # Toolchain identity and clean-build repeatability; run inside the toolchain image
 # (see docs/TOOLCHAIN.md). CI job "mipsel-qemu" runs both.
