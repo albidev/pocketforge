@@ -62,8 +62,11 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 ## Additional native discovery slices
 | Slice | Parent | Status | Depends on | Deliverable |
 |---|---|---|---|---|
-| Q20 | D02/W05 | READY (host only) | coordinate Q11 | PF-000 Libretro diagnostic core, ABI audit, mock frontend lifecycle tests, QEMU where feasible |
+| Q20 | D02/W05 | IN PROGRESS (experiment/pf-000-libretro) | coordinate Q11 | PF-000 Libretro diagnostic core, ABI audit, mock frontend lifecycle tests, QEMU where feasible |
 | Q21 | D01/W05 | BLOCKED | Q20,Q13 + explicit approval | Reversible replacement-SD core load, display/input/log/return and gaming regression |
 | Q22 | C01/D01 | BLOCKED | Q12 or Q21 + approval | Physical USB keyboard enumeration, key events, hotplug and power stability |
 
 See [findings and acceptance gates](HC1600_FIRMWARE_FINDINGS.md). These slices do not supersede existing tasks or authorize physical writes.
+
+## PF-000 branch handoff
+Initial core, mock frontend and isolated CI workflow implemented; checks pending CI evidence. See [PF-000 protocol](experiments/PF-000.md). Diagnostics logging, staging and physical gates remain open.
