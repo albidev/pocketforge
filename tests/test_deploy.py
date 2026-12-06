@@ -1,4 +1,6 @@
+import contextlib
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -8,174 +10,369 @@ import unittest
 from unittest import mock
 
 from pocketforge import deploy
+from pocketforge.cli import main as cli_main
 
 FIXTURE = Path(__file__).parent / "fixtures" / "deploy"
-
-
-def copy_tree(source, destination):
-    shutil.copytree(source, destination)
+TARGET_ID = "fixture-host-a"
 
 
 def snapshot(root):
-    result = {}
-    for path in sorted(Path(root).rglob("*")):
+    """Full tree state, including modes and mtimes of every entry and of the root."""
+    root = Path(root)
+    result: dict[str, tuple] = {".": ("dir", os.lstat(root).st_mode, os.lstat(root).st_mtime_ns)}
+    for path in sorted(root.rglob("*")):
         rel = path.relative_to(root).as_posix()
+        info = os.lstat(path)
         if path.is_symlink():
             result[rel] = ("symlink", os.readlink(path))
         elif path.is_file():
-            result[rel] = ("file", path.read_bytes())
-        elif path.is_dir():
-            result[rel] = ("dir",)
+            result[rel] = ("file", info.st_mode, info.st_mtime_ns, path.read_bytes())
+        else:
+            result[rel] = ("dir", info.st_mode, info.st_mtime_ns)
     return result
 
 
-def set_marker(target, *, kind="host-directory", target_id="fixture-host-a"):
-    (target / deploy.MARKER).write_text(json.dumps({
-        "format_version": 1, "kind": kind, "target_id": target_id, "label": "Synthetic"}))
+def write_marker(target, **fields):
+    marker = {"format_version": 1, "kind": "host-directory", "target_id": TARGET_ID, "label": "Synthetic"}
+    marker.update(fields)
+    (target / deploy.MARKER).write_text(json.dumps(marker))
+
+
+def write_manifest(source, files, **fields):
+    manifest = {"format_version": 1, "target_id": TARGET_ID, "files": files}
+    manifest.update(fields)
+    (source / deploy.SOURCE_MANIFEST).write_text(json.dumps(manifest, sort_keys=True))
+
+
+def spec(data):
+    return {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+
+
+def add_payload(source, name, data):
+    path = source / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    manifest = json.loads((source / deploy.SOURCE_MANIFEST).read_text())
+    manifest["files"][name] = spec(data)
+    write_manifest(source, manifest["files"])
 
 
 def mutate_source(source, payload=b"replacement synthetic payload\n"):
-    path = source / "apps/demo.bin"
-    path.write_bytes(payload)
-    manifest_path = source / "deploy.json"
-    manifest = json.loads(manifest_path.read_text())
-    manifest["files"]["apps/demo.bin"] = {"sha256": hashlib.sha256(payload).hexdigest(), "size": len(payload)}
-    manifest_path.write_text(json.dumps(manifest, sort_keys=True))
+    add_payload(source, "apps/demo.bin", payload)
+
+
+def cli(*args):
+    out = StringIO()
+    with contextlib.redirect_stdout(out):
+        code = cli_main(list(args))
+    return code, json.loads(out.getvalue())
 
 
 class DeployTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.base = Path(self.temp.name)
+        self.base = Path(self.temp.name).resolve()
         self.source = self.base / "source"
         self.target = self.base / "target"
-        copy_tree(FIXTURE / "source", self.source)
-        copy_tree(FIXTURE / "target", self.target)
-        self.target_id = "fixture-host-a"
+        shutil.copytree(FIXTURE / "source", self.source)
+        shutil.copytree(FIXTURE / "target", self.target)
 
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_refusal_cases(self):
-        target = self.base / "empty"
-        target.mkdir()
-        with self.assertRaisesRegex(deploy.DeployError, "marker"):
-            deploy.plan(target, self.target_id, self.source)
-        set_marker(target, kind="stock")
-        with self.assertRaisesRegex(deploy.DeployError, "prohibited"):
-            deploy.plan(target, self.target_id, self.source)
-        set_marker(target, target_id="other-target")
-        with self.assertRaisesRegex(deploy.DeployError, "does not match"):
-            deploy.plan(target, self.target_id, self.source)
+    def state(self, *parts):
+        return self.target.joinpath(deploy.STATE_DIR, *parts)
+
+    def gen_file(self, generation, name):
+        return self.state(deploy.GENERATIONS, generation, deploy.PAYLOAD_DIR, name)
+
+    def assert_code(self, code, call, *args, **kwargs):
+        with self.assertRaises(deploy.DeployError) as caught:
+            call(*args, **kwargs)
+        self.assertEqual(code, caught.exception.status, str(caught.exception))
+        return caught.exception
+
+    def assert_refused_without_writes(self, code, target=None, source=None, target_id=TARGET_ID):
+        target = target or self.target
+        before = snapshot(target)
+        self.assert_code(code, deploy.plan, target, target_id, source or self.source)
+        self.assert_code(code, deploy.apply, target, target_id, source or self.source)
+        self.assertEqual(before, snapshot(target))
+
+    # --- target selection -------------------------------------------------
+
+    def test_wrong_targets_are_refused_without_writes(self):
+        empty = self.base / "empty"
+        empty.mkdir()
+        self.assert_refused_without_writes("TARGET_MARKER", empty)
+        for kind in ("stock", "STOCK", "original_sd", "nor", "device"):
+            with self.subTest(kind=kind):
+                write_marker(empty, kind=kind)
+                self.assert_refused_without_writes("TARGET_PROTECTED", empty)
+        for kind in ("sd-card", "Host-Directory", "host-directory "):
+            with self.subTest(kind=kind):
+                write_marker(empty, kind=kind)
+                self.assert_refused_without_writes("TARGET_KIND", empty)
+        for version in (True, 1.0, "1", 2):
+            with self.subTest(version=version):
+                write_marker(empty, format_version=version)
+                self.assert_refused_without_writes("TARGET_MARKER", empty)
+        write_marker(empty, target_id="other-target")
+        self.assert_refused_without_writes("TARGET_MISMATCH", empty)
+        self.assert_refused_without_writes("TARGET_MISMATCH", self.target, target_id="wrong-id")
+        self.assert_refused_without_writes("TARGET_ID", self.target, target_id="../x")
         link = self.base / "target-link"
         link.symlink_to(self.target, target_is_directory=True)
-        with self.assertRaisesRegex(deploy.DeployError, "symlink"):
-            deploy.plan(link, self.target_id, self.source)
-        with self.assertRaises(deploy.DeployError):
-            deploy.plan(Path("/dev/null"), self.target_id, self.source)
+        self.assert_code("TARGET_SYMLINK", deploy.plan, link, TARGET_ID, self.source)
+        self.assert_code("TARGET_TYPE", deploy.plan, Path("/dev/null"), TARGET_ID, self.source)
         with mock.patch.object(deploy.os.path, "ismount", return_value=True):
-            with self.assertRaisesRegex(deploy.DeployError, "mount point"):
-                deploy.plan(self.target, self.target_id, self.source)
-        with mock.patch.object(deploy.Path, "resolve", return_value=Path("/Volumes/synthetic")):
-            with self.assertRaisesRegex(deploy.DeployError, "/Volumes"):
-                deploy.plan(self.target, self.target_id, self.source)
-        with self.assertRaisesRegex(deploy.DeployError, "does not match"):
-            deploy.plan(self.target, "wrong-id", self.source)
+            self.assert_refused_without_writes("TARGET_MOUNT")
+        for root in ("/Volumes/x", "/media/usb/x", "/mnt/sd", "/run/media/u/x", "/"):
+            with self.subTest(root=root):
+                with mock.patch.object(deploy.Path, "resolve", return_value=Path(root)):
+                    self.assert_code("TARGET_MOUNT", deploy.plan, self.target, TARGET_ID, self.source)
+
+    def test_duplicate_key_marker_is_refused(self):
+        (self.target / deploy.MARKER).write_text(
+            '{"format_version":1,"kind":"stock","kind":"host-directory",'
+            '"target_id":"fixture-host-a","label":"x"}')
+        self.assert_refused_without_writes("TARGET_MARKER")
+
+    def test_symlinked_marker_is_refused(self):
+        real = self.base / "marker.json"
+        shutil.move(self.target / deploy.MARKER, real)
+        (self.target / deploy.MARKER).symlink_to(real)
+        self.assert_refused_without_writes("TARGET_MARKER")
+
+    def test_symlinked_state_tree_never_escapes_target(self):
+        outside = self.base / "outside"
+        for layout in ("state", "generations"):
+            with self.subTest(layout=layout):
+                state = self.target / deploy.STATE_DIR
+                if state.is_symlink():
+                    state.unlink()
+                elif state.exists():
+                    shutil.rmtree(state)
+                if outside.exists():
+                    shutil.rmtree(outside)
+                outside.mkdir()
+                if layout == "state":
+                    (self.target / deploy.STATE_DIR).symlink_to(outside, target_is_directory=True)
+                else:
+                    self.state().mkdir()
+                    self.state(deploy.GENERATIONS).symlink_to(outside, target_is_directory=True)
+                with self.assertRaises(deploy.DeployError):
+                    deploy.apply(self.target, TARGET_ID, self.source)
+                self.assertEqual([], list(outside.iterdir()))
+
+    # --- source manifest --------------------------------------------------
+
+    def test_source_overlapping_target_is_refused(self):
+        self.assert_refused_without_writes("SOURCE_INVALID", source=self.target)
+        inner = self.target / "package"
+        shutil.copytree(self.source, inner)
+        self.assert_refused_without_writes("SOURCE_INVALID", source=inner)
+        outer = self.base
+        write_manifest(outer, json.loads((self.source / deploy.SOURCE_MANIFEST).read_text())["files"])
+        self.assert_refused_without_writes("SOURCE_INVALID", source=outer)
+
+    def test_checksum_and_size_are_each_enforced(self):
+        payload = self.source / "apps/demo.bin"
+        original = payload.read_bytes()
+        payload.write_bytes(bytes([original[0] ^ 1]) + original[1:])  # same size, other hash
+        self.assert_refused_without_writes("CHECKSUM_MISMATCH")
+        payload.write_bytes(original)
+        files = json.loads((self.source / deploy.SOURCE_MANIFEST).read_text())["files"]
+        files["apps/demo.bin"]["size"] += 1  # right hash, wrong size
+        write_manifest(self.source, files)
+        self.assert_refused_without_writes("CHECKSUM_MISMATCH")
+
+    def test_manifest_shape_and_names_are_validated(self):
+        good = json.loads((self.source / deploy.SOURCE_MANIFEST).read_text())["files"]
+        data = b"x"
+        cases = {
+            "uppercase hash": {"apps/demo.bin": {**good["apps/demo.bin"],
+                                                 "sha256": good["apps/demo.bin"]["sha256"].upper()}},
+            "bool size": {"apps/demo.bin": {**good["apps/demo.bin"], "size": True}},
+            "extra key": {"apps/demo.bin": {**good["apps/demo.bin"], "mode": 0o755}},
+            "parent escape": {"../outside": spec(data)},
+            "absolute": {"/etc/x": spec(data)},
+            "reserved state": {".pocketforge/active.json": spec(data)},
+            "reserved marker case": {".PocketForge-Target.json": spec(data)},
+            "reserved manifest": {"DEPLOY.JSON": spec(data)},
+            "case collision": {"a.bin": spec(data), "A.bin": spec(data)},
+            "file and dir": {"a": spec(data), "a/b": spec(data)},
+        }
+        for label, files in cases.items():
+            with self.subTest(label=label):
+                write_manifest(self.source, files)
+                self.assert_refused_without_writes("MANIFEST_INVALID")
+        write_manifest(self.source, good, format_version=True)
+        self.assert_refused_without_writes("MANIFEST_INVALID")
+        (self.source / deploy.SOURCE_MANIFEST).write_text(
+            '{"format_version":1,"target_id":"fixture-host-a","files":{},"files":' + json.dumps(good) + "}")
+        self.assert_refused_without_writes("MANIFEST_INVALID")
+
+    def test_payload_named_like_internal_manifest_round_trips(self):
+        add_payload(self.source, "manifest.json", b'{"app":"synthetic"}\n')
+        applied = deploy.apply(self.target, TARGET_ID, self.source)
+        self.assertEqual("VERIFIED", deploy.verify(self.target, TARGET_ID)["status"])
+        self.assertEqual(b'{"app":"synthetic"}\n',
+                         self.gen_file(applied["generation"], "manifest.json").read_bytes())
+
+    def test_unlisted_source_files_are_not_staged(self):
+        (self.source / "notes.txt").write_bytes(b"not in manifest")
+        applied = deploy.apply(self.target, TARGET_ID, self.source)
+        self.assertFalse(self.gen_file(applied["generation"], "notes.txt").exists())
+
+    # --- dry run ----------------------------------------------------------
 
     def test_dry_run_writes_nothing_and_reports_payload(self):
         before = snapshot(self.target)
-        report = deploy.plan(self.target, self.target_id, self.source)
+        report = deploy.plan(self.target, TARGET_ID, self.source)
         self.assertEqual("DRY_RUN", report["status"])
         self.assertEqual(0, report["writes"])
-        self.assertEqual(before, snapshot(self.target))
         self.assertEqual(2, len(report["files"]))
-
-    def test_checksum_mismatch_aborts_before_activation_or_state(self):
-        (self.source / "apps/demo.bin").write_bytes(b"corrupt")
-        before = snapshot(self.target)
-        with self.assertRaisesRegex(deploy.DeployError, "checksum"):
-            deploy.apply(self.target, self.target_id, self.source)
         self.assertEqual(before, snapshot(self.target))
+        deploy.apply(self.target, TARGET_ID, self.source)
+        mutate_source(self.source)
+        before = snapshot(self.target)
+        report = deploy.plan(self.target, TARGET_ID, self.source)
+        self.assertEqual({"apps/demo.bin": "write", "config/demo.json": "unchanged"},
+                         {f["path"]: f["change"] for f in report["files"]})
+        self.assertEqual(before, snapshot(self.target))
+
+    def test_plan_id_binds_apply_to_the_reviewed_plan(self):
+        reviewed = deploy.plan(self.target, TARGET_ID, self.source)
+        mutate_source(self.source)
+        before = snapshot(self.target)
+        self.assert_code("PLAN_STALE", deploy.apply, self.target, TARGET_ID, self.source,
+                         plan_id=reviewed["plan_id"])
+        self.assertEqual(before, snapshot(self.target))
+        fresh = deploy.plan(self.target, TARGET_ID, self.source)
+        self.assertEqual("APPLIED", deploy.apply(self.target, TARGET_ID, self.source,
+                                                 plan_id=fresh["plan_id"])["status"])
+        # The active generation is part of the plan: a plan made before this apply is stale too.
+        self.assert_code("PLAN_STALE", deploy.apply, self.target, TARGET_ID, self.source,
+                         plan_id=fresh["plan_id"])
+
+    # --- verification -----------------------------------------------------
+
+    def test_active_generation_is_verified_exactly(self):
+        applied = deploy.apply(self.target, TARGET_ID, self.source)
+        gen = applied["generation"]
+        payload = self.gen_file(gen, "apps/demo.bin")
+        original = payload.read_bytes()
+        payload.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+        self.assert_code("VERIFY_FAILED", deploy.verify, self.target, TARGET_ID)
+        self.assert_code("VERIFY_FAILED", deploy.plan, self.target, TARGET_ID, self.source)
+        payload.write_bytes(original)
+        extra = self.gen_file(gen, "extra.bin")
+        extra.write_bytes(b"extra")
+        self.assert_code("VERIFY_FAILED", deploy.verify, self.target, TARGET_ID)
+        extra.unlink()
+        extra.symlink_to(payload)
+        self.assert_code("VERIFY_FAILED", deploy.verify, self.target, TARGET_ID)
+        extra.unlink()
+        self.assertEqual("VERIFIED", deploy.verify(self.target, TARGET_ID)["status"])
 
     def test_staged_checksum_mismatch_aborts_before_activation(self):
-        deploy.apply(self.target, self.target_id, self.source)
-        old = deploy.verify(self.target, self.target_id)["generation"]
+        old = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
         mutate_source(self.source)
 
         def corrupt(name):
             if name == "file_staged:apps/demo.bin":
-                journal = json.loads((self.target / deploy.STATE_DIR / deploy.JOURNAL).read_text())
-                staged = self.target / deploy.STATE_DIR / "generations" / journal["next"] / "apps/demo.bin"
-                staged.write_bytes(b"corrupt after stage")
-        with self.assertRaisesRegex(deploy.DeployError, "checksum"):
-            deploy.apply(self.target, self.target_id, self.source, hook=corrupt)
-        self.assertEqual(old, deploy.verify(self.target, self.target_id)["generation"])
+                journal = json.loads(self.state(deploy.JOURNAL).read_text())
+                self.gen_file(journal["next"], "apps/demo.bin").write_bytes(b"corrupt after stage")
+        self.assert_code("VERIFY_FAILED", deploy.apply, self.target, TARGET_ID, self.source, hook=corrupt)
+        self.assertEqual(old, deploy.verify(self.target, TARGET_ID)["generation"])
 
-    def test_backup_retained_before_new_generation_and_rollback_restores_old(self):
-        old = deploy.apply(self.target, self.target_id, self.source)
-        old_active = deploy.verify(self.target, self.target_id)["generation"]
-        old_bytes = (self.target / deploy.STATE_DIR / "generations" / old_active / "apps/demo.bin").read_bytes()
+    # --- transaction, rollback and recovery -------------------------------
+
+    def test_backup_retained_and_rollback_restores_old_bytes(self):
+        old_active = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        old_bytes = self.gen_file(old_active, "apps/demo.bin").read_bytes()
         (self.target / "saves").mkdir()
         (self.target / "saves/game.sav").write_bytes(b"user save")
         mutate_source(self.source)
         events = []
-        result = deploy.apply(self.target, self.target_id, self.source, hook=events.append)
+        result = deploy.apply(self.target, TARGET_ID, self.source, hook=events.append)
         self.assertEqual(old_active, result["backup_generation"])
-        self.assertEqual(old_bytes, (self.target / deploy.STATE_DIR / "generations" / old_active / "apps/demo.bin").read_bytes())
-        self.assertEqual("VERIFIED", deploy.verify(self.target, self.target_id)["status"])
-        rolled = deploy.recover(self.target, self.target_id, rollback_committed=True)
+        self.assertEqual(old_bytes, self.gen_file(old_active, "apps/demo.bin").read_bytes())
+        rolled = deploy.recover(self.target, TARGET_ID, rollback_committed=True)
         self.assertEqual(old_active, rolled["generation"])
-        self.assertEqual(old_active, deploy.verify(self.target, self.target_id)["generation"])
+        self.assertEqual(old_active, deploy.verify(self.target, TARGET_ID)["generation"])
         self.assertEqual(b"user save", (self.target / "saves/game.sav").read_bytes())
-        self.assertIn("journal_staging_durable", events)
+        self.assertEqual("ROLLED_BACK", deploy.recover(self.target, TARGET_ID, rollback_committed=True)["status"])
+
+    def test_rollback_refuses_a_damaged_backup(self):
+        old = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        mutate_source(self.source)
+        new = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        self.gen_file(old, "apps/demo.bin").write_bytes(b"damaged backup")
+        before = snapshot(self.target)
+        self.assert_code("VERIFY_FAILED", deploy.recover, self.target, TARGET_ID, rollback_committed=True)
+        self.assertEqual(before, snapshot(self.target))
+        self.assertEqual(new, deploy.verify(self.target, TARGET_ID)["generation"])
+
+    def test_inconsistent_state_fails_closed(self):
+        first = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        mutate_source(self.source)
+        second = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        journal = json.loads(self.state(deploy.JOURNAL).read_text())
+        for label, edit in {
+            "rolled back but new active": {"state": "rolled_back"},
+            "foreign active": {"previous": first, "next": "g-" + "1" * 32, "transaction": "g-" + "1" * 32},
+            "transaction mismatch": {"transaction": first},
+            "bool version": {"format_version": True},
+        }.items():
+            with self.subTest(label=label):
+                self.state(deploy.JOURNAL).write_text(json.dumps({**journal, **edit}))
+                before = snapshot(self.target)
+                self.assert_code("STATE_INVALID", deploy.recover, self.target, TARGET_ID)
+                self.assertEqual(before, snapshot(self.target))
+        self.state(deploy.JOURNAL).write_text(json.dumps(journal))
+        self.assertEqual(second, deploy.verify(self.target, TARGET_ID)["generation"])
+
+    def test_apply_refuses_to_overwrite_an_unrecovered_journal(self):
+        deploy.apply(self.target, TARGET_ID, self.source)
+        mutate_source(self.source)
+
+        def crash(name):
+            if name == "verified":
+                raise RuntimeError("synthetic power loss")
+        with self.assertRaises(RuntimeError):
+            deploy.apply(self.target, TARGET_ID, self.source, hook=crash)
+        journal = self.state(deploy.JOURNAL).read_bytes()
+        self.assert_code("RECOVERY_REQUIRED", deploy.apply, self.target, TARGET_ID, self.source)
+        self.assertEqual(journal, self.state(deploy.JOURNAL).read_bytes())
+        self.assertEqual("ROLLED_BACK", deploy.recover(self.target, TARGET_ID)["status"])
+        self.assertEqual("APPLIED", deploy.apply(self.target, TARGET_ID, self.source)["status"])
 
     def test_interrupted_rollback_is_completed_by_recover(self):
-        deploy.apply(self.target, self.target_id, self.source)
-        old = deploy.verify(self.target, self.target_id)["generation"]
+        old = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
         mutate_source(self.source)
-        deploy.apply(self.target, self.target_id, self.source)
+        deploy.apply(self.target, TARGET_ID, self.source)
 
         def crash(name):
             if name == "activation_restored":
                 raise RuntimeError("crash after rollback activation")
         with self.assertRaisesRegex(RuntimeError, "after rollback"):
-            deploy.recover(self.target, self.target_id, hook=crash, rollback_committed=True)
-        result = deploy.recover(self.target, self.target_id)
+            deploy.recover(self.target, TARGET_ID, hook=crash, rollback_committed=True)
+        result = deploy.recover(self.target, TARGET_ID)
         self.assertEqual("ROLLED_BACK", result["status"])
-        self.assertEqual(old, deploy.verify(self.target, self.target_id)["generation"])
+        self.assertEqual(old, deploy.verify(self.target, TARGET_ID)["generation"])
 
-    def test_step_order_and_fault_recovery_at_every_apply_seam(self):
-        first = deploy.apply(self.target, self.target_id, self.source)
-        old = first["generation"]
-        mutate_source(self.source)
-        events = []
-        def observe(name):
-            events.append(name)
-            journal_path = self.target / deploy.STATE_DIR / deploy.JOURNAL
-            if name == "journal_staging_durable":
-                self.assertEqual("staging", json.loads(journal_path.read_text())["state"])
-            if name == "generation_created":
-                self.assertEqual("staging", json.loads(journal_path.read_text())["state"])
-            if name == "activation_durable":
-                active = json.loads((self.target / deploy.STATE_DIR / deploy.ACTIVE).read_text())
-                self.assertEqual("verified", json.loads(journal_path.read_text())["state"])
-                self.assertEqual(active["generation"], json.loads(journal_path.read_text())["next"])
-        deploy.apply(self.target, self.target_id, self.source, hook=observe)
-        required = ["journal_staging_durable", "generation_created", "file_staged:apps/demo.bin",
-                    "manifest_durable", "verified", "journal_verified_durable", "activation_durable",
-                    "journal_committed_durable"]
-        positions = [events.index(x) for x in required]
-        self.assertEqual(sorted(positions), positions)
-
-        for fault in events:
+    def _fault_matrix(self, operation_events, run, recover_kwargs):
+        for index, fault in enumerate(operation_events):
             with self.subTest(fault=fault):
-                target = self.base / ("fault-" + str(events.index(fault)))
-                source = self.base / ("source-" + str(events.index(fault)))
-                copy_tree(FIXTURE / "target", target)
-                copy_tree(FIXTURE / "source", source)
-                deploy.apply(target, self.target_id, source)
-                old_generation = deploy.verify(target, self.target_id)["generation"]
+                target = self.base / f"fault-{run}-{index}"
+                source = self.base / f"source-{run}-{index}"
+                shutil.copytree(FIXTURE / "target", target)
+                shutil.copytree(FIXTURE / "source", source)
+                old_generation = deploy.apply(target, TARGET_ID, source)["generation"]
                 mutate_source(source)
+                new_generation = deploy.apply(target, TARGET_ID, source)["generation"] if run == "rollback" else None
                 (target / "saves").mkdir()
                 (target / "saves/save.bin").write_bytes(b"keep")
 
@@ -183,39 +380,80 @@ class DeployTests(unittest.TestCase):
                     if name == fault:
                         raise RuntimeError("synthetic power loss at " + name)
                 with self.assertRaisesRegex(RuntimeError, "power loss"):
-                    deploy.apply(target, self.target_id, source, hook=crash)
-                outcome = deploy.recover(target, self.target_id)
-                active = deploy.verify(target, self.target_id)["generation"] if (target / deploy.STATE_DIR / deploy.ACTIVE).exists() else None
-                journal_path = target / deploy.STATE_DIR / deploy.JOURNAL
-                journal = json.loads(journal_path.read_text()) if journal_path.exists() else None
-                self.assertIn(active, (old_generation, None) if journal is None else (old_generation, journal["next"]))
+                    if run == "apply":
+                        deploy.apply(target, TARGET_ID, source, hook=crash)
+                    else:
+                        deploy.recover(target, TARGET_ID, hook=crash, rollback_committed=True)
+                deploy.recover(target, TARGET_ID, **recover_kwargs)
+                self.assertEqual(deploy.recover(target, TARGET_ID, **recover_kwargs)["status"] in
+                                 ("ROLLED_BACK", "ALREADY_COMMITTED", "NOTHING_TO_RECOVER"), True)
+                active = deploy.verify(target, TARGET_ID)["generation"]  # whole generation, bytes verified
+                journal = json.loads((target / deploy.STATE_DIR / deploy.JOURNAL).read_text())
                 self.assertEqual(b"keep", (target / "saves/save.bin").read_bytes())
-                # A non-committed journal is rolled back; committed is already wholly new.
-                if journal is None:
-                    self.assertEqual(old_generation, active)
-                    self.assertEqual("NOTHING_TO_RECOVER", outcome["status"])
-                elif journal["state"] == "rolled_back":
-                    self.assertEqual(old_generation, active)
+                if run == "apply":
+                    self.assertIn(journal["state"], ("rolled_back", "committed"))
+                    self.assertEqual(old_generation if journal["state"] == "rolled_back" else journal["next"], active)
                 else:
-                    self.assertEqual("committed", journal["state"])
-                    self.assertEqual(journal["next"], active)
+                    self.assertEqual("rolled_back", journal["state"])
+                    self.assertEqual(old_generation, active)
+                    self.assertNotEqual(new_generation, active)
 
-    def test_cli_plan_default_is_read_only_and_apply_needs_confirmation(self):
-        from pocketforge.cli import main
-        from io import StringIO
-        import contextlib
-        out = StringIO()
-        with contextlib.redirect_stdout(out):
-            code = main(["deploy", "plan", "--target", str(self.target), "--target-id", self.target_id,
-                         "--source", str(self.source)])
-        self.assertEqual(0, code)
-        self.assertEqual("DRY_RUN", json.loads(out.getvalue())["status"])
-        error_out = StringIO()
-        with contextlib.redirect_stdout(error_out):
-            code = main(["deploy", "apply", "--target", str(self.target), "--target-id", self.target_id,
-                         "--source", str(self.source)])
-        self.assertEqual(2, code)
-        self.assertEqual("CONFIRM_REQUIRED", json.loads(error_out.getvalue())["code"])
+    def test_step_order_and_fault_recovery_at_every_apply_seam(self):
+        deploy.apply(self.target, TARGET_ID, self.source)
+        mutate_source(self.source)
+        events = []
+
+        def observe(name):
+            events.append(name)
+            if name in ("journal_staging_durable", "generation_created"):
+                self.assertEqual("staging", json.loads(self.state(deploy.JOURNAL).read_text())["state"])
+            if name == "activation_durable":
+                journal = json.loads(self.state(deploy.JOURNAL).read_text())
+                self.assertEqual("verified", journal["state"])
+                self.assertEqual(json.loads(self.state(deploy.ACTIVE).read_text())["generation"], journal["next"])
+        deploy.apply(self.target, TARGET_ID, self.source, hook=observe)
+        required = ["journal_staging_durable", "generation_created", "file_staged:apps/demo.bin",
+                    "manifest_durable", "verified", "journal_verified_durable", "activation_durable",
+                    "journal_committed_durable"]
+        positions = [events.index(x) for x in required]
+        self.assertEqual(sorted(positions), positions)
+        self._fault_matrix(events, "apply", {})
+
+    def test_fault_recovery_at_every_rollback_seam(self):
+        deploy.apply(self.target, TARGET_ID, self.source)
+        mutate_source(self.source)
+        deploy.apply(self.target, TARGET_ID, self.source)
+        events = []
+        deploy.recover(self.target, TARGET_ID, hook=events.append, rollback_committed=True)
+        self.assertEqual(["recovery_started", "activation_restored:before", "activation_restored",
+                          "journal_rollback_durable:before", "journal_rollback_durable", "recovered"], events)
+        self._fault_matrix(events, "rollback", {"rollback_committed": True})
+
+    # --- CLI ----------------------------------------------------------------
+
+    def test_cli_requires_confirmation_and_reviewed_plan(self):
+        args = ["deploy", "plan", "--target", str(self.target), "--target-id", TARGET_ID, "--source", str(self.source)]
+        code, report = cli(*args)
+        self.assertEqual((0, "DRY_RUN"), (code, report["status"]))
+        apply_args = ["deploy", "apply"] + args[2:]
+        code, out = cli(*apply_args)
+        self.assertEqual((2, "CONFIRM_REQUIRED"), (code, out["code"]))
+        code, out = cli(*apply_args, "--confirm")
+        self.assertEqual((2, "PLAN_REQUIRED"), (code, out["code"]))
+        code, applied = cli(*apply_args, "--confirm", "--plan-id", report["plan_id"])
+        self.assertEqual((0, "APPLIED"), (code, applied["status"]))
+        self.assertEqual("VERIFIED", cli("deploy", "verify", "--target", str(self.target),
+                                         "--target-id", TARGET_ID)[1]["status"])
+
+    def test_cli_reports_documented_codes_for_storage_failures(self):
+        deploy.apply(self.target, TARGET_ID, self.source)
+        with mock.patch.object(deploy.storage, "atomic_write",
+                               side_effect=deploy.storage.StorageError("read_only", "synthetic")):
+            mutate_source(self.source)
+            plan_id = deploy.plan(self.target, TARGET_ID, self.source)["plan_id"]
+            code, out = cli("deploy", "apply", "--target", str(self.target), "--target-id", TARGET_ID,
+                            "--source", str(self.source), "--confirm", "--plan-id", plan_id)
+        self.assertEqual((2, "ERROR", "IO_ERROR"), (code, out["status"], out["code"]))
 
 
 if __name__ == "__main__":

@@ -43,14 +43,16 @@ throwaway directory and marker deliberately, and use an explicit manifest:
 
 ```sh
 pf deploy plan --target ./host-staging --target-id demo-host-a --source ./build/package
-pf deploy apply --target ./host-staging --target-id demo-host-a --source ./build/package --confirm
+pf deploy apply --target ./host-staging --target-id demo-host-a --source ./build/package --confirm --plan-id <plan_id from plan>
 pf deploy verify --target ./host-staging --target-id demo-host-a
 pf deploy recover --target ./host-staging --target-id demo-host-a
 pf deploy rollback --target ./host-staging --target-id demo-host-a
 ```
 
-`plan` is read-only and reports `writes: 0`; inspect its report before the
-separate, explicit `apply --confirm` command. The source directory contains
+`plan` is read-only and reports `writes: 0` plus a `plan_id`; inspect the report,
+then pass that `plan_id` to the separate, explicit `apply --confirm --plan-id`
+command. `apply` fails with `PLAN_STALE` and writes nothing if the source or the
+target's active generation changed since that plan. The source directory contains
 `deploy.json` with `format_version: 1`, the matching `target_id`, and a `files`
 map from safe relative paths to `{ "sha256": "…", "size": N }`. Deploy stages
 an immutable generation, verifies checksums, then atomically switches the

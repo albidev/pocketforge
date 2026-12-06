@@ -10,20 +10,31 @@ raw block-device API.
 
 ## Target marker and scope
 
-The caller must provide both `--target DIRECTORY` and `--target-id ID`. The
-selected target directory must already exist, be a non-symlink ordinary
-non-mount directory, not be `/`, `/Volumes`, or beneath `/Volumes`, and not be
-a block/character device. A marker at `.pocketforge-target.json` must be a
-regular, non-symlink file with this exact v1 shape (additional keys are ignored
-in v1):
+The caller must provide both `--target DIRECTORY` and `--target-id ID`
+(`[A-Za-z0-9][A-Za-z0-9._-]`, 1–64 characters). The selected target directory
+must already exist, be a non-symlink ordinary non-mount directory, and not be
+`/`, nor `/Volumes`, `/media`, `/mnt`, `/run/media` or anything beneath them
+(automatic removable-media mount locations; refused before the path is even
+inspected). Symlinked *ancestors* (for example macOS `/var` → `/private/var`)
+are resolved once; every later operation uses that resolved path, and the
+target itself must not be a symlink. A marker at `.pocketforge-target.json`
+must be a regular, non-symlink file with this exact v1 shape (additional keys
+are ignored in v1):
 
 ```json
 {"format_version":1,"kind":"host-directory","target_id":"demo-host-a","label":"Synthetic staging target"}
 ```
 
+All deploy JSON (marker, source manifest, journal, activation record,
+generation manifest) is parsed strictly: regular non-symlink file, at most
+1 MiB, UTF-8, **duplicate keys rejected** (so `"kind":"stock","kind":"host-directory"`
+cannot pass as the last value), no `NaN`/`Infinity`, and `format_version` must
+be the JSON integer `1` (`true` and `1.0` are refused).
+
 The requested target ID must equal the marker ID. `kind` values `original`,
-`stock`, `original_sd`, `stock_media`, `nor`, and `device` are always refused;
-all other kinds except `host-directory` are refused. The marker is an explicit
+`stock`, `original_sd`, `stock_media`, `nor`, and `device` are always refused
+(compared case-insensitively, `TARGET_PROTECTED`); every other kind except the
+exact string `host-directory` is refused (`TARGET_KIND`). The marker is an explicit
 host-side safety label, not cryptographic proof of media identity. The operator
 must create it on a disposable directory they control. A file system mount root
 is refused even if marked. A symlinked target, marker, state entry, or payload
@@ -38,10 +49,17 @@ is refused. `storage.safe_join` supplies the Q07 path and entry-type checks.
 {"format_version":1,"target_id":"demo-host-a","files":{"apps/demo.bin":{"sha256":"<64 lowercase hex>","size":42}}}
 ```
 
-`files` is a non-empty object of safe relative file paths, each with exact byte
-size and SHA-256. Paths are checked through `storage.safe_join`; payloads must
-be regular files, may not use reserved transaction names, and checksums are
-verified before any target writes. A wrong target ID, missing marker, stock
+The source directory must not overlap the target (equal, inside it, or
+containing it → `SOURCE_INVALID`). `files` is a non-empty object of at most
+4,096 safe relative file paths, each with exactly `sha256` (64 lowercase hex)
+and an integer `size` (`MANIFEST_INVALID` otherwise). Paths are checked through
+Q07 `_relative_path`/`safe_join`; payloads must be regular files. A first
+segment equal to `deploy.json`, `.pocketforge-target.json` or `.pocketforge`
+(case-insensitively) is reserved. Paths that collide ignoring case, or a file
+that is also the parent of another path (`a` and `a/b`), are refused because
+targets may be case-insensitive FAT/exFAT. Size and SHA-256 are each verified
+(`CHECKSUM_MISMATCH`) before any target writes. Files in the source that the
+manifest does not list are ignored and never staged. A wrong target ID, missing marker, stock
 marker, unsafe path, special entry, symlink, or checksum mismatch fails closed.
 Payloads are data only; no install scripts are executed. `apps/` is an example
 path, not an app registry or ownership policy.
@@ -51,8 +69,16 @@ path, not an app registry or ownership policy.
 Each transaction uses `.pocketforge/` inside the marked host directory:
 
 - `journal.json`: durable transaction record.
-- `generations/g-<uuid>/`: immutable staged payload plus its verified manifest.
+- `generations/g-<uuid>/files/`: immutable staged payload (payload namespace).
+- `generations/g-<uuid>/manifest.json`: the generation's verified manifest, kept
+  outside `files/` so no payload name can collide with it.
 - `active.json`: the single activation record naming the current generation.
+
+Every state directory (`.pocketforge`, `generations`, the generation and its
+subdirectories) is checked with `lstat` before use and must be a real directory;
+a pre-existing symlink anywhere in the state tree fails closed with
+`STATE_INVALID` before anything is written, so writes cannot escape the
+selected target. A new generation directory is created exclusively.
 
 The prior active generation remains untouched and is the rollback backup. New
 files are staged separately, re-read and SHA-256/size verified, then
@@ -85,6 +111,9 @@ records are each Q07 atomic writes; a generation is immutable once activated.
 4. Atomically replace `active.json` to name `next` (activation/commit point).
 5. Persist `committed` journal.
 
+`apply` refuses with `RECOVERY_REQUIRED` while a `staging` or `verified`
+journal exists, so an unrecovered transaction is never overwritten.
+
 `pf deploy recover` handles the journal for a crashed apply. For `staging` or
 `verified`, it restores `previous` (or removes `active.json` when there was no
 previous generation) and persists `rolled_back`. If the journal is `committed`,
@@ -100,8 +129,15 @@ not delete partial generations; these are inert and retained for inspection.
 `pf deploy rollback` explicitly switches back to the retained previous
 generation after a committed transaction. The first generation has no prior
 backup, so rollback removes its activation record. Rollback itself atomically
-switches the activation record; if interrupted, repeat recovery/rollback. A
-malformed journal or invalid target identity stops without guessing. This is a
+switches the activation record; if interrupted, repeat recovery/rollback. 
+Before switching back, rollback/recovery fully verifies the previous
+generation (manifest and every byte); a damaged backup fails closed without
+touching the activation record. Every recovery decision is cross-checked with
+the activation record: a `rolled_back` journal whose activation names another
+generation, an activation naming neither `previous` nor `next`, or a journal
+whose `transaction` differs from `next` all fail with `STATE_INVALID` and
+change nothing. A malformed journal or invalid target identity stops without
+guessing. This is a
 host process-crash model, not proof of physical-media power-loss durability.
 
 ## CLI and statuses
@@ -110,10 +146,14 @@ Every command requires `--target` and `--target-id`; plan requires source.
 `plan` is read-only and the only implicit/default workflow step. It reports the
 label, current generation, file hashes/sizes, write/unchanged changes, removed
 paths, and `writes: 0`; tests compare the complete target tree before and after.
-`apply` requires both a prior operator-reviewed plan and `--confirm`. The CLI
-cannot establish that a previous plan was run, so `--confirm` is an explicit
-human gate rather than a cryptographic plan token. `verify` checks the active
-manifest and all active payload bytes. `recover` handles an interrupted apply;
+`plan` also prints `plan_id`, the SHA-256 of the canonical target ID, current
+active generation and planned file map. CLI `apply` requires `--confirm` **and**
+`--plan-id` (`CONFIRM_REQUIRED` / `PLAN_REQUIRED`); `apply` recomputes the plan
+and refuses with `PLAN_STALE`, writing nothing, if the source or the target's
+active generation changed since the reviewed plan. This is an integrity binding,
+not authentication. `verify` checks the active manifest, every active payload
+byte, and that the generation contains exactly the listed files (no extra
+files, symlinks or special entries). `recover` handles an interrupted apply;
 `rollback` is a separately explicit rollback request. Errors return exit 2 with
 JSON `{status: "ERROR", code, message}`.
 
@@ -122,7 +162,9 @@ Stable error/status codes include: `DRY_RUN`, `APPLIED`, `VERIFIED`,
 `TARGET_TYPE`, `TARGET_SYMLINK`, `TARGET_MOUNT`, `TARGET_MARKER`,
 `TARGET_PROTECTED`, `TARGET_KIND`, `TARGET_ID`, `TARGET_MISMATCH`,
 `SOURCE_INVALID`, `MANIFEST_INVALID`, `CHECKSUM_MISMATCH`, `STATE_INVALID`,
-`VERIFY_FAILED`, `NOT_DEPLOYED`, and `CONFIRM_REQUIRED`.
+`VERIFY_FAILED`, `NOT_DEPLOYED`, `CONFIRM_REQUIRED`, `PLAN_REQUIRED`,
+`PLAN_STALE`, `RECOVERY_REQUIRED`, and `IO_ERROR` (any underlying Q07
+`StorageError` or OS error; raw storage statuses are never exposed).
 
 ## Test seam and limits
 
@@ -145,7 +187,10 @@ personal path data. Host tests establish only software behavior.
   migration, concurrent writers/locking, quotas and garbage collection.
 - Multi-target/distributed deployment, resumable transfer, and a durable external
   transaction log if the host directory itself becomes unavailable.
-- A cryptographic approval binding the reviewed dry-run report to the apply.
+- Authenticated (signed) approval of a reviewed plan; `plan_id` only detects
+  change, it does not prove who reviewed it.
+- Concurrent writers: `plan_id` and `RECOVERY_REQUIRED` narrow but do not close
+  the window between validation and writes; no lock file is defined.
 
 This Q13 host-only slice does not complete D05 or W07, and does not authorize
 physical deployment.

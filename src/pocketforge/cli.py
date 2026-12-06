@@ -68,6 +68,7 @@ def main(argv=None):
     deploy_cmd.add_argument("--target-id", required=True, help="must match the target marker")
     deploy_cmd.add_argument("--source", type=Path, help="directory containing deploy.json and payload files")
     deploy_cmd.add_argument("--confirm", action="store_true", help="authorize host-directory apply only")
+    deploy_cmd.add_argument("--plan-id", help="plan_id printed by the reviewed plan; required for apply")
     args = parser.parse_args(argv)
     if args.command == "deploy":
         try:
@@ -78,15 +79,17 @@ def main(argv=None):
             elif args.action == "apply":
                 if not args.confirm or args.source is None:
                     raise deploy.DeployError("CONFIRM_REQUIRED", "apply requires --confirm and --source; run plan first")
-                result = deploy.apply(args.target, args.target_id, args.source)
+                if not args.plan_id:
+                    raise deploy.DeployError("PLAN_REQUIRED", "apply requires --plan-id from the reviewed plan output")
+                result = deploy.apply(args.target, args.target_id, args.source, plan_id=args.plan_id)
             elif args.action == "recover":
                 result = deploy.recover(args.target, args.target_id)
             elif args.action == "rollback":
                 result = deploy.recover(args.target, args.target_id, rollback_committed=True)
             else:
                 result = deploy.verify(args.target, args.target_id)
-        except (deploy.DeployError, storage.StorageError, OSError, ValueError) as exc:
-            code = exc.status if isinstance(exc, (deploy.DeployError, storage.StorageError)) else "IO_ERROR"
+        except (deploy.DeployError, OSError, ValueError) as exc:
+            code = exc.status if isinstance(exc, deploy.DeployError) else "IO_ERROR"
             print(json.dumps({"status": "ERROR", "code": code, "message": str(exc)}, indent=2))
             return 2
         print(json.dumps(result, indent=2))
