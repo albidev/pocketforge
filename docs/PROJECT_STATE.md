@@ -40,3 +40,6 @@ See [HC1600 firmware findings](HC1600_FIRMWARE_FINDINGS.md) for static evidence,
 Initial core, mock frontend and isolated CI workflow implemented; checks pending CI evidence. See [PF-000 protocol](experiments/PF-000.md). Diagnostics logging, staging and physical gates remain open.
 
 PF-000 CI run 47653064908 (6085a02): host lifecycle, MIPS build, QEMU dynamic load, zero dependency audit and artifact upload passed. Added read-only staging planner and standalone shell diagnostics; helper CI pending. Integrated logging and physical activation remain blocked.
+
+## Synthetic transaction rehearsal
+CI run 47655424098 at 5aef3cc passed additive registry and recovery checks. New lab_transaction.py owns a fresh temporary tree, accepts no SD target, rehearses four additive writes with atomic per-file replacement and journal, and verifies rollback against original bytes. Tests inject interruptions after each completed write, exercise idempotent rollback and reject collisions/unexpected edits. This is not power-loss durability or physical deployment validation; no real target writer yet. New CI pending.
