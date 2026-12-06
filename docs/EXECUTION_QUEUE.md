@@ -10,7 +10,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q04 | D09 | DONE (PR #9 merged, 4c1084d) | none | Add existing C tests to CI; add catalog tests when Q01 lands; document required checks |
 | Q05 | W02 | READY (Q03 merged; 13 frame hashes are the no-visual-change gate) | Q03 | Extract shared text/widgets/theme from launcher without changing visual behavior |
 | Q06 | W01/A01 | READY | none | Draft versioned app manifest and capability schema with synthetic validation tests |
-| Q07 | W03 | READY | Q01 | Define storage roots and stable identity; atomic persistence tests |
+| Q07 | W03 | REVIEW (branch q07-storage-identity) | Q01 | Define storage roots and stable identity; atomic persistence tests |
 | Q08 | G03/G04 | WAITING | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
 | Q09 | G05/G06 | WAITING | Q07,Q08 | Favorites, history contract and game details; Play disabled until adapter |
 | Q10 | W04/A04 | WAITING | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
@@ -32,6 +32,13 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q07 — storage roots and identity (2026-12-06, branch `q07-storage-identity`, status REVIEW)
+- Contract: `docs/contracts/STORAGE.md` defines configurable-root-relative ROM/catalog/app/settings/gaming/log/cache/staging/package/firmware roots and permissions; HC1600 mapping stays a hypothesis pending Q12, with findings references. Game identity is `game:v1:<PFC1-system-id>:<case-preserving-relative-ROM-path>`; rename/move changes identity, duplicate bytes remain distinct. Atomic persistence is same-directory temp → file `fsync` → rename → directory `fsync`; readers validate only the committed target and ignore temp names.
+- Primitives: portable POSIX C SDK `pf_storage_join`, `pf_storage_game_id`, `pf_storage_atomic_write`; stdlib-only Python mirror. Shared ASCII/CJK identity vectors; path validation rejects empty/absolute/`..`/dot/empty segments/backslash/colon/NUL/overlong/invalid UTF-8 paths and existing symlink escapes. Synthetic save-preservation tests verify ROM and unowned save bytes stay unchanged.
+- Checks run: `make check PYTHON=/Users/albi/Projects/pocketforge/.venv/bin/python` (pass: C storage 0 failures/84 assertions; Python storage 9 tests; catalog 60 C cases + 21 Python tests; launcher 13 frame hashes; e2e-oracle 6 tests); `make test-sanitize` (pass, storage 0 failures/84 assertions and catalog 60 cases); `docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:dev make test-sdk-mipsel` (pass under `qemu-mipsel`: storage 0 failures/84 assertions, catalog 60 cases, launcher 13 frame hashes).
+- Not done: favorites/history behavior (Q09), deployment/staging transactions (Q13), physical device writes or validation. Parent W03 remains open.
+- Open: Q12 must confirm live mounts and writable storage mapping. Structured store schemas/migration formats, stale-temp cleanup, concurrent-writer policy, stronger directory-descriptor race resistance, and physical media-removal/power-loss durability remain undecided.
 
 ### Q11 — Toolchain pin and QEMU verification (2026-12-06, branch `q11-toolchain-pin`, status REVIEW)
 - `toolchain/Dockerfile`: base image pinned to the multi-arch index digest of `debian:bookworm-slim`; apt sources set to `snapshot.debian.org` at `20261201T000000Z`; every toolchain package installed at an explicit version.

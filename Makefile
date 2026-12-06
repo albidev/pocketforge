@@ -57,7 +57,8 @@ test-launcher-e2e: desktop launcher-snap
 # then Python golden/compiler tests (PYTHON must be >= 3.11).
 PYTHON ?= python3
 CATALOG_FIXTURES = tests/fixtures/catalog
-.PHONY: test-catalog test-catalog-c test-catalog-python
+STORAGE_FIXTURES = tests/fixtures/storage
+.PHONY: test-catalog test-catalog-c test-catalog-python test-storage test-storage-c test-storage-python
 test-catalog: test-catalog-c test-catalog-python
 test-catalog-c:
 	mkdir -p build
@@ -66,6 +67,14 @@ test-catalog-c:
 test-catalog-python:
 	PYTHONPATH=src $(PYTHON) $(CATALOG_FIXTURES)/generate.py --check
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_catalog.py' -v
+
+test-storage: test-storage-c test-storage-python
+test-storage-c:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test
+	./build/storage-test $(STORAGE_FIXTURES)/identity.tsv
+test-storage-python:
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_storage.py' -v
 
 # Portable-core gate: the same C SDK tests cross-built for the MIPS32r2 LE
 # hard-float target and executed under qemu-user. QEMU evidence only; it is
@@ -77,9 +86,11 @@ test-sdk-mipsel:
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-mipsel
 	$(QEMU) build/graphics-test-mipsel
 	$(QEMU) build/launcher-test-mipsel tests/fixtures
 	$(QEMU) build/catalog-test-mipsel $(CATALOG_FIXTURES) build/catalog-case-mipsel.pfc
+	$(QEMU) build/storage-test-mipsel $(STORAGE_FIXTURES)/identity.tsv
 
 # Host C tests under AddressSanitizer + UndefinedBehaviorSanitizer (clang or gcc).
 SANITIZE_FLAGS = -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g
@@ -89,15 +100,17 @@ test-sanitize:
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-san
 	./build/graphics-test-san
 	./build/launcher-test-san tests/fixtures
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/graphics.c sdk/src/catalog.c tests/launcher_text_test.c -o build/launcher-text-test-san
 	./build/launcher-text-test-san
 	./build/catalog-test-san $(CATALOG_FIXTURES) build/catalog-case-san.pfc
+	./build/storage-test-san $(STORAGE_FIXTURES)/identity.tsv
 
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
-check: test-graphics test-launcher test-catalog test-e2e-oracle
+check: test-graphics test-launcher test-catalog test-storage test-e2e-oracle
 
 # Toolchain identity and clean-build repeatability; run inside the toolchain image
 # (see docs/TOOLCHAIN.md). CI job "mipsel-qemu" runs both.
