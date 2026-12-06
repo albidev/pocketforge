@@ -10,5 +10,21 @@
     480
   ],
   "physical_validation": false,
-  "internal_flash_writes": false
+  "internal_flash_writes": false,
+  "firmware_abi": {
+    "elf_class": 32,
+    "abi": "o32",
+    "float": "hard",
+    "cubevol_fp": "double precision",
+    "libc_fp": "32-bit CPU, Any FPU",
+    "gpr_bits": 32,
+    "cpr1_bits": 32,
+    "interpreter": "/lib/ld.so.1",
+    "elf_flags": "0x70001005",
+    "evidence": "readelf on R36HD staging firmware"
+  },
+  "host_validation": {
+    "native_c_qemu": "pass",
+    "physical_execution": "pending"
+  }
 }
