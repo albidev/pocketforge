@@ -17,7 +17,7 @@ typedef struct {
     uint64_t open_advance;
     uint64_t credential_advance_ms;
     uint64_t poll_advance;
-    int credential_advance_on, credential_calls;
+    int credential_advance_on, credential_calls, credential_fail_on;
     int remove_credential_on_open;
     pf_transport_request expected;
     int check_request;
@@ -146,7 +146,7 @@ static int cred(void *p, const char *h, size_t n) {
         m->now += m->credential_advance_ms;
     (void)h;
     (void)n;
-    return m->cred_rc;
+    return m->credential_calls == m->credential_fail_on ? 0 : m->cred_rc;
 }
 static const pf_transport_adapter adapter = {op, sub, pol, can, clo};
 static void setup(pf_transport *t, mock *m) {
@@ -464,23 +464,16 @@ static int scenario_bound_edges(void) {
         cred_buf[PF_TRANSPORT_CREDENTIAL_MAX + 1], body[PF_TRANSPORT_BODY_MAX];
     memset(names, 'n', sizeof names);
     memset(values, 'v', sizeof values);
-    memset(service, 's', PF_TRANSPORT_SERVICE_MAX);
-    memset(appbuf, 'a', PF_TRANSPORT_APP_MAX);
-    memset(methodbuf, 'M', PF_TRANSPORT_METHOD_MAX);
-    memset(pathbuf, '/', PF_TRANSPORT_PATH_MAX);
-    memset(cred_buf, 'c', PF_TRANSPORT_CREDENTIAL_MAX);
+    memset(service, 's', sizeof service);
+    memset(appbuf, 'a', sizeof appbuf);
+    memset(methodbuf, 'M', sizeof methodbuf);
+    memset(pathbuf, '/', sizeof pathbuf);
+    memset(cred_buf, 'c', sizeof cred_buf);
     for (size_t i = 0; i < PF_TRANSPORT_HEADERS_MAX; i++) {
-        names[i][PF_TRANSPORT_HEADER_NAME_MAX] = '\0';
-        values[i][PF_TRANSPORT_HEADER_VALUE_MAX] = '\0';
         h[i] = (pf_transport_header){names[i], PF_TRANSPORT_HEADER_NAME_MAX, values[i],
                                      PF_TRANSPORT_HEADER_VALUE_MAX};
     }
-    service[PF_TRANSPORT_SERVICE_MAX] = '\0';
-    appbuf[PF_TRANSPORT_APP_MAX] = '\0';
-    methodbuf[PF_TRANSPORT_METHOD_MAX] = '\0';
     pathbuf[0] = '/';
-    pathbuf[PF_TRANSPORT_PATH_MAX] = '\0';
-    cred_buf[PF_TRANSPORT_CREDENTIAL_MAX] = '\0';
     r.service_id = service;
     r.service_len = PF_TRANSPORT_SERVICE_MAX;
     r.app_id = appbuf;
@@ -532,6 +525,14 @@ static int scenario_bound_edges(void) {
     CHECK(pf_transport_submit(&t, &r, 0, 0) == PF_TRANSPORT_OK);
     h[0].value_len = PF_TRANSPORT_HEADER_VALUE_MAX + 1;
     CHECK(pf_transport_submit(&t, &r, 0, 0) == PF_TRANSPORT_ERR_ARGUMENT);
+    r = req();
+    r.headers = h;
+    r.header_count = PF_TRANSPORT_HEADERS_MAX;
+    for (size_t i = 0; i < PF_TRANSPORT_HEADERS_MAX; i++) {
+        h[i].value_len = PF_TRANSPORT_HEADER_VALUE_MAX + 1u;
+        CHECK(pf_transport_submit(&t, &r, 0, 0) == PF_TRANSPORT_ERR_ARGUMENT);
+        h[i].value_len = PF_TRANSPORT_HEADER_VALUE_MAX;
+    }
     return 0;
 }
 /* TRANSPORT.md § Capabilities, grants, pairing, and inbound access: grant storage is bounded. */
@@ -978,6 +979,200 @@ static int scenario_redaction_edges(void) {
         CHECK(oversized_secret[i] == 'x');
     return 0;
 }
+/* TRANSPORT.md § Authorization precedence: denial observed by each lookup beats deadline equality. */
+static int scenario_denial_precedes_expiry(void) {
+    pf_transport t;
+    mock m;
+    pf_transport_request r;
+    for (int close_fails = 0; close_fails <= 1; close_fails++) {
+        setup(&t, &m);
+        r = req();
+        r.timeout_ms = 5;
+        m.credential_fail_on = 1;
+        m.credential_advance_on = 1;
+        m.credential_advance_ms = 5;
+        m.close_rc = close_fails ? -1 : 0;
+        CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+        CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_ERR_DENIED);
+        CHECK(t.result == PF_TRANSPORT_RESULT_AUTH_FAILED && m.opens == 0 && m.submits == 0 && m.closes == 0);
+    }
+    for (int close_fails = 0; close_fails <= 1; close_fails++) {
+        setup(&t, &m);
+        r = req();
+        r.timeout_ms = 5;
+        m.credential_fail_on = 2;
+        m.credential_advance_on = 2;
+        m.credential_advance_ms = 5;
+        m.close_rc = close_fails ? -1 : 0;
+        CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+        CHECK(pf_transport_submit(&t, &r, 1, 0) ==
+              (close_fails ? PF_TRANSPORT_ERR_ADAPTER : PF_TRANSPORT_ERR_DENIED));
+        CHECK(t.result == PF_TRANSPORT_RESULT_AUTH_FAILED && m.submits == 0 && m.closes == 1);
+    }
+    for (int close_fails = 0; close_fails <= 1; close_fails++) {
+        setup(&t, &m);
+        r = req();
+        r.timeout_ms = 1000;
+        m.outcome = PF_TRANSPORT_POLL_DISCONNECTED;
+        CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+        CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+        CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && t.state == PF_TRANSPORT_RETRY_WAIT);
+        m.now = t.retry_at;
+        m.credential_fail_on = 3;
+        m.credential_advance_on = 3;
+        m.credential_advance_ms = t.deadline - m.now;
+        m.close_rc = close_fails ? -1 : 0;
+        CHECK(pf_transport_poll(&t) ==
+              (close_fails ? PF_TRANSPORT_ERR_ADAPTER : PF_TRANSPORT_ERR_DENIED));
+        CHECK(t.result == PF_TRANSPORT_RESULT_AUTH_FAILED && m.submits == 1 && m.closes == 1);
+    }
+    return 0;
+}
+static int rejected_submit_unchanged(pf_transport *t, const pf_transport_request *r, int enabled, int offline,
+                                     pf_transport_status expected) {
+    unsigned char before[sizeof *t];
+    memcpy(before, t, sizeof *t);
+    CHECK(pf_transport_submit(t, r, enabled, offline) == expected);
+    CHECK(memcmp(before, t, sizeof *t) == 0);
+    return 0;
+}
+/* TRANSPORT.md § Submit arguments: every rejected submission leaves terminal state byte-for-byte unchanged. */
+static int scenario_rejected_submit_unchanged(void) {
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    pf_transport_init(&t, &adapter, &m, clk, &m, NULL, NULL);
+    pf_transport_request r = req();
+    r.credential_handle = NULL;
+    r.credential_len = 0;
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    m.outcome = PF_TRANSPORT_POLL_SUCCESS;
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && t.result == PF_TRANSPORT_RESULT_SUCCESS);
+    r = req();
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    if (rejected_submit_unchanged(&t, NULL, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r = req();
+    if (rejected_submit_unchanged(&t, &r, 2, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    if (rejected_submit_unchanged(&t, &r, 1, 2, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r = req();
+    r.service_len = 0;
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r = req();
+    r.body = NULL;
+    r.body_len = 1;
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r = req();
+    char malformed[] = {'a', '\0', 'b'};
+    r.app_id = malformed;
+    r.app_len = sizeof malformed;
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r = req();
+    r.method_len = 0;
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r = req();
+    r.path = "relative";
+    r.path_len = 8;
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r = req();
+    pf_transport_header headers[PF_TRANSPORT_HEADERS_MAX];
+    for (size_t i = 0; i < PF_TRANSPORT_HEADERS_MAX; i++)
+        headers[i] = (pf_transport_header){"name", 4, "value", 5};
+    r.headers = headers;
+    r.header_count = PF_TRANSPORT_HEADERS_MAX + 1u;
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r = req();
+    r.body_len = PF_TRANSPORT_BODY_MAX + 1u;
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r = req();
+    r.body = NULL;
+    r.body_len = 1;
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r = req();
+    r.headers = NULL;
+    r.header_count = 1;
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r.headers = headers;
+    headers[0].name_len = 0;
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    headers[0] = (pf_transport_header){"name", 4, "value", 0};
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r = req();
+    char long_handle[PF_TRANSPORT_CREDENTIAL_MAX + 1u];
+    memset(long_handle, 'h', sizeof long_handle);
+    r.credential_handle = long_handle;
+    r.credential_len = sizeof long_handle;
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    r = req();
+    r.credential_handle = NULL;
+    r.credential_len = 1;
+    if (rejected_submit_unchanged(&t, &r, 1, 0, PF_TRANSPORT_ERR_ARGUMENT))
+        return 1;
+    return 0;
+}
+/* TRANSPORT.md § Retry policy: trust/auth outcomes remain terminal after a disconnect retry. */
+static int scenario_trust_auth_after_retry(void) {
+    const pf_transport_poll_result outcomes[] = {PF_TRANSPORT_POLL_TRUST_FAILED, PF_TRANSPORT_POLL_AUTH_FAILED};
+    const pf_transport_result results[] = {PF_TRANSPORT_RESULT_TRUST_FAILED, PF_TRANSPORT_RESULT_AUTH_FAILED};
+    for (size_t i = 0; i < sizeof outcomes / sizeof outcomes[0]; i++) {
+        pf_transport t;
+        mock m;
+        setup(&t, &m);
+        pf_transport_request r = req();
+        CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+        CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+        m.outcome = PF_TRANSPORT_POLL_DISCONNECTED;
+        CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && t.state == PF_TRANSPORT_RETRY_WAIT);
+        m.now = t.retry_at;
+        CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && t.attempts == 2);
+        m.outcome = outcomes[i];
+        CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK);
+        CHECK(t.result == results[i] && t.state == PF_TRANSPORT_TERMINAL);
+        CHECK(m.submits == 2 && m.closes == 1);
+    }
+    return 0;
+}
+/* TRANSPORT.md § Pairing: explicit rejection revokes and never enables inbound access. */
+static int scenario_pairing_rejection(void) {
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    CHECK(pf_transport_pair_begin(&t, "nope", 4, 100) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_pair_confirm(&t, 0) == PF_TRANSPORT_OK && t.pairing == PF_PAIR_REVOKED);
+    CHECK(pf_transport_remote_enable(&t, 1, 1) == PF_TRANSPORT_ERR_DENIED && !t.inbound_enabled);
+    CHECK(pf_transport_pair_confirm(&t, 1) == PF_TRANSPORT_ERR_ARGUMENT);
+    return 0;
+}
+/* TRANSPORT.md § Cleanup: explicit close reports close callback failure exactly once. */
+static int scenario_explicit_close_failure(void) {
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    pf_transport_request r = req();
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    m.close_rc = -1;
+    CHECK(pf_transport_close(&t) == PF_TRANSPORT_ERR_ADAPTER);
+    CHECK(t.result == PF_TRANSPORT_RESULT_CANCELLED && t.state == PF_TRANSPORT_TERMINAL && m.closes == 1);
+    CHECK(pf_transport_close(&t) == PF_TRANSPORT_OK && m.closes == 1);
+    return 0;
+}
 /* TRANSPORT.md § Credential and diagnostic handling: complete diagnostic buffers redact every secret match. */
 static int scenario_redaction(void) {
     char b[64] = "prefixPF-TEST-SECRETsuffix";
@@ -1021,6 +1216,11 @@ int main(int argc, char **argv) {
                             scenario_retry_request_fidelity,
                             scenario_grant_prefixes,
                             scenario_redaction_edges,
+                            scenario_denial_precedes_expiry,
+                            scenario_rejected_submit_unchanged,
+                            scenario_trust_auth_after_retry,
+                            scenario_pairing_rejection,
+                            scenario_explicit_close_failure,
                             scenario_redaction};
     const char *names[] = {"policy",
                            "trust/auth/success",
@@ -1045,6 +1245,11 @@ int main(int argc, char **argv) {
                            "retry request fidelity",
                            "exact grant prefixes",
                            "redaction boundaries",
+                           "denial beats simultaneous expiry",
+                           "rejected submit preserves coordinator bytes",
+                           "trust/auth failure after retry",
+                           "explicit pairing rejection",
+                           "explicit close failure",
                            "redaction"};
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++)
         if (tests[i]()) {

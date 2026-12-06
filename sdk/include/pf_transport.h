@@ -169,8 +169,9 @@ pf_transport_status pf_transport_grant_capability(pf_transport *transport,
 
 /* Preconditions: transport is initialized and request fields are valid bounded
  * data; enabled/offline are booleans. Returns OK, ERR_ARGUMENT, ERR_BUSY,
- * ERR_REENTRANT, ERR_DENIED, or ERR_ADAPTER. Request memory is borrowed through
- * TERMINAL or close return only when submission is accepted asynchronously. */
+ * ERR_REENTRANT, ERR_DENIED, or ERR_ADAPTER. Rejected calls do not mutate the
+ * coordinator. Request memory is borrowed through TERMINAL or close return only
+ * when submission is accepted asynchronously. */
 pf_transport_status pf_transport_submit(pf_transport *transport,
                                         const pf_transport_request *request,
                                         int enabled,
