@@ -58,3 +58,12 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - Checks run: `make test-catalog PYTHON=.venv/bin/python` (Python 3.11.x, Apple clang 17) pass; full `python -m unittest discover -s tests` 23 pass; `make test-graphics test-launcher desktop` pass; catalog test cross-built with `mipsel-linux-gnu-gcc` (toolchain image) and run under `qemu-mipsel`: 0 failures, 10 XFAIL. Mutation check: weakening rank/length checks makes the C test fail. Not run: physical device (not required), CI (no C job yet → Q04).
 - Existing failures separated: reader accepts non-contiguous/unsorted groups, mid-string offsets, empty title, invalid UTF-8, unsafe and duplicate paths (XFAIL list in `catalog_test.c`). Title casefold order is tolerated by design.
 - Next: Q02 makes the XFAIL cases reject at open (or reclassifies duplicate-path detection with rationale), then promotes them to enforced expectations.
+
+## Additional native discovery slices
+| Slice | Parent | Status | Depends on | Deliverable |
+|---|---|---|---|---|
+| Q20 | D02/W05 | READY (host only) | coordinate Q11 | PF-000 Libretro diagnostic core, ABI audit, mock frontend lifecycle tests, QEMU where feasible |
+| Q21 | D01/W05 | BLOCKED | Q20,Q13 + explicit approval | Reversible replacement-SD core load, display/input/log/return and gaming regression |
+| Q22 | C01/D01 | BLOCKED | Q12 or Q21 + approval | Physical USB keyboard enumeration, key events, hotplug and power stability |
+
+See [findings and acceptance gates](HC1600_FIRMWARE_FINDINGS.md). These slices do not supersede existing tasks or authorize physical writes.
