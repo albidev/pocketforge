@@ -13,6 +13,10 @@ void *memcpy(void *dst, const void *src, size_t n) {
 #define W 640u
 #define H 480u
 static retro_environment_t env;
+typedef void (*pf_log_t)(int, const char *, ...);
+struct pf_log_callback { pf_log_t log; };
+static pf_log_t logger;
+static void report(const char *message) { if(logger) logger(1, "%s\n", message); }
 static retro_video_refresh_t video;
 static retro_input_poll_t poll;
 static retro_input_state_t input;
@@ -57,8 +61,8 @@ API void retro_set_audio_sample(retro_audio_sample_t cb){sample=cb;}
 API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb){audio=cb;}
 API void retro_set_input_poll(retro_input_poll_t cb){poll=cb;}
 API void retro_set_input_state(retro_input_state_t cb){input=cb;}
-API void retro_init(void){loaded=false;pressed=false;exit_requested=false;ticks=0;}
-API void retro_deinit(void){loaded=false;}
+API void retro_init(void){logger=0; struct pf_log_callback cb={0}; if(env && env(27,&cb)) logger=cb.log; report("PF-000 init");loaded=false;pressed=false;exit_requested=false;ticks=0;}
+API void retro_deinit(void){report("PF-000 deinit");loaded=false;logger=0;}
 API void retro_get_system_info(struct retro_system_info *i){*i=(struct retro_system_info){"PocketForge PF-000","0.1","nes",true,false};}
 API void retro_get_system_av_info(struct retro_system_av_info *i){*i=(struct retro_system_av_info){{W,H,W,H,4.0f/3.0f},{60.0,48000.0}};}
 API void retro_set_controller_port_device(unsigned p,unsigned d){(void)p;(void)d;}
@@ -67,17 +71,18 @@ API bool retro_load_game(const struct retro_game_info *g){
     if(!g || !video) return false;
     format=RETRO_PIXEL_FORMAT_RGB565;
     if(!env || !env(10,&format)) format=RETRO_PIXEL_FORMAT_0RGB1555;
-    loaded=true;return true;
+    loaded=true;report(format==RETRO_PIXEL_FORMAT_RGB565?"PF-000 load RGB565":"PF-000 load 0RGB1555");return true;
 }
 API bool retro_load_game_special(unsigned t,const struct retro_game_info *g,size_t n){(void)t;(void)g;(void)n;return false;}
-API void retro_unload_game(void){loaded=false;}
+API void retro_unload_game(void){report("PF-000 unload");loaded=false;}
 API void retro_reset(void){pressed=false;exit_requested=false;}
 API void retro_run(void){
     if(!loaded || !video) return;
     ticks++;
+    if(ticks==1) report("PF-000 first frame");
     if(poll) poll();
-    if(input && input(0,1,0,8)) pressed=true;
-    if(input && input(0,1,0,0) && !exit_requested && env) {exit_requested=true; (void)env(7,0);}
+    if(input && input(0,1,0,8) && !pressed) {pressed=true;report("PF-000 A input");}
+    if(input && input(0,1,0,0) && !exit_requested && env) {exit_requested=true; report("PF-000 shutdown requested"); (void)env(7,0);}
     rect(0,0,W,H,color(0x101713));
     rect(24,24,592,432,color(0x1a2420));
     rect(24,24,592,4,color(0x71f5a1));
