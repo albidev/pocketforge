@@ -32,3 +32,6 @@ PFC1 C reader tolerates title-order and duplicate-path violations by design (doc
 
 ## Next
 See EXECUTION_QUEUE.md. Host tasks can proceed without device. Update this document with evidence after each completed slice; do not erase unresolved risks.
+
+## Latest firmware discovery (2026-12-06)
+See [HC1600 firmware findings](HC1600_FIRMWARE_FINDINGS.md) for static evidence, ABI, USB, memory profiles, manifest/container format, SPI NOR layout and Libretro candidate. PF-000 is a proposed alternative native smoke test; no physical execution or keyboard validation yet. Existing TreeFrogUI route remains open.
