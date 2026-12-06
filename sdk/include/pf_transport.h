@@ -177,7 +177,8 @@ pf_transport_status pf_transport_submit(pf_transport *transport,
                                         int offline);
 
 /* Preconditions: transport is initialized and a request is waiting. Returns OK,
- * ERR_ARGUMENT, ERR_REENTRANT, or ERR_ADAPTER. Does not take ownership of data. */
+ * ERR_ARGUMENT, ERR_REENTRANT, ERR_DENIED (retry authorization was revoked),
+ * or ERR_ADAPTER. Does not take ownership of data. */
 pf_transport_status pf_transport_poll(pf_transport *transport);
 
 /* Preconditions: transport is initialized and non-terminal. Returns OK,

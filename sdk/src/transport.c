@@ -159,6 +159,13 @@ pf_transport_status pf_transport_submit(pf_transport *t, const pf_transport_requ
         t->result = PF_TRANSPORT_RESULT_OFFLINE;
         return PF_TRANSPORT_OK;
     }
+    uint64_t now = clock_now(t);
+    t->deadline = UINT64_MAX - now < r->timeout_ms ? UINT64_MAX : now + r->timeout_ms;
+    if (now >= t->deadline) {
+        t->state = PF_TRANSPORT_TERMINAL;
+        t->result = PF_TRANSPORT_RESULT_TIMEOUT;
+        return PF_TRANSPORT_OK;
+    }
     if (!granted(t, r->app_id, r->app_len, "network.client", 14u)) {
         t->state = PF_TRANSPORT_TERMINAL;
         t->result = PF_TRANSPORT_RESULT_AUTH_FAILED;
@@ -170,18 +177,17 @@ pf_transport_status pf_transport_submit(pf_transport *t, const pf_transport_requ
         t->in_callback = 1;
         int exists = t->credential_exists(t->credential_context, r->credential_handle, r->credential_len);
         t->in_callback = 0;
+        now = clock_now(t);
+        if (now >= t->deadline) {
+            t->state = PF_TRANSPORT_TERMINAL;
+            t->result = PF_TRANSPORT_RESULT_TIMEOUT;
+            return PF_TRANSPORT_OK;
+        }
         if (exists != 1) {
             t->state = PF_TRANSPORT_TERMINAL;
             t->result = PF_TRANSPORT_RESULT_AUTH_FAILED;
             return PF_TRANSPORT_ERR_DENIED;
         }
-    }
-    uint64_t now = clock_now(t);
-    t->deadline = UINT64_MAX - now < r->timeout_ms ? UINT64_MAX : now + r->timeout_ms;
-    if (now >= t->deadline) {
-        t->state = PF_TRANSPORT_TERMINAL;
-        t->result = PF_TRANSPORT_RESULT_TIMEOUT;
-        return PF_TRANSPORT_OK;
     }
     t->state = PF_TRANSPORT_OPEN;
     if (call_open(t) != 0) {
@@ -192,7 +198,10 @@ pf_transport_status pf_transport_submit(pf_transport *t, const pf_transport_requ
     if (clock_now(t) >= t->deadline)
         return terminate(t, PF_TRANSPORT_RESULT_TIMEOUT) ? PF_TRANSPORT_ERR_ADAPTER : PF_TRANSPORT_OK;
     t->attempts = 1;
-    if (!submit_authorized(t))
+    int authorized = submit_authorized(t);
+    if (clock_now(t) >= t->deadline)
+        return terminate(t, PF_TRANSPORT_RESULT_TIMEOUT) ? PF_TRANSPORT_ERR_ADAPTER : PF_TRANSPORT_OK;
+    if (!authorized)
         return terminate(t, PF_TRANSPORT_RESULT_AUTH_FAILED) ? PF_TRANSPORT_ERR_ADAPTER
                                                               : PF_TRANSPORT_ERR_DENIED;
     if (call_submit(t) != 0) {
@@ -216,8 +225,13 @@ pf_transport_status pf_transport_poll(pf_transport *t) {
     if (t->state == PF_TRANSPORT_RETRY_WAIT) {
         if (now < t->retry_at)
             return PF_TRANSPORT_OK;
-        if (!submit_authorized(t))
-            return terminate(t, PF_TRANSPORT_RESULT_AUTH_FAILED) ? PF_TRANSPORT_ERR_ADAPTER : PF_TRANSPORT_ERR_DENIED;
+        int authorized = submit_authorized(t);
+        now = clock_now(t);
+        if (now >= t->deadline)
+            return terminate(t, PF_TRANSPORT_RESULT_TIMEOUT) ? PF_TRANSPORT_ERR_ADAPTER : PF_TRANSPORT_OK;
+        if (!authorized)
+            return terminate(t, PF_TRANSPORT_RESULT_AUTH_FAILED) ? PF_TRANSPORT_ERR_ADAPTER
+                                                                  : PF_TRANSPORT_ERR_DENIED;
         if (call_submit(t) != 0) {
             terminate(t, PF_TRANSPORT_RESULT_FAILED);
             return PF_TRANSPORT_ERR_ADAPTER;
@@ -251,6 +265,9 @@ pf_transport_status pf_transport_poll(pf_transport *t) {
         return terminate(t, PF_TRANSPORT_RESULT_AUTH_FAILED) ? PF_TRANSPORT_ERR_ADAPTER : PF_TRANSPORT_OK;
     }
     if (got == PF_TRANSPORT_POLL_DISCONNECTED && t->attempts <= PF_TRANSPORT_RETRIES_MAX) {
+        now = clock_now(t);
+        if (now >= t->deadline)
+            return terminate(t, PF_TRANSPORT_RESULT_TIMEOUT) ? PF_TRANSPORT_ERR_ADAPTER : PF_TRANSPORT_OK;
         uint64_t delay = PF_TRANSPORT_RETRY_BASE_MS;
         for (unsigned i = 1; i < t->attempts && delay < PF_TRANSPORT_RETRY_MAX_MS; i++)
             delay = delay > PF_TRANSPORT_RETRY_MAX_MS / 2u ? PF_TRANSPORT_RETRY_MAX_MS : delay * 2u;

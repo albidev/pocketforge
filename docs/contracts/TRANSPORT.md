@@ -37,7 +37,7 @@ A zero-length body is valid. Header names/values, methods, service IDs and paths
 
 The adapter vtable is injected (`open`, `submit`, `poll`, `cancel`, `close`). All callbacks are synchronous and must return promptly; a callback that blocks defeats the deadline guarantee. No core-owned threads are created. `open`, `submit`, and `close` accept exactly integer 0 as success; every other `int`, including negative and extreme values, is failure. `poll` returns exactly one declared `pf_transport_poll_result`; unknown enum values fail closed. `cancel` has no return value. The injected credential-store lookup returns exactly 1 for an available opaque handle, 0 for absent, and any other integer is invalid/denied. A nonzero `close` is terminal `ERR_ADAPTER`: a primary trust/auth/timeout/cancel result is preserved, while an otherwise successful result is changed to `FAILED`. The close attempt is still recorded exactly once. The core never asks for or receives secret bytes.
 
-The injected clock is monotonic milliseconds; wall clock is not consulted. The request's nonzero timeout starts at submission and has a saturating `uint64_t` deadline. Deadline is checked before opening, immediately after a successful open, and before every poll or submit (including retries). If open completes at or after the deadline, the request becomes `TIMEOUT`, closes exactly once, and is never submitted. At or after the deadline, no further submit/poll occurs. A zero timeout means deadline is immediate at submission: it returns `TIMEOUT` without opening the adapter or sending a request (there is no unbounded request mode).
+The injected clock is monotonic milliseconds; wall clock is not consulted. The request's nonzero timeout starts at submission with a clock read before any callback, including credential lookup, and has a saturating `uint64_t` deadline. After every callback that precedes a submit (initial credential lookup, open, and per-submit authorization/credential recheck), the coordinator reads the clock again; if it is at or beyond the deadline, it times out and closes once rather than submitting. The post-open check also prevents work after an open that consumed the remaining budget. Deadline is checked before every poll and retry eligibility check. At or after the deadline, no further submit/poll occurs. A zero timeout means deadline is immediate at submission: it returns `TIMEOUT` without opening the adapter or sending a request (there is no unbounded request mode).
 
 Every callback is a re-entrancy boundary. Calls to public transport operations made from any adapter, credential-store, or clock callback return `ERR_REENTRANT` before mutation. The caller serializes access; this is not a thread-safe API. `init` is construction and must not be called on a live coordinator.
 
@@ -61,7 +61,7 @@ A successful open is paired with exactly one close attempt on every terminal pat
 
 A trust/certificate validation failure is terminal and non-retryable. It must never be downgraded to plaintext, treated as a successful response, or retried. The core trusts the adapter's outcome; the mock tests force `TRUST_FAILED` and require that the core not report success. The adapter owns TLS and certificate validation.
 
-Retry is deterministic, no jitter: after disconnect, delays are 250, 500, and 1000 ms, capped at 2000 ms. No submit occurs before its `retry_at`. A retry also must fit before the request deadline. Auth, trust, generic failures, timeout, cancellation, and invalid callback values are not retryable. The request's bytes and opaque handle remain unchanged over retries.
+Retry is deterministic, no jitter: after the disconnect poll callback returns, the coordinator samples the clock and schedules delays of 250, 500, and 1000 ms, capped at 2000 ms. Thus callback time does not consume the promised backoff. `retry_at` addition saturates at `UINT64_MAX`. No submit occurs before its `retry_at`. A retry also must fit before the request deadline. Auth, trust, generic failures, timeout, cancellation, and invalid callback values are not retryable. The request's bytes and opaque handle remain unchanged over retries.
 
 ## Credential and diagnostic handling
 
@@ -85,7 +85,7 @@ Remote/inbound access (including Developer shell or remote agents) is disabled b
 | `ERR_ARGUMENT` | Null, malformed, out-of-bound, invalid state/value |
 | `ERR_BUSY` | Active request or grant table full |
 | `ERR_REENTRANT` | Call made from an injected callback; state unchanged |
-| `ERR_DENIED` | Capability, credential availability, pairing, or inbound policy denied |
+| `ERR_DENIED` | Capability, credential availability, retry authorization revocation, pairing, or inbound policy denied |
 | `ERR_ADAPTER` | Invalid adapter callback return or adapter operation failure |
 
 Terminal results: `SUCCESS`, `OFFLINE`, `TIMEOUT`, `CANCELLED`, `TRUST_FAILED`, `AUTH_FAILED`, `FAILED`, and `RETRIES_EXHAUSTED`. Result codes carry no secret/provider strings.

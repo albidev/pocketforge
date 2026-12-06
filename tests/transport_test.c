@@ -15,6 +15,9 @@ typedef struct {
     uint64_t now;
     int open_rc, submit_rc, close_rc, cred_rc, cancels, opens, submits, closes;
     uint64_t open_advance;
+    uint64_t credential_advance_ms;
+    uint64_t poll_advance;
+    int credential_advance_on, credential_calls;
     int remove_credential_on_open;
     pf_transport_request expected;
     int check_request;
@@ -113,6 +116,7 @@ static pf_transport_poll_result pol(void *p, pf_transport_response *r) {
     mock *m = p;
     guard(m, 4);
     polls++;
+    m->now += m->poll_advance;
     r->outcome = m->outcome;
     r->body = m->response_body;
     r->body_len = m->response_body_len;
@@ -137,6 +141,9 @@ static uint64_t clk(void *p) {
 static int cred(void *p, const char *h, size_t n) {
     mock *m = p;
     guard(m, 1);
+    m->credential_calls++;
+    if (m->credential_calls == m->credential_advance_on)
+        m->now += m->credential_advance_ms;
     (void)h;
     (void)n;
     return m->cred_rc;
@@ -171,6 +178,9 @@ static int scenario_policy(void) {
     CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_ERR_DENIED);
     CHECK(m.opens == 0);
     CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(t.grant_count == 1);
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(t.grant_count == 1);
     CHECK(pf_transport_submit(&t, &r, 0, 0) == PF_TRANSPORT_OK);
     CHECK(t.result == PF_TRANSPORT_RESULT_OFFLINE && m.opens == 0);
     CHECK(pf_transport_submit(&t, &r, 1, 1) == PF_TRANSPORT_OK && t.result == PF_TRANSPORT_RESULT_OFFLINE);
@@ -290,6 +300,10 @@ static int scenario_pairing(void) {
     memset(code, 'x', sizeof code);
     CHECK(pf_transport_pair_begin(&t, code, PF_TRANSPORT_PAIR_CODE_MAX, 10) == PF_TRANSPORT_OK);
     CHECK(pf_transport_pair_begin(&t, code, PF_TRANSPORT_PAIR_CODE_MAX + 1, 10) == PF_TRANSPORT_ERR_ARGUMENT);
+    setup(&t, &m);
+    m.now = UINT64_MAX - 2u;
+    CHECK(pf_transport_pair_begin(&t, "edge", 4, 10) == PF_TRANSPORT_OK);
+    CHECK(t.pair_expiry == UINT64_MAX && pf_transport_pair_confirm(&t, 1) == PF_TRANSPORT_OK);
     return 0;
 }
 /* TRANSPORT.md § Bounded request model: malformed and over-limit request fields are rejected. */
@@ -662,6 +676,7 @@ static int scenario_open_deadline(void) {
     CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
     CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
     CHECK(t.result == PF_TRANSPORT_RESULT_TIMEOUT && m.opens == 1 && m.submits == 0 && m.closes == 1);
+    CHECK(m.credential_calls == 1);
     return 0;
 }
 /* TRANSPORT.md § Capabilities: every submit, including retry, rechecks grants and credentials. */
@@ -694,7 +709,68 @@ static int scenario_retry_authorization(void) {
     CHECK(t.result == PF_TRANSPORT_RESULT_AUTH_FAILED && m.submits == 0 && m.closes == 1);
     return 0;
 }
-/* TRANSPORT.md § Adapter and clock interface: saturated deadlines never wrap. */
+/* TRANSPORT.md § Adapter and clock interface: timeout starts before credential lookup callbacks. */
+static int scenario_credential_lookup_deadline(void) {
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    pf_transport_request r = req();
+    r.timeout_ms = 5;
+    m.credential_advance_on = 1;
+    m.credential_advance_ms = 10;
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    CHECK(t.result == PF_TRANSPORT_RESULT_TIMEOUT && t.deadline == 5);
+    CHECK(m.opens == 0 && m.submits == 0 && m.closes == 0);
+    return 0;
+}
+/* TRANSPORT.md § Adapter and clock interface: initial and retry auth callbacks cannot overrun submit deadlines. */
+static int scenario_authorization_callback_deadlines(void) {
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    pf_transport_request r = req();
+    r.timeout_ms = 5;
+    m.credential_advance_on = 2;
+    m.credential_advance_ms = 5;
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    CHECK(t.result == PF_TRANSPORT_RESULT_TIMEOUT && m.submits == 0 && m.closes == 1);
+    setup(&t, &m);
+    r = req();
+    r.timeout_ms = 1000;
+    m.outcome = PF_TRANSPORT_POLL_DISCONNECTED;
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && t.state == PF_TRANSPORT_RETRY_WAIT);
+    m.now = t.retry_at;
+    m.credential_advance_on = 3;
+    m.credential_advance_ms = 750;
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK);
+    CHECK(t.result == PF_TRANSPORT_RESULT_TIMEOUT && m.submits == 1 && m.closes == 1);
+    return 0;
+}
+/* TRANSPORT.md § Retry policy: delay begins when the disconnect callback returns. */
+static int scenario_backoff_after_poll(void) {
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    pf_transport_request r = req();
+    r.timeout_ms = 1000;
+    m.outcome = PF_TRANSPORT_POLL_DISCONNECTED;
+    m.poll_advance = 5;
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK);
+    CHECK(m.now == 5 && t.retry_at == 255);
+    m.now = 254;
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && m.submits == 1);
+    m.now = 255;
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && m.submits == 2);
+    CHECK(pf_transport_cancel(&t) == PF_TRANSPORT_OK);
+    return 0;
+}
+/* TRANSPORT.md § Adapter and clock interface: saturated request and retry deadlines do not wrap. */
 static int scenario_deadline_overflow(void) {
     pf_transport t;
     mock m;
@@ -702,10 +778,14 @@ static int scenario_deadline_overflow(void) {
     pf_transport_request r = req();
     r.timeout_ms = UINT64_MAX;
     m.now = UINT64_MAX - 2u;
+    m.outcome = PF_TRANSPORT_POLL_DISCONNECTED;
     CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
     CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
     CHECK(t.deadline == UINT64_MAX && t.state == PF_TRANSPORT_WAITING);
-    CHECK(pf_transport_cancel(&t) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && t.retry_at == UINT64_MAX);
+    m.now = UINT64_MAX;
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && t.result == PF_TRANSPORT_RESULT_TIMEOUT);
+    CHECK(m.submits == 1 && m.closes == 1);
     return 0;
 }
 /* TRANSPORT.md § Bounded request model: N+1 valid bytes and embedded NUL are distinct cases. */
@@ -728,6 +808,15 @@ static int scenario_adversarial_bounds(void) {
     r.body = NULL;
     r.body_len = 1;
     CHECK(pf_transport_submit(&t, &r, 0, 0) == PF_TRANSPORT_ERR_ARGUMENT);
+    setup(&t, &m);
+    r = req();
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    static const uint8_t accepted[PF_TRANSPORT_BODY_MAX] = {0};
+    m.response_body = accepted;
+    m.response_body_len = sizeof accepted;
+    m.outcome = PF_TRANSPORT_POLL_SUCCESS;
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && t.result == PF_TRANSPORT_RESULT_SUCCESS);
     setup(&t, &m);
     r = req();
     CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
@@ -876,6 +965,17 @@ static int scenario_redaction_edges(void) {
     CHECK(memcmp(unterminated, "***x", sizeof unterminated) == 0);
     CHECK(pf_transport_redact(unterminated, sizeof unterminated, "", 0) == 0);
     CHECK(pf_transport_redact(unterminated, sizeof unterminated, "longer", 6) == 0);
+    char max_secret[PF_TRANSPORT_CREDENTIAL_MAX];
+    memset(max_secret, 's', sizeof max_secret);
+    CHECK(pf_transport_redact(max_secret, sizeof max_secret, max_secret, sizeof max_secret) == 1);
+    for (size_t i = 0; i < sizeof max_secret; i++)
+        CHECK(max_secret[i] == '*');
+    char oversized_secret[PF_TRANSPORT_CREDENTIAL_MAX + 1u];
+    memset(oversized_secret, 'x', sizeof oversized_secret);
+    CHECK(pf_transport_redact(oversized_secret, sizeof oversized_secret, oversized_secret,
+                              sizeof oversized_secret) == 0);
+    for (size_t i = 0; i < sizeof oversized_secret; i++)
+        CHECK(oversized_secret[i] == 'x');
     return 0;
 }
 /* TRANSPORT.md § Credential and diagnostic handling: complete diagnostic buffers redact every secret match. */
@@ -911,6 +1011,9 @@ int main(int argc, char **argv) {
                             scenario_matrix_random,
                             scenario_open_deadline,
                             scenario_retry_authorization,
+                            scenario_credential_lookup_deadline,
+                            scenario_authorization_callback_deadlines,
+                            scenario_backoff_after_poll,
                             scenario_deadline_overflow,
                             scenario_adversarial_bounds,
                             scenario_close_failure_paths,
@@ -932,6 +1035,9 @@ int main(int argc, char **argv) {
                            "state matrix/random",
                            "deadline after open",
                            "retry authorization revalidation",
+                           "deadline before first credential lookup",
+                           "initial/retry authorization callback deadlines",
+                           "backoff after disconnect callback",
                            "deadline saturation",
                            "adversarial request bounds",
                            "close failure terminal paths",
