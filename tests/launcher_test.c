@@ -1122,16 +1122,14 @@ static void test_global_buffer_and_shortcuts(void){
     pf_launcher_input(&state,PF_ACCEPT);
     CHECK(state.opened==1);
     pf_launcher_input(&state,PF_SEARCH);
-    CHECK(state.opened==5&&state.global_scope);
-    uint32_t zero=state.match_count;
-    pf_launcher_input(&state,PF_SEARCH);
-    CHECK(state.opened==5&&state.match_count==zero);
-    pf_launcher_input(&state,PF_BACK);
-    CHECK(state.opened==4&&state.match_count==0);
+    CHECK(state.opened==1&&!state.global_scope&&state.platform_index==0);
+    pf_launcher_input(&state,PF_DOWN);
     pf_launcher_input(&state,PF_ACCEPT);
-    CHECK(state.opened==4);
+    CHECK(state.opened==2);
+    pf_launcher_input(&state,PF_SEARCH);
+    CHECK(state.opened==2);
     pf_launcher_input(&state,PF_BACK);
-    CHECK(state.opened==1&&state.platform_index==0);
+    CHECK(state.opened==1);
     pf_launcher_input(&state,PF_BACK);
     CHECK(state.opened==0);
     pf_launcher_input(&state,PF_SEARCH);
@@ -1164,9 +1162,7 @@ static void test_global_capacity_platform_row(void){
     pf_launcher_input(&state,PF_ACCEPT);
     CHECK(state.opened==1&&state.platform==0);
     pf_launcher_input(&state,PF_SEARCH);
-    CHECK(state.opened==5&&state.match_count==0);
-    pf_launcher_input(&state,PF_BACK);
-    CHECK(state.opened==4&&state.match_count==0);
+    CHECK(state.opened==1&&state.platform_index==0&&!state.global_scope);
     free(matches);
     pf_catalog_close(&catalog);
 }
@@ -1203,6 +1199,20 @@ static void test_global_query_survives_platform_search(void){
     pf_launcher_input(&state,PF_BACK);
     CHECK(state.opened==4&&state.query_length==1&&state.query[0]=='A');
     CHECK(state.hide_other_languages&&state.match_count==25);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.opened==2&&state.global_parent);
+    for(unsigned i=0;i<PF_LAUNCHER_PAGE_ROWS*4u&&state.game_index;i++){
+        pf_launcher_input(&state,PF_UP);
+    }
+    CHECK(state.game_index==0);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.opened==3&&!state.global_scope&&state.query_length==0);
+    type_query(&state,"J");
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(state.opened==2&&state.global_parent&&state.match_count==0);
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(state.opened==4&&state.query_length==1&&state.query[0]=='A');
+    CHECK(state.match_count==25);
     free(matches);
     pf_catalog_close(&catalog);
 }

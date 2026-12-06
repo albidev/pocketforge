@@ -420,7 +420,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
     index_catalog(s);
     normalize(s);
     if(a==PF_SEARCH){
-        if(s->opened==1){
+        if(s->opened==1&&global_match_buffer_available(s)){
             s->global_query[0]='\0';
             s->global_query_length=0;
             s->global_hide_other_languages=0;
@@ -428,7 +428,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             s->query_length=0;
             s->hide_other_languages=0;
             open_global_search(s);
-        }else if(s->opened==2){
+        }else if(s->opened==2&&match_buffer_available(s)){
             open_platform_search(s);
         }else if(s->opened==4){
             load_global_query(s);
@@ -531,11 +531,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             s->game_index=page_move(s->game_index,total+1u,1);
         }else if(a==PF_ACCEPT&&s->game_index==0){
             if(match_buffer_available(s)){
-                if(s->global_parent){
-                    open_global_search(s);
-                }else{
-                    open_platform_search(s);
-                }
+                open_platform_search(s);
             }
         }
         return;

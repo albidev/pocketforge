@@ -104,8 +104,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   `global_no_matches`. No survivors or NOANCHOR mutants.
 - Independent review round 1 (Codex gpt-6.1-sol on `f8795a2`, REQUEST_CHANGES):
   (1) Platforms checked its platform-sized buffer instead of catalog capacity;
-  catalog-sized checks now disable the tool row and A safely, while Y opens an
-  empty global keyboard without indexing the short buffer (`test_global_capacity_platform_row`).
+  catalog-sized checks now disable the tool row and A safely; Y mirrors A and is a
+  no-op while the buffer is short (`test_global_capacity_platform_row`).
   (2) Platform search from a global-result Games list overwrote the saved global
   query/filter; global query/filter now have separate fields and normalize safely,
   while Games searches independently (`test_global_query_survives_platform_search`,
@@ -127,6 +127,13 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   `search_r1_types_key` and `search_y_clears_query` by
   `test_global_search_shortcut_noops_keep_query`. Reintroduced mutations were tested
   separately; none were applied to the worktree.
+- Maintainer verification of round 1: the reviewer probe, `ADL`/`ARUQA` snapshots and
+  all five mutants were re-run independently (RED on `f8795a2`, GREEN/KILLED after).
+  It also found that the tools row of a Games list opened from a global result
+  launched global search while labelled as platform search; it now opens platform
+  search like Y, and B returns to the saved global results
+  (`test_global_query_survives_platform_search`, second leg). Y on Games is a no-op
+  when the platform buffer is short, matching A.
 - Frame updates for review round 1: `global_result_opened_game`
   e9423f13->6661e823 (the unfiltered platform Games screen now matches the ordinary
   first-game rendering); added `platforms_tools_capacity_disabled` 26816d37,

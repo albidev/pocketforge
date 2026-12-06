@@ -69,8 +69,10 @@ List titles fit 47 cells from x=34 (ending at x=598), leaving space before the
 
 Global search needs a caller-owned match buffer with capacity for the catalog.
 Without it or with insufficient capacity, the tools row explains the disabled
-search and A does nothing; Y can still open the keyboard, whose results remain
-empty. No catalog data is changed. No details screen exists and Play remains
+search and A and Y do nothing. A Games list opened from a global result keeps
+platform scope: its tools row and Y both open that platform's search, and B still
+returns to the saved global results. No catalog data is changed. No details
+screen exists and Play remains
 disabled until an emulator adapter exists.
 
 ### Gaming search and language filter (Q08a)
