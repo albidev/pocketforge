@@ -26,7 +26,7 @@ make desktop
 docker build -t pocketforge-mips:dev toolchain
 docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:dev make test-native test-probe
 ```
-Check Dockerfile and Makefile before use. Current CI runs Python tests only; expanding it is a queued task. Do not report unrun checks as passing.
+Check Dockerfile and Makefile before use. CI jobs and the required-check list are in [CI.md](CI.md) (`make check`, `make test-sanitize`, `make test-sdk-mipsel`). Do not report unrun checks as passing.
 
 ## Engineering rules
 Python host tools: standard library first, deterministic outputs, explicit errors, safe paths. C runtime: C11, -Wall -Wextra -Werror, explicit ownership, bounded buffers, checked arithmetic and I/O; no shell interpolation. Keep SDL2 in desktop adapter, not core. Prefer synthetic fixtures, no personal catalog or vendor binaries. Preserve PFC1 compatibility; version breaking changes. UI English, 640x480, D-pad/A/B, minimal pixel icons, right-aligned counts, no console photos. Unknown hardware state must be explicit.

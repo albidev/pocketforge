@@ -21,13 +21,14 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 | sdk/include/, sdk/src/ | C graphics, launcher, catalog reader |
 | apps/graphics-demo/desktop.c | SDL2 adapter |
 | apps/hello-world/ | MIPS probes |
-| toolchain/Dockerfile, Makefile | Build targets |
+| toolchain/Dockerfile, Makefile | Build targets (`make check`, `test-sanitize`, `test-sdk-mipsel`) |
+| .github/workflows/ci.yml, docs/CI.md | CI jobs and required checks |
 | tests/ | Python and C tests; tests/fixtures/catalog holds synthetic PFC1 golden fixtures |
 | docs/contracts/PFC1.md | Normative catalog wire contract and validation status |
 | boards/ | Board evidence and profiles |
 
 ## Known gaps
-PFC1 C reader tolerates title-order and duplicate-path violations by design (documented in PFC1.md; host validator rejects them). Launcher relies on contiguous groups, now guaranteed by open-time validation. Platform navigation regression tests missing (Q03). Golden fixtures exist but the real 10,437-entry local catalog has not been re-read with the validating reader (not on the agent host; run `pf catalog-info` or the desktop app locally) (G01 gate stays open). UI font lacks Unicode/punctuation coverage. No real app lifecycle, emulator adapter, HAL or connected services. CI lacks C and cross-build gates. Toolchain packages not pinned. No physical deployment approval implied.
+PFC1 C reader tolerates title-order and duplicate-path violations by design (documented in PFC1.md; host validator rejects them). Launcher relies on contiguous groups, now guaranteed by open-time validation. Platform navigation regression tests missing (Q03). Golden fixtures exist but the real 10,437-entry local catalog has not been re-read with the validating reader (not on the agent host; run `pf catalog-info` or the desktop app locally) (G01 gate stays open). UI font lacks Unicode/punctuation coverage. No real app lifecycle, emulator adapter, HAL or connected services. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (docs/CI.md); not required in branch protection yet. Toolchain packages not pinned. No physical deployment approval implied.
 
 ## Next
 See EXECUTION_QUEUE.md. Host tasks can proceed without device. Update this document with evidence after each completed slice; do not erase unresolved risks.

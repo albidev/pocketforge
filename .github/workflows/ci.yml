@@ -4,6 +4,7 @@ permissions:
   contents: read
 jobs:
   test:
+    # Job id/name kept stable: existing check names are "test (<os>, <python>)".
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
@@ -17,3 +18,38 @@ jobs:
       - run: python -m pip install .
       - run: python -m unittest discover -s tests -v
       - run: pf --help
+
+  c-host:
+    name: c-host (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: C SDK tests + PFC1 contract (make check)
+        run: make check PYTHON=python
+      - name: Sanitizers (ASan + UBSan)
+        run: make test-sanitize
+
+  desktop-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev pkg-config
+      - name: SDL2 desktop adapter builds with -Werror
+        run: make desktop
+
+  mipsel-qemu:
+    # QEMU user-mode evidence for the MIPS32r2 LE hard-float target. Not physical validation.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mipsel-linux-gnu libc6-dev-mipsel-cross binutils-mipsel-linux-gnu qemu-user
+      - name: Native probes
+        run: make test-native test-probe
+      - name: C SDK tests cross-built and run under qemu-mipsel
+        run: make test-sdk-mipsel
