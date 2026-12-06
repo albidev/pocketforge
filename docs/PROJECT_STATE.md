@@ -11,7 +11,9 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - PFC1 frozen (Q01, PR #7) and fully validated at open (Q02, PR #8, merged): explicit system ID table in Python/C, golden + 60-case shared malformed corpus, `make test-catalog`, `pf catalog-info`. Host-tested on macOS (clang 17, Python 3.11) and QEMU-tested (mipsel cross-build); not physically validated.
 - Real private catalog (10,437 records) re-read on the maintainer's Mac (Q03): strict Python validator and C validating reader accept it, recompile is byte-identical, launcher counts match for all 14 systems, open 7–9 ms on host. Host evidence only; catalog stays private.
 - Launcher platform browser covered by deterministic C tests and 13 frozen frame hashes (Q03, PR #11 merged), QEMU-tested, and driven end-to-end through the real SDL app with cua-driver on macOS. Not physically validated.
-- Q07 adds a normative storage-root/identity/atomic-write contract and C/Python primitives with root-qualified game IDs, one errno policy, and a C↔Python parity test; storage C tests passed on host, under ASan/UBSan, and in QEMU (245 assertions). Device mount mapping and physical durability remain unverified.
+- Shared UI SDK extracted from the launcher (Q05, PR #13 merged): theme tokens, text, input actions, header/footer/list widgets; launcher pixels unchanged (13 frame hashes, 3,494-state old/new comparison). Host- and QEMU-tested.
+- Toolchain pinned and byte-repeatable across arm64/amd64 (Q11, PR #12 merged).
+- Q07 (PR #14) adds a normative storage-root/identity/atomic-write contract and C/Python primitives with root-qualified game IDs, one errno policy, and a C↔Python parity test; storage C tests passed on host, under ASan/UBSan, and in QEMU (245 assertions). Device mount mapping and physical durability remain unverified.
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
 
 ## Code map
@@ -21,7 +23,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 | src/pocketforge/intelligence.py | Firmware inspection/fingerprint/doctor |
 | src/pocketforge/gaming.py | ROM discovery and filename metadata |
 | src/pocketforge/catalog.py | PFC1 compiler |
-| sdk/include/, sdk/src/ | C graphics, launcher, catalog reader |
+| sdk/include/, sdk/src/ | C graphics, shared UI SDK (pf_theme, pf_text, pf_input, pf_widgets; docs/GRAPHICS.md), launcher, catalog reader |
 | apps/graphics-demo/desktop.c | SDL2 adapter |
 | apps/hello-world/ | MIPS probes |
 | toolchain/Dockerfile, Makefile | Pinned cross image (`versions.lock`, `verify.sh`, `repro.sh`); build targets (`make check`, `test-sanitize`, `test-sdk-mipsel`, `toolchain-verify`, `toolchain-repro`) |
