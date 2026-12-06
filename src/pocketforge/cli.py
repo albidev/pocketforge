@@ -1,5 +1,5 @@
 import argparse
-from . import intelligence, gaming, catalog, manifest
+from . import intelligence, gaming, catalog, manifest, deploy, storage
 import json
 import re
 import sys
@@ -37,6 +37,14 @@ def verify(root):
         raise ValueError("Empty manifest")
     return results
 
+class _UsageError(Exception):
+    pass
+
+
+def _raise_usage(message):
+    raise _UsageError(message)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="pf")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -61,7 +69,52 @@ def main(argv=None):
     info_cmd.add_argument("path", type=Path)
     manifest_cmd = sub.add_parser("manifest-check", help="Validate a Q06 app manifest read-only")
     manifest_cmd.add_argument("path", type=Path)
-    args = parser.parse_args(argv)
+    deploy_cmd = sub.add_parser("deploy", help="Host-only directory deployment transaction")
+    deploy_cmd.add_argument("action", choices=("plan", "apply", "recover", "rollback", "verify"),
+                            help="plan is read-only; apply requires --confirm")
+    # Raw strings, not type=Path: Path("") is ".", which would turn an empty or unset
+    # shell variable into "the current directory" and bypass explicit target selection.
+    deploy_cmd.add_argument("--target", required=True, help="explicit marked host directory")
+    deploy_cmd.add_argument("--target-id", required=True, help="must match the target marker")
+    deploy_cmd.add_argument("--source", help="directory containing deploy.json and payload files")
+    deploy_cmd.add_argument("--confirm", action="store_true", help="authorize host-directory apply only")
+    deploy_cmd.add_argument("--plan-id", help="plan_id printed by the reviewed plan; required for apply")
+    # deploy promises JSON for every outcome, including argument errors.
+    parser.error = deploy_cmd.error = _raise_usage
+    try:
+        args = parser.parse_args(argv)
+    except _UsageError as exc:
+        tokens = sys.argv[1:] if argv is None else list(argv)
+        if tokens[:1] == ["deploy"]:
+            print(json.dumps({"status": "ERROR", "code": "USAGE_INVALID", "message": str(exc)}, indent=2))
+        else:
+            parser.print_usage(sys.stderr)
+            print(f"{parser.prog}: error: {exc}", file=sys.stderr)
+        return 2
+    if args.command == "deploy":
+        try:
+            if args.action == "plan":
+                if args.source is None:
+                    raise deploy.DeployError("SOURCE_INVALID", "plan requires --source")
+                result = deploy.plan(args.target, args.target_id, args.source)
+            elif args.action == "apply":
+                if not args.confirm or args.source is None:
+                    raise deploy.DeployError("CONFIRM_REQUIRED", "apply requires --confirm and --source; run plan first")
+                if not args.plan_id:
+                    raise deploy.DeployError("PLAN_REQUIRED", "apply requires --plan-id from the reviewed plan output")
+                result = deploy.apply(args.target, args.target_id, args.source, plan_id=args.plan_id)
+            elif args.action == "recover":
+                result = deploy.recover(args.target, args.target_id)
+            elif args.action == "rollback":
+                result = deploy.recover(args.target, args.target_id, rollback_committed=True)
+            else:
+                result = deploy.verify(args.target, args.target_id)
+        except (deploy.DeployError, OSError, ValueError) as exc:
+            code = exc.status if isinstance(exc, deploy.DeployError) else "IO_ERROR"
+            print(json.dumps({"status": "ERROR", "code": code, "message": str(exc)}, indent=2))
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
     if args.command == "manifest-check":
         result = manifest.validate_file(args.path)
         print(json.dumps(result, indent=2))

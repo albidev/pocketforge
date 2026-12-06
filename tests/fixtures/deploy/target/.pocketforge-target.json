@@ -1,0 +1,6 @@
+{
+  "format_version": 1,
+  "kind": "host-directory",
+  "label": "Synthetic deploy target",
+  "target_id": "fixture-host-a"
+}
