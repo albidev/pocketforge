@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make -C apps/pf-000 test
-      - run: cd apps/pf-000 && python3 -m unittest -v test_stage test_package test_registry test_transaction
+      - run: cd apps/pf-000 && python3 -m unittest -v test_stage test_package test_registry test_transaction test_audit
       - run: sh -n apps/pf-000/diagnostics.sh && sh apps/pf-000/diagnostics.sh > /tmp/pf000-diagnostics.txt && grep -q 'END PF-000' /tmp/pf000-diagnostics.txt
       - run: docker build -t pocketforge-mips:pf000 toolchain
       - run: docker run --rm -v "$PWD:/workspace" pocketforge-mips:pf000 make -C apps/pf-000 inspect test-qemu
@@ -18,6 +18,10 @@ jobs:
         run: |
           core=apps/pf-000/build/libemu_pocketforge.so
           docker run --rm -v "$PWD:/workspace" pocketforge-mips:pf000 sh -ec 'mipsel-linux-gnu-readelf -d "$1" > /tmp/pf-dynamic; ! grep NEEDED /tmp/pf-dynamic; mipsel-linux-gnu-nm -u "$1" > /tmp/pf-imports; test ! -s /tmp/pf-imports' sh "$core"
+      - name: Audit standard Libretro exports
+        run: |
+          docker run --rm -v "$PWD:/workspace" pocketforge-mips:pf000 mipsel-linux-gnu-nm -D --defined-only apps/pf-000/build/libemu_pocketforge.so > apps/pf-000/build/exports.txt
+          python3 apps/pf-000/audit.py apps/pf-000/build/exports.txt > apps/pf-000/build/abi-audit.json
       - uses: actions/upload-artifact@v4
         with:
           name: pf000-mips-experimental
@@ -27,4 +31,7 @@ jobs:
             apps/pf-000/stage.py
             apps/pf-000/package.py
             apps/pf-000/registry.py
+            apps/pf-000/audit.py
+            apps/pf-000/build/exports.txt
+            apps/pf-000/build/abi-audit.json
             docs/experiments/PF-000.md
