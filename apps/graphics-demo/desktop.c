@@ -3,7 +3,8 @@
 #include "pf_graphics.h"
 #include "pf_launcher.h"
 static uint32_t pixels[640*480];
-int main(void) {
+int main(int argc,char **argv) {
+    pf_catalog catalog={0};
     int rc=1, running=1;
     SDL_Window *window=NULL;
     SDL_Renderer *renderer=NULL;
@@ -17,7 +18,11 @@ int main(void) {
     if (SDL_RenderSetLogicalSize(renderer,640,480)!=0) goto done;
     texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB888,SDL_TEXTUREACCESS_STATIC,640,480);
     if (!texture) goto done;
-    pf_launcher state={0,0};
+    pf_launcher state={0};
+    if(argc>1){
+        if(!pf_catalog_open(&catalog,argv[1])){fprintf(stderr,"Invalid catalog\n");goto done;}
+        state.catalog=&catalog;
+    }
     SDL_GameController *pad=NULL;
     for(int i=0;i<SDL_NumJoysticks();i++) if(SDL_IsGameController(i)){pad=SDL_GameControllerOpen(i);if(pad)break;}
     pf_launcher_draw(&surface,&state);
@@ -61,6 +66,7 @@ int main(void) {
     if(pad)SDL_GameControllerClose(pad);
     rc=0;
 done:
+    pf_catalog_close(&catalog);
     if (rc) fprintf(stderr,"%s\n",SDL_GetError());
     if (texture) SDL_DestroyTexture(texture);
     if (renderer) SDL_DestroyRenderer(renderer);
