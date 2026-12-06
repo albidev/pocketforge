@@ -1,0 +1,7 @@
+# ROM root ID<TAB>PFC1 system ID<TAB>canonical relative ROM path<TAB>stable game ID
+main	0	ARCADE/Synthetic Field.zip	game:v1:main:0:ARCADE/Synthetic Field.zip
+main	7	FC/Synthetic Garden (USA).nes	game:v1:main:7:FC/Synthetic Garden (USA).nes
+sd2	7	FC/Synthetic Garden (USA).nes	game:v1:sd2:7:FC/Synthetic Garden (USA).nes
+main	13	WSC/星の庭.wsc	game:v1:main:13:WSC/星の庭.wsc
+usb-1.b_c	4	GBA/Case.gba	game:v1:usb-1.b_c:4:GBA/Case.gba
+usb-1.b_c	4	GBA/case.gba	game:v1:usb-1.b_c:4:GBA/case.gba
