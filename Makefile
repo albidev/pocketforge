@@ -81,6 +81,12 @@ test-storage-c:
 test-storage-python:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_storage*.py' -v
 
+# Q06 app-manifest contract: deterministic fixtures + stdlib validator tests.
+.PHONY: test-manifest
+test-manifest:
+	$(PYTHON) tests/fixtures/manifest/generate.py --check
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_manifest.py' -v
+
 # Portable-core gate: the same C SDK tests cross-built for the MIPS32r2 LE
 # hard-float target and executed under qemu-user. QEMU evidence only; it is
 # not physical hardware validation.
@@ -117,7 +123,7 @@ test-sanitize:
 
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
-check: test-graphics test-launcher test-catalog test-storage test-e2e-oracle test-ui-tokens
+check: test-graphics test-launcher test-catalog test-storage test-e2e-oracle test-ui-tokens test-manifest
 
 # Toolchain identity and clean-build repeatability; run inside the toolchain image
 # (see docs/TOOLCHAIN.md). CI job "mipsel-qemu" runs both.

@@ -1,5 +1,5 @@
 import argparse
-from . import intelligence, gaming, catalog
+from . import intelligence, gaming, catalog, manifest
 import json
 import re
 import sys
@@ -59,7 +59,16 @@ def main(argv=None):
     compile_cmd.add_argument("output", type=Path)
     info_cmd = sub.add_parser("catalog-info", help="Validate a PFC1 file read-only and print per-system counts")
     info_cmd.add_argument("path", type=Path)
+    manifest_cmd = sub.add_parser("manifest-check", help="Validate a Q06 app manifest read-only")
+    manifest_cmd.add_argument("path", type=Path)
     args = parser.parse_args(argv)
+    if args.command == "manifest-check":
+        result = manifest.validate_file(args.path)
+        print(json.dumps(result, indent=2))
+        if result["errors"] and result["errors"][0]["code"] == "FILE_READ":
+            print(f"pf: FILE_READ: {result['errors'][0]['message']}", file=sys.stderr)
+            return 2
+        return 0 if result["valid"] else 1
     if args.command != "verify":
         try:
             if args.command == "catalog":
