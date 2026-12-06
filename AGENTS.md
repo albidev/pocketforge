@@ -23,3 +23,7 @@ Acceptance criteria, relevant passing tests, documented contracts and evidence, 
 
 ## Product constraints
 English UI/docs, 640x480 logical surface, D-pad/A/B, pixel icons, no console photos, right-aligned counts. Keep SDL2 desktop-specific; C core portable; Python host tooling. No mandatory connectivity or AI. Preserve gaming saves and performance.
+
+## UI design contract
+
+All UI work must follow [UI / UX Design Guidelines](docs/UI_DESIGN.md). Read it before modifying screens, rendering, navigation, typography or shared widgets. Apply its UI acceptance checks before handoff.
