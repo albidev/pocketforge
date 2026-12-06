@@ -20,7 +20,7 @@ test-probe: probe
 	$(QEMU) build/probe-mipsel
 
 HOST_CC ?= cc
-GRAPHICS_SRC = sdk/src/graphics.c
+GRAPHICS_SRC = sdk/src/graphics.c sdk/src/launcher.c
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 .PHONY: desktop test-graphics
 desktop:
@@ -30,3 +30,9 @@ test-graphics:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test
 	./build/graphics-test
+
+.PHONY: test-launcher
+test-launcher:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test
+	./build/launcher-test
