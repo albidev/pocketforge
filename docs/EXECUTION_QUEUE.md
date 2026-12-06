@@ -19,7 +19,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q13 | D05/W07 | DONE (PR #16 merged `15ad760`) | Q07 | Host-only staging/deploy transaction dry-run, manifest, backup, verification and rollback tests |
 | Q14 | G07/G08/W06 | BLOCKED | Q10,Q12,Q13 + approval | Physical emulator handoff and save regression |
 | Q15 | A03/A05/A06 | WAITING | Q06,Q07,Q10,Q13 | App registry, package lifecycle and reference apps |
-| Q16 | W08/C04 | READY | Q06,Q07 | Mock transport and trust contracts, no live credentials |
+| Q16 | W08/C04 | REVIEW (branch q16-transport-trust) | Q06,Q07 | Mock transport and trust contracts, no live credentials |
 | Q17 | C01/C02/C03 | BLOCKED | Q12 + approval | Physical transport capability validation |
 | Q18 | C05–C09/A07 | WAITING | Q10,Q16,Q17 | Optional connected services, gaming isolation |
 | Q19 | D08 | BLOCKED | physical access + approval | Isolated SD-only experimental Linux; not stable release dependency |
@@ -32,6 +32,16 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q16 — Mock transport and trust contracts (2026-12-06, branch `q16-transport-trust`, status REVIEW)
+- Contract/implementation: new [TRANSPORT.md](contracts/TRANSPORT.md), [pf_transport.h](../sdk/include/pf_transport.h), and `sdk/src/transport.c`. The portable C coordinator has bounded borrowed requests, injected adapter/clock/credential-existence callbacks, timeout, bounded deterministic retries, terminal trust/auth/offline outcomes, app+capability grants, explicit expiring pairing, inbound-enable policy, redaction helper, and exactly-once close attempts. It has no sockets, DNS, HTTP/TLS library, heap allocation, live credentials, or device-specific code.
+- Tests: `tests/transport_test.c` uses only synthetic callback scripts, including trust/auth failure, disconnect/retry, cancellation, timeout, offline, credential result domains, callback enum/int outliers, size bounds, pairing, redaction and seeded sequences. The test binary accepts a fixture directory argument and prints no synthetic secret.
+- Checks run: `make check PYTHON=.venv/bin/python` passed (launcher 0 failures/13 hashes; catalog 0 failures/60 corpus; storage 0/245 assertions; runtime 0/9,022 assertions; transport 0/2,243 assertions; all Python check targets passed). `make test-sanitize HOST_CC=clang` passed with ASan/UBSan (transport 0/2,243; launcher 13 hashes). `docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:dev make test-sdk-mipsel` passed under QEMU mipsel (transport 0/2,243; launcher 13 hashes). `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests` passed (107 tests).
+- Test evidence: 12 scenarios / 2,243 assertions; 300 seeded sequences reached all five states; state/event matrix reports 8/8 required reachable pairs, 1,452 transitions, 234 cancels and 85 retries. The deterministic retry path verifies all three configured backoffs and retries exhausted; cancellation is exercised in retry wait. All callback declared return cases and out-of-range values are table-tested; re-entrant calls from credential, open, submit, poll, cancel, close and clock callbacks reject all public operations and preserve coordinator fields individually. Bounds are exercised at N and N+1, including the 8-entry grant table. The synthetic secret is not printed; redaction covers assembled split fragments and truncated output.
+- Coverage: GCC/gcov reports transport.c lines 98.61% (144 lines), branch execution 99.29% (282 branches; 74.11% taken at least once). `llvm-profdata` is unavailable; gcov provided coverage.
+- Mutation check: 12 scratch-copy single-point defects, 12/12 killed: missing submit/poll/cancel re-entry guard; trust failure routed as disconnect; cancel returns success; skip deadline; pairing auto-accept; omit capability grant check; body-bound off-by-one; double close; redaction no-op; ignore offline indication. No survivors/equivalent mutants.
+- Scope/evidence: host-tested and QEMU-tested policy only. No live network, secret provisioning, UI/launcher changes, hardware access, or physical validation. All 13 launcher frame hashes remained unchanged.
+- Not done/open: TLS implementation/roots, encrypted credential location, real manager/service clients, C01/C02 physical transports, peer identity/key exchange/code generation, remote listener, foreground pause policy (Q18), UI and physical validation. W08 and C04 remain open.
 
 ### Q13 — Host-only deploy transaction (2026-12-06, PR #16 merged `15ad760`, status DONE)
 - Contract/implementation: new [DEPLOY.md](contracts/DEPLOY.md), stdlib `src/pocketforge/deploy.py`, and `pf deploy plan|apply|verify|recover|rollback`. Target is an explicitly selected marked plain host directory only; marker ID and source manifest ID must match. Markerless, stock/original/device kinds, mismatches, symlinks, special files, mount roots and `/Volumes` paths are refused. No device discovery or raw media writes.
