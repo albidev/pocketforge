@@ -25,7 +25,7 @@ Play. Build. Hack. Gaming first, not gaming only. Minimal native retro-tech, off
 | Developer | #C4A0FF |
 | Connected | #F4C77C |
 
-Centralize tokens in the shared C SDK under W02. Do not scatter new hard-coded colors across verticals. Use mode accents for identity and focus, not as the only indication of state. Error/warning tokens require contrast and visual review.
+Tokens live in `sdk/include/pf_theme.h` (Q05); `make test-ui-tokens` checks them against this table. Centralize tokens in the shared C SDK under W02. Do not scatter new hard-coded colors across verticals. Use mode accents for identity and focus, not as the only indication of state. Error/warning tokens require contrast and visual review.
 
 ## Typography and icons
 Current original 5x7 bitmap font is the baseline; scale 3 for major titles, 2 for labels and list rows, 1 for secondary compact hints where readable. Improve punctuation and Unicode fallback before changing typeface. Any replacement must be licensed, bundled offline, legible at native resolution and measured for memory cost. Use procedural pixel icons: arcade cabinet, handheld, controller, disc, terminal, grid and network. No downloaded console images. Never silently omit unsupported characters; implement a visible fallback.
@@ -53,4 +53,4 @@ Keep renderer C portable and SDL2 confined to desktop adapter. Avoid per-frame h
 - Update this document for deliberate design changes; coordinate shared widgets with W02.
 - No new UI framework, external artwork or major visual redesign without maintainer approval.
 
-Current implementation is not yet a complete public design system. W02 owns extraction of reusable primitives, typography, widgets, focus and theme APIs. This document is the design contract for that work.
+Current implementation is not yet a complete public design system: Q05 extracted text, theme, input actions and the header, footer and list widgets (`docs/GRAPHICS.md`); focus/back-stack APIs, loading/error/confirmation widgets and the other launcher routes remain. W02 owns extraction of reusable primitives, typography, widgets, focus and theme APIs. This document is the design contract for that work.

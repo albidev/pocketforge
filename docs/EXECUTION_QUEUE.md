@@ -8,13 +8,13 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q02 | G01/G02 | DONE (PR #8 merged, 2c9e269) | Q01 | Validate ordering, offsets, strings and platform grouping; reject malformed catalog safely |
 | Q03 | G02 | DONE (PR #11, merged `dbeeabf`) | Q02 | Platform counts, navigation, empty states, back stack and bounds regression tests |
 | Q04 | D09 | DONE (PR #9 merged, 4c1084d) | none | Add existing C tests to CI; add catalog tests when Q01 lands; document required checks |
-| Q05 | W02 | READY (Q03 merged; 13 frame hashes are the no-visual-change gate) | Q03 | Extract shared text/widgets/theme from launcher without changing visual behavior |
+| Q05 | W02 | REVIEW (branch q05-ui-extract) | Q03 | Extract shared text/widgets/theme from launcher without changing visual behavior |
 | Q06 | W01/A01 | READY | none | Draft versioned app manifest and capability schema with synthetic validation tests |
 | Q07 | W03 | READY | Q01 | Define storage roots and stable identity; atomic persistence tests |
 | Q08 | G03/G04 | WAITING | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
 | Q09 | G05/G06 | WAITING | Q07,Q08 | Favorites, history contract and game details; Play disabled until adapter |
 | Q10 | W04/A04 | WAITING | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
-| Q11 | D02 | REVIEW (PR #12) | none | Pin toolchain inputs and document QEMU verification |
+| Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
 | Q13 | D05/W07 | WAITING | Q07 | Host-only staging/deploy transaction dry-run and rollback tests |
 | Q14 | G07/G08/W06 | BLOCKED | Q10,Q12,Q13 + approval | Physical emulator handoff and save regression |
@@ -33,7 +33,18 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
-### Q11 — Toolchain pin and QEMU verification (2026-12-06, branch `q11-toolchain-pin`, status REVIEW)
+### Q05 — Shared text, widgets and theme (2026-12-06, branch `q05-ui-extract`, status REVIEW)
+- New public SDK headers: `pf_theme.h` (UI_DESIGN tokens, mode accents, reference layout constants), `pf_text.h` + `text.c` (5x7 font, UTF-8 decoder, fallback box, fit with ellipsis, right alignment), `pf_input.h` (`pf_action` moved from `pf_launcher.h`, `pf_action_name`), `pf_widgets.h` + `widgets.c` (rounded rect, brand header, footer with disabled-A reason and accent, list rows, paging hint, `pf_list_move` paging/clamping).
+- `launcher.c` now composes the shared SDK (307 → 187 lines); launcher-specific content (mode cards, icons, platform names, state machine) stays. `pf_launcher.h` API unchanged (`PF_LAUNCHER_PAGE_ROWS` aliases `PF_LIST_PAGE_ROWS`, `pf_launcher_action_name` wraps `pf_action_name`).
+- Tests: `tests/ui_test.c` replaces `launcher_text_test.c` (public API only: UTF-8 incl. new overlong boundary cases E0 9F BF / F0 8F BF BF and minimal forms, glyph coverage, fit, right alignment at scales 1–3, clipping, row geometry, 18 paging cases, footer/header/hint placement, accents); runs in `check`, `test-sanitize` and now also `test-sdk-mipsel`. `tests/test_ui_tokens.py` (`make test-ui-tokens`, in `check`): `PF_COLOR_*` equal the UI_DESIGN.md table; no color literals in themed sources.
+- No-visual-change gate: the 13 frame hashes are unchanged. Stronger check: `launcher-snap` built from `main` and from this branch rendered 3,494 states (1,800 seeded random walks over no/empty/golden/browser/private catalogs plus every platform and every game page of each catalog, including all 1,497 pages of the maintainer's private catalog, local only) with 0 hash mismatches across 1,607 distinct frames.
+- Mutation check: header pill cap, empty-catalog label, footer reason position and row radius are detected; the UTF-8 minimum-length mutation survived the previous tests and is now caught by the boundary cases; the page-forward `>`/`>=` mutation is equivalent (same index). A color literal reintroduced in `launcher.c` fails `test-ui-tokens`.
+- Checks run: `make check` (launcher 0/13, ui 0, catalog 0/60, Python 21 + 6 + 2), `make test-sanitize` clean, `make desktop` -Werror, `make test-sdk-mipsel` in the pinned image (launcher 0/13 same hashes, ui 0, catalog 0/60), `toolchain-verify`/`toolchain-repro` OK, desktop e2e 8 scenarios / 159 keys 0 failures (private catalog 14 platforms opened).
+- Independent review (Codex `gpt-6.1-sol`, high): REQUEST_CHANGES, 4 verified findings, all fixed with tests that fail on the reviewed code: (1) `pf_text_draw_fit` drew a 3-dot ellipsis past limits 0–2 → dots bounded by the limit, nothing for 0; (2) signed overflow before clipping at extreme positions/radius (UBSan: `text.c:66 2147483647 + 1`, `widgets.c:19 50000 * 50000`) → 64-bit coordinates, off-surface cells/rows skipped, scale 1–16, radius clamped (the reviewed `pf_round_rect` also spun for minutes on a 100000-row rectangle); (3) `PAGE n OF m` wrapped to `OF 0` for `UINT32_MAX` rows → overflow-free ceiling; (4) token test accepted `0x101713u + 1u` and missed `0X..`, decimal, 8-digit and shifted spellings → exact definition match, compiled-value comparison, comment/string-aware lint with its own mutation cases. Reviewer independently compared 5,726 states (400,000 actions, invalid caller states): no launcher regression. After the fixes: 13 hashes unchanged, old/new `launcher-snap` over the same 3,494 states 0 mismatches; check, sanitize, desktop and mipsel green (ui-test 0, Python token tests 5).
+- Not done (rest of W02): focus/back-stack API, loading/error/confirmation widgets, real screens for Applications/Developer/Connected, physical input mapping.
+- Not run: physical device.
+
+### Q11 — Toolchain pin and QEMU verification (2026-12-06, PR #12 merged `fa14b19`, status DONE)
 - `toolchain/Dockerfile`: base image pinned to the multi-arch index digest of `debian:bookworm-slim`; apt sources set to `snapshot.debian.org` at `20261201T000000Z`; every toolchain package installed at an explicit version.
 - `toolchain/versions.lock` + `toolchain/verify.sh` + `make toolchain-verify`: the live identity (Debian 12.15, GCC 12.2.0-14cross5, binutils 2.40, glibc 2.36 reported by a static target binary under QEMU, QEMU 7.2.22, CPU 74Kf available) must equal the lock.
 - `toolchain/repro.sh` + `make toolchain-repro`: two clean builds of the five cross artifacts must be byte-identical; prints a sha256 manifest. It found a real non-determinism: GNU as embedded the random temporary object name as the `STT_FILE` symbol of `probe.S`; fixed with `.file "probe.S"` (no code change).
