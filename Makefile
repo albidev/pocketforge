@@ -23,7 +23,8 @@ test-probe: probe
 	$(QEMU) build/probe-mipsel
 
 HOST_CC ?= cc
-GRAPHICS_SRC = sdk/src/graphics.c sdk/src/launcher.c sdk/src/catalog.c
+UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
+GRAPHICS_SRC = $(UI_SRC) sdk/src/launcher.c sdk/src/catalog.c
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 .PHONY: desktop test-graphics
 desktop:
@@ -39,8 +40,8 @@ test-launcher: launcher-snap
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test
 	./build/launcher-test tests/fixtures
-	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/graphics.c sdk/src/catalog.c tests/launcher_text_test.c -o build/launcher-text-test
-	./build/launcher-text-test
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test
+	./build/ui-test
 # Portable-core renderer to PPM; review tool and e2e oracle (no SDL).
 launcher-snap:
 	mkdir -p build
@@ -49,6 +50,10 @@ launcher-snap:
 .PHONY: test-e2e-oracle
 test-e2e-oracle: launcher-snap
 	$(PYTHON) -m unittest discover -s tests -p test_e2e_trace.py
+# Design tokens match docs/UI_DESIGN.md; no color literals outside pf_theme.h.
+.PHONY: test-ui-tokens
+test-ui-tokens:
+	$(PYTHON) -m unittest discover -s tests -p test_ui_tokens.py
 # Real SDL app driven by cua-driver (macOS GUI session only; not in `check`).
 test-launcher-e2e: desktop launcher-snap
 	$(PYTHON) tests/e2e/launcher_cua.py $(E2E_ARGS)
@@ -57,7 +62,8 @@ test-launcher-e2e: desktop launcher-snap
 # then Python golden/compiler tests (PYTHON must be >= 3.11).
 PYTHON ?= python3
 CATALOG_FIXTURES = tests/fixtures/catalog
-.PHONY: test-catalog test-catalog-c test-catalog-python
+STORAGE_FIXTURES = tests/fixtures/storage
+.PHONY: test-catalog test-catalog-c test-catalog-python test-storage test-storage-c test-storage-python
 test-catalog: test-catalog-c test-catalog-python
 test-catalog-c:
 	mkdir -p build
@@ -67,12 +73,21 @@ test-catalog-python:
 	PYTHONPATH=src $(PYTHON) $(CATALOG_FIXTURES)/generate.py --check
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_catalog.py' -v
 
+test-storage: test-storage-c test-storage-python
+test-storage-c:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test
+	./build/storage-test $(STORAGE_FIXTURES)
+test-storage-python:
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_storage*.py' -v
+
 # Q06 app-manifest contract: deterministic fixtures + stdlib validator tests.
 .PHONY: test-manifest
 test-manifest:
 	$(PYTHON) tests/fixtures/manifest/generate.py --check
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_manifest.py' -v
 
+# Portable-core gate: the same C SDK tests cross-built for the MIPS32r2 LE
 # hard-float target and executed under qemu-user. QEMU evidence only; it is
 # not physical hardware validation.
 CROSS_FLAGS = -march=mips32r2 -mabi=32 -EL -mhard-float -static
@@ -82,9 +97,13 @@ test-sdk-mipsel:
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-mipsel
 	$(QEMU) build/graphics-test-mipsel
 	$(QEMU) build/launcher-test-mipsel tests/fixtures
 	$(QEMU) build/catalog-test-mipsel $(CATALOG_FIXTURES) build/catalog-case-mipsel.pfc
+	$(QEMU) build/ui-test-mipsel
+	$(QEMU) build/storage-test-mipsel $(STORAGE_FIXTURES)
 
 # Host C tests under AddressSanitizer + UndefinedBehaviorSanitizer (clang or gcc).
 SANITIZE_FLAGS = -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g
@@ -94,15 +113,17 @@ test-sanitize:
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-san
 	./build/graphics-test-san
 	./build/launcher-test-san tests/fixtures
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/graphics.c sdk/src/catalog.c tests/launcher_text_test.c -o build/launcher-text-test-san
-	./build/launcher-text-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-san
+	./build/ui-test-san
 	./build/catalog-test-san $(CATALOG_FIXTURES) build/catalog-case-san.pfc
+	./build/storage-test-san $(STORAGE_FIXTURES)
 
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
-check: test-graphics test-launcher test-catalog test-e2e-oracle test-manifest
+check: test-graphics test-launcher test-catalog test-storage test-e2e-oracle test-ui-tokens test-manifest
 
 # Toolchain identity and clean-build repeatability; run inside the toolchain image
 # (see docs/TOOLCHAIN.md). CI job "mipsel-qemu" runs both.
