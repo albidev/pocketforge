@@ -14,8 +14,10 @@ The caller must provide both `--target DIRECTORY` and `--target-id ID`
 (`[A-Za-z0-9][A-Za-z0-9._-]`, 1–64 characters). The selected target directory
 must already exist, be a non-symlink ordinary non-mount directory, and not be
 `/`, nor `/Volumes`, `/media`, `/mnt`, `/run/media` or anything beneath them
-(automatic removable-media mount locations; refused before the path is even
-inspected). Symlinked *ancestors* (for example macOS `/var` → `/private/var`)
+(automatic removable-media mount locations, `TARGET_MOUNT`). This is checked by
+path and by file-system identity (device and inode of the target and of each
+ancestor), so on a case-insensitive or normalizing volume an alias such as
+`/volumes` is refused too. Symlinked *ancestors* (for example macOS `/var` → `/private/var`)
 are resolved once; every later operation uses that resolved path, and the
 target itself must not be a symlink. A marker at `.pocketforge-target.json`
 must be a regular, non-symlink file with this exact v1 shape (additional keys
@@ -50,7 +52,9 @@ is refused. `storage.safe_join` supplies the Q07 path and entry-type checks.
 ```
 
 The source directory must not overlap the target (equal, inside it, or
-containing it → `SOURCE_INVALID`). `files` is a non-empty object of at most
+containing it → `SOURCE_INVALID`). Overlap is decided by directory identity
+along both ancestor chains, not by spelling, so `target`/`TARGET` or NFC/NFD
+spellings of the same directory count as overlap. `files` is a non-empty object of at most
 4,096 safe relative file paths, each with exactly `sha256` (64 lowercase hex)
 and an integer `size` (`MANIFEST_INVALID` otherwise). Paths are checked through
 Q07 `_relative_path`/`safe_join`; payloads must be regular files. A first
@@ -109,7 +113,9 @@ are `staging`, `verified`, `committed`, or `rolled_back`. The journal must have
 exactly these seven keys with valid values (non-empty file map of at most 4,096
 valid entries and names); `apply` and `recover` share one validator, so a
 missing field, unknown key, unknown state or unsupported version fails with
-`STATE_INVALID` (exit 2) and writes nothing. The generation manifest has exactly
+`STATE_INVALID` (exit 2) and writes nothing; an unsafe or colliding name in the
+journal or in a generation manifest is also `STATE_INVALID` (only a source
+manifest reports `MANIFEST_INVALID`). The generation manifest has exactly
 `files`, `format_version` and `target_id`; the activation record exactly
 `format_version` and `generation`. Journal and activation records are each Q07
 atomic writes; a generation is immutable once activated.
@@ -169,9 +175,12 @@ active generation changed since the reviewed plan. This is an integrity binding,
 not authentication. `verify` checks the active manifest, every active payload
 byte, and that the generation is exact: its root holds only the `files/`
 directory and the regular `manifest.json`, and `files/` holds exactly the listed
-files (no extra files, symlinks or special entries). `recover` handles an interrupted apply;
+files (no extra files, symlinks or special entries); a directory inside the
+generation that cannot be listed fails verification instead of being skipped.
+`recover` handles an interrupted apply;
 `rollback` is a separately explicit rollback request. Errors return exit 2 with
-JSON `{status: "ERROR", code, message}`.
+JSON `{status: "ERROR", code, message}`, including command-line argument errors
+(`USAGE_INVALID`).
 
 Stable error/status codes include: `DRY_RUN`, `APPLIED`, `VERIFIED`,
 `ROLLED_BACK`, `ALREADY_COMMITTED`, `NOTHING_TO_RECOVER`, `TARGET_INVALID`,
@@ -179,7 +188,7 @@ Stable error/status codes include: `DRY_RUN`, `APPLIED`, `VERIFIED`,
 `TARGET_PROTECTED`, `TARGET_KIND`, `TARGET_ID`, `TARGET_MISMATCH`,
 `SOURCE_INVALID`, `MANIFEST_INVALID`, `CHECKSUM_MISMATCH`, `STATE_INVALID`,
 `VERIFY_FAILED`, `NOT_DEPLOYED`, `CONFIRM_REQUIRED`, `PLAN_REQUIRED`,
-`PLAN_STALE`, `RECOVERY_REQUIRED`, and `IO_ERROR` (any underlying Q07
+`PLAN_STALE`, `RECOVERY_REQUIRED`, `USAGE_INVALID`, and `IO_ERROR` (any underlying Q07
 `StorageError` or OS error; raw storage statuses are never exposed).
 
 ## Test seam and limits

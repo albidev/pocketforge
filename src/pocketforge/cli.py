@@ -37,6 +37,14 @@ def verify(root):
         raise ValueError("Empty manifest")
     return results
 
+class _UsageError(Exception):
+    pass
+
+
+def _raise_usage(message):
+    raise _UsageError(message)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="pf")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -69,7 +77,18 @@ def main(argv=None):
     deploy_cmd.add_argument("--source", type=Path, help="directory containing deploy.json and payload files")
     deploy_cmd.add_argument("--confirm", action="store_true", help="authorize host-directory apply only")
     deploy_cmd.add_argument("--plan-id", help="plan_id printed by the reviewed plan; required for apply")
-    args = parser.parse_args(argv)
+    # deploy promises JSON for every outcome, including argument errors.
+    parser.error = deploy_cmd.error = _raise_usage
+    try:
+        args = parser.parse_args(argv)
+    except _UsageError as exc:
+        tokens = sys.argv[1:] if argv is None else list(argv)
+        if tokens[:1] == ["deploy"]:
+            print(json.dumps({"status": "ERROR", "code": "USAGE_INVALID", "message": str(exc)}, indent=2))
+        else:
+            parser.print_usage(sys.stderr)
+            print(f"{parser.prog}: error: {exc}", file=sys.stderr)
+        return 2
     if args.command == "deploy":
         try:
             if args.action == "plan":

@@ -138,6 +138,15 @@ class DeployTests(unittest.TestCase):
             '"target_id":"fixture-host-a","label":"x"}')
         self.assert_refused_without_writes("TARGET_MARKER")
 
+    def test_non_standard_json_constants_are_refused(self):
+        # The marker ignores extra keys in v1, so only the strict parser can refuse these.
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(constant=constant):
+                (self.target / deploy.MARKER).write_text(
+                    '{"format_version":1,"kind":"host-directory","target_id":"fixture-host-a",'
+                    '"label":"x","note":' + constant + "}")
+                self.assert_refused_without_writes("TARGET_MARKER")
+
     def test_symlinked_marker_is_refused(self):
         real = self.base / "marker.json"
         shutil.move(self.target / deploy.MARKER, real)
@@ -176,6 +185,42 @@ class DeployTests(unittest.TestCase):
         write_manifest(outer, json.loads((self.source / deploy.SOURCE_MANIFEST).read_text())["files"])
         self.assert_refused_without_writes("SOURCE_INVALID", source=outer)
 
+    def test_symlinked_source_directory_is_refused(self):
+        link = self.base / "source-link"
+        link.symlink_to(self.source, target_is_directory=True)
+        self.assert_refused_without_writes("SOURCE_INVALID", source=link)
+
+    def alias_or_skip(self, alias):
+        if not alias.exists():
+            self.skipTest(f"file system distinguishes {alias.name!r}; no alias to test")
+        return alias
+
+    def test_source_overlap_is_detected_through_name_aliases(self):
+        for outer_name, alias_name in (("Outer", "OUTER"), ("caf\u00e9", "cafe\u0301")):
+            with self.subTest(alias=ascii(alias_name)):
+                outer = self.base / outer_name
+                target = outer / "tgt"
+                shutil.copytree(FIXTURE / "target", target)
+                (target / "pkg").mkdir()
+                alias = self.alias_or_skip(self.base / alias_name)
+                for label, source in (("equal", alias / "tgt"), ("contained", alias / "tgt" / "pkg"),
+                                      ("containing", alias)):
+                    with self.subTest(relation=label):
+                        self.assert_refused_without_writes("SOURCE_INVALID", target=target, source=source)
+
+    def test_protected_roots_are_matched_by_identity(self):
+        protected = self.base / "Media"
+        inside = protected / "card" / "t"
+        shutil.copytree(FIXTURE / "target", inside)
+        # A missing protected root (not every OS has all of them) must not end the search.
+        with mock.patch.object(deploy, "REMOVABLE_ROOTS", (self.base / "absent", protected)):
+            self.assert_refused_without_writes("TARGET_MOUNT", inside)
+            for alias in (self.base / "media" / "card" / "t", self.base / "MEDIA" / "card" / "t"):
+                with self.subTest(alias=alias.parts[-3]):
+                    self.alias_or_skip(alias)
+                    self.assertNotIn(protected, alias.resolve().parents)  # the lexical check misses it
+                    self.assert_refused_without_writes("TARGET_MOUNT", alias)
+
     def test_checksum_and_size_are_each_enforced(self):
         payload = self.source / "apps/demo.bin"
         original = payload.read_bytes()
@@ -194,6 +239,8 @@ class DeployTests(unittest.TestCase):
             "uppercase hash": {"apps/demo.bin": {**good["apps/demo.bin"],
                                                  "sha256": good["apps/demo.bin"]["sha256"].upper()}},
             "bool size": {"apps/demo.bin": {**good["apps/demo.bin"], "size": True}},
+            "negative size": {"apps/demo.bin": {**good["apps/demo.bin"], "size": -1}},
+            "empty file map": {},
             "extra key": {"apps/demo.bin": {**good["apps/demo.bin"], "mode": 0o755}},
             "parent escape": {"../outside": spec(data)},
             "absolute": {"/etc/x": spec(data)},
@@ -278,7 +325,12 @@ class DeployTests(unittest.TestCase):
         report = deploy.plan(self.target, TARGET_ID, self.source)
         self.assertEqual({"apps/demo.bin": "write", "config/demo.json": "unchanged"},
                          {f["path"]: f["change"] for f in report["files"]})
+        self.assertEqual([], report["removed"])
         self.assertEqual(before, snapshot(self.target))
+        manifest = json.loads((self.source / deploy.SOURCE_MANIFEST).read_text())
+        manifest["files"].pop("config/demo.json")
+        write_manifest(self.source, manifest["files"])
+        self.assertEqual(["config/demo.json"], deploy.plan(self.target, TARGET_ID, self.source)["removed"])
 
     def test_plan_id_binds_apply_to_the_reviewed_plan(self):
         reviewed = deploy.plan(self.target, TARGET_ID, self.source)
@@ -320,6 +372,39 @@ class DeployTests(unittest.TestCase):
         self.assert_code("VERIFY_FAILED", deploy.verify, self.target, TARGET_ID)
         root_extra.unlink()
         self.assertEqual("VERIFIED", deploy.verify(self.target, TARGET_ID)["status"])
+
+    def test_unsafe_names_in_a_generation_manifest_are_state_errors(self):
+        gen = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        path = self.state(deploy.GENERATIONS, gen, deploy.GENERATION_MANIFEST)
+        manifest = json.loads(path.read_text())
+        manifest["files"]["../unsafe"] = manifest["files"].pop("apps/demo.bin")
+        path.write_text(json.dumps(manifest))
+        self.assert_code("STATE_INVALID", deploy.verify, self.target, TARGET_ID)
+        code, out = cli("deploy", "verify", "--target", str(self.target), "--target-id", TARGET_ID)
+        self.assertEqual((2, "STATE_INVALID"), (code, out["code"]))
+
+    def test_verification_fails_on_unreadable_subtrees(self):
+        gen = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        hidden = self.gen_file(gen, "hidden")
+        hidden.mkdir()
+        (hidden / "unlisted").write_bytes(b"extra")
+        real_scandir = os.scandir
+
+        def failing(path="."):
+            if os.fspath(path) == os.fspath(hidden):
+                raise PermissionError(13, "synthetic listing failure", os.fspath(path))
+            return real_scandir(path)
+        with mock.patch.object(os, "scandir", failing):
+            self.assert_code("VERIFY_FAILED", deploy.verify, self.target, TARGET_ID)
+            self.assert_code("VERIFY_FAILED", deploy.recover, self.target, TARGET_ID)
+        os.chmod(hidden, 0)
+        try:
+            if os.access(hidden, os.R_OK):
+                self.skipTest("running with privileges that ignore directory permissions")
+            self.assert_code("VERIFY_FAILED", deploy.verify, self.target, TARGET_ID)
+            self.assert_code("VERIFY_FAILED", deploy.recover, self.target, TARGET_ID)
+        finally:
+            os.chmod(hidden, 0o700)
 
     def test_activation_and_generation_records_are_strict(self):
         gen = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
@@ -412,6 +497,8 @@ class DeployTests(unittest.TestCase):
             "unsupported version": {**journal, "format_version": 2},
             "unknown key": {**journal, "note": "x"},
             "unknown state": {**journal, "state": "done"},
+            "previous equals next": {**journal, "previous": journal["next"]},
+            "unsafe file name": {**journal, "files": {"../unsafe": next(iter(journal["files"].values()))}},
         }
         mutate_source(self.source)
         for label, record in broken.items():
@@ -588,6 +675,29 @@ class DeployTests(unittest.TestCase):
         self.assertEqual((0, "APPLIED"), (code, applied["status"]))
         self.assertEqual("VERIFIED", cli("deploy", "verify", "--target", str(self.target),
                                          "--target-id", TARGET_ID)[1]["status"])
+
+    def test_cli_rollback_switches_back_to_the_previous_generation(self):
+        first = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        mutate_source(self.source)
+        second = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        base = ["--target", str(self.target), "--target-id", TARGET_ID]
+        code, out = cli("deploy", "recover", *base)
+        self.assertEqual((0, "ALREADY_COMMITTED", second), (code, out["status"], out["generation"]))
+        code, out = cli("deploy", "rollback", *base)
+        self.assertEqual((0, "ROLLED_BACK", first, second),
+                         (code, out["status"], out["generation"], out["discarded_generation"]))
+        self.assertEqual(first, deploy.verify(self.target, TARGET_ID)["generation"])
+
+    def test_cli_argument_errors_are_json(self):
+        for args in (["deploy", "plan", "--target-id", TARGET_ID],
+                     ["deploy", "launch", "--target", str(self.target), "--target-id", TARGET_ID],
+                     ["deploy", "verify", "--target", str(self.target), "--target-id", TARGET_ID, "--bogus"]):
+            with self.subTest(args=args[1:3]):
+                err = StringIO()
+                with contextlib.redirect_stderr(err):
+                    code, out = cli(*args)
+                self.assertEqual((2, "ERROR", "USAGE_INVALID"), (code, out["status"], out["code"]))
+                self.assertEqual("", err.getvalue())
 
     def test_cli_reports_documented_codes_for_storage_failures(self):
         deploy.apply(self.target, TARGET_ID, self.source)

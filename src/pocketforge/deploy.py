@@ -120,6 +120,27 @@ def _plain_dir(parent, name, *, create=False, exclusive=False):
     return path
 
 
+def _identity(path):
+    info = os.stat(path)
+    return (info.st_dev, info.st_ino)
+
+
+def _chain_identities(path):
+    """File-system identities of path and every ancestor (excluding /). Case-insensitive or
+    normalizing file systems give one directory many spellings; identities do not differ."""
+    return {_identity(p) for p in (path, *path.parents) if p != Path("/")}
+
+
+def _protected_identities():
+    identities = set()
+    for root in REMOVABLE_ROOTS:
+        try:
+            identities.add(_identity(root))
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+    return identities
+
+
 def _target(path, target_id):
     if not isinstance(path, (str, os.PathLike)) or not os.fspath(path):
         _fail("TARGET_INVALID", "an explicitly selected target directory is required")
@@ -135,6 +156,9 @@ def _target(path, target_id):
         # Never accept the root, automatic media-mount locations, or anything beneath them.
         if resolved == Path("/") or any(resolved == r or r in resolved.parents for r in REMOVABLE_ROOTS):
             _fail("TARGET_MOUNT", "root and removable-media mount locations are not eligible")
+        # Same check by identity, so a case or normalization alias (/volumes) cannot bypass it.
+        if _protected_identities() & _chain_identities(resolved):
+            _fail("TARGET_MOUNT", "target is a removable-media mount location (or an alias of one)")
         mode = os.lstat(resolved).st_mode
     except DeployError:
         raise
@@ -171,33 +195,34 @@ def _fold(component):
     return unicodedata.normalize("NFC", component.casefold())
 
 
-def _check_names(names):
+def _check_names(names, code="MANIFEST_INVALID"):
     """Reject reserved names and any two paths a case-insensitive or normalizing file
-    system (FAT/exFAT, APFS) could treat as the same entry, component by component."""
+    system (FAT/exFAT, APFS) could treat as the same entry, component by component.
+    `code` is MANIFEST_INVALID for a source manifest and STATE_INVALID for state records."""
     files, dirs = {}, {}
     for name in names:
         try:
             storage._relative_path(name)
         except storage.StorageError as exc:
-            _fail("MANIFEST_INVALID", f"unsafe payload path {name!r}: {exc}")
+            _fail(code, f"unsafe payload path {name!r}: {exc}")
         if unicodedata.normalize("NFC", name) != name:
-            _fail("MANIFEST_INVALID", f"payload path must be Unicode NFC: {name!r}")
+            _fail(code, f"payload path must be Unicode NFC: {name!r}")
         parts = name.split("/")
         folded = [_fold(part) for part in parts]
         if folded[0] in RESERVED_FIRST_SEGMENTS:
-            _fail("MANIFEST_INVALID", f"reserved payload path: {name}")
+            _fail(code, f"reserved payload path: {name}")
         for depth in range(1, len(parts)):
             exact = "/".join(parts[:depth])
             seen = dirs.setdefault("/".join(folded[:depth]), exact)
             if seen != exact:
-                _fail("MANIFEST_INVALID", f"directory spellings collide ignoring case: {seen} / {exact}")
+                _fail(code, f"directory spellings collide ignoring case: {seen} / {exact}")
         key = "/".join(folded)
         if key in files:
-            _fail("MANIFEST_INVALID", f"payload paths collide ignoring case: {files[key]} / {name}")
+            _fail(code, f"payload paths collide ignoring case: {files[key]} / {name}")
         files[key] = name
     for key, name in files.items():
         if key in dirs:
-            _fail("MANIFEST_INVALID", f"payload path {name} is also a directory of another path")
+            _fail(code, f"payload path {name} is also a directory of another path")
 
 
 def _manifest(source, target_id, root):
@@ -210,11 +235,14 @@ def _manifest(source, target_id, root):
         if source.is_symlink() or not source.is_dir():
             _fail("SOURCE_INVALID", "source must be an explicitly selected plain directory")
         source = source.resolve(strict=True)
+        # Compare directory identities, not spellings (case/normalization aliases).
+        overlap = (_identity(source) in _chain_identities(root)
+                   or _identity(root) in _chain_identities(source))
     except DeployError:
         raise
     except (OSError, RuntimeError) as exc:
         _fail("SOURCE_INVALID", f"source directory is unavailable: {exc}")
-    if source == root or root in source.parents or source in root.parents:
+    if overlap:
         _fail("SOURCE_INVALID", "source and target directories must not overlap")
     data = _read_json(source / SOURCE_MANIFEST, "MANIFEST_INVALID")
     if not isinstance(data, dict) or not _is_v1(data.get("format_version")):
@@ -263,6 +291,10 @@ def _active(state):
     return value["generation"]
 
 
+def _unreadable(exc):
+    _fail("VERIFY_FAILED", f"cannot list generation directory: {exc}")
+
+
 def _verify_generation(generation, files):
     """Every listed file byte-identical, and nothing else (no extras, links or special files)."""
     for entry in os.listdir(generation):
@@ -274,7 +306,7 @@ def _verify_generation(generation, files):
     if payload is None:
         _fail("VERIFY_FAILED", "generation payload directory is missing")
     found = set()
-    for directory, dirnames, filenames in os.walk(payload, followlinks=False):
+    for directory, dirnames, filenames in os.walk(payload, onerror=_unreadable, followlinks=False):
         base = Path(directory)
         for name in dirnames + filenames:
             entry = base / name
@@ -311,7 +343,7 @@ def _load_generation(state, generation_id, target_id):
         _fail("STATE_INVALID", f"generation {generation_id} manifest is invalid")
     if manifest.get("target_id") != target_id:
         _fail("TARGET_MISMATCH", "generation manifest target mismatch")
-    _check_names(manifest["files"])
+    _check_names(manifest["files"], "STATE_INVALID")
     _verify_generation(generation, manifest["files"])
     return manifest["files"]
 
@@ -393,7 +425,7 @@ def _journal(state, target_id):
         _fail("STATE_INVALID", "journal is missing fields or has invalid values")
     if journal["target_id"] != target_id:
         _fail("TARGET_MISMATCH", "journal target ID does not match")
-    _check_names(journal["files"])
+    _check_names(journal["files"], "STATE_INVALID")
     return journal
 
 
