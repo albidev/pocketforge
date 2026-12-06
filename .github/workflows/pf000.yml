@@ -1,0 +1,23 @@
+name: PF-000
+on:
+  push:
+    branches: ['experiment/pf-000-libretro']
+  pull_request:
+    paths: ['apps/pf-000/**', '.github/workflows/pf000.yml']
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C apps/pf-000 test
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mipsel-linux-gnu libc6-dev-mipsel-cross binutils-mipsel-linux-gnu qemu-user
+      - run: make -C apps/pf-000 inspect test-qemu
+      - name: Reject dynamic dependencies and undefined imports
+        run: |
+          core=apps/pf-000/build/libemu_pocketforge.so
+          ! mipsel-linux-gnu-readelf -d "$core" | grep NEEDED
+          test -z "$(mipsel-linux-gnu-nm -u "$core")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pf000-mips-experimental
+          path: apps/pf-000/build/libemu_pocketforge.so
