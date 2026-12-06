@@ -15,6 +15,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Shared UI SDK extracted from the launcher (Q05, PR #13 merged): theme tokens, text, input actions, header/footer/list widgets; launcher pixels unchanged (13 frame hashes, 3,494-state old/new comparison). Host- and QEMU-tested.
 - Toolchain pinned and byte-repeatable across arm64/amd64 (Q11, PR #12 merged).
 - Q07 (PR #14) adds a normative storage-root/identity/atomic-write contract and C/Python primitives with root-qualified game IDs, one errno policy, and a C↔Python parity test; storage C tests passed on host, under ASan/UBSan, and in QEMU (245 assertions). Device mount mapping and physical durability remain unverified.
+- Q10 runtime coordinator (branch `q10-runtime-coordinator`, REVIEW): portable C11 fake-adapter state machine with injected clock, exclusive foreground owner, display/input/audio leases, deterministic timeout/cancel/crash/failure cleanup, and launcher-restored result semantics. Host `make check`, ASan/UBSan, and mipsel QEMU gates pass; 10 scenarios / 4,045 assertions / 300 seeded sequences. No real process adapter or physical restoration is implemented or validated; W04/A04 remain open.
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
 
 ## Code map
@@ -24,20 +25,20 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 | src/pocketforge/intelligence.py | Firmware inspection/fingerprint/doctor |
 | src/pocketforge/gaming.py | ROM discovery and filename metadata |
 | src/pocketforge/catalog.py | PFC1 compiler |
-| sdk/include/, sdk/src/ | C graphics, shared UI SDK (pf_theme, pf_text, pf_input, pf_widgets; docs/GRAPHICS.md), launcher, catalog reader |
+| sdk/include/, sdk/src/ | C graphics, shared UI SDK (pf_theme, pf_text, pf_input, pf_widgets; docs/GRAPHICS.md), launcher, catalog, storage, and fake runtime coordinator (`pf_runtime`; docs/contracts/RUNTIME.md) |
 | src/pocketforge/manifest.py | Q06 app-manifest JSON host validator |
 | apps/graphics-demo/desktop.c | SDL2 adapter |
 | apps/hello-world/ | MIPS probes |
 | toolchain/Dockerfile, Makefile | Pinned cross image (`versions.lock`, `verify.sh`, `repro.sh`); build targets (`make check`, `test-sanitize`, `test-sdk-mipsel`, `toolchain-verify`, `toolchain-repro`) |
 | .github/workflows/ci.yml, docs/CI.md | CI jobs and required checks |
-| tests/ | Python and C tests; tests/fixtures/catalog holds synthetic PFC1 fixtures, tests/fixtures/launcher frame hashes |
+| tests/ | Python and C tests (including `tests/runtime_test.c`); tests/fixtures/catalog holds synthetic PFC1 fixtures, tests/fixtures/launcher frame hashes |
 | tests/tools/launcher_snap.c, tests/e2e/launcher_cua.py | Launcher state renderer (PPM, e2e oracle) and cua-driver desktop e2e (local, macOS) |
 | docs/contracts/PFC1.md | Normative catalog wire contract and validation status |
 | docs/contracts/STORAGE.md, sdk/include/pf_storage.h, sdk/src/storage.c, src/pocketforge/storage.py | Q07 storage contract and portable/host primitives |
 | boards/ | Board evidence and profiles |
 
 ## Known gaps
-PFC1 C reader tolerates title-order and duplicate-path violations by design (documented in PFC1.md; host validator rejects them). Launcher relies on contiguous groups, now guaranteed by open-time validation. G01 host gate passed on the real catalog (Q03); device read not done. UI font covers ASCII letters, digits and common punctuation; other characters render as a visible box (no Unicode font). Long titles are truncated with `...` (no marquee or details view yet). Desktop e2e runs only on macOS with cua-driver, not in CI. No real app lifecycle, emulator adapter, HAL or connected services. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (docs/CI.md); not required in branch protection yet. Toolchain pinned by image digest and Debian snapshot with a verified lock and byte-repeatable cross builds (Q11, docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while device FPU presence (74Kc) is unverified. No physical deployment approval implied.
+PFC1 C reader tolerates title-order and duplicate-path violations by design (documented in PFC1.md; host validator rejects them). Launcher relies on contiguous groups, now guaranteed by open-time validation. G01 host gate passed on the real catalog (Q03); device read not done. UI font covers ASCII letters, digits and common punctuation; other characters render as a visible box (no Unicode font). Long titles are truncated with `...` (no marquee or details view yet). Desktop e2e runs only on macOS with cua-driver, not in CI. No real app lifecycle adapter, emulator adapter, HAL or connected services; Q10's fake coordinator is portable-state-machine evidence only and does not restore physical input/display/audio. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (docs/CI.md); not required in branch protection yet. Toolchain pinned by image digest and Debian snapshot with a verified lock and byte-repeatable cross builds (Q11, docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while device FPU presence (74Kc) is unverified. No physical deployment approval implied.
 
 ## Next
 See EXECUTION_QUEUE.md. Host tasks can proceed without device. Update this document with evidence after each completed slice; do not erase unresolved risks.

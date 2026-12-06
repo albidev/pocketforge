@@ -13,7 +13,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q07 | W03 | DONE (PR #14 merged) | Q01 | Define storage roots and stable identity; atomic persistence tests |
 | Q08 | G03/G04 | READY | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
 | Q09 | G05/G06 | WAITING | Q07,Q08 | Favorites, history contract and game details; Play disabled until adapter |
-| Q10 | W04/A04 | READY | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
+| Q10 | W04/A04 | REVIEW (branch q10-runtime-coordinator) | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
 | Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
 | Q13 | D05/W07 | READY | Q07 | Host-only staging/deploy transaction dry-run and rollback tests |
@@ -32,6 +32,15 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q10 — Fake runtime coordinator and leases (2026-12-06, branch `q10-runtime-coordinator`, status REVIEW)
+- Contract: [RUNTIME.md](contracts/RUNTIME.md) defines lifecycle states/transitions, adapter and injected-clock rules, display/input/audio leases, capability mapping, timeout/crash/cancel/release-failure outcomes, launcher restoration semantics, and explicit undecided real-process/device behavior.
+- Implementation: public `sdk/include/pf_runtime.h` and portable C11 `sdk/src/runtime.c`. One active foreground owner; deterministic synchronous `prepare/start/poll/cancel/cleanup` adapter; partial resource acquisition rolls back; leases release once in reverse order, cleanup and restoration are attempted on every terminal path. Zero timeout disables the deadline; the caller-provided clock is the only time source.
+- Tests/build: `tests/runtime_test.c` uses scripted fake adapter outcomes and 300 seeded event sequences. `make test-runtime` is included in `make check`, `make test-sanitize` (ASan/UBSan), and `make test-sdk-mipsel`; fixture argument is accepted and no cwd-dependent fixture path is compiled in.
+- Checks actually run: `make check PYTHON=.venv/bin/python` passed (launcher 0 failures / 13 frame hashes; catalog 0 / 60 cases; storage 0 / 245 assertions; runtime 0 / 4,045 assertions across 10 scenarios and 300 sequences; Python catalog 21, storage/parity 16, e2e-oracle 6, UI tokens 5, manifest 12 tests). `make test-sanitize` passed (runtime 4,045 assertions; launcher 13 hashes; catalog 60 cases; storage 245 assertions; UI 0 failures). `docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:dev make test-sdk-mipsel` passed under `qemu-mipsel` (runtime 4,045 assertions / 10 scenarios / 300 sequences; launcher 13 hashes; catalog 60 cases; storage 245 assertions; UI 0 failures). All 13 launcher frame hashes remained unchanged.
+- Mutation check: five reintroduced defects all made `make test-runtime` fail: skip crash release (lease balance); allow a second launch (busy guard); disable timeout (hang deadline); release twice (lease balance); skip launcher restore (restore assertion). Each mutant was reverted before proceeding.
+- Evidence: portable implementation is host-tested, ASan/UBSan-tested, and QEMU-tested for mipsel. Not physically validated; QEMU does not establish a real device process model or hardware restoration.
+- Not done/open: no OS process spawning, signals/forced termination, suspend/resume, concrete resource backend, storage grants, launcher UI/input/display/audio restoration, connected-work scheduler, or physical validation. W04/A04 parent acceptance gates remain open; the caller of this fake coordinator must perform actual frontend restore.
 
 ### Q06 — App manifest and capabilities (2026-12-06, PR #15, status DONE)
 - Contract: new [APP_MANIFEST.md](contracts/APP_MANIFEST.md) defines UTF-8 JSON v1, reverse-DNS safe app IDs (single path segment), SemVer, safe relative entrypoint/assets, `pocketforge.c11` ABI compatibility, runtime baseline `0.1.0`, capability vocabulary/required-vs-optional semantics, limits, stable error codes, exact-version negotiation and explicit undecided areas. Host Python validates source JSON; portable C does not parse it, and the compiled device form remains undecided.
