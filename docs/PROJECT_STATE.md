@@ -38,3 +38,5 @@ See [HC1600 firmware findings](HC1600_FIRMWARE_FINDINGS.md) for static evidence,
 
 ## PF-000 branch handoff
 Initial core, mock frontend and isolated CI workflow implemented; checks pending CI evidence. See [PF-000 protocol](experiments/PF-000.md). Diagnostics logging, staging and physical gates remain open.
+
+PF-000 CI run 47653064908 (6085a02): host lifecycle, MIPS build, QEMU dynamic load, zero dependency audit and artifact upload passed. Added read-only staging planner and standalone shell diagnostics; helper CI pending. Integrated logging and physical activation remain blocked.
