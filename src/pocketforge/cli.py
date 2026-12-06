@@ -1,4 +1,5 @@
 import argparse
+from . import intelligence
 import json
 import re
 import sys
@@ -42,7 +43,31 @@ def main(argv=None):
     check = sub.add_parser("verify", help="Verify an extracted H.OS manifest without writing")
     check.add_argument("root", type=Path)
     check.add_argument("--json", action="store_true")
+    for name in ("inspect", "fingerprint", "compare", "doctor"):
+        cmd = sub.add_parser(name)
+        if name != "doctor":
+            cmd.add_argument("path", type=Path)
+        if name == "compare":
+            cmd.add_argument("right", type=Path)
+        cmd.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    if args.command != "verify":
+        try:
+            if args.command == "doctor":
+                result = intelligence.doctor()
+            elif args.command == "compare":
+                result = intelligence.compare(args.path, args.right)
+            else:
+                result = getattr(intelligence, args.command)(args.path)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"pf: {exc}", file=sys.stderr)
+            return 2
+        if args.command == "compare" and not args.json:
+            for item in result:
+                print(f"[{item['status']}] {item['path']}")
+        else:
+            print(json.dumps(result, indent=2))
+        return 0
     try:
         results = verify(args.root)
     except (OSError, ValueError) as exc:
