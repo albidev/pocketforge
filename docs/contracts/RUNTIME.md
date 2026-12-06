@@ -25,9 +25,14 @@ work is not implemented here.
 The caller must serialize access; this coordinator is not thread-safe. One
 foreground owner flag covers the full active lifecycle.
 `step()` runs prepare/acquire/start synchronously on the first call, then polls
-on later calls. Adapter callbacks must therefore be bounded and non-reentrant
-with respect to their own context. Callers must not edit the public coordinator
-struct directly.
+on later calls. Adapter callbacks must therefore be bounded. Re-entry into
+`launch()`, `step()`, or `cancel()` from any adapter or clock callback returns
+`ERR_REENTRANT` without changing coordinator state. Callers must not edit public
+coordinator fields directly.
+
+This API is pre-1.0: enum values are explicit and must not be reused, but no ABI
+compatibility promise is made for exposed struct or vtable layouts. A future
+ABI-stable release may version or opaque-wrap these layouts.
 
 The runtime has no UI callback: “launcher restored” means all adapter cleanup
 and lease-release attempts have finished, `foreground_owner` is false,
@@ -45,8 +50,23 @@ adapter callbacks are synchronous. `acquire` returns true only after ownership
 has actually transferred; false means that resource was not acquired. The
 caller supplies a monotonic millisecond clock. A timeout of zero disables the
 runtime deadline. Deadline is checked before each poll; timeout calls cancel,
-then follows the ordinary cleanup/release/restore path. A running process whose
-adapter keeps returning `RUNNING` is bounded when a nonzero deadline is set.
+then follows the ordinary cleanup/release/restore path. An adapter that keeps
+returning `RUNNING` is bounded when a nonzero deadline is set.
+The deadline is computed with saturating addition: if `started_ms + timeout_ms`
+would overflow, it is `UINT64_MAX` and expires when the clock reaches that value.
+
+| Callback | Accepted return | Other / unknown return | Ownership/result guarantee |
+|---|---|---|---|
+| `prepare` | `ADAPTER_OK` | Any other or unknown status: `ERR_ADAPTER` | Foreground ownership is held during the callback; cleanup is attempted after preparation was entered. |
+| `acquire` | Any nonzero means acquired; zero means not acquired | Not applicable (integer convention) | Only successful acquisitions are recorded and later released once in reverse order. |
+| `start` | `ADAPTER_OK` | Any other or unknown status: `ERR_ADAPTER` | A failed start releases all acquired leases and runs cleanup; `cancel` is not called because start did not succeed. |
+| `poll` | `RUNNING`, `EXITED`, `EXIT_NONZERO`, `CRASHED` | `OK`, `FAILED`, or unknown status: terminal `FAILED` / `ERR_ADAPTER` | Leases remain held for `RUNNING`; every terminal outcome follows release, cleanup and restore. |
+| `cancel` | `void` | Not applicable | Called only after successful start (or on timeout); it is a request, and terminal cleanup still runs. |
+| `release` | Any nonzero means success; zero means failure | Not applicable (integer convention) | Every held lease is attempted once; failure is reported but does not stop remaining releases or cleanup. |
+| `cleanup` | `ADAPTER_OK` | Any other or unknown status is cleanup failure | Attempted once if prepare was entered; all remaining cleanup/restoration work still completes. |
+
+A missing adapter or required callback is rejected at launch with `ERR_ARGUMENT`;
+no callback is invoked. Re-entrant coordinator operations return `ERR_REENTRANT`.
 
 ## Leases and capabilities
 
