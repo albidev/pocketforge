@@ -18,3 +18,15 @@ inspect-probe: probe
 	$(READELF) -h -A -l build/probe-mipsel
 test-probe: probe
 	$(QEMU) build/probe-mipsel
+
+HOST_CC ?= cc
+GRAPHICS_SRC = sdk/src/graphics.c
+GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
+.PHONY: desktop test-graphics
+desktop:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $(GRAPHICS_SRC) apps/graphics-demo/desktop.c -o build/graphics-desktop $$(pkg-config --libs sdl2)
+test-graphics:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test
+	./build/graphics-test
