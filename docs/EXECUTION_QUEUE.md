@@ -7,7 +7,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q01 | W01/G01 | REVIEW (PR #7, branch q01-pfc1-contract) | none | Freeze PFC1 IDs and binary contract; golden Python/C fixture and malformed catalog tests |
 | Q02 | G01/G02 | REVIEW (PR #8, stacked on #7) | Q01 | Validate ordering, offsets, strings and platform grouping; reject malformed catalog safely |
 | Q03 | G02 | READY (stack on Q02) | Q02 | Platform counts, navigation, empty states, back stack and bounds regression tests |
-| Q04 | D09 | REVIEW (branch q04-ci-c-gates, stacked on Q02) | none | Add existing C tests to CI; add catalog tests when Q01 lands; document required checks |
+| Q04 | D09 | REVIEW (PR #9, stacked on #8) | none | Add existing C tests to CI; add catalog tests when Q01 lands; document required checks |
 | Q05 | W02 | WAITING | Q03 | Extract shared text/widgets/theme from launcher without changing visual behavior |
 | Q06 | W01/A01 | READY | none | Draft versioned app manifest and capability schema with synthetic validation tests |
 | Q07 | W03 | WAITING | Q01 | Define storage roots and stable identity; atomic persistence tests |
