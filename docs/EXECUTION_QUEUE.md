@@ -16,7 +16,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q10 | W04/A04 | READY | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
 | Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
-| Q13 | D05/W07 | READY | Q07 | Host-only staging/deploy transaction dry-run and rollback tests |
+| Q13 | D05/W07 | REVIEW (branch q13-staging-deploy) | Q07 | Host-only staging/deploy transaction dry-run, manifest, backup, verification and rollback tests |
 | Q14 | G07/G08/W06 | BLOCKED | Q10,Q12,Q13 + approval | Physical emulator handoff and save regression |
 | Q15 | A03/A05/A06 | WAITING | Q06,Q07,Q10,Q13 | App registry, package lifecycle and reference apps |
 | Q16 | W08/C04 | READY | Q06,Q07 | Mock transport and trust contracts, no live credentials |
@@ -32,6 +32,14 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q13 — Host-only deploy transaction (2026-12-06, branch `q13-staging-deploy`, status REVIEW)
+- Contract/implementation: new [DEPLOY.md](contracts/DEPLOY.md), stdlib `src/pocketforge/deploy.py`, and `pf deploy plan|apply|verify|recover|rollback`. Target is an explicitly selected marked plain host directory only; marker ID and source manifest ID must match. Markerless, stock/original/device kinds, mismatches, symlinks, special files, mount roots and `/Volumes` paths are refused. No device discovery or raw media writes.
+- Transaction design: immutable versioned generations; payload SHA-256 + size validation before target mutation and again after staging; journaled `staging` → `verified` → `committed` protocol; Q07 `safe_join`/`atomic_write`; single atomically switched active-generation record; prior generation retained for rollback. `plan` performs zero writes; `apply` requires explicit `--confirm`. Saves/unowned files remain untouched.
+- Fixtures/tests: `tests/fixtures/deploy/generate.py` deterministically emits 2 synthetic payloads, source manifest and host target marker. Eight deploy tests cover refusal cases, full-tree dry-run snapshot, pre/post-stage checksum mismatches, retained backup + byte-identical rollback, interrupted rollback recovery, CLI confirmation, actual journal/activation state and ordering, and injected interruption at all 16 apply seam events followed by recovery; each recovery ends old or whole new, and synthetic save bytes stay identical. Existing storage syscall-seam tests assert write → file fsync → rename → directory fsync.
+- Checks run: `make check PYTHON=.venv/bin/python` passed (launcher 0 failures/13 hashes; catalog 0 failures/60 corpus + 21 Python tests; storage 0 failures/245 assertions + 16 Python tests; e2e-oracle 6 tests; UI tokens 5 tests; manifest 12 tests; deploy 8 tests). `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests` passed (74 tests). Deploy fixtures `generate.py --check` passed.
+- Mutation checks: from scratch CWD with isolated `PYTHONPYCACHEPREFIX`, five deploy defects were individually caught: skip marker-ID guard; omit previous-generation backup pointer; activate before staged verification; omit initial durable journal write; point rollback at the new generation. A sixth mutation omitted file fsync; the existing storage syscall-order test failed its `WFRD` expectation. First mutation attempt used system Python 3.11 lacking `os.path.realpath(strict=...)` and failed for that environment reason; reran with project Python and confirmed the intended marker test fails. Worktree sources were restored after each mutant; final checks passed.
+- Not done/open: host software only. No physical SD, original media, NOR, firmware, or hardware writes/validation; HC1600 mount mapping stays a hypothesis. D05/W07 parents remain pending; concurrency, external transaction log, cleanup/retention, manifest trust/signatures, physical power-loss durability and bound dry-run approval are explicitly undecided in DEPLOY.md.
 
 ### Q06 — App manifest and capabilities (2026-12-06, PR #15, status DONE)
 - Contract: new [APP_MANIFEST.md](contracts/APP_MANIFEST.md) defines UTF-8 JSON v1, reverse-DNS safe app IDs (single path segment), SemVer, safe relative entrypoint/assets, `pocketforge.c11` ABI compatibility, runtime baseline `0.1.0`, capability vocabulary/required-vs-optional semantics, limits, stable error codes, exact-version negotiation and explicit undecided areas. Host Python validates source JSON; portable C does not parse it, and the compiled device form remains undecided.

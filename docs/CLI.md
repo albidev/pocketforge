@@ -33,3 +33,30 @@ Inspect reads the first MBR sector (512-byte sectors assumed), recognizing plain
     pf manifest-check path/to/APP_MANIFEST.json
 
 `manifest-check` reads a UTF-8 JSON app manifest without modifying it, always prints the JSON validation result on stdout, and exits 0 when accepted (including unknown-optional-capability warnings), 1 for invalid manifest content, or 2 for file read failure (result code `FILE_READ`). The normative schema, limits, stable error codes, version negotiation and compatibility rules are in [APP_MANIFEST.md](contracts/APP_MANIFEST.md). This host-side check does not install or launch an app.
+
+## Host-only deploy transaction (Q13)
+
+The deploy workflow only accepts an explicitly selected ordinary host directory
+with a `.pocketforge-target.json` marker. It never discovers disks or scans
+`/Volumes`; physical media, original SD and NOR are prohibited. Create a
+throwaway directory and marker deliberately, and use an explicit manifest:
+
+```sh
+pf deploy plan --target ./host-staging --target-id demo-host-a --source ./build/package
+pf deploy apply --target ./host-staging --target-id demo-host-a --source ./build/package --confirm
+pf deploy verify --target ./host-staging --target-id demo-host-a
+pf deploy recover --target ./host-staging --target-id demo-host-a
+pf deploy rollback --target ./host-staging --target-id demo-host-a
+```
+
+`plan` is read-only and reports `writes: 0`; inspect its report before the
+separate, explicit `apply --confirm` command. The source directory contains
+`deploy.json` with `format_version: 1`, the matching `target_id`, and a `files`
+map from safe relative paths to `{ "sha256": "…", "size": N }`. Deploy stages
+an immutable generation, verifies checksums, then atomically switches the
+activation record while retaining the previous generation. `recover` rolls
+back an incomplete transaction; `rollback` explicitly restores the previous
+committed generation. All results are JSON; errors exit 2. Marker, journal,
+transaction states, recovery behavior and stable codes are defined in
+[DEPLOY.md](contracts/DEPLOY.md). Host-only tests provide no evidence of device
+mount mapping or physical-media behavior.

@@ -87,6 +87,12 @@ test-manifest:
 	$(PYTHON) tests/fixtures/manifest/generate.py --check
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_manifest.py' -v
 
+# Q13 host-only deploy transaction: generated synthetic fixtures + dry-run/apply/recovery tests.
+.PHONY: test-deploy
+test-deploy:
+	$(PYTHON) tests/fixtures/deploy/generate.py --check
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_deploy.py' -v
+
 # Portable-core gate: the same C SDK tests cross-built for the MIPS32r2 LE
 # hard-float target and executed under qemu-user. QEMU evidence only; it is
 # not physical hardware validation.
@@ -123,7 +129,7 @@ test-sanitize:
 
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
-check: test-graphics test-launcher test-catalog test-storage test-e2e-oracle test-ui-tokens test-manifest
+check: test-graphics test-launcher test-catalog test-storage test-e2e-oracle test-ui-tokens test-manifest test-deploy
 
 # Toolchain identity and clean-build repeatability; run inside the toolchain image
 # (see docs/TOOLCHAIN.md). CI job "mipsel-qemu" runs both.

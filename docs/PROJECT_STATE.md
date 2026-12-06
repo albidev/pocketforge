@@ -15,6 +15,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Shared UI SDK extracted from the launcher (Q05, PR #13 merged): theme tokens, text, input actions, header/footer/list widgets; launcher pixels unchanged (13 frame hashes, 3,494-state old/new comparison). Host- and QEMU-tested.
 - Toolchain pinned and byte-repeatable across arm64/amd64 (Q11, PR #12 merged).
 - Q07 (PR #14) adds a normative storage-root/identity/atomic-write contract and C/Python primitives with root-qualified game IDs, one errno policy, and a C↔Python parity test; storage C tests passed on host, under ASan/UBSan, and in QEMU (245 assertions). Device mount mapping and physical durability remain unverified.
+- Q13 host-only deploy transaction: `docs/contracts/DEPLOY.md`, stdlib `src/pocketforge/deploy.py`, explicit marked host-directory target and target ID, manifest SHA-256/size validation, dry-run, immutable generations, retained backup, journaled activation and rollback/recovery. `make check` passed including 8 deploy tests; full Python discovery passed 74 tests. Sixteen apply seam interruptions recover to whole-old or whole-new state; unrelated synthetic saves remain byte-identical. Mutation checks caught five transaction defects. Host software evidence only; no physical SD/NOR writes or hardware validation, and HC1600 mount mapping remains unconfirmed.
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
 
 ## Code map
@@ -26,6 +27,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 | src/pocketforge/catalog.py | PFC1 compiler |
 | sdk/include/, sdk/src/ | C graphics, shared UI SDK (pf_theme, pf_text, pf_input, pf_widgets; docs/GRAPHICS.md), launcher, catalog reader |
 | src/pocketforge/manifest.py | Q06 app-manifest JSON host validator |
+| src/pocketforge/deploy.py | Q13 host-only staging/deploy transaction; see docs/contracts/DEPLOY.md |
 | apps/graphics-demo/desktop.c | SDL2 adapter |
 | apps/hello-world/ | MIPS probes |
 | toolchain/Dockerfile, Makefile | Pinned cross image (`versions.lock`, `verify.sh`, `repro.sh`); build targets (`make check`, `test-sanitize`, `test-sdk-mipsel`, `toolchain-verify`, `toolchain-repro`) |

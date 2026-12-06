@@ -1,0 +1,14 @@
+{
+  "files": {
+    "apps/demo.bin": {
+      "sha256": "dc2c8bbc2d385a746747b1f1602b42c4b1b820f84719628bb6dc5d9ea4e4c6b3",
+      "size": 38
+    },
+    "config/demo.json": {
+      "sha256": "218589323cbe80b7ed077e3ee36f1663e7cb5f8f4e4ad02c938ad8a5c2c5a6b9",
+      "size": 17
+    }
+  },
+  "format_version": 1,
+  "target_id": "fixture-host-a"
+}
