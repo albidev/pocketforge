@@ -11,7 +11,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q05 | W02 | DONE (PR #13, merged `3e5f68d`) | Q03 | Extract shared text/widgets/theme from launcher without changing visual behavior |
 | Q06 | W01/A01 | DONE (PR #15 merged) | none | Draft versioned app manifest and capability schema with synthetic validation tests |
 | Q07 | W03 | DONE (PR #14 merged) | Q01 | Define storage roots and stable identity; atomic persistence tests |
-| Q08 | G03/G04 | READY | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
+| Q08 | G03/G04 | IN PROGRESS (Q08a search UI: branch q08a-search-ui; Q08b metadata contract: DONE, PR #20) | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
 | Q09 | G05/G06 | WAITING | Q07,Q08 | Favorites, history contract and game details; Play disabled until adapter |
 | Q10 | W04/A04 | DONE (PR #17 merged `f7d799c`) | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
 | Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
@@ -32,6 +32,13 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q08b — Metadata provider contract (2026-12-06, PR #20, status DONE)
+- Contract/implementation: new [METADATA.md](contracts/METADATA.md) and stdlib host `pocketforge.metadata`; local strict-JSON providers, required provenance, exact keys, declared/filename evidence, deterministic sidecar output with full provenance registry and `pf metadata check|build`. No network, scraping, bundled metadata, ROM reads, or deletion.
+- Fixtures/tests: synthetic `tests/fixtures/metadata/` and `tests/test_metadata.py` (28 tests); strict JSON/schema and limits; full provenance and checksum retention; exact/case-sensitive arcade/file-key matching; filename-path evidence; subset conflicts; parent warnings; complete catalog inclusion; deterministic output; filesystem identity and parent-retarget protection; atomic-write interruption cleanup; surrogate-safe CLI JSON; empty raw-path rejection.
+- Independent reviews: round 1's six findings are fixed. Round 2's output-parent race now uses a checked canonical directory fd, verifies `fstat` identity, writes/replaces/fsyncs only via `dir_fd`, rechecks destination identity immediately before replace, and fails closed without dirfd support. The race regression was RED on 736007d (catalog overwritten) and GREEN after the fix (`OUTPUT_INVALID`, catalog byte-identical); `test_parent_symlink_retarget_between_check_and_write_is_json_error` injects the swap. `test_interrupted_sidecar_write_preserves_old_target_and_cleans_temp` and `test_temp_symlink_is_never_followed` cover cleanup and no-follow behavior.
+- Checks run: `make check` with project Python 3.11 passed (launcher 13 frame hashes, catalog 60 corpus cases, storage 245 assertions, runtime 9,022 assertions / 300 sequences, all host Python targets including 28 metadata tests); full unittest discovery passed (135 tests); fixture generator `--check` passed. `PYTHONHASHSEED=0` and `random` sidecars were byte-identical (SHA-256 `59571992d2f9b545f08ad769c03e779e68e2c7ce17a83aefa4c2a711c25968a4`). Reviewer probes passed, including JSON race result with `catalog_untouched: true`. Mutation suite: 48/48 killed (27 prior + 18 round-2 reviewer mutations + 3 dirfd/temp-symlink regressions); survivor recheck found none.
+- Not done/open: compiled device representation, converters from real licensed DATs, G04 region/clone filters on device, hostile concurrent replacement of an input file itself, physical validation. G03 remains pending; host software only. C code was untouched; sanitizer and mipsel gates are not required for this slice and were not run.
 
 ### Q16 — Mock transport and trust contracts (2026-12-06, PR #19 merged as `3ab666e`, status DONE)
 - Contract/implementation: new [TRANSPORT.md](contracts/TRANSPORT.md), [pf_transport.h](../sdk/include/pf_transport.h), and `sdk/src/transport.c`. The portable C coordinator has bounded borrowed requests, injected adapter/clock/credential-existence callbacks, timeout, bounded deterministic retries, terminal trust/auth/offline outcomes, app+capability grants, explicit expiring pairing, inbound-enable policy, redaction helper, and exactly-once close attempts. It has no sockets, DNS, HTTP/TLS library, heap allocation, live credentials, or device-specific code.
