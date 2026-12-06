@@ -6,15 +6,15 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 |---|---|---|---|---|
 | Q01 | W01/G01 | DONE (PR #7 merged, 687cdf0) | none | Freeze PFC1 IDs and binary contract; golden Python/C fixture and malformed catalog tests |
 | Q02 | G01/G02 | DONE (PR #8 merged, 2c9e269) | Q01 | Validate ordering, offsets, strings and platform grouping; reject malformed catalog safely |
-| Q03 | G02 | REVIEW (PR #11, branch q03-platform-browser) | Q02 | Platform counts, navigation, empty states, back stack and bounds regression tests |
+| Q03 | G02 | DONE (PR #11, merged `dbeeabf`) | Q02 | Platform counts, navigation, empty states, back stack and bounds regression tests |
 | Q04 | D09 | DONE (PR #9 merged, 4c1084d) | none | Add existing C tests to CI; add catalog tests when Q01 lands; document required checks |
-| Q05 | W02 | WAITING (frame-hash gate ready) | Q03 | Extract shared text/widgets/theme from launcher without changing visual behavior |
+| Q05 | W02 | READY (Q03 merged; 13 frame hashes are the no-visual-change gate) | Q03 | Extract shared text/widgets/theme from launcher without changing visual behavior |
 | Q06 | W01/A01 | READY | none | Draft versioned app manifest and capability schema with synthetic validation tests |
 | Q07 | W03 | READY | Q01 | Define storage roots and stable identity; atomic persistence tests |
 | Q08 | G03/G04 | WAITING | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
 | Q09 | G05/G06 | WAITING | Q07,Q08 | Favorites, history contract and game details; Play disabled until adapter |
 | Q10 | W04/A04 | WAITING | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
-| Q11 | D02 | READY | none | Pin toolchain inputs and document QEMU verification |
+| Q11 | D02 | REVIEW (PR #12) | none | Pin toolchain inputs and document QEMU verification |
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
 | Q13 | D05/W07 | WAITING | Q07 | Host-only staging/deploy transaction dry-run and rollback tests |
 | Q14 | G07/G08/W06 | BLOCKED | Q10,Q12,Q13 + approval | Physical emulator handoff and save regression |
@@ -33,7 +33,17 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
-### Q03 — Platform browser regression (2026-12-06, PR #11, branch `q03-platform-browser`, status REVIEW)
+### Q11 — Toolchain pin and QEMU verification (2026-12-06, branch `q11-toolchain-pin`, status REVIEW)
+- `toolchain/Dockerfile`: base image pinned to the multi-arch index digest of `debian:bookworm-slim`; apt sources set to `snapshot.debian.org` at `20261201T000000Z`; every toolchain package installed at an explicit version.
+- `toolchain/versions.lock` + `toolchain/verify.sh` + `make toolchain-verify`: the live identity (Debian 12.15, GCC 12.2.0-14cross5, binutils 2.40, glibc 2.36 reported by a static target binary under QEMU, QEMU 7.2.22, CPU 74Kf available) must equal the lock.
+- `toolchain/repro.sh` + `make toolchain-repro`: two clean builds of the five cross artifacts must be byte-identical; prints a sha256 manifest. It found a real non-determinism: GNU as embedded the random temporary object name as the `STT_FILE` symbol of `probe.S`; fixed with `.file "probe.S"` (no code change).
+- Makefile exports `QEMU_CPU=74Kf` (closest QEMU model to the device's reported 74Kc). The 74Kc/FPU question is recorded in TOOLCHAIN.md for Q12.
+- CI `mipsel-qemu` runs `toolchain-verify` and `toolchain-repro` in addition to the existing probes and tests.
+- Docs: new [TOOLCHAIN.md](TOOLCHAIN.md) (pin, update procedure, QEMU evidence scope, glibc 2.36 versus stock GLIBC_2.19 limit for Q20 shared objects); NATIVE.md and CI.md updated.
+- Checks run (local arm64, pinned image built from the snapshot): `make toolchain-verify` OK (13 entries); `make test-native test-probe test-sdk-mipsel` pass under QEMU 74Kf; `make toolchain-repro` OK after the probe fix (failed before it, as intended); a tampered lock exits 1 with a diff.
+- Open: D02 physical ABI probe needs the device (Q12).
+
+### Q03 — Platform browser regression (2026-12-06, PR #11 merged `dbeeabf`, status DONE)
 - Launcher core: state is normalized before input and drawing (out-of-range `opened`, `platform`, `game_index` cannot index past tables or a platform range; `selected > 3` is ignored). New `pf_screen` / `pf_launcher_screen()` plus stable screen and action names. `PF_LAUNCHER_PAGE_ROWS` (7) is shared by input, drawing and tests.
 - UI fixes per UI_DESIGN.md (layout unchanged, no new artwork): empty catalog shows 14 rows at 0 and an `EMPTY CATALOG` hint, not a message over the rows. A is disabled with a reason on empty platforms (`NO GAMES ON THIS PLATFORM`), in the game list (`PLAY NEEDS AN EMULATOR ADAPTER`, Play stays disabled until an adapter exists) and on mode screens. Page indicator `PAGE n OF m`. `1 ROM` singular. Game list header count right-aligned. Unreadable records render as `UNREADABLE ENTRY` instead of being skipped.
 - Text: UTF-8 decoding, punctuation glyphs (`.,-':!?()&/+`), a visible box glyph for characters the 5×7 font cannot draw, and truncation with `...` inside the row (47 cells at scale 2).

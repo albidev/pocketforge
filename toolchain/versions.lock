@@ -1,0 +1,15 @@
+# Expected toolchain identity inside toolchain/Dockerfile. One "key value" per line;
+# values are compared verbatim by toolchain/verify.sh. Update together with the Dockerfile.
+debian 12.15
+pkg.gcc-mipsel-linux-gnu 4:12.2.0-4
+pkg.gcc-12-mipsel-linux-gnu 12.2.0-14cross5
+pkg.binutils-mipsel-linux-gnu 2.40-2cross2
+pkg.libc6-dev-mipsel-cross 2.36-8cross2
+pkg.linux-libc-dev-mipsel-cross 6.1.8-1cross2
+pkg.make 4.3-4.1
+pkg.qemu-user 1:7.2+dfsg-7+deb12u18+b3
+gcc mipsel-linux-gnu-gcc (Debian 12.2.0-14) 12.2.0
+binutils GNU ld (GNU Binutils for Debian) 2.40
+glibc 2.36
+qemu qemu-mipsel version 7.2.22 (Debian 1:7.2+dfsg-7+deb12u18+b3)
+qemu.cpu.74Kf available

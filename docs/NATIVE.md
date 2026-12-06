@@ -11,4 +11,4 @@ Run make inspect-probe test-probe first. Before physical deployment, inspect the
 
 Inspect ELF class, endianness, machine, ABI flags and absence of an interpreter. QEMU user-mode execution is not hardware validation. Copy only to a tested experimental SD after shell access is established. Never write internal NOR or the original SD.
 
-The image currently uses a mutable Debian tag and unpinned package versions; pin digest and package snapshot before claiming reproducibility.
+The image is pinned (base digest, Debian snapshot, package versions) and verified against `toolchain/versions.lock`; clean builds are byte-repeatable. See [TOOLCHAIN.md](TOOLCHAIN.md) for the pin, the QEMU CPU model and what QEMU evidence does and does not show.
