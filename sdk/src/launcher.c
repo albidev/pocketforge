@@ -55,6 +55,17 @@ static void normalize(pf_launcher *s){
     }
     s->global_scope=!!s->global_scope;
     s->global_parent=!!s->global_parent;
+    if(s->global_query_length>PF_LAUNCHER_QUERY_MAX){
+        s->global_query_length=PF_LAUNCHER_QUERY_MAX;
+    }
+    s->global_query[s->global_query_length]='\0';
+    for(uint32_t i=0;i<s->global_query_length;i++){
+        unsigned char ch=(unsigned char)s->global_query[i];
+        if(ch<32||ch>126){
+            s->global_query[i]=' ';
+        }
+    }
+    s->global_hide_other_languages=!!s->global_hide_other_languages;
     if((s->opened==4||s->opened==5)
        &&(!s->global_scope||s->selected!=0||!s->catalog)){
         s->opened=0;
@@ -93,8 +104,9 @@ static void normalize(pf_launcher *s){
         s->opened=1;
         s->platform_index=s->platform+1u;
         s->global_parent=0;
+        s->global_scope=0;
     }
-    if(s->opened==4||s->opened==5||s->global_parent){
+    if(s->opened==4||s->opened==5||s->global_scope){
         if(s->match_count>s->catalog->count){
             s->match_count=s->catalog->count;
         }
@@ -157,6 +169,19 @@ static uint32_t match_buffer_required(const pf_launcher *s){
 static int match_buffer_available(const pf_launcher *s){
     uint32_t required=match_buffer_required(s);
     return s->matches&&s->match_capacity>=required;
+}
+static int global_match_buffer_available(const pf_launcher *s){
+    return s->matches&&s->catalog&&s->match_capacity>=s->catalog->count;
+}
+static void save_global_query(pf_launcher *s){
+    memcpy(s->global_query,s->query,sizeof s->global_query);
+    s->global_query_length=s->query_length;
+    s->global_hide_other_languages=s->hide_other_languages;
+}
+static void load_global_query(pf_launcher *s){
+    memcpy(s->query,s->global_query,sizeof s->query);
+    s->query_length=s->global_query_length;
+    s->hide_other_languages=s->global_hide_other_languages;
 }
 
 static unsigned char ascii_upper(unsigned char ch){
@@ -328,6 +353,9 @@ static void edit_search_query(pf_launcher *s){
     }
     s->query[s->query_length]='\0';
     rebuild_matches(s);
+    if(s->global_scope){
+        save_global_query(s);
+    }
 }
 
 static uint32_t page_move(uint32_t index,uint32_t count,int direction){
@@ -393,10 +421,17 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
     normalize(s);
     if(a==PF_SEARCH){
         if(s->opened==1){
+            s->global_query[0]='\0';
+            s->global_query_length=0;
+            s->global_hide_other_languages=0;
+            s->query[0]='\0';
+            s->query_length=0;
+            s->hide_other_languages=0;
             open_global_search(s);
         }else if(s->opened==2){
             open_platform_search(s);
         }else if(s->opened==4){
+            load_global_query(s);
             open_global_search(s);
         }
         return;
@@ -417,20 +452,25 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             }else if(a==PF_DOWN&&index+1<count){
                 index++;
             }
-        }else if(a==PF_LEFT||a==PF_RIGHT||a==PF_PAGE_PREV||a==PF_PAGE_NEXT){
-            int direction=(a==PF_LEFT||a==PF_PAGE_PREV)?-1:1;
+        }else if(a==PF_LEFT||a==PF_RIGHT){
+            uint32_t platform_index=index?index-1u:0;
+            pf_list_move(&platform_index,PF_CATALOG_SYSTEM_COUNT,a);
+            index=platform_index+1u;
+        }else if(a==PF_PAGE_PREV||a==PF_PAGE_NEXT){
+            int direction=a==PF_PAGE_PREV?-1:1;
             index=page_move(index,count,direction);
         }
         s->platform_index=(unsigned)index;
-        if(index){
-            s->platform=(unsigned)(index-1);
-        }
+        s->platform=index?(unsigned)(index-1u):0;
         if(a==PF_ACCEPT){
             if(!index){
-                if(match_buffer_available(s)){
+                if(global_match_buffer_available(s)){
                     s->query[0]='\0';
                     s->query_length=0;
                     s->hide_other_languages=0;
+                    s->global_query[0]='\0';
+                    s->global_query_length=0;
+                    s->global_hide_other_languages=0;
                     open_global_search(s);
                 }
             }else if(s->counts[index-1]){
@@ -448,12 +488,13 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
         return;
     }
     if(s->opened==2){
-        uint32_t total=s->global_parent?s->counts[s->platform]:visible_game_count(s);
+        uint32_t total=visible_game_count(s);
         if(a==PF_BACK){
             if(s->global_parent){
                 s->opened=4;
                 s->global_parent=0;
                 s->global_scope=1;
+                load_global_query(s);
                 rebuild_matches(s);
                 return;
             }
@@ -507,6 +548,9 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             s->query_length=0;
             s->hide_other_languages=0;
             s->global_index=0;
+            s->global_query[0]='\0';
+            s->global_query_length=0;
+            s->global_hide_other_languages=0;
             s->platform_index=0;
             s->platform=0;
             s->search_index=0;
@@ -536,8 +580,13 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
                     s->platform_index=s->platform+1u;
                     s->game_index=record-s->first[s->platform]+1u;
                     s->global_parent=1;
-                    s->global_scope=1;
+                    save_global_query(s);
+                    s->global_scope=0;
+                    s->query[0]='\0';
+                    s->query_length=0;
+                    s->hide_other_languages=0;
                     s->opened=2;
+                    rebuild_matches(s);
                 }
             }
         }
@@ -632,7 +681,7 @@ static void draw_platforms(pf_surface *s,const pf_launcher *st){
             draw_tools_icon(s,y,index==focus);
             pf_text_draw(s,65,y+10,"SEARCH ALL GAMES",2,PF_COLOR_TEXT);
             char summary[64];
-            if(!match_buffer_available(st)){
+            if(!global_match_buffer_available(st)){
                 snprintf(summary,sizeof summary,"SEARCH NEEDS BUFFER");
             }else if(st->query_length&&st->hide_other_languages){
                 snprintf(summary,sizeof summary,"\"%s\"  NO OTHER LANG",st->query);
@@ -656,8 +705,8 @@ static void draw_platforms(pf_surface *s,const pf_launcher *st){
     pf_list_page_indicator(s,focus,total);
     if(!focus){
         pf_footer_launcher(s,"SEARCH",
-                           match_buffer_available(st),
-                           match_buffer_available(st)?NULL:"SEARCH NEEDS A MATCH BUFFER");
+                           global_match_buffer_available(st),
+                           global_match_buffer_available(st)?NULL:"SEARCH NEEDS A MATCH BUFFER");
     }else if(st->counts[focus-1u]){
         pf_footer_launcher(s,"SELECT",1,NULL);
     }else{
@@ -665,9 +714,6 @@ static void draw_platforms(pf_surface *s,const pf_launcher *st){
     }
 }
 static uint32_t visible_game_count(const pf_launcher *st){
-    if(st->global_parent){
-        return st->counts[st->platform];
-    }
     if(st->matches&&st->match_capacity>=st->counts[st->platform]){
         return st->match_count;
     }
@@ -706,7 +752,7 @@ static void draw_games(pf_surface *s,const pf_launcher *st){
     uint32_t count=visible_game_count(st);
     uint32_t total=st->counts[st->platform];
     pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,systems[st->platform],3,PF_COLOR_GAMING);
-    if(!st->global_parent&&(st->query_length||st->hide_other_languages)){
+    if(st->query_length||st->hide_other_languages){
         snprintf(info,sizeof info,"%lu OF %lu ROMS",
                  (unsigned long)count,(unsigned long)total);
     }else{
@@ -723,9 +769,7 @@ static void draw_games(pf_surface *s,const pf_launcher *st){
         }
         int y=pf_list_row(s,slot,index==st->game_index);
         uint32_t record;
-        if(st->global_parent){
-            record=st->first[st->platform]+index-1;
-        }else if(st->matches&&st->match_capacity>=total){
+        if(st->matches&&st->match_capacity>=total){
             record=st->matches[index-1];
         }else{
             record=st->first[st->platform]+index-1;
@@ -742,7 +786,7 @@ static void draw_games(pf_surface *s,const pf_launcher *st){
     if(count){
         pf_list_hint(s,st->game_index,rows,NULL);
         pf_list_page_indicator(s,st->game_index,rows);
-        if(start>0&&(st->query_length||st->hide_other_languages)&&!st->global_parent){
+        if(start>0&&(st->query_length||st->hide_other_languages)){
             pf_rect(s,PF_MARGIN,PF_LIST_HINT_Y,PF_CONTENT_W-160,8,PF_COLOR_BG);
             pf_text_draw_fit(s,PF_MARGIN,PF_LIST_HINT_Y,
                              "FILTERED  UP TO SEARCH/FILTER  L1 R1 PAGE  Y SEARCH  B BACK",

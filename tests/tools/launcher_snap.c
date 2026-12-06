@@ -27,8 +27,12 @@ int main(int argc,char **argv){
     }
     if(strcmp(argv[2],"-"))
         for(const char *p=argv[2];*p;p++){
-            const char *map="UDLRABYQW", *hit=strchr(map,*p);
+            const char *map="UDLRABYQWV", *hit=strchr(map,*p);
             if(!hit||!*p){fprintf(stderr,"bad action '%c'\n",*p);pf_catalog_close(&catalog);return 2;}
+            if(*p=='V'){
+                state.match_capacity=15;
+                continue;
+            }
             pf_launcher_input(&state,(pf_action)(hit-map));
         }
     pf_launcher_draw(&surface,&state);

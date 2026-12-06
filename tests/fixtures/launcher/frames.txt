@@ -1,6 +1,6 @@
 # Launcher frame hashes: name catalog actions fnv1a32 (pf_surface_hash).
 # catalog is a file in tests/fixtures/catalog or "-" for none; actions use
-# U D L R A B Y Q W (direction, accept/back, search, page-prev/next), or "-".
+# U D L R A B Y Q W V (V limits snapshot buffer capacity), or "-".
 # Regenerate only after a deliberate visual change and native-size PNG review:
 # build/launcher-test --print-frames tests/fixtures
 home - - 3266a369
@@ -28,13 +28,17 @@ search_space_full_disabled browser.pfc AAUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADDDD 
 search_language_hidden browser.pfc AAUADDDDDA 9ef0bc4b
 # Q08c additions: tools/search/results routes and L1/R1/Y states.
 platforms_tools_focused browser.pfc AU 15835c7c
+platforms_tools_capacity_disabled browser.pfc AVU 26816d37
+platforms_tool_row_after_page_prev golden.pfc ARUQ 4c880448
+global_search_after_aruqa golden.pfc ARUQA 67cafb47
+games_global_result_tools_focused browser.pfc AUAADDDDRRRADAU c2ee3495
 global_search_empty browser.pfc AUA 93c11607
 global_search_query_golden golden.pfc AUAA de86a70f
 global_search_query_browser browser.pfc AUAA 61a509df
 global_results_page1 browser.pfc AUAB 52412695
 global_results_later_page browser.pfc AUAABWD 560d583b
 global_no_matches browser.pfc AUADRRRARADDDLAUUULLAULLADRRRRRRRRRAULLLLLLLARRRRRAB 9e7c24ea
-global_result_opened_game browser.pfc AUAABDA e9423f13
+global_result_opened_game browser.pfc AUAABDA 6661e823
 global_result_back_to_results browser.pfc AUAABDAB 696786e0
 games_after_r1 browser.pfc AAW 30afad4b
 games_after_l1 browser.pfc AAWQ 6661e823

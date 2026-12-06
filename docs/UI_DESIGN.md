@@ -49,7 +49,9 @@ shows `N OF M ROMS`; no matches shows `NO MATCHING TITLES`. Selecting a result
 opens its platform Games list, unfiltered, focused on that game and page. B from
 that list returns to the same global result, query, filter and focus. B from
 Global Results returns to Platforms focused on `SEARCH ALL GAMES` and clears the
-global query/filter. Per-platform Q08a search behavior is unchanged.
+global query/filter. The saved global query/filter are independent of any
+platform-scoped search opened from a result; that search filters its Games list only.
+Per-platform Q08a search behavior is unchanged.
 
 Y on Platforms or Global Results opens global search; Y on platform Games opens
 that platform's search. Y on Home, Mode and either keyboard does nothing. Desktop

@@ -7,6 +7,7 @@
 #include <string.h>
 #include "pf_launcher.h"
 #include "pf_widgets.h"
+#include "pf_text.h"
 
 #define W 640
 #define H 480
@@ -34,6 +35,10 @@ static void open_catalog(pf_catalog *c,const char *name){
 }
 static void press(pf_launcher *s,const char *keys){
     for(;*keys;keys++){
+        if(*keys=='V'){
+            s->match_capacity=15;
+            continue;
+        }
         const char *map="UDLRABYQW", *hit=strchr(map,*keys);
         if(!hit){fprintf(stderr,"bad action %c\n",*keys);exit(2);}
         pf_launcher_input(s,(pf_action)(hit-map));
@@ -230,6 +235,33 @@ static void test_game_navigation(void){
     pf_catalog_close(&c);
 }
 
+static void test_new_global_fields_normalization(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    pf_launcher state={0};
+    state.catalog=&catalog;
+    state.global_query_length=UINT32_MAX;
+    state.global_hide_other_languages=-9;
+    memset(state.global_query,0xff,sizeof state.global_query);
+    pf_launcher_input(&state,PF_SEARCH);
+    CHECK(state.global_query_length==PF_LAUNCHER_QUERY_MAX);
+    if(state.global_query_length<=PF_LAUNCHER_QUERY_MAX){
+        CHECK(state.global_query[state.global_query_length]=='\0');
+        for(uint32_t i=0;i<state.global_query_length;i++){
+            CHECK(state.global_query[i]==' ');
+        }
+    }
+    CHECK(state.global_hide_other_languages==1);
+    pf_launcher invalid={0};
+    invalid.selected=1;
+    invalid.opened=2;
+    invalid.global_parent=1;
+    invalid.global_scope=1;
+    pf_launcher_input(&invalid,PF_UP);
+    CHECK(invalid.opened==1&&!invalid.global_parent&&!invalid.global_scope);
+    pf_catalog_close(&catalog);
+}
+
 static void test_bounds(void){
     pf_catalog c; pf_launcher s={0};
     open_catalog(&c,"browser.pfc");
@@ -261,7 +293,111 @@ static void test_bounds(void){
     pf_catalog_close(&c);
 }
 
-/* Counts are complete, right-aligned to one column and never overlap names. */
+static void test_platform_left_right_compatibility(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"golden.pfc");
+    pf_launcher state={0};
+    state.catalog=&catalog;
+    press(&state,"ADL");
+    CHECK(state.platform_index==1&&state.platform==0);
+    pf_catalog_close(&catalog);
+}
+
+static void test_base_navigation_reference(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    pf_launcher state={0};
+    state.catalog=&catalog;
+    pf_launcher_input(&state,PF_ACCEPT);
+    unsigned platform=0,selected=0;
+    uint32_t game=0,seed=0x8c000023u,mismatches=0;
+    unsigned screen=PF_SCREEN_PLATFORMS;
+    for(unsigned step=0;step<12000;step++){
+        seed=seed*1664525u+1013904223u;
+        pf_action action=(pf_action)(seed%6u);
+        if(screen==PF_SCREEN_PLATFORMS&&platform==0&&action==PF_UP){
+            action=PF_DOWN;
+        }
+        if(screen==PF_SCREEN_GAMES&&game==1&&action==PF_UP){
+            action=PF_DOWN;
+        }
+        if(screen==PF_SCREEN_GAMES&&game==0&&action==PF_ACCEPT){
+            action=PF_DOWN;
+        }
+        if(screen==PF_SCREEN_HOME&&action!=PF_ACCEPT&&action!=PF_BACK){
+            action=PF_BACK;
+        }
+        pf_launcher_input(&state,action);
+        if(screen==PF_SCREEN_PLATFORMS){
+            uint32_t total=catalog.count;
+            if(action==PF_UP&&platform>0){
+                platform--;
+            }else if(action==PF_DOWN&&platform+1<PF_CATALOG_SYSTEM_COUNT){
+                platform++;
+            }else if(action==PF_LEFT){
+                platform=platform>=PF_LAUNCHER_PAGE_ROWS
+                    ?platform-PF_LAUNCHER_PAGE_ROWS:0;
+            }else if(action==PF_RIGHT){
+                platform=PF_CATALOG_SYSTEM_COUNT-1-platform>PF_LAUNCHER_PAGE_ROWS
+                    ?platform+PF_LAUNCHER_PAGE_ROWS:PF_CATALOG_SYSTEM_COUNT-1;
+            }else if(action==PF_ACCEPT){
+                pf_game item;
+                uint32_t count=0;
+                for(uint32_t i=0;i<total;i++){
+                    if(pf_catalog_get(&catalog,i,&item)&&item.system==platform){
+                        count++;
+                    }
+                }
+                if(count){
+                    screen=PF_SCREEN_GAMES;
+                    game=1;
+                }
+            }else if(action==PF_BACK){
+                screen=PF_SCREEN_HOME;
+            }
+        }else if(screen==PF_SCREEN_GAMES){
+            uint32_t count=0;
+            pf_game item;
+            for(uint32_t i=0;i<catalog.count;i++){
+                if(pf_catalog_get(&catalog,i,&item)&&item.system==platform){
+                    count++;
+                }
+            }
+            if(action==PF_UP&&game>0){
+                game--;
+            }else if(action==PF_DOWN&&game<count){
+                game++;
+            }else if(action==PF_LEFT&&game>1){
+                game=game>PF_LAUNCHER_PAGE_ROWS
+                    ?game-PF_LAUNCHER_PAGE_ROWS:1;
+            }else if(action==PF_RIGHT&&game<count){
+                uint32_t remaining=count-game;
+                game+=remaining>PF_LAUNCHER_PAGE_ROWS
+                    ?PF_LAUNCHER_PAGE_ROWS:remaining;
+            }else if(action==PF_BACK){
+                screen=PF_SCREEN_PLATFORMS;
+                game=0;
+            }
+        }else if(screen==PF_SCREEN_HOME&&action==PF_ACCEPT){
+            screen=PF_SCREEN_PLATFORMS;
+            selected=0;
+        }
+        if(pf_launcher_screen(&state)!=(pf_screen)screen){
+            mismatches++;
+        }
+        if(state.selected!=selected||state.platform!=platform){
+            mismatches++;
+        }
+        if(state.game_index!=game){
+            mismatches++;
+        }
+    }
+    CHECK(mismatches==0);
+    printf("launcher-base-navigation: 12000 actions, %lu mismatches\n",
+           (unsigned long)mismatches);
+    pf_catalog_close(&catalog);
+}
+
 static void test_alignment(void){
     pf_catalog c; pf_launcher s={0};
     open_catalog(&c,"browser.pfc");
@@ -1008,6 +1144,186 @@ static void test_global_buffer_and_shortcuts(void){
     CHECK(pf_launcher_screen(&state)==PF_SCREEN_MODE);
     pf_catalog_close(&catalog);
 }
+static void test_global_capacity_platform_row(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(15,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher state={0};
+    state.catalog=&catalog;
+    state.matches=matches;
+    state.match_capacity=15;
+    pf_launcher_input(&state,PF_ACCEPT);
+    pf_launcher_input(&state,PF_UP);
+    draw(&state);
+    CHECK(px(26,453)==BORDER);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.opened==1&&state.platform==0);
+    pf_launcher_input(&state,PF_SEARCH);
+    CHECK(state.opened==5&&state.match_count==0);
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(state.opened==4&&state.match_count==0);
+    free(matches);
+    pf_catalog_close(&catalog);
+}
+
+static void test_global_query_survives_platform_search(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher state={0};
+    state.catalog=&catalog;
+    state.matches=matches;
+    state.match_capacity=catalog.count;
+    press(&state,"A");
+    pf_launcher_input(&state,PF_UP);
+    pf_launcher_input(&state,PF_SEARCH);
+    type_query(&state,"A");
+    state.search_index=44;
+    pf_launcher_input(&state,PF_ACCEPT);
+    state.search_index=43;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.match_count==25&&state.global_query_length==1);
+    pf_launcher_input(&state,PF_DOWN);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.opened==2&&state.global_parent);
+    pf_launcher_input(&state,PF_SEARCH);
+    type_query(&state,"J");
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(state.opened==2&&state.match_count==0);
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(state.opened==4&&state.query_length==1&&state.query[0]=='A');
+    CHECK(state.hide_other_languages&&state.match_count==25);
+    free(matches);
+    pf_catalog_close(&catalog);
+}
+
+static void test_platform_page_prev_tool_row(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"golden.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher state={0};
+    state.catalog=&catalog;
+    state.matches=matches;
+    state.match_capacity=catalog.count;
+    pf_launcher_input(&state,PF_ACCEPT);
+    state.platform_index=7;
+    state.platform=6;
+    pf_launcher_input(&state,PF_PAGE_PREV);
+    CHECK(state.platform_index==0&&state.platform==0);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.opened==5&&state.global_scope);
+    free(matches);
+    pf_catalog_close(&catalog);
+}
+
+static void test_search_shortcut_noops_keep_query(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher state={0};
+    open_search(&catalog,&state,matches,0);
+    type_query(&state,"A");
+    pf_launcher_input(&state,PF_SEARCH);
+    pf_launcher_input(&state,PF_PAGE_NEXT);
+    pf_launcher_input(&state,PF_PAGE_PREV);
+    CHECK(state.opened==3&&state.query_length==1&&state.query[0]=='A');
+    free(matches);
+    pf_catalog_close(&catalog);
+}
+
+static void test_global_search_shortcut_noops_keep_query(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher state={0};
+    open_global_from_platform(&catalog,&state,matches,catalog.count);
+    type_query(&state,"A");
+    state.search_index=43;
+    pf_launcher_input(&state,PF_ACCEPT);
+    pf_launcher_input(&state,PF_SEARCH);
+    CHECK(state.opened==5&&state.query_length==1&&state.query[0]=='A');
+    pf_launcher_input(&state,PF_SEARCH);
+    pf_launcher_input(&state,PF_PAGE_NEXT);
+    pf_launcher_input(&state,PF_PAGE_PREV);
+    CHECK(state.opened==5&&state.query_length==1&&state.query[0]=='A');
+    free(matches);
+    pf_catalog_close(&catalog);
+}
+
+static void test_global_subtitle_and_indicator_minimum(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher state={0};
+    state.catalog=&catalog;
+    state.matches=matches;
+    state.match_capacity=catalog.count;
+    pf_launcher_input(&state,PF_ACCEPT);
+    pf_launcher_input(&state,PF_UP);
+    pf_launcher_input(&state,PF_SEARCH);
+    type_query(&state,"A");
+    state.search_index=43;
+    pf_launcher_input(&state,PF_ACCEPT);
+    state.global_index=1;
+    while(state.global_index<=state.match_count){
+        pf_game game;
+        if(pf_catalog_get(&catalog,matches[state.global_index-1],&game)
+           &&game.system==4){
+            break;
+        }
+        state.global_index++;
+    }
+    CHECK(state.global_index<=state.match_count);
+    draw(&state);
+    uint32_t expected_pixels[W*H]={0};
+    pf_surface expected={expected_pixels,W,H,W};
+    pf_text_draw(&expected,34,row_y(state.global_index%PF_LAUNCHER_PAGE_ROWS)+23,
+                 "GAME BOY ADVANCE",1,MUTED);
+    int subtitle_y=row_y(state.global_index%PF_LAUNCHER_PAGE_ROWS)+23;
+    for(int y=subtitle_y;y<subtitle_y+8;y++){
+        for(int x=34;x<220;x++){
+            if(expected_pixels[y*W+x]!=0){
+                CHECK(px(x,y)==expected_pixels[y*W+x]);
+            }
+        }
+    }
+    pf_clear(&surface,BG);
+    pf_list_page_indicator(&surface,0,441u*PF_LIST_PAGE_ROWS);
+    CHECK(count_color(609,610,120,420,GREEN)>=12);
+    free(matches);
+    pf_catalog_close(&catalog);
+}
+
 static void test_page_indicator(void){
     pf_catalog catalog;
     pf_launcher state={0};
@@ -1442,6 +1758,15 @@ static void check_normalized_fields(const pf_launcher *state){
     CHECK(state->hide_other_languages==0||state->hide_other_languages==1);
     CHECK(state->global_scope==0||state->global_scope==1);
     CHECK(state->global_parent==0||state->global_parent==1);
+    CHECK(state->global_query_length<=PF_LAUNCHER_QUERY_MAX);
+    if(state->global_query_length<=PF_LAUNCHER_QUERY_MAX){
+        CHECK(state->global_query[state->global_query_length]=='\0');
+        for(uint32_t i=0;i<state->global_query_length;i++){
+            unsigned char byte=(unsigned char)state->global_query[i];
+            CHECK(byte>=32&&byte<=126);
+        }
+    }
+    CHECK(state->global_hide_other_languages==0||state->global_hide_other_languages==1);
     CHECK(state->platform_index<=PF_CATALOG_SYSTEM_COUNT);
     CHECK(state->global_index<=state->catalog->count);
     CHECK(state->match_count<=state->match_capacity);
@@ -1717,6 +2042,9 @@ int main(int argc,char **argv){
     test_counts();
     test_platform_navigation();
     test_game_navigation();
+    test_new_global_fields_normalization();
+    test_platform_left_right_compatibility();
+    test_base_navigation_reference();
     test_bounds();
     test_existing_normalization_compatibility();
     test_navigation_backstack_differential();
@@ -1732,6 +2060,12 @@ int main(int argc,char **argv){
     test_global_navigation();
     test_global_result_boundaries();
     test_global_buffer_and_shortcuts();
+    test_global_capacity_platform_row();
+    test_global_query_survives_platform_search();
+    test_platform_page_prev_tool_row();
+    test_search_shortcut_noops_keep_query();
+    test_global_search_shortcut_noops_keep_query();
+    test_global_subtitle_and_indicator_minimum();
     test_page_indicator();
     test_search_navigation();
     test_search_edit_and_scope();

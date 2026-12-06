@@ -43,6 +43,10 @@ typedef struct {
     int hide_other_languages;
     int global_scope; /* Search matches span the full catalog. */
     int global_parent; /* Global-result game list returns to global results. */
+    /* Saved global query, separate from platform search. */
+    char global_query[PF_LAUNCHER_QUERY_MAX+1u];
+    uint32_t global_query_length; /* Saved global query length. */
+    int global_hide_other_languages; /* Saved global language filter. */
 } pf_launcher;
 void pf_launcher_input(pf_launcher *state, pf_action action);
 void pf_launcher_draw(pf_surface *surface, const pf_launcher *state);

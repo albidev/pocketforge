@@ -58,7 +58,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   buffer, 31/32/33 query lengths, and indicator first/middle/last positions. Six
   screens receive valid/invalid normalization probes. 12,000 random action steps
   include the appended actions; required state/event matrix is 54/54 pairs.
-- Frames: 36 hashes pass. Home `3266a369`, connected-focus `6325e52b`, Applications
+- Frames: 40 hashes pass. Home `3266a369`, connected-focus `6325e52b`, Applications
   `f988f4af`, and no-catalog Mode `75b6191f` are unchanged. Intentional changes:
   `platforms_empty_catalog` 1f65d423->2197f6b4; `platforms_golden`
   f7b824d7->7db8e8f0; `platforms_golden_page2` 18107741->f7558b29;
@@ -80,13 +80,16 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   `search_space_full_disabled` cb51063c->c3ca6e3f;
   `search_language_hidden` 7402a100->9ef0bc4b. New frame hashes:
   `platforms_tools_focused` 15835c7c; `global_search_empty` 93c11607;
+  `platforms_tools_capacity_disabled` 26816d37; `platforms_tool_row_after_page_prev`
+  4c880448; `global_search_after_aruqa` 67cafb47;
+  `games_global_result_tools_focused` c2ee3495;
   `global_search_query_golden` de86a70f; `global_search_query_browser` 61a509df;
   `global_results_page1` 52412695; `global_results_later_page` 560d583b;
-  `global_no_matches` 9e7c24ea; `global_result_opened_game` e9423f13;
+  `global_no_matches` 9e7c24ea; `global_result_opened_game` 6661e823;
   `global_result_back_to_results` 696786e0; `games_after_r1` 30afad4b;
   `games_after_l1` 6661e823; `y_from_platforms` 93c11607;
   `y_from_games` b892e8c7. Native-size PNGs are scratch-only under `q08c-png/`.
-- Mutation check: 16/16 scratch-copy single-point mutants were killed:
+- Mutation check: 16/16 original scratch-copy single-point mutants were killed:
   `global_catalog_order_scope`/`global_capacity` -> `global_search_empty`;
   `global_casefold` -> `global_search_query_golden`;
   `language_rank_filter` -> `test_global_matching`;
@@ -99,6 +102,39 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   `test_filtered_paging`; `indicator_one_page`/`indicator_thumb_position` ->
   `games_golden_gba`/`platforms_golden_page2`; `no_match_page_overprint` ->
   `global_no_matches`. No survivors or NOANCHOR mutants.
+- Independent review round 1 (Codex gpt-6.1-sol on `f8795a2`, REQUEST_CHANGES):
+  (1) Platforms checked its platform-sized buffer instead of catalog capacity;
+  catalog-sized checks now disable the tool row and A safely, while Y opens an
+  empty global keyboard without indexing the short buffer (`test_global_capacity_platform_row`).
+  (2) Platform search from a global-result Games list overwrote the saved global
+  query/filter; global query/filter now have separate fields and normalize safely,
+  while Games searches independently (`test_global_query_survives_platform_search`,
+  `test_new_global_fields_normalization`). (3) Paging to Platforms index 0 kept a
+  stale platform; all navigation now canonicalizes the tool row to platform 0
+  (`test_platform_page_prev_tool_row`). (4) LEFT/RIGHT shared the new shoulder
+  paging behavior; Platforms LEFT/RIGHT now retain the base `pf_list_move` semantics,
+  with 12,000 seeded reference-model actions plus `test_platform_left_right_compatibility`.
+  The added tests fail on the reviewed source: `test_global_capacity_platform_row`
+  lines 1163/1165; query preservation lines 1195/1204/1205; tools-row canonicalization
+  lines 1227/1229; base LEFT regression lines 302/395. Fixed-tree output:
+  `launcher-base-navigation: 12000 actions, 0 mismatches`;
+  `launcher-test: 0 failure(s), 40 frame hash(es)`; `state_event_pairs=54/54`
+  and `sequence_steps=12000`.
+- The reviewer's five survivors are now caught in scratch copies of the fixed tree:
+  `indicator_no_minimum` and `indicator_narrow_minimum` by
+  `test_global_subtitle_and_indicator_minimum` (12-pixel thumb assertion);
+  `global_subtitle_arcade` by the same test's subtitle pixel check;
+  `search_r1_types_key` and `search_y_clears_query` by
+  `test_global_search_shortcut_noops_keep_query`. Reintroduced mutations were tested
+  separately; none were applied to the worktree.
+- Frame updates for review round 1: `global_result_opened_game`
+  e9423f13->6661e823 (the unfiltered platform Games screen now matches the ordinary
+  first-game rendering); added `platforms_tools_capacity_disabled` 26816d37,
+  `platforms_tool_row_after_page_prev` 4c880448 and `global_search_after_aruqa`
+  67cafb47; added `games_global_result_tools_focused` c2ee3495 to cover the
+  Games tools row reached from a result. Untouched Home/Mode hashes remain 3266a369,
+  6325e52b, f988f4af and 75b6191f. PNGs remain scratch-only under
+  `scratch/q08c-png-r1/`.
 - Checks run: `make check PYTHON=.venv/bin/python`, `make test-sanitize`, pinned
   `test-sdk-mipsel`, `make desktop`, GCC 15 syntax-only, public-header self-containment,
   and Python unittest discovery passed. Exact final output is summarized in the
