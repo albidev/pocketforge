@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make -C apps/pf-000 test
-      - run: cd apps/pf-000 && python3 -m unittest -v test_stage test_package
+      - run: cd apps/pf-000 && python3 -m unittest -v test_stage test_package test_registry
       - run: sh -n apps/pf-000/diagnostics.sh && sh apps/pf-000/diagnostics.sh > /tmp/pf000-diagnostics.txt && grep -q 'END PF-000' /tmp/pf000-diagnostics.txt
       - run: docker build -t pocketforge-mips:pf000 toolchain
       - run: docker run --rm -v "$PWD:/workspace" pocketforge-mips:pf000 make -C apps/pf-000 inspect test-qemu
@@ -26,4 +26,5 @@ jobs:
             apps/pf-000/diagnostics.sh
             apps/pf-000/stage.py
             apps/pf-000/package.py
+            apps/pf-000/registry.py
             docs/experiments/PF-000.md
