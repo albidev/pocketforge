@@ -5,9 +5,9 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Slice | Parent | Status | Depends on | Deliverable |
 |---|---|---|---|---|
 | Q01 | W01/G01 | REVIEW (PR #7, branch q01-pfc1-contract) | none | Freeze PFC1 IDs and binary contract; golden Python/C fixture and malformed catalog tests |
-| Q02 | G01/G02 | REVIEW (branch q02-pfc1-validation, stacked on Q01) | Q01 | Validate ordering, offsets, strings and platform grouping; reject malformed catalog safely |
+| Q02 | G01/G02 | REVIEW (PR #8, stacked on #7) | Q01 | Validate ordering, offsets, strings and platform grouping; reject malformed catalog safely |
 | Q03 | G02 | READY (stack on Q02) | Q02 | Platform counts, navigation, empty states, back stack and bounds regression tests |
-| Q04 | D09 | READY | none | Add existing C tests to CI; add catalog tests when Q01 lands; document required checks |
+| Q04 | D09 | REVIEW (PR #9, stacked on #8) | none | Add existing C tests to CI; add catalog tests when Q01 lands; document required checks |
 | Q05 | W02 | WAITING | Q03 | Extract shared text/widgets/theme from launcher without changing visual behavior |
 | Q06 | W01/A01 | READY | none | Draft versioned app manifest and capability schema with synthetic validation tests |
 | Q07 | W03 | WAITING | Q01 | Define storage roots and stable identity; atomic persistence tests |
@@ -32,6 +32,13 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q04 — CI C and cross gates (2026-12-06, branch `q04-ci-c-gates` stacked on Q02, status REVIEW)
+- CI: new jobs `c-host` (Ubuntu gcc + macOS clang: `make check`, `make test-sanitize`), `desktop-build` (SDL2 `-Werror` compile) and `mipsel-qemu` (`make test-native test-probe test-sdk-mipsel`). The existing `test` job and its check names are unchanged.
+- Makefile: `check`, `test-sanitize` (ASan + UBSan) and `test-sdk-mipsel` (graphics, launcher and catalog tests under qemu-mipsel).
+- Docs: [CI.md](CI.md) lists required checks and evidence levels. The runbook points to it.
+- Checks run locally: `make check` and `make test-sanitize` (macOS clang 17) are clean. In the toolchain Docker image, `make test-native test-probe test-sdk-mipsel` passes. The GitHub Actions result is recorded on the PR.
+- Open: making the jobs required in branch protection is a maintainer action. Toolchain pinning is Q11.
 
 ### Q02 — PFC1 validation (2026-12-06, branch `q02-pfc1-validation` stacked on Q01, status REVIEW)
 - C reader: `pf_catalog_open_status` validates in one streaming pass with no heap (header, layout, ranges, contiguous sorted (system, rank) groups, canonical string offsets, ≤1023-byte non-empty strings, strict UTF-8, safe paths, full pool coverage). It returns a stable `pf_catalog_status`. `pf_catalog_open` is a wrapper. Per-access checks are kept as defense in depth.
