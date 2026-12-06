@@ -77,8 +77,9 @@ typedef struct {
 void pf_runtime_init(pf_runtime *runtime, const pf_runtime_adapter *adapter,
                      void *adapter_context, pf_runtime_clock clock,
                      void *clock_context, uint64_t timeout_ms);
-pf_runtime_status pf_runtime_launch(pf_runtime *runtime, const char *identity,
-                                     unsigned resources);
+/* Which app runs is decided by the adapter (via its context); the coordinator
+ * only orders the lifecycle and leases, so launch takes no app identity. */
+pf_runtime_status pf_runtime_launch(pf_runtime *runtime, unsigned resources);
 /* Drives prepare/acquire/start and subsequent polls. A terminal result always
  * releases leases, cleans the adapter, and marks the launcher restored. */
 pf_runtime_status pf_runtime_step(pf_runtime *runtime);

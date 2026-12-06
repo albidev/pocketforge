@@ -22,6 +22,9 @@ work is not implemented here.
 | `RESTORING` | Coordinator relinquishes foreground ownership and marks launcher restored. |
 
 `launch()` is accepted only from `IDLE`; a second launch is rejected as busy.
+`launch(runtime, resources)` takes no app identity: which app runs is the
+adapter's concern (its context), and the coordinator neither stores nor forwards
+an identity. The app registry slice may add one when it has a defined role.
 The caller must serialize access; this coordinator is not thread-safe. One
 foreground owner flag covers the full active lifecycle.
 `step()` runs prepare/acquire/start synchronously on the first call, then polls

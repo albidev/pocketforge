@@ -59,10 +59,10 @@ static pf_runtime_status complete(pf_runtime *r, pf_runtime_result result,
     r->state=PF_RUNTIME_IDLE;
     return status;
 }
-pf_runtime_status pf_runtime_launch(pf_runtime *r,const char *identity,unsigned resources) {
+pf_runtime_status pf_runtime_launch(pf_runtime *r,unsigned resources) {
     if (!r) return PF_RUNTIME_ERR_ARGUMENT;
     if (r->in_callback) return PF_RUNTIME_ERR_REENTRANT;
-    if (!identity||!*identity||!adapter_valid(r->adapter)||!r->clock
+    if (!adapter_valid(r->adapter)||!r->clock
         ||(resources&~PF_RUNTIME_RES_ALL)) return PF_RUNTIME_ERR_ARGUMENT;
     if (r->state!=PF_RUNTIME_IDLE||!r->launcher_restored) return PF_RUNTIME_ERR_BUSY;
     r->requested_resources=resources; r->held_resources=0;
