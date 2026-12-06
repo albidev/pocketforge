@@ -1,5 +1,6 @@
 #include "pf_widgets.h"
 #include "pf_text.h"
+#include <stdint.h>
 #include <stdio.h>
 
 static const char *const action_names[PF_ACTION_COUNT]={"up","down","left","right","accept","back"};
@@ -13,11 +14,20 @@ uint32_t pf_mode_accent(unsigned mode){
 }
 
 void pf_round_rect(pf_surface *s,int x,int y,int w,int h,int radius,uint32_t rgb){
-    for(int row=0;row<h;row++){
-        int dy=row<radius?radius-1-row:row>=h-radius?row-(h-radius):0;
-        int inset=0;
-        while(inset<radius && (radius-inset)*(radius-inset)+dy*dy>radius*radius) inset++;
-        pf_rect(s,x+inset,y+row,w-2*inset,1,rgb);
+    if(!s||w<=0||h<=0||s->height<=0)return;
+    if(radius<0)radius=0;
+    if(radius>w/2)radius=w/2;
+    if(radius>h/2)radius=h/2;
+    /* Only rows on the surface; 64-bit so that extreme positions stay defined. */
+    int64_t first=y<0?-(int64_t)y:0, last=(int64_t)s->height-y;
+    if(last>h)last=h;
+    for(int64_t row=first;row<last;row++){
+        int64_t dy=row<radius?radius-1-row:row>=h-radius?row-(h-radius):0, inset=0;
+        while(inset<radius && (radius-inset)*(radius-inset)+dy*dy>(int64_t)radius*radius) inset++;
+        int64_t x0=(int64_t)x+inset, x1=(int64_t)x+w-inset;
+        if(x0<0)x0=0;
+        if(x1>s->width)x1=s->width;
+        if(x0<x1)pf_rect(s,(int)x0,(int)(y+row),(int)(x1-x0),1,rgb);
     }
 }
 void pf_header(pf_surface *s,const char *status){
@@ -56,7 +66,7 @@ void pf_list_hint(pf_surface *s,uint32_t index,uint32_t count,const char *empty_
         return;
     }
     snprintf(page,sizeof page,"PAGE %lu OF %lu",(unsigned long)(index/PF_LIST_PAGE_ROWS+1),
-             (unsigned long)((count+PF_LIST_PAGE_ROWS-1)/PF_LIST_PAGE_ROWS));
+             (unsigned long)(count/PF_LIST_PAGE_ROWS+(count%PF_LIST_PAGE_ROWS!=0)));
     pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN,PF_LIST_HINT_Y,page,1,PF_COLOR_MUTED);
 }
 uint32_t pf_list_page_start(uint32_t index){

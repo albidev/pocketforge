@@ -56,20 +56,35 @@ unsigned pf_text_cells(const char *p){
     while(*p){pf_utf8_next(&p);n++;}
     return n;
 }
-void pf_text_draw_fit(pf_surface *s,int x,int y,const char *p,int scale,uint32_t rgb,unsigned max_cells){
-    if(!p)return;
-    unsigned total=pf_text_cells(p), limit=total<=max_cells?total:(max_cells>3?max_cells-3:0);
-    for(unsigned cell=0;*p&&cell<limit;cell++,x+=PF_TEXT_ADVANCE*scale){
-        const unsigned char *glyph=pf_text_glyph(pf_utf8_next(&p));
-        if(!glyph)continue;
-        for(int r=0;r<PF_GLYPH_H;r++) for(int b=0;b<PF_GLYPH_W;b++)
-            if(glyph[r]&(16>>b)) pf_rect(s,x+b*scale,y+r*scale,scale,scale,rgb);
+/* Draws one glyph whose cell starts at x; x is already inside (-advance, width). */
+static void draw_glyph(pf_surface *s,int x,int y,const unsigned char *glyph,int scale,uint32_t rgb){
+    if(!glyph)return;
+    for(int r=0;r<PF_GLYPH_H;r++) for(int b=0;b<PF_GLYPH_W;b++)
+        if(glyph[r]&(16>>b)) pf_rect(s,x+b*scale,y+r*scale,scale,scale,rgb);
+}
+/* Coordinates are 64-bit so that any int position and any cell count stay defined;
+ * cells entirely outside the surface are skipped before narrowing back to int. */
+static void draw_fit(pf_surface *s,int64_t x,int y,const char *p,int scale,uint32_t rgb,unsigned max_cells){
+    const int64_t advance=(int64_t)PF_TEXT_ADVANCE*scale;
+    unsigned total,limit,dots=0;
+    if(!s||!p||!max_cells||scale<1||scale>PF_TEXT_MAX_SCALE)return;
+    if((int64_t)y+PF_GLYPH_H*scale<=0||y>=s->height)return;
+    total=pf_text_cells(p);
+    if(total<=max_cells)limit=total;
+    else{dots=max_cells<3?max_cells:3;limit=max_cells-dots;}
+    for(unsigned cell=0;cell<limit+dots;cell++,x+=advance){
+        const unsigned char *glyph=cell<limit?pf_text_glyph(pf_utf8_next(&p)):pf_text_glyph('.');
+        if(x>=s->width)break;
+        if(x+advance>0)draw_glyph(s,(int)x,y,glyph,scale,rgb);
     }
-    if(total>max_cells) pf_text_draw_fit(s,x,y,PF_TEXT_ELLIPSIS,scale,rgb,3);
+}
+void pf_text_draw_fit(pf_surface *s,int x,int y,const char *p,int scale,uint32_t rgb,unsigned max_cells){
+    draw_fit(s,x,y,p,scale,rgb,max_cells);
 }
 void pf_text_draw(pf_surface *s,int x,int y,const char *p,int scale,uint32_t rgb){
-    pf_text_draw_fit(s,x,y,p,scale,rgb,~0u);
+    draw_fit(s,x,y,p,scale,rgb,~0u);
 }
 void pf_text_draw_right(pf_surface *s,int right_edge,int y,const char *p,int scale,uint32_t rgb){
-    pf_text_draw(s,right_edge-(int)pf_text_cells(p)*PF_TEXT_ADVANCE*scale,y,p,scale,rgb);
+    if(scale<1||scale>PF_TEXT_MAX_SCALE)return;
+    draw_fit(s,(int64_t)right_edge-(int64_t)pf_text_cells(p)*PF_TEXT_ADVANCE*scale,y,p,scale,rgb,~0u);
 }

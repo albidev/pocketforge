@@ -7,7 +7,7 @@
 /* Shared widgets for every mode, drawn with pf_theme.h tokens at the reference
  * layout of docs/UI_DESIGN.md. All functions are stateless and clip to the surface. */
 
-/* Filled rectangle with circular corners of the given radius. */
+/* Filled rectangle with circular corners; radius is clamped to [0, min(w,h)/2]. */
 void pf_round_rect(pf_surface *s, int x, int y, int w, int h, int radius, uint32_t rgb);
 /* Brand header (y=20-56): badge, POCKETFORGE, tagline in the brand color, and a
  * status pill at the right showing status (e.g. "DESKTOP"). */

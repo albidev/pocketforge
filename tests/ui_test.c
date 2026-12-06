@@ -4,6 +4,7 @@
  * tests/launcher_test.c frame hashes. The UTF-8 cases come from the Q03 review:
  * catalog strings are validated at open, so malformed input is reachable only if
  * the file changes after open, and it must still fail visibly. */
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include "pf_text.h"
@@ -140,12 +141,47 @@ static void test_footer_header_theme(void){
     CHECK(strcmp(pf_action_name(PF_ACCEPT),"accept")==0&&strcmp(pf_action_name((pf_action)42),"unknown")==0,"action names");
 }
 
+/* Q05 review: limits below the ellipsis width, extreme positions and sizes must stay
+ * inside their contract and free of undefined behavior (run under UBSan). */
+static void test_edges(void){
+    for(unsigned cells=0;cells<=3;cells++){
+        clear();
+        pf_text_draw_fit(&surf,10,10,"ABCDEFGHIJ",1,PF_COLOR_TEXT,cells);
+        int right=col_with(0,PF_SCREEN_W,10,17,PF_COLOR_TEXT,1);
+        int allowed=cells?10+(int)cells*PF_TEXT_ADVANCE-1:9;
+        CHECK(right<=allowed,"fit %u cells drew up to x=%d (allowed %d)",cells,right,allowed);
+        CHECK(cells==0?right==-1:right>=10,"fit %u cells drew nothing or something unexpected",cells);
+    }
+    clear();
+    pf_text_draw(&surf,INT_MAX,10,"AB",2,PF_COLOR_TEXT);
+    pf_text_draw(&surf,INT_MIN,10,"AB",2,PF_COLOR_TEXT);
+    pf_text_draw(&surf,10,INT_MAX,"AB",2,PF_COLOR_TEXT);
+    pf_text_draw(&surf,10,INT_MIN,"AB",2,PF_COLOR_TEXT);
+    pf_text_draw_right(&surf,INT_MIN,10,"AB",3,PF_COLOR_TEXT);
+    pf_text_draw_right(&surf,INT_MAX,10,"AB",3,PF_COLOR_TEXT);
+    pf_text_draw(&surf,10,10,"AB",INT_MAX,PF_COLOR_TEXT);
+    pf_text_draw(&surf,10,10,"AB",0,PF_COLOR_TEXT);
+    pf_text_draw(&surf,10,10,"AB",-3,PF_COLOR_TEXT);
+    pf_round_rect(&surf,0,0,100000,100000,50000,PF_COLOR_TEXT);
+    pf_round_rect(&surf,INT_MAX,INT_MAX,INT_MAX,INT_MAX,INT_MAX,PF_COLOR_TEXT);
+    pf_round_rect(&surf,INT_MIN,INT_MIN,INT_MAX,INT_MAX,-5,PF_COLOR_TEXT);
+    clear();
+    pf_round_rect(&surf,100,100,40,10,30,PF_COLOR_TEXT); /* radius clamps to 5 */
+    CHECK(px(120,100)==PF_COLOR_TEXT&&px(120,109)==PF_COLOR_TEXT&&px(100,105)==PF_COLOR_TEXT,"clamped radius keeps the rectangle filled");
+    pf_text_draw_fit(&surf,0,0,"AB",1,PF_COLOR_TEXT,2);
+    clear();
+    pf_list_hint(&surf,0,UINT32_MAX,NULL); /* "PAGE 1 OF 613566757", not a wrapped "OF 0" */
+    CHECK(col_with(300,PF_SCREEN_W,PF_LIST_HINT_Y,PF_LIST_HINT_Y+7,PF_COLOR_MUTED,0)==PF_SCREEN_W-PF_MARGIN-19*PF_TEXT_ADVANCE,
+          "page count for UINT32_MAX rows");
+}
+
 int main(void){
     test_utf8();
     test_glyphs();
     test_text_layout();
     test_list();
     test_footer_header_theme();
+    test_edges();
     printf("ui-test: %d failure(s)\n",failures);
     return failures?1:0;
 }
