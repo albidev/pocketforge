@@ -46,3 +46,7 @@ Milestones are scope proposals; dependencies in detailed roadmaps govern executi
 ## Contribution rules
 
 Follow [AGENTS.md](AGENTS.md) and [architecture](docs/ARCHITECTURE.md). Use task IDs in PRs; acceptance criteria and evidence determine completion. No NOR writes, proprietary firmware, ROMs, BIOS or personal catalogs in the repository. No mandatory network or AI dependency. UI and documentation in English; minimal native pixel UI, no console photographs.
+
+## Operational execution
+
+Use [execution queue](docs/EXECUTION_QUEUE.md) for bounded implementation slices and [project state](docs/PROJECT_STATE.md) for evidence. Follow the [agent runbook](docs/AGENT_RUNBOOK.md). Full roadmap gates remain authoritative for release claims; queue slices may deliver partial prerequisites without closing parent tasks.
