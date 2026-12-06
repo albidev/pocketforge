@@ -76,7 +76,7 @@ typedef struct {
 /* All pointers in a request are borrowed, not copied. Keep the request and all
  * pointed-to strings, headers, and body alive and unchanged from successful
  * submit until the request reaches TERMINAL or pf_transport_close() returns.
- * Retries resubmit the same pointers. */
+ * Retries resubmit the same bytes and recheck authorization/credential presence. */
 typedef struct {
     const char *service_id;
     size_t service_len;
@@ -212,9 +212,10 @@ pf_transport_status pf_transport_remote_enable(pf_transport *transport,
                                                int enable,
                                                int paired_peer_granted);
 
-/* Preconditions: buffer and non-empty secret are valid, and len is the complete
- * diagnostic buffer length. Replaces matches in place and returns their count;
- * neither buffer nor secret ownership transfers. */
+/* Preconditions: buffer is writable for len bytes; secret is readable for
+ * secret_len bytes, which must be 1..PF_TRANSPORT_CREDENTIAL_MAX. Inputs may
+ * alias. Replaces left-to-right, non-overlapping matches by '*' within each
+ * matched span; returns the replacement count. Empty/oversized secrets return 0. */
 size_t pf_transport_redact(char *buffer,
                            size_t len,
                            const char *secret,

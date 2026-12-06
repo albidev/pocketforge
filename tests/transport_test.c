@@ -14,6 +14,12 @@ static unsigned assertions, polls;
 typedef struct {
     uint64_t now;
     int open_rc, submit_rc, close_rc, cred_rc, cancels, opens, submits, closes;
+    uint64_t open_advance;
+    int remove_credential_on_open;
+    pf_transport_request expected;
+    int check_request;
+    const uint8_t *response_body;
+    size_t response_body_len;
     pf_transport_poll_result outcome;
     pf_transport *t;
     int reenter, guard_bad, target;
@@ -69,13 +75,38 @@ static int op(void *p) {
     mock *m = p;
     guard(m, 2);
     m->opens++;
+    m->now += m->open_advance;
+    if (m->remove_credential_on_open)
+        m->cred_rc = 0;
     return m->open_rc;
+}
+static int submit_matches(const pf_transport_request *a, const pf_transport_request *b) {
+    if (a->service_len != b->service_len || memcmp(a->service_id, b->service_id, a->service_len) != 0 ||
+        a->app_len != b->app_len || memcmp(a->app_id, b->app_id, a->app_len) != 0 ||
+        a->method_len != b->method_len || memcmp(a->method, b->method, a->method_len) != 0 ||
+        a->path_len != b->path_len || memcmp(a->path, b->path, a->path_len) != 0 ||
+        a->header_count != b->header_count || a->body != b->body || a->body_len != b->body_len ||
+        a->credential_len != b->credential_len || a->timeout_ms != b->timeout_ms)
+        return 0;
+    if ((a->body_len && memcmp(a->body, b->body, a->body_len) != 0) ||
+        ((a->credential_handle == NULL) != (b->credential_handle == NULL)))
+        return 0;
+    if (a->credential_handle && memcmp(a->credential_handle, b->credential_handle, a->credential_len) != 0)
+        return 0;
+    for (size_t i = 0; i < a->header_count; i++)
+        if (a->headers[i].name_len != b->headers[i].name_len ||
+            a->headers[i].value_len != b->headers[i].value_len ||
+            memcmp(a->headers[i].name, b->headers[i].name, a->headers[i].name_len) != 0 ||
+            memcmp(a->headers[i].value, b->headers[i].value, a->headers[i].value_len) != 0)
+            return 0;
+    return 1;
 }
 static int sub(void *p, const pf_transport_request *r) {
     mock *m = p;
-    (void)r;
     guard(m, 3);
     m->submits++;
+    if (m->check_request && !submit_matches(r, &m->expected))
+        return -99;
     return m->submit_rc;
 }
 static pf_transport_poll_result pol(void *p, pf_transport_response *r) {
@@ -83,6 +114,8 @@ static pf_transport_poll_result pol(void *p, pf_transport_response *r) {
     guard(m, 4);
     polls++;
     r->outcome = m->outcome;
+    r->body = m->response_body;
+    r->body_len = m->response_body_len;
     return m->outcome;
 }
 static void can(void *p) {
@@ -618,6 +651,233 @@ static int scenario_matrix_random(void) {
            retries);
     return 0;
 }
+/* TRANSPORT.md § Adapter and clock interface: open time counts against the request deadline. */
+static int scenario_open_deadline(void) {
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    pf_transport_request r = req();
+    r.timeout_ms = 5;
+    m.open_advance = 10;
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    CHECK(t.result == PF_TRANSPORT_RESULT_TIMEOUT && m.opens == 1 && m.submits == 0 && m.closes == 1);
+    return 0;
+}
+/* TRANSPORT.md § Capabilities: every submit, including retry, rechecks grants and credentials. */
+static int scenario_retry_authorization(void) {
+    for (int credential_removed = 0; credential_removed <= 1; credential_removed++) {
+        pf_transport t;
+        mock m;
+        setup(&t, &m);
+        pf_transport_request r = req();
+        m.outcome = PF_TRANSPORT_POLL_DISCONNECTED;
+        CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+        CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+        CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && t.state == PF_TRANSPORT_RETRY_WAIT);
+        if (credential_removed)
+            m.cred_rc = 0;
+        else
+            CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 0) == PF_TRANSPORT_OK);
+        m.now = t.retry_at;
+        CHECK(pf_transport_poll(&t) == PF_TRANSPORT_ERR_DENIED);
+        CHECK(t.result == PF_TRANSPORT_RESULT_AUTH_FAILED && m.submits == 1 && m.closes == 1);
+    }
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    pf_transport_request r = req();
+    m.remove_credential_on_open = 1;
+    m.close_rc = -1;
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_ERR_ADAPTER);
+    CHECK(t.result == PF_TRANSPORT_RESULT_AUTH_FAILED && m.submits == 0 && m.closes == 1);
+    return 0;
+}
+/* TRANSPORT.md § Adapter and clock interface: saturated deadlines never wrap. */
+static int scenario_deadline_overflow(void) {
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    pf_transport_request r = req();
+    r.timeout_ms = UINT64_MAX;
+    m.now = UINT64_MAX - 2u;
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    CHECK(t.deadline == UINT64_MAX && t.state == PF_TRANSPORT_WAITING);
+    CHECK(pf_transport_cancel(&t) == PF_TRANSPORT_OK);
+    return 0;
+}
+/* TRANSPORT.md § Bounded request model: N+1 valid bytes and embedded NUL are distinct cases. */
+static int scenario_adversarial_bounds(void) {
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    pf_transport_request r = req();
+    char app_n_plus_one[PF_TRANSPORT_APP_MAX + 1u];
+    memset(app_n_plus_one, 'a', sizeof app_n_plus_one);
+    r.app_id = app_n_plus_one;
+    r.app_len = sizeof app_n_plus_one;
+    CHECK(pf_transport_submit(&t, &r, 0, 0) == PF_TRANSPORT_ERR_ARGUMENT);
+    char embedded[] = {'o', 'r', 'g', '\0', 'x'};
+    r = req();
+    r.app_id = embedded;
+    r.app_len = sizeof embedded;
+    CHECK(pf_transport_submit(&t, &r, 0, 0) == PF_TRANSPORT_ERR_ARGUMENT);
+    r = req();
+    r.body = NULL;
+    r.body_len = 1;
+    CHECK(pf_transport_submit(&t, &r, 0, 0) == PF_TRANSPORT_ERR_ARGUMENT);
+    setup(&t, &m);
+    r = req();
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    static const uint8_t oversized[PF_TRANSPORT_BODY_MAX + 1u] = {0};
+    m.response_body = oversized;
+    m.response_body_len = sizeof oversized;
+    m.outcome = PF_TRANSPORT_POLL_SUCCESS;
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_ERR_ADAPTER);
+    CHECK(t.result == PF_TRANSPORT_RESULT_FAILED && m.closes == 1);
+    setup(&t, &m);
+    r = req();
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    m.response_body = NULL;
+    m.response_body_len = 1;
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_ERR_ADAPTER);
+    CHECK(t.result == PF_TRANSPORT_RESULT_FAILED && m.closes == 1);
+    return 0;
+}
+/* TRANSPORT.md § Cleanup: close failures surface on every terminal poll outcome. */
+static int scenario_close_failure_paths(void) {
+    const pf_transport_poll_result outcomes[] = {PF_TRANSPORT_POLL_FAILED, PF_TRANSPORT_POLL_DISCONNECTED};
+    for (size_t i = 0; i < sizeof outcomes / sizeof outcomes[0]; i++) {
+        pf_transport t;
+        mock m;
+        setup(&t, &m);
+        pf_transport_request r = req();
+        r.timeout_ms = 10000;
+        CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+        CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+        m.close_rc = -1;
+        m.outcome = outcomes[i];
+        if (i == 1) {
+            for (unsigned attempt = 0; attempt < PF_TRANSPORT_RETRIES_MAX; attempt++) {
+                CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK);
+                m.now = t.retry_at;
+                CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK);
+            }
+        }
+        CHECK(pf_transport_poll(&t) == PF_TRANSPORT_ERR_ADAPTER);
+        CHECK(m.closes == 1 && (t.result == PF_TRANSPORT_RESULT_FAILED ||
+                                t.result == PF_TRANSPORT_RESULT_RETRIES_EXHAUSTED));
+    }
+    return 0;
+}
+/* TRANSPORT.md § Cleanup: every terminal result reports a failing close. */
+static int scenario_close_failure_matrix(void) {
+    const pf_transport_poll_result outcomes[] = {PF_TRANSPORT_POLL_SUCCESS, PF_TRANSPORT_POLL_TRUST_FAILED,
+                                                  PF_TRANSPORT_POLL_AUTH_FAILED, PF_TRANSPORT_POLL_FAILED};
+    const pf_transport_result results[] = {PF_TRANSPORT_RESULT_FAILED, PF_TRANSPORT_RESULT_TRUST_FAILED,
+                                            PF_TRANSPORT_RESULT_AUTH_FAILED, PF_TRANSPORT_RESULT_FAILED};
+    for (size_t i = 0; i < sizeof outcomes / sizeof outcomes[0]; i++) {
+        pf_transport t;
+        mock m;
+        setup(&t, &m);
+        pf_transport_request r = req();
+        CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+        CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+        m.close_rc = -1;
+        m.outcome = outcomes[i];
+        CHECK(pf_transport_poll(&t) == PF_TRANSPORT_ERR_ADAPTER);
+        CHECK(t.result == results[i] && m.closes == 1);
+    }
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    pf_transport_request r = req();
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    m.close_rc = -1;
+    CHECK(pf_transport_cancel(&t) == PF_TRANSPORT_ERR_ADAPTER);
+    CHECK(t.result == PF_TRANSPORT_RESULT_CANCELLED && m.closes == 1);
+    setup(&t, &m);
+    r = req();
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    m.close_rc = -1;
+    m.now = t.deadline;
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_ERR_ADAPTER);
+    CHECK(t.result == PF_TRANSPORT_RESULT_TIMEOUT && m.closes == 1);
+    setup(&t, &m);
+    r = req();
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    m.submit_rc = -1;
+    m.close_rc = -1;
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_ERR_ADAPTER);
+    CHECK(t.result == PF_TRANSPORT_RESULT_FAILED && m.closes == 1);
+    return 0;
+}
+/* TRANSPORT.md § Retry policy: each submit receives the same byte-exact request. */
+static int scenario_retry_request_fidelity(void) {
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    pf_transport_request r = req();
+    const uint8_t body[] = {0x10, 0x20, 0x30};
+    const pf_transport_header headers[] = {{"x-test", 6, "value", 5}};
+    r.body = body;
+    r.body_len = sizeof body;
+    r.headers = headers;
+    r.header_count = 1;
+    m.expected = r;
+    m.check_request = 1;
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    m.outcome = PF_TRANSPORT_POLL_DISCONNECTED;
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && t.state == PF_TRANSPORT_RETRY_WAIT);
+    m.now = t.retry_at;
+    CHECK(pf_transport_poll(&t) == PF_TRANSPORT_OK && m.submits == 2);
+    CHECK(pf_transport_cancel(&t) == PF_TRANSPORT_OK);
+    return 0;
+}
+/* TRANSPORT.md § Capabilities: application and capability keys match exactly. */
+static int scenario_grant_prefixes(void) {
+    pf_transport t;
+    mock m;
+    setup(&t, &m);
+    pf_transport_request r = req();
+    CHECK(pf_transport_grant_capability(&t, "org.example.test.extra", 22, "network.client", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.client.extra", 20, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_grant_capability(&t, app, sizeof app - 1, "network.clienx", 14, 1) == PF_TRANSPORT_OK);
+    CHECK(pf_transport_submit(&t, &r, 1, 0) == PF_TRANSPORT_ERR_DENIED);
+    CHECK(m.opens == 0 && m.submits == 0);
+    return 0;
+}
+/* TRANSPORT.md § Credential and diagnostic handling: redaction masks only non-overlapping matched spans. */
+static int scenario_redaction_edges(void) {
+    char short_buf[] = "abc SAFE";
+    CHECK(pf_transport_redact(short_buf, sizeof short_buf - 1u, "abc", 3) == 1);
+    CHECK(strcmp(short_buf, "*** SAFE") == 0);
+    char end[] = "SAFEabc";
+    CHECK(pf_transport_redact(end, sizeof end - 1u, "abc", 3) == 1 && strcmp(end, "SAFE***") == 0);
+    char adjacent[] = "abcabc";
+    CHECK(pf_transport_redact(adjacent, sizeof adjacent - 1u, "abc", 3) == 2 && strcmp(adjacent, "******") == 0);
+    char overlap[] = "ababa";
+    CHECK(pf_transport_redact(overlap, sizeof overlap - 1u, "aba", 3) == 1 && strcmp(overlap, "***ba") == 0);
+    char alias_a[] = "SECRET SECRET";
+    CHECK(pf_transport_redact(alias_a, sizeof alias_a - 1u, alias_a, 6) == 2);
+    CHECK(strcmp(alias_a, "****** ******") == 0);
+    char alias_b[] = "xSECRET SECRET";
+    CHECK(pf_transport_redact(alias_b, sizeof alias_b - 1u, alias_b + 1, 6) == 2);
+    CHECK(strcmp(alias_b, "x****** ******") == 0);
+    char unterminated[] = {'a', 'b', 'c', 'x'};
+    CHECK(pf_transport_redact(unterminated, sizeof unterminated, "abc", 3) == 1);
+    CHECK(memcmp(unterminated, "***x", sizeof unterminated) == 0);
+    CHECK(pf_transport_redact(unterminated, sizeof unterminated, "", 0) == 0);
+    CHECK(pf_transport_redact(unterminated, sizeof unterminated, "longer", 6) == 0);
+    return 0;
+}
 /* TRANSPORT.md § Credential and diagnostic handling: complete diagnostic buffers redact every secret match. */
 static int scenario_redaction(void) {
     char b[64] = "prefixPF-TEST-SECRETsuffix";
@@ -630,7 +890,7 @@ static int scenario_redaction(void) {
     CHECK(strstr(split, s) == NULL);
     char trunc[] = "PF-TEST-SECRET";
     CHECK(pf_transport_redact(trunc, strlen(trunc), s, strlen(s)) == 1);
-    CHECK(strncmp(trunc, "[REDA", 5) == 0);
+    CHECK(strncmp(trunc, "**************", 14) == 0);
     CHECK(strstr(trunc, s) == NULL);
     return 0;
 }
@@ -649,6 +909,15 @@ int main(int argc, char **argv) {
                             scenario_bound_edges,
                             scenario_grant_bounds,
                             scenario_matrix_random,
+                            scenario_open_deadline,
+                            scenario_retry_authorization,
+                            scenario_deadline_overflow,
+                            scenario_adversarial_bounds,
+                            scenario_close_failure_paths,
+                            scenario_close_failure_matrix,
+                            scenario_retry_request_fidelity,
+                            scenario_grant_prefixes,
+                            scenario_redaction_edges,
                             scenario_redaction};
     const char *names[] = {"policy",
                            "trust/auth/success",
@@ -661,12 +930,22 @@ int main(int argc, char **argv) {
                            "bound N/N+1",
                            "grant table bounds",
                            "state matrix/random",
+                           "deadline after open",
+                           "retry authorization revalidation",
+                           "deadline saturation",
+                           "adversarial request bounds",
+                           "close failure terminal paths",
+                           "close failure result matrix",
+                           "retry request fidelity",
+                           "exact grant prefixes",
+                           "redaction boundaries",
                            "redaction"};
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++)
         if (tests[i]()) {
             fprintf(stderr, "scenario %s failed\n", names[i]);
             return 1;
         }
-    printf("transport-test: 0 failures, %u assertions, 12 scenarios\n", assertions);
+    printf("transport-test: 0 failures, %u assertions, %zu scenarios\n", assertions,
+           sizeof tests / sizeof tests[0]);
     return 0;
 }

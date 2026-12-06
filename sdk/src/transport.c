@@ -39,6 +39,17 @@ static int call_submit(pf_transport *t) {
     t->in_callback = 0;
     return v;
 }
+static int submit_authorized(pf_transport *t) {
+    const pf_transport_request *r = &t->request;
+    if (!granted(t, r->app_id, r->app_len, "network.client", 14u))
+        return 0;
+    if (!r->credential_handle)
+        return 1;
+    t->in_callback = 1;
+    int exists = t->credential_exists(t->credential_context, r->credential_handle, r->credential_len);
+    t->in_callback = 0;
+    return exists == 1;
+}
 static pf_transport_poll_result call_poll(pf_transport *t, pf_transport_response *r) {
     t->in_callback = 1;
     pf_transport_poll_result v = t->adapter->poll(t->adapter_context, r);
@@ -178,7 +189,12 @@ pf_transport_status pf_transport_submit(pf_transport *t, const pf_transport_requ
         return PF_TRANSPORT_ERR_ADAPTER;
     }
     t->opened = 1;
+    if (clock_now(t) >= t->deadline)
+        return terminate(t, PF_TRANSPORT_RESULT_TIMEOUT) ? PF_TRANSPORT_ERR_ADAPTER : PF_TRANSPORT_OK;
     t->attempts = 1;
+    if (!submit_authorized(t))
+        return terminate(t, PF_TRANSPORT_RESULT_AUTH_FAILED) ? PF_TRANSPORT_ERR_ADAPTER
+                                                              : PF_TRANSPORT_ERR_DENIED;
     if (call_submit(t) != 0) {
         terminate(t, PF_TRANSPORT_RESULT_FAILED);
         return PF_TRANSPORT_ERR_ADAPTER;
@@ -200,6 +216,8 @@ pf_transport_status pf_transport_poll(pf_transport *t) {
     if (t->state == PF_TRANSPORT_RETRY_WAIT) {
         if (now < t->retry_at)
             return PF_TRANSPORT_OK;
+        if (!submit_authorized(t))
+            return terminate(t, PF_TRANSPORT_RESULT_AUTH_FAILED) ? PF_TRANSPORT_ERR_ADAPTER : PF_TRANSPORT_ERR_DENIED;
         if (call_submit(t) != 0) {
             terminate(t, PF_TRANSPORT_RESULT_FAILED);
             return PF_TRANSPORT_ERR_ADAPTER;
@@ -242,9 +260,10 @@ pf_transport_status pf_transport_poll(pf_transport *t) {
         t->state = PF_TRANSPORT_RETRY_WAIT;
         return PF_TRANSPORT_OK;
     }
-    terminate(t, got == PF_TRANSPORT_POLL_DISCONNECTED ? PF_TRANSPORT_RESULT_RETRIES_EXHAUSTED
-                                                       : PF_TRANSPORT_RESULT_FAILED);
-    return PF_TRANSPORT_OK;
+    return terminate(t, got == PF_TRANSPORT_POLL_DISCONNECTED ? PF_TRANSPORT_RESULT_RETRIES_EXHAUSTED
+                                                               : PF_TRANSPORT_RESULT_FAILED)
+               ? PF_TRANSPORT_ERR_ADAPTER
+               : PF_TRANSPORT_OK;
 }
 pf_transport_status pf_transport_cancel(pf_transport *t) {
     if (!t)
@@ -334,17 +353,14 @@ pf_transport_status pf_transport_remote_enable(pf_transport *t, int enable, int 
     return PF_TRANSPORT_OK;
 }
 size_t pf_transport_redact(char *buf, size_t len, const char *secret, size_t n) {
-    if (!buf || !secret || !n || n > len)
+    if (!buf || !secret || !n || n > len || n > PF_TRANSPORT_CREDENTIAL_MAX)
         return 0;
+    char secret_copy[PF_TRANSPORT_CREDENTIAL_MAX];
+    memcpy(secret_copy, secret, n);
     size_t replacements = 0;
     for (size_t i = 0; i + n <= len;) {
-        if (memcmp(buf + i, secret, n) == 0) {
-            static const char marker[] = "[REDACTED]";
-            size_t m = sizeof marker - 1u;
-            size_t copy = m < len - i ? m : len - i;
-            memcpy(buf + i, marker, copy);
-            if (copy < n)
-                memset(buf + i + copy, '*', n - copy);
+        if (memcmp(buf + i, secret_copy, n) == 0) {
+            memset(buf + i, '*', n);
             replacements++;
             i += n;
         } else
