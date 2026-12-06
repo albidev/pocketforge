@@ -1,4 +1,6 @@
 import json
+import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -44,12 +46,13 @@ class MetadataProviderTests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as td:
    td=Path(td);ps=[]
    for i,lang in enumerate(("en","fr")):
-    v=json.loads((FIX/"valid_full.json").read_text());v["provenance"]["provider_name"]=f"Provider {i}";v["entries"]=[{"system":"nes","rom_path":"roms/FC/Brick Lane.nes","regions":[{"value":"USA","confidence":"declared"},{"value":"Europe","confidence":"declared"}],"languages":[{"value":lang,"confidence":"declared"}]}];p=td/f"p{i}.json";p.write_text(json.dumps(v));ps.append(str(p))
+    v=json.loads((FIX/"valid_full.json").read_text());v["provenance"]["provider_name"]="SameName";v["provenance"]["version"]=str(i+1);v["provenance"]["license"]=("CC0-1.0" if i==0 else "CC-BY-4.0");v["entries"]=[{"system":"nes","rom_path":"roms/FC/Brick Lane.nes","regions":[{"value":"USA","confidence":"declared"},{"value":"Europe","confidence":"declared"}],"languages":[{"value":lang,"confidence":"declared"}]}];p=td/f"p{i}.json";p.write_text(json.dumps(v));ps.append(str(p))
    a,b=str(td/"a.json"),str(td/"b.json");r=metadata.build_sidecar(str(CAT),"main",ps,a);metadata.build_sidecar(str(CAT),"main",ps,b);self.assertEqual(Path(a).read_bytes(),Path(b).read_bytes());self.assertTrue(r["conflicts"]);self.assertEqual(r["conflicts"][0]["kept"][0]["value"],"en");g=next(x for x in json.loads(Path(a).read_text())["games"] if x["title"]=="Brick Lane");self.assertEqual(g["metadata"]["languages"][0]["value"],"en");self.assertEqual(len(g["metadata"]["languages"]),1);self.assertEqual([x["value"] for x in g["metadata"]["regions"]],["Europe","USA"])
+   side=json.loads(Path(a).read_text());lang_conflict=next(x for x in side["conflicts"] if x["field"]=="languages");kept=side["providers"][lang_conflict["kept"][0]["provenance"]["provider_index"]];rejected=side["providers"][lang_conflict["rejected"][0]["provenance"]["provider_index"]];self.assertEqual(kept["provider_name"],"SameName");self.assertEqual(rejected["provider_name"],"SameName");self.assertNotEqual(kept["version"],rejected["version"]);self.assertNotEqual(kept["license"],rejected["license"]);self.assertEqual({"provider_name","version","license","source_description","date"},set(kept));self.assertEqual({"provider_name","version","license","source_description","date"},set(rejected))
  def test_build_records_mame_clone_provenance(self):
   with tempfile.TemporaryDirectory() as td:
-   td=Path(td);cat=td/"arcade.pfc";cat.write_bytes(catalog.compile_catalog([{"system":"arcade","title":"pxrun","path":"MAME/pxrun.zip"}]));out=td/"arcade.json";provider=FIX/"valid_full.json";metadata.build_sidecar(str(cat),"main",[str(provider)],str(out));game=json.loads(out.read_text())["games"][0]["metadata"];self.assertEqual(game["mame_short_name"]["value"],"pxrun");self.assertEqual(game["mame_short_name"]["provenance"]["source"],"Synthetic Gazetteer");self.assertEqual(game["parent_short_name"]["value"],"pxbase");self.assertEqual(game["parent_short_name"]["confidence"],"declared")
-   later=json.loads((FIX/"valid_minimal.json").read_text());later["provenance"]["provider_name"]="Later Gazetteer";later["entries"]=[{"mame_short_name":"pxrun","parent_short_name":"pxother"}];later_path=td/"later.json";later_path.write_text(json.dumps(later));metadata.build_sidecar(str(cat),"main",[str(provider),str(later_path)],str(out));result=json.loads(out.read_text());self.assertEqual(result["games"][0]["metadata"]["parent_short_name"]["value"],"pxbase");conflict=next(x for x in result["conflicts"] if x["field"]=="parent_short_name");self.assertEqual(conflict["kept"]["provenance"]["source"],"Synthetic Gazetteer");self.assertEqual(conflict["rejected"]["provenance"]["source"],"Later Gazetteer")
+   td=Path(td);cat=td/"arcade.pfc";cat.write_bytes(catalog.compile_catalog([{"system":"arcade","title":"pxrun","path":"MAME/pxrun.zip"}]));out=td/"arcade.json";provider=FIX/"valid_full.json";metadata.build_sidecar(str(cat),"main",[str(provider)],str(out));game=json.loads(out.read_text());providers=game["providers"];record=game["games"][0]["metadata"];self.assertEqual(record["mame_short_name"]["value"],"pxrun");self.assertEqual(providers[record["mame_short_name"]["provenance"]["provider_index"]]["provider_name"],"Synthetic Gazetteer");self.assertEqual(record["parent_short_name"]["value"],"pxbase");self.assertEqual(record["parent_short_name"]["confidence"],"declared")
+   later=json.loads((FIX/"valid_minimal.json").read_text());later["provenance"]["provider_name"]="Later Gazetteer";later["entries"]=[{"mame_short_name":"pxrun","parent_short_name":"pxother"}];later_path=td/"later.json";later_path.write_text(json.dumps(later));metadata.build_sidecar(str(cat),"main",[str(provider),str(later_path)],str(out));result=json.loads(out.read_text());self.assertEqual(result["games"][0]["metadata"]["parent_short_name"]["value"],"pxbase");conflict=next(x for x in result["conflicts"] if x["field"]=="parent_short_name");self.assertEqual(result["providers"][conflict["kept"]["provenance"]["provider_index"]]["provider_name"],"Synthetic Gazetteer");self.assertEqual(result["providers"][conflict["rejected"]["provenance"]["provider_index"]]["provider_name"],"Later Gazetteer")
  def test_provider_order_without_conflicts_is_byte_stable(self):
   with tempfile.TemporaryDirectory() as td:
    td=Path(td);ps=[]
@@ -58,6 +61,72 @@ class MetadataProviderTests(unittest.TestCase):
     if i == 1:value["entries"].append({"system":"nes","rom_path":"roms/FC/Brick Lane.nes","languages":[{"value":"en","confidence":"declared"}]})
     p=td/f"p{i}.json";p.write_text(json.dumps(value));ps.append(str(p))
    a,b=str(td/"first.json"),str(td/"reverse.json");metadata.build_sidecar(str(CAT),"main",ps,a);metadata.build_sidecar(str(CAT),"main",list(reversed(ps)),b);self.assertEqual(Path(a).read_bytes(),Path(b).read_bytes())
+ def test_output_refuses_hardlink_and_path_aliases(self):
+  with tempfile.TemporaryDirectory() as td:
+   td=Path(td);cat=td/"input.pfc";cat.write_bytes(CAT.read_bytes());provider=FIX/"valid_minimal.json";before=(cat.read_bytes(),provider.read_bytes());link=td/"hardlink.pfc";os.link(cat,link);provider_link=td/"provider-hardlink.json";os.link(provider,provider_link)
+   parent_alias=td/"alias-dir";parent_alias.symlink_to(td,target_is_directory=True)
+   outputs=(str(link),str(provider_link),str(cat),os.path.relpath(cat),"./"+os.path.relpath(cat),str(parent_alias/"input.pfc"))
+   for output in outputs:
+    with self.subTest(output=output):
+     with self.assertRaises(metadata.MetadataError) as error:metadata.build_sidecar(str(cat),"main",[str(provider)],output)
+     self.assertEqual(error.exception.code,"OUTPUT_INVALID")
+   self.assertEqual((cat.read_bytes(),provider.read_bytes()),before)
+ def test_case_variant_output_alias_when_filesystem_is_case_insensitive(self):
+  with tempfile.TemporaryDirectory() as td:
+   td=Path(td);cat=td/"Catalog.pfc";cat.write_bytes(CAT.read_bytes());alias=td/"CATALOG.PFC"
+   if not alias.exists() or not os.path.samefile(cat,alias):self.skipTest("filesystem distinguishes case in names")
+   before=cat.read_bytes()
+   with self.assertRaises(metadata.MetadataError) as error:metadata.build_sidecar(str(cat),"main",[],str(alias))
+   self.assertEqual(error.exception.code,"OUTPUT_INVALID");self.assertEqual(cat.read_bytes(),before)
+ def test_filename_evidence_comes_from_catalog_path(self):
+  with tempfile.TemporaryDirectory() as td:
+   td=Path(td);cat=td/"tags.pfc";cat.write_bytes(catalog.compile_catalog([{"system":"nes","title":"Example (USA) (En,Fr)","path":"FC/Example (USA) (En,Fr).nes"}]));out=td/"tags.json";metadata.build_sidecar(str(cat),"main",[],str(out));fields=json.loads(out.read_text())["games"][0]["metadata"]
+   self.assertEqual(fields["regions"],[{"value":"USA","confidence":"filename","provenance":{"source":"filename"}}]);self.assertEqual([x["value"] for x in fields["languages"]],["en","fr"]);self.assertTrue(all(x["confidence"]=="filename" for x in fields["languages"]))
+   rank_two=td/"rank-two.pfc";raw=bytearray(catalog.compile_catalog([{"system":"nes","title":"Rank Test","path":"FC/Untagged.nes"}]));offset=struct.unpack_from("<I",raw,8)[0];pool=b"Rank Test (En)\0FC/Untagged.nes\0";raw[offset:]=pool;struct.pack_into("<I",raw,12,len(pool));struct.pack_into("<I",raw,20,2);struct.pack_into("<I",raw,28,len(b"Rank Test (En)\0"));rank_two.write_bytes(raw);rank_out=td/"rank-two.json";metadata.build_sidecar(str(rank_two),"main",[],str(rank_out));langs=json.loads(rank_out.read_text())["games"][0]["metadata"]["languages"];self.assertEqual(langs[0]["value"],"unknown")
+ def test_arcade_file_match_key_is_supported(self):
+  with tempfile.TemporaryDirectory() as td:
+   td=Path(td);cat=td/"arcade-file-key.pfc";cat.write_bytes(catalog.compile_catalog([{"system":"arcade","title":"q08synthetic","path":"MAME/q08synthetic.zip"}]));provider=json.loads((FIX/"valid_minimal.json").read_text());provider["provenance"]["provider_name"]="Arcade File Provider";provider["entries"]=[{"system":"arcade","rom_path":"MAME/q08synthetic.zip","languages":[{"value":"fr","confidence":"declared"}]}];p=td/"arcade-provider.json";p.write_text(json.dumps(provider));out=td/"arcade.json";metadata.build_sidecar(str(cat),"main",[str(p)],str(out));record=json.loads(out.read_text())["games"][0]["metadata"];self.assertEqual(record["languages"][0]["value"],"fr")
+ def test_provider_validation_surviving_mutants(self):
+  base=json.loads((FIX/"valid_minimal.json").read_text())
+  for version in (True,1.0):
+   with self.subTest(version=version):
+    value=json.loads(json.dumps(base));value["format_version"]=version;self.assertEqual(metadata.validate_provider_bytes(json.dumps(value).encode())["errors"][0]["code"],"PROVIDER_SCHEMA_INVALID")
+  cases=[({"system":"nes","rom_name":"x","sha1":"x"},"PROVIDER_SCHEMA_INVALID"),( {"system":"nes","rom_name":"x","crc32":"xyz"},"PROVIDER_SCHEMA_INVALID"),( {"system":"nes","rom_name":"x","languages":[{"value":"en","confidence":"declared","evidence":"provider"}]},"PROVIDER_SCHEMA_INVALID"),( {"system":"nes","rom_path":"dir/x.nes","rom_name":"wrong.nes","languages":[{"value":"fr","confidence":"declared"}]},None),( {"system":"nes","rom_name":"x","parent_short_name":"base"},"PROVIDER_SCHEMA_INVALID")]
+  for entry,code in cases:
+   value=json.loads(json.dumps(base));value["entries"]=[entry];result=metadata.validate_provider_bytes(json.dumps(value).encode())
+   with self.subTest(entry=entry):self.assertTrue(result["valid"] if code is None else not result["valid"]);self.assertEqual(None if code is None else result["errors"][0]["code"],code)
+  self_parent=json.loads(json.dumps(base));self_parent["entries"]=[{"mame_short_name":"self","parent_short_name":"self"}];warnings=metadata.validate_provider_bytes(json.dumps(self_parent).encode())["warnings"];self.assertIn("PARENT_CYCLE",[w["code"] for w in warnings])
+ def test_rom_name_is_not_ignored_when_rom_path_is_present(self):
+  with tempfile.TemporaryDirectory() as td:
+   td=Path(td);cat=td/"path-and-name.pfc";cat.write_bytes(catalog.compile_catalog([{"system":"nes","title":"Example","path":"FC/Example.nes"}]));provider=json.loads((FIX/"valid_minimal.json").read_text());provider["entries"]=[{"system":"nes","rom_path":"FC/Example.nes","rom_name":"wrong.nes","languages":[{"value":"fr","confidence":"declared"}]}];p=td/"provider.json";p.write_text(json.dumps(provider));out=td/"out.json";metadata.build_sidecar(str(cat),"main",[str(p)],str(out));self.assertEqual(json.loads(out.read_text())["games"][0]["metadata"]["languages"][0]["value"],"unknown")
+ def test_mame_matching_is_case_sensitive(self):
+  with tempfile.TemporaryDirectory() as td:
+   td=Path(td);cat=td/"mame.pfc";cat.write_bytes(catalog.compile_catalog([{"system":"arcade","title":"pxrun","path":"MAME/pxrun.zip"}]));provider=json.loads((FIX/"valid_minimal.json").read_text());provider["entries"]=[{"mame_short_name":"PXRUN","languages":[{"value":"fr","confidence":"declared"}]}];p=td/"provider.json";p.write_text(json.dumps(provider));out=td/"out.json";metadata.build_sidecar(str(cat),"main",[str(p)],str(out));self.assertEqual(json.loads(out.read_text())["games"][0]["metadata"]["languages"][0]["value"],"unknown")
+ def test_empty_raw_input_paths_are_rejected(self):
+  import io
+  from contextlib import redirect_stdout
+  with tempfile.TemporaryDirectory() as td:
+   for args,expected in [(["metadata","build","--catalog","","--output",str(Path(td)/"o.json")],"IO_ERROR"),(["metadata","build","--catalog",str(CAT),"--provider","","--output",str(Path(td)/"o.json")],"IO_ERROR"),(["metadata","build","--catalog",str(CAT),"--output",""],"OUTPUT_INVALID"),(["metadata","check",""],"IO_ERROR")]:
+    out=io.StringIO()
+    with redirect_stdout(out):code=main(args)
+    self.assertEqual(code,2);result=json.loads(out.getvalue());self.assertEqual(result["errors"][0]["code"],expected)
+    if expected=="IO_ERROR":self.assertIn("non-empty",result["errors"][0]["message"])
+ def test_cli_surrogate_errors_are_utf8_json_subprocesses(self):
+  with tempfile.TemporaryDirectory() as td:
+   td=Path(td);root=Path(__file__).resolve().parents[1];env=os.environ.copy();env["PYTHONPATH"]=str(root/"src")
+   fixtures=[]
+   for escape in (b"\\ud800",b"\\udcff"):
+    fixtures.append((b'{"'+escape+b'":1,"'+escape+b'":2}',"KEY_DUPLICATE", "duplicate-key"))
+    raw=(FIX/"valid_minimal.json").read_bytes().replace(b'"Synthetic Gazetteer"',b'"'+escape+b'"',1);fixtures.append((raw,"PROVIDER_JSON_INVALID","surrogate-value"))
+   for number,(raw,expected,suffix) in enumerate(fixtures):
+    provider=td/f"p{number}.json";provider.write_bytes(raw)
+    for action in ("check","build"):
+     args=[sys.executable,"-c","from pocketforge.cli import main; raise SystemExit(main())","metadata",action]
+     if action=="check":args.append(str(provider));expected_exit=1
+     else:args.extend(["--catalog",str(CAT),"--provider",str(provider),"--output",str(td/f"out-{number}.json")]);expected_exit=2
+     run=subprocess.run(args,cwd=root,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False)
+     decoded=run.stdout.decode("utf-8","strict");result=json.loads(decoded)
+     with self.subTest(escape=raw,action=action):self.assertEqual(run.returncode,expected_exit);self.assertEqual(result["errors"][0]["code"],expected)
  def test_output_refusals_do_not_change_inputs(self):
   with tempfile.TemporaryDirectory() as td:
    p=str(FIX/"valid_minimal.json");before=(CAT.read_bytes(),Path(p).read_bytes());link=str(Path(td)/"link");Path(link).symlink_to(Path(td)/"target");alias=Path(td)/"catalog-alias";alias.symlink_to(CAT.parent,target_is_directory=True)

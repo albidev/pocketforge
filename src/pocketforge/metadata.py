@@ -201,6 +201,8 @@ def validate_provider_bytes(data):
 
 
 def validate_provider_file(path):
+    if not isinstance(path, (str, os.PathLike)) or not os.fspath(path):
+        return {"valid": False, "provider": None, "warnings": [], "errors": [{"code": "IO_ERROR", "message": "provider path must be non-empty"}]}
     try:
         with open(path, "rb") as stream:
             data = stream.read(MAX_PROVIDER_BYTES + 1)
@@ -220,6 +222,22 @@ def _atomic_sidecar(output, data, protected):
         _fail("OUTPUT_INVALID", "output parent and all inputs must resolve")
     if canonical_target in canonical_inputs:
         _fail("OUTPUT_INVALID", "output must not equal an input")
+    try:
+        input_identities = set()
+        for path in protected:
+            info = os.stat(path)
+            input_identities.add((info.st_dev, info.st_ino))
+        for candidate in (absolute, canonical_target):
+            try:
+                info = os.stat(candidate)
+            except FileNotFoundError:
+                continue
+            if (info.st_dev, info.st_ino) in input_identities:
+                _fail("OUTPUT_INVALID", "output aliases an input file")
+    except MetadataError:
+        raise
+    except OSError as exc:
+        _fail("OUTPUT_INVALID", f"cannot identify output or inputs: {exc}")
     if not absolute.parent.is_dir() or absolute.is_symlink():
         _fail("OUTPUT_INVALID", "output parent must exist and output must not be a symlink")
     if absolute.exists() and not stat.S_ISREG(os.lstat(absolute).st_mode):
@@ -232,6 +250,10 @@ def _atomic_sidecar(output, data, protected):
 
 
 def build_sidecar(catalog_path, root_id, provider_paths, output):
+    if not isinstance(catalog_path, (str, os.PathLike)) or not os.fspath(catalog_path):
+        _fail("IO_ERROR", "catalog path must be non-empty")
+    if any(not isinstance(path, (str, os.PathLike)) or not os.fspath(path) for path in provider_paths):
+        _fail("IO_ERROR", "provider paths must be non-empty")
     if not isinstance(root_id, str) or not _ROOT_ID.fullmatch(root_id):
         _fail("OUTPUT_INVALID", "invalid ROM root ID")
     try:
@@ -242,16 +264,24 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
     except ValueError as exc:
         _fail("CATALOG_INVALID", str(exc))
     protected = [catalog_path, *provider_paths]
-    providers = []
+    provider_inputs = []
     warnings = []
+    registry_by_key = {}
     for path in provider_paths:
         result = validate_provider_file(path)
         if not result["valid"]:
             error = result["errors"][0]
             _fail(error["code"], error["message"])
         provenance = result["provider"]["provenance"]
-        providers.append((provenance, result["provider"]["entries"]))
-        warnings.extend(dict(w, provider=provenance["provider_name"]) for w in result["warnings"])
+        provenance_key = json.dumps(provenance, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        registry_by_key[provenance_key] = provenance
+        provider_inputs.append((provenance_key, provenance, result["provider"]["entries"], result["warnings"]))
+    registry_keys = sorted(registry_by_key)
+    providers_registry = [registry_by_key[key] for key in registry_keys]
+    registry_index = {key: index for index, key in enumerate(registry_keys)}
+    providers = [(provenance, entries, registry_index[key]) for key, provenance, entries, _ in provider_inputs]
+    for key, _, _, provider_warnings in provider_inputs:
+        warnings.extend(dict(w, provider_index=registry_index[key]) for w in provider_warnings)
     warnings.sort(key=lambda warning: json.dumps(warning, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
     records = []
     conflicts = []
@@ -261,37 +291,43 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
         unknown = {"value": "unknown", "confidence": "unknown", "provenance": {"source": "none"}}
         data = {"regions": [], "languages": [], "parent_short_name": dict(unknown), "mame_short_name": dict(unknown)}
         for field in ("regions", "languages"):
-            values = gaming.metadata(game["title"])[field]
+            values = gaming.metadata(Path(game["path"]).stem)[field]
             data[field] = [{"value": val if field == "regions" else next((k for k,v in gaming.LANGUAGES.items() if v == val and len(k)==2), val), "confidence": "filename", "provenance": {"source": "filename"}} for val in values]
         match_entries = []
-        for prov, entries in providers:
+        for prov, entries, provider_index in providers:
             for entry in entries:
-                match = (entry.get("mame_short_name") == Path(game["path"]).stem if game["system"] == "arcade" else entry.get("system") == game["system"] and (entry.get("rom_path", game["path"]) == game["path"]) and (entry.get("rom_name", Path(game["path"]).name) == Path(game["path"]).name))
+                if "mame_short_name" in entry:
+                    match = game["system"] == "arcade" and entry["mame_short_name"] == Path(game["path"]).stem
+                else:
+                    match = (entry.get("system") == game["system"] and
+                             entry.get("rom_path", game["path"]) == game["path"] and
+                             entry.get("rom_name", Path(game["path"]).name) == Path(game["path"]).name)
                 if match:
-                    match_entries.append((prov, entry))
-        for prov, entry in match_entries:
+                    match_entries.append((prov, entry, provider_index))
+        for prov, entry, provider_index in match_entries:
+            provider_ref = {"provider_index": provider_index}
             if "mame_short_name" in entry:
-                mame = {"value": entry["mame_short_name"], "confidence": "declared", "provenance": {"source": prov["provider_name"]}}
+                mame = {"value": entry["mame_short_name"], "confidence": "declared", "provenance": provider_ref}
                 if data["mame_short_name"]["confidence"] == "unknown":
                     data["mame_short_name"] = mame
                 elif data["mame_short_name"]["value"] != mame["value"]:
                     conflicts.append({"game_id": gid, "field": "mame_short_name", "kept": data["mame_short_name"], "rejected": mame})
-                elif mame["provenance"]["source"] < data["mame_short_name"]["provenance"]["source"]:
+                elif provider_index < data["mame_short_name"]["provenance"]["provider_index"]:
                     data["mame_short_name"] = mame
                 parent = entry.get("parent_short_name")
                 if parent is not None:
-                    parent_value = {"value": parent, "confidence": "declared", "provenance": {"source": prov["provider_name"]}}
+                    parent_value = {"value": parent, "confidence": "declared", "provenance": provider_ref}
                     current_parent = data["parent_short_name"]
                     if current_parent["confidence"] == "unknown":
                         data["parent_short_name"] = parent_value
                     elif current_parent["value"] != parent:
                         conflicts.append({"game_id": gid, "field": "parent_short_name", "kept": current_parent, "rejected": parent_value})
-                    elif parent_value["provenance"]["source"] < current_parent["provenance"]["source"]:
+                    elif provider_index < current_parent["provenance"]["provider_index"]:
                         data["parent_short_name"] = parent_value
             for field in ("regions", "languages"):
                 declared = [
                     {"value": item["value"], "confidence": "declared",
-                     "provenance": {"source": prov["provider_name"]}}
+                     "provenance": provider_ref}
                     for item in entry.get(field, []) if item["confidence"] == "declared"
                 ]
                 declared.sort(key=lambda item: item["value"])
@@ -304,7 +340,7 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
                     conflicts.append({"game_id": gid, "field": field, "kept": current, "rejected": declared})
                 else:
                     data[field] = [
-                        earlier if earlier["provenance"]["source"] <= later["provenance"]["source"] else later
+                        earlier if earlier["provenance"]["provider_index"] <= later["provenance"]["provider_index"] else later
                         for earlier, later in zip(current, declared)
                     ]
         for field in ("regions", "languages"):
@@ -312,7 +348,7 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
                 data[field] = [{"value": "unknown", "confidence": "unknown", "provenance": {"source": "none"}}]
         records.append({"game_id": gid, "system": game["system"], "title": game["title"], "metadata": data})
     records.sort(key=lambda r: r["game_id"])
-    result = {"format_version": 1, "rom_root_id": root_id, "games": records, "conflicts": conflicts, "warnings": warnings}
+    result = {"format_version": 1, "rom_root_id": root_id, "providers": providers_registry, "games": records, "conflicts": conflicts, "warnings": warnings}
     data = (json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
     _atomic_sidecar(output, data, protected)
     return {"valid": True, "output": os.path.abspath(output), "games": len(records), "warnings": warnings, "conflicts": conflicts}
