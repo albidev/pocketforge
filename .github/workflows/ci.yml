@@ -49,10 +49,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Ubuntu 26.04 runners no longer ship the mipsel cross toolchain; use the
-      # repository toolchain image (Debian bookworm), same as local evidence.
+      # repository toolchain image (Debian bookworm, pinned digest + snapshot), same as local evidence.
       - name: Build toolchain image
         run: docker build -t pocketforge-mips:ci toolchain
+      - name: Toolchain identity matches toolchain/versions.lock
+        run: docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:ci make toolchain-verify
       - name: Native probes
         run: docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:ci make test-native test-probe
       - name: C SDK tests cross-built and run under qemu-mipsel
         run: docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:ci make test-sdk-mipsel
+      - name: Clean-build repeatability (sha256 manifest for cross-host comparison)
+        run: docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:ci make toolchain-repro

@@ -1,6 +1,9 @@
 CROSS_CC ?= mipsel-linux-gnu-gcc
 READELF ?= mipsel-linux-gnu-readelf
 QEMU ?= qemu-mipsel
+# qemu-user reads QEMU_CPU: emulate the 74Kf, the closest QEMU model to the device's
+# reported 74Kc core (FPU presence on the device is unverified; see docs/TOOLCHAIN.md).
+export QEMU_CPU ?= 74Kf
 .PHONY: native inspect-native test-native
 native:
 	mkdir -p build
@@ -95,3 +98,11 @@ test-sanitize:
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
 check: test-graphics test-launcher test-catalog test-e2e-oracle
+
+# Toolchain identity and clean-build repeatability; run inside the toolchain image
+# (see docs/TOOLCHAIN.md). CI job "mipsel-qemu" runs both.
+.PHONY: toolchain-verify toolchain-repro
+toolchain-verify:
+	sh toolchain/verify.sh check toolchain/versions.lock
+toolchain-repro:
+	sh toolchain/repro.sh

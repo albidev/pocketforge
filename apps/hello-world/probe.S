@@ -1,3 +1,4 @@
+.file "probe.S"
 .set noreorder
 .text
 .globl _start
