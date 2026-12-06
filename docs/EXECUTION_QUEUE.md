@@ -41,6 +41,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - CI `mipsel-qemu` runs `toolchain-verify` and `toolchain-repro` in addition to the existing probes and tests.
 - Docs: new [TOOLCHAIN.md](TOOLCHAIN.md) (pin, update procedure, QEMU evidence scope, glibc 2.36 versus stock GLIBC_2.19 limit for Q20 shared objects); NATIVE.md and CI.md updated.
 - Checks run (local arm64, pinned image built from the snapshot): `make toolchain-verify` OK (13 entries); `make test-native test-probe test-sdk-mipsel` pass under QEMU 74Kf; `make toolchain-repro` OK after the probe fix (failed before it, as intended); a tampered lock exits 1 with a diff.
+- Cross-host: the CI `mipsel-qemu` job (ubuntu amd64) passed `toolchain-verify` (13 entries) and produced a `toolchain-repro` manifest identical to the local arm64 one for all five artifacts (e.g. `hello-mipsel` e8c28ecb…, `launcher-test-mipsel` 9f951121…).
 - Open: D02 physical ABI probe needs the device (Q12).
 
 ### Q03 — Platform browser regression (2026-12-06, PR #11 merged `dbeeabf`, status DONE)
