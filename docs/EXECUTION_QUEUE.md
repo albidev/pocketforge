@@ -4,8 +4,8 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 
 | Slice | Parent | Status | Depends on | Deliverable |
 |---|---|---|---|---|
-| Q01 | W01/G01 | READY | none | Freeze PFC1 IDs and binary contract; golden Python/C fixture and malformed catalog tests |
-| Q02 | G01/G02 | WAITING | Q01 | Validate ordering, offsets, strings and platform grouping; reject malformed catalog safely |
+| Q01 | W01/G01 | REVIEW (branch q01-pfc1-contract) | none | Freeze PFC1 IDs and binary contract; golden Python/C fixture and malformed catalog tests |
+| Q02 | G01/G02 | READY (stack on Q01) | Q01 | Validate ordering, offsets, strings and platform grouping; reject malformed catalog safely |
 | Q03 | G02 | WAITING | Q02 | Platform counts, navigation, empty states, back stack and bounds regression tests |
 | Q04 | D09 | READY | none | Add existing C tests to CI; add catalog tests when Q01 lands; document required checks |
 | Q05 | W02 | WAITING | Q03 | Extract shared text/widgets/theme from launcher without changing visual behavior |
@@ -29,3 +29,16 @@ Inspect catalog.py, pf_catalog.h, catalog.c and current launcher consumers. Free
 
 ## Scheduling
 Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate branches. Once queue items finish, expand remaining roadmap work into similarly bounded slices with explicit dependencies and acceptance tests. A blocked physical gate does not block unrelated host work. Never bypass it to claim support.
+
+## Progress log
+Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q01 — PFC1 freeze (2026-12-06, branch `q01-pfc1-contract`, status REVIEW)
+- Contract: [PFC1.md](contracts/PFC1.md) now normative; wire format unchanged (no new magic). System IDs frozen as an explicit table in Python (`SYSTEM_IDS`) and C (`pf_system_id`, `pf_catalog_system_key`); launcher arrays sized by `PF_CATALOG_SYSTEM_COUNT`.
+- Compiler: explicit size limit (`MAX_CATALOG_BYTES`), rejects empty display titles (new input rejection, no format change).
+- Reader: NULL-argument guards only; no behavior change for valid or invalid files.
+- Fixtures: `tests/fixtures/catalog/{golden.json,golden.pfc,empty.pfc,generate.py}` — synthetic, all 14 systems, all ranks, multilingual.
+- Tests: `tests/test_catalog.py` (15), `tests/catalog_test.c` (golden + 22 enforced mutations + 10 strict XFAIL reader gaps), `make test-catalog`.
+- Checks run: `make test-catalog PYTHON=.venv/bin/python` (Python 3.11.x, Apple clang 17) pass; full `python -m unittest discover -s tests` 23 pass; `make test-graphics test-launcher desktop` pass; catalog test cross-built with `mipsel-linux-gnu-gcc` (toolchain image) and run under `qemu-mipsel`: 0 failures, 10 XFAIL. Mutation check: weakening rank/length checks makes the C test fail. Not run: physical device (not required), CI (no C job yet → Q04).
+- Existing failures separated: reader accepts non-contiguous/unsorted groups, mid-string offsets, empty title, invalid UTF-8, unsafe and duplicate paths (XFAIL list in `catalog_test.c`). Title casefold order is tolerated by design.
+- Next: Q02 makes the XFAIL cases reject at open (or reclassifies duplicate-path detection with rationale), then promotes them to enforced expectations.

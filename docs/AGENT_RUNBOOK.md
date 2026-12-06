@@ -17,6 +17,7 @@ python -m pip install -e .
 python -m unittest discover -s tests -v
 pf --help
 make test-graphics test-launcher
+make test-catalog PYTHON=python   # PFC1 golden + malformed tests (Python >= 3.11)
 # SDL2 and pkg-config required:
 make desktop
 ./build/graphics-desktop
