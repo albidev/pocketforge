@@ -35,8 +35,11 @@ test-graphics:
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test
 	./build/graphics-test
 
-.PHONY: test-launcher launcher-snap test-launcher-e2e
-test-launcher: launcher-snap
+.PHONY: test-launcher launcher-snap test-launcher-e2e test-search-fixture
+test-search-fixture:
+	$(PYTHON) tests/fixtures/launcher/search_generate.py --check
+
+test-launcher: launcher-snap test-search-fixture
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test
 	./build/launcher-test tests/fixtures
@@ -116,7 +119,7 @@ test-sdk-mipsel:
 # Host C tests under AddressSanitizer + UndefinedBehaviorSanitizer (clang or gcc).
 SANITIZE_FLAGS = -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g
 .PHONY: test-sanitize
-test-sanitize:
+test-sanitize: test-search-fixture
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-san

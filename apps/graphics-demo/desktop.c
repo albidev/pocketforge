@@ -15,6 +15,7 @@ static void trace(FILE *f,unsigned long seq,const char *action,const pf_launcher
 }
 int main(int argc,char **argv) {
     pf_catalog catalog={0};
+    uint32_t *matches=NULL;
     int rc=1, running=1;
     unsigned long seq=0;
     const char *trace_path=getenv("PF_DESKTOP_TRACE");
@@ -36,6 +37,7 @@ int main(int argc,char **argv) {
         pf_catalog_status status=pf_catalog_open_status(&catalog,argv[1]);
         if(status!=PF_CATALOG_OK){fprintf(stderr,"Invalid catalog (%s): %s\n",pf_catalog_status_name(status),argv[1]);goto done;}
         state.catalog=&catalog;
+        if(catalog.count){matches=malloc((size_t)catalog.count*sizeof *matches);if(matches){state.matches=matches;state.match_capacity=catalog.count;}}
     }
     SDL_GameController *pad=NULL;
     for(int i=0;i<SDL_NumJoysticks();i++) if(SDL_IsGameController(i)){pad=SDL_GameControllerOpen(i);if(pad)break;}
@@ -84,6 +86,7 @@ int main(int argc,char **argv) {
     rc=0;
 done:
     if (trace_file) fclose(trace_file);
+    free(matches);
     pf_catalog_close(&catalog);
     if (rc) fprintf(stderr,"%s\n",SDL_GetError());
     if (texture) SDL_DestroyTexture(texture);
