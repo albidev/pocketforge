@@ -34,3 +34,7 @@ See [architecture](docs/ARCHITECTURE.md), [roadmap](ROADMAP.md) and [agent guida
 No commercial ROMs, proprietary BIOS images or firmware dumps are distributed here. Upstream licensing must be reviewed before redistribution.
 
 *Your handheld. Your games. Your code.*
+
+## AI-assisted development
+
+Start with [AGENTS.md](AGENTS.md), then [project state](docs/PROJECT_STATE.md), [execution queue](docs/EXECUTION_QUEUE.md) and [agent runbook](docs/AGENT_RUNBOOK.md). The queue contains bounded tasks with dependencies and validation gates. Agents must distinguish host tests from physical validation.
