@@ -1,5 +1,5 @@
 import argparse
-from . import intelligence
+from . import intelligence, gaming
 import json
 import re
 import sys
@@ -43,7 +43,7 @@ def main(argv=None):
     check = sub.add_parser("verify", help="Verify an extracted H.OS manifest without writing")
     check.add_argument("root", type=Path)
     check.add_argument("--json", action="store_true")
-    for name in ("inspect", "fingerprint", "compare", "doctor"):
+    for name in ("inspect", "fingerprint", "compare", "doctor", "games"):
         cmd = sub.add_parser(name)
         if name != "doctor":
             cmd.add_argument("path", type=Path)
@@ -55,6 +55,8 @@ def main(argv=None):
         try:
             if args.command == "doctor":
                 result = intelligence.doctor()
+            elif args.command == "games":
+                result = gaming.scan(args.path)
             elif args.command == "compare":
                 result = intelligence.compare(args.path, args.right)
             else:
