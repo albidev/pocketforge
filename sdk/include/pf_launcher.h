@@ -2,11 +2,12 @@
 #define PF_LAUNCHER_H
 #include "pf_graphics.h"
 #include "pf_catalog.h"
-typedef enum { PF_UP, PF_DOWN, PF_LEFT, PF_RIGHT, PF_ACCEPT, PF_BACK } pf_action;
+#include "pf_input.h"
+#include "pf_theme.h"
 /* Visible screen derived from the state; stable values. */
 typedef enum { PF_SCREEN_HOME, PF_SCREEN_MODE, PF_SCREEN_PLATFORMS, PF_SCREEN_GAMES } pf_screen;
 /* Rows per page in the platform and game lists; LEFT/RIGHT move by one page. */
-#define PF_LAUNCHER_PAGE_ROWS 7u
+#define PF_LAUNCHER_PAGE_ROWS PF_LIST_PAGE_ROWS
 /* selected: home card (0 Gaming, 1 Applications, 2 Developer, 3 Connected).
  * opened: 0 home, 1 mode or platform list, 2 game list (Gaming with catalog only).
  * Zero-initialize, then set catalog to an already validated pf_catalog (or NULL).
@@ -17,5 +18,6 @@ void pf_launcher_draw(pf_surface *surface, const pf_launcher *state);
 pf_screen pf_launcher_screen(const pf_launcher *state);
 /* Lowercase stable names for traces and tests ("home", "games", "accept", ...). */
 const char *pf_launcher_screen_name(pf_screen screen);
+/* Same as pf_action_name(); kept for existing callers. */
 const char *pf_launcher_action_name(pf_action action);
 #endif
