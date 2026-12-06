@@ -1,0 +1,24 @@
+{
+  "format_version": 1,
+  "id": "org.pocketforge.demo",
+  "name": "Synthetic Demo",
+  "version": "1.2.3",
+  "entrypoint": "bin/demo.pfapp",
+  "abi": {
+    "id": "pocketforge.c11",
+    "version": "1.0.0"
+  },
+  "min_runtime": "0.1.0",
+  "capabilities": {
+    "required": [
+      "display",
+      "input"
+    ],
+    "optional": [
+      "audio"
+    ]
+  },
+  "assets": {
+    "icon": "../icon.png"
+  }
+}

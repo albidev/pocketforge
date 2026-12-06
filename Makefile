@@ -67,7 +67,12 @@ test-catalog-python:
 	PYTHONPATH=src $(PYTHON) $(CATALOG_FIXTURES)/generate.py --check
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_catalog.py' -v
 
-# Portable-core gate: the same C SDK tests cross-built for the MIPS32r2 LE
+# Q06 app-manifest contract: deterministic fixtures + stdlib validator tests.
+.PHONY: test-manifest
+test-manifest:
+	$(PYTHON) tests/fixtures/manifest/generate.py --check
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_manifest.py' -v
+
 # hard-float target and executed under qemu-user. QEMU evidence only; it is
 # not physical hardware validation.
 CROSS_FLAGS = -march=mips32r2 -mabi=32 -EL -mhard-float -static
@@ -97,7 +102,7 @@ test-sanitize:
 
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
-check: test-graphics test-launcher test-catalog test-e2e-oracle
+check: test-graphics test-launcher test-catalog test-e2e-oracle test-manifest
 
 # Toolchain identity and clean-build repeatability; run inside the toolchain image
 # (see docs/TOOLCHAIN.md). CI job "mipsel-qemu" runs both.

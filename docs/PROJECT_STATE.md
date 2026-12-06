@@ -9,6 +9,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - macOS SDL2 renderer, launcher, PFC1 game list and platform browser visually verified by maintainer screenshots. Latest pixel icons/right alignment committed, not visually confirmed.
 - Local scanner reported 10,437 candidate paths across 14 systems. Not unique verified games. Catalog stays private.
 - PFC1 frozen (Q01, PR #7) and fully validated at open (Q02, PR #8, merged): explicit system ID table in Python/C, golden + 60-case shared malformed corpus, `make test-catalog`, `pf catalog-info`. Host-tested on macOS (clang 17, Python 3.11) and QEMU-tested (mipsel cross-build); not physically validated.
+- Q06 app-manifest v1 draft and stdlib host validator: synthetic valid/malformed fixtures, stable validation codes, `pf manifest-check`; review status only, no registry/runtime or device parser.
 - Real private catalog (10,437 records) re-read on the maintainer's Mac (Q03): strict Python validator and C validating reader accept it, recompile is byte-identical, launcher counts match for all 14 systems, open 7–9 ms on host. Host evidence only; catalog stays private.
 - Launcher platform browser covered by deterministic C tests and 13 frozen frame hashes (Q03, PR #11 merged), QEMU-tested, and driven end-to-end through the real SDL app with cua-driver on macOS. Not physically validated.
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
@@ -20,6 +21,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 | src/pocketforge/intelligence.py | Firmware inspection/fingerprint/doctor |
 | src/pocketforge/gaming.py | ROM discovery and filename metadata |
 | src/pocketforge/catalog.py | PFC1 compiler |
+| src/pocketforge/manifest.py | Q06 app-manifest JSON host validator |
 | sdk/include/, sdk/src/ | C graphics, launcher, catalog reader |
 | apps/graphics-demo/desktop.c | SDL2 adapter |
 | apps/hello-world/ | MIPS probes |

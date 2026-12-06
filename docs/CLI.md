@@ -27,3 +27,9 @@ Inspect reads the first MBR sector (512-byte sectors assumed), recognizing plain
     pf catalog-info games.pfc
 
 `catalog` compiles a JSON game list into a new PFC1 file and refuses to overwrite an existing output. `catalog-info` reads a PFC1 file without modifying it, validates it strictly against [the PFC1 contract](contracts/PFC1.md), prints JSON per-system record counts and exits 0. It exits 2 and names the first violation when the file is invalid. Keep personal catalogs out of Git.
+
+## App manifest (Q06)
+
+    pf manifest-check path/to/APP_MANIFEST.json
+
+`manifest-check` reads a UTF-8 JSON app manifest without modifying it, prints JSON validation results, and exits 0 when accepted (including unknown-optional-capability warnings), 1 for invalid manifest content, or 2 for file read failure. The normative schema, limits, stable error codes, version negotiation and compatibility rules are in [APP_MANIFEST.md](contracts/APP_MANIFEST.md). This host-side check does not install or launch an app.

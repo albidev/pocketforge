@@ -9,7 +9,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q03 | G02 | DONE (PR #11, merged `dbeeabf`) | Q02 | Platform counts, navigation, empty states, back stack and bounds regression tests |
 | Q04 | D09 | DONE (PR #9 merged, 4c1084d) | none | Add existing C tests to CI; add catalog tests when Q01 lands; document required checks |
 | Q05 | W02 | READY (Q03 merged; 13 frame hashes are the no-visual-change gate) | Q03 | Extract shared text/widgets/theme from launcher without changing visual behavior |
-| Q06 | W01/A01 | READY | none | Draft versioned app manifest and capability schema with synthetic validation tests |
+| Q06 | W01/A01 | REVIEW (branch q06-app-manifest) | none | Draft versioned app manifest and capability schema with synthetic validation tests |
 | Q07 | W03 | READY | Q01 | Define storage roots and stable identity; atomic persistence tests |
 | Q08 | G03/G04 | WAITING | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
 | Q09 | G05/G06 | WAITING | Q07,Q08 | Favorites, history contract and game details; Play disabled until adapter |
@@ -32,6 +32,14 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q06 — App manifest and capabilities (2026-12-06, branch `q06-app-manifest`, status REVIEW)
+- Contract: new [APP_MANIFEST.md](contracts/APP_MANIFEST.md) defines UTF-8 JSON v1, reverse-DNS safe app IDs (single path segment), SemVer, safe relative entrypoint/assets, `pocketforge.c11` ABI compatibility, runtime baseline `0.1.0`, capability vocabulary/required-vs-optional semantics, limits, stable error codes, exact-version negotiation and explicit undecided areas. Host Python validates source JSON; portable C does not parse it, and the compiled device form remains undecided.
+- Implementation: stdlib-only `src/pocketforge/manifest.py`; `pf manifest-check PATH` reports JSON, with exit 0 accepted (optional unknown-capability warning allowed), 1 invalid input and 2 file I/O failure. Unknown fields and duplicate JSON keys reject; no shell or writes.
+- Fixtures/tests: `tests/fixtures/manifest/generate.py` deterministically emits 24 files with `--check`; valid minimal/full plus 21 synthetic cases (20 rejected with exact codes, one unknown optional capability accepted with warning). Coverage includes absolute, parent, dot, empty, backslash, NUL and overlong paths/strings, bad IDs/versions, unknown required/optional capability, incompatible ABI/runtime, future format, wrong type, duplicate keys, invalid UTF-8 and >65,536-byte input. `test_manifest.py` is included in unittest discovery; `make test-manifest` is wired into `make check`.
+- Docs/state: CLI documentation and code map/project-state bullet updated. Q06 status is REVIEW; W01/A01 parent gates remain unchecked.
+- Checks run: `make check PYTHON=.venv/bin/python` passed (launcher 0 failures/13 frame hashes; catalog 0 failures/60 corpus; catalog Python 21 tests; e2e oracle 6 tests; manifest 7 tests). `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests` passed (40 tests); same command with `python3` passed (40 tests). `python3 --version` → 3.11.11. `make test-manifest PYTHON=...` passed; fixture generator reports fresh (24 files).
+- Not done/open: no registry, installer, runtime, device/C JSON parser, compiled manifest representation, signature/trust or filesystem-resolution implementation; capability grants and asset existence are deferred. No physical/device validation; A01 and W01 remain open pending review and downstream ABI/runtime decisions.
 
 ### Q11 — Toolchain pin and QEMU verification (2026-12-06, branch `q11-toolchain-pin`, status REVIEW)
 - `toolchain/Dockerfile`: base image pinned to the multi-arch index digest of `debian:bookworm-slim`; apt sources set to `snapshot.debian.org` at `20261201T000000Z`; every toolchain package installed at an explicit version.

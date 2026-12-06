@@ -1,0 +1,86 @@
+[
+  {
+    "name": "bad_id.json",
+    "code": "APP_ID_INVALID"
+  },
+  {
+    "name": "bad_version.json",
+    "code": "VERSION_INVALID"
+  },
+  {
+    "name": "unsafe_parent.json",
+    "code": "PATH_UNSAFE"
+  },
+  {
+    "name": "unsafe_absolute.json",
+    "code": "PATH_UNSAFE"
+  },
+  {
+    "name": "unsafe_backslash.json",
+    "code": "PATH_UNSAFE"
+  },
+  {
+    "name": "unsafe_nul.json",
+    "code": "PATH_UNSAFE"
+  },
+  {
+    "name": "unsafe_empty.json",
+    "code": "PATH_UNSAFE"
+  },
+  {
+    "name": "unsafe_dot_segment.json",
+    "code": "PATH_UNSAFE"
+  },
+  {
+    "name": "overlong_path.json",
+    "code": "LIMIT_EXCEEDED"
+  },
+  {
+    "name": "overlong_string.json",
+    "code": "LIMIT_EXCEEDED"
+  },
+  {
+    "name": "unknown_required_capability.json",
+    "code": "CAPABILITY_UNKNOWN_REQUIRED"
+  },
+  {
+    "name": "unknown_optional_capability.json",
+    "code": "CAPABILITY_UNKNOWN_OPTIONAL"
+  },
+  {
+    "name": "incompatible_abi.json",
+    "code": "ABI_INCOMPATIBLE"
+  },
+  {
+    "name": "future_format.json",
+    "code": "FORMAT_VERSION_UNSUPPORTED"
+  },
+  {
+    "name": "wrong_type.json",
+    "code": "TYPE_INVALID"
+  },
+  {
+    "name": "runtime_too_new.json",
+    "code": "RUNTIME_INCOMPATIBLE"
+  },
+  {
+    "name": "unknown_field.json",
+    "code": "FIELD_UNKNOWN"
+  },
+  {
+    "name": "unsafe_asset.json",
+    "code": "PATH_UNSAFE"
+  },
+  {
+    "name": "duplicate_keys.json",
+    "code": "JSON_DUPLICATE_KEY"
+  },
+  {
+    "name": "non_utf8.json",
+    "code": "JSON_UTF8_INVALID"
+  },
+  {
+    "name": "oversized.json",
+    "code": "FILE_TOO_LARGE"
+  }
+]
