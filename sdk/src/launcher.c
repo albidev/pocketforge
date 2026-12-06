@@ -1,6 +1,7 @@
 #include "pf_launcher.h"
 #include <ctype.h>
 #include <stdio.h>
+#include <string.h>
 /* Original compact 5x7 uppercase bitmap alphabet, rows encoded as bits. */
 static const unsigned char font[26][7]={
 {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},
@@ -113,9 +114,28 @@ void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
             for(unsigned i=start;i<start+7;i++){
                 int y=120+(int)(i-start)*42;
                 rounded(s,24,y,592,38,5,i==state->platform?0x20392b:0x1a2420);
-                text(s,34,y+10,systems[i],2,0xf1f5f2);
+                uint32_t accent=i==state->platform?0x71f5a1:0x91aa9a;
+                if(i==0){
+                    pf_rect(s,35,y+7,16,24,accent);
+                    pf_rect(s,38,y+10,10,9,0x1a2420);
+                    pf_rect(s,38,y+23,4,3,0x1a2420);
+                }else if(i==10){
+                    rounded(s,34,y+9,20,20,10,accent);
+                    rounded(s,41,y+16,6,6,3,0x1a2420);
+                }else if(i==2||i==3||i==4||i==5||i==8||i==13){
+                    rounded(s,35,y+7,17,24,3,accent);
+                    pf_rect(s,38,y+10,11,9,0x1a2420);
+                    pf_rect(s,38,y+23,5,2,0x1a2420);
+                    pf_rect(s,46,y+23,3,3,0x1a2420);
+                }else{
+                    rounded(s,33,y+12,23,15,5,accent);
+                    pf_rect(s,37,y+18,7,2,0x1a2420);
+                    pf_rect(s,39,y+15,2,8,0x1a2420);
+                    pf_rect(s,48,y+17,3,3,0x1a2420);
+                }
+                text(s,65,y+10,systems[i],2,0xf1f5f2);
                 snprintf(info,sizeof info,"%u ROMS",(unsigned)state->counts[i]);
-                text(s,480,y+10,info,2,0x91aa9a);
+                text(s,604-(int)strlen(info)*12,y+10,info,2,0x91aa9a);
             }
         }else{
         uint32_t n=state->counts[state->platform];
