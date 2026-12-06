@@ -441,6 +441,10 @@ class DeployTests(unittest.TestCase):
             with self.subTest(record="active", version=version):
                 active.write_text(json.dumps({"format_version": version, "generation": gen}))
                 self.assert_code("STATE_INVALID", deploy.verify, self.target, TARGET_ID)
+        for bad in ("../" + gen, gen.upper(), "g-123", 5, None, ""):
+            with self.subTest(record="active", generation=bad):
+                active.write_text(json.dumps({"format_version": 1, "generation": bad}))
+                self.assert_code("STATE_INVALID", deploy.verify, self.target, TARGET_ID)
         active.write_text(good_active)
         for label, edit in {"bool version": {"format_version": True},
                             "float version": {"format_version": 1.0},
@@ -731,6 +735,39 @@ class DeployTests(unittest.TestCase):
         self.assertEqual((0, "ROLLED_BACK", first, second),
                          (code, out["status"], out["generation"], out["discarded_generation"]))
         self.assertEqual(first, deploy.verify(self.target, TARGET_ID)["generation"])
+
+    def test_cli_empty_paths_never_mean_the_current_directory(self):
+        # An empty or unset shell variable must not select the marked directory we stand in.
+        previous = os.getcwd()
+        os.chdir(self.target)
+        try:
+            plan_id = deploy.plan(self.target, TARGET_ID, self.source)["plan_id"]  # valid for the cwd
+            before = snapshot(self.target)
+            for verb, extra in (("plan", ["--source", str(self.source)]),
+                                ("apply", ["--source", str(self.source), "--confirm", "--plan-id", plan_id])):
+                with self.subTest(verb=verb):
+                    code, out = cli("deploy", verb, "--target", "", "--target-id", TARGET_ID, *extra)
+                    self.assertEqual((2, "TARGET_INVALID"), (code, out["code"]))
+            os.chdir(self.source)
+            code, out = cli("deploy", "plan", "--target", str(self.target), "--target-id", TARGET_ID, "--source", "")
+            self.assertEqual((2, "SOURCE_INVALID"), (code, out["code"]))
+            self.assertEqual(before, snapshot(self.target))
+        finally:
+            os.chdir(previous)
+
+    def test_recover_on_a_fresh_target_reports_nothing_to_recover(self):
+        before = snapshot(self.target)
+        self.assertEqual("NOTHING_TO_RECOVER", deploy.recover(self.target, TARGET_ID)["status"])
+        code, out = cli("deploy", "recover", "--target", str(self.target), "--target-id", TARGET_ID)
+        self.assertEqual((0, "NOTHING_TO_RECOVER"), (code, out["status"]))
+        self.assertEqual(before, snapshot(self.target))
+
+    def test_every_protected_kind_is_refused_as_protected(self):
+        for kind in sorted(deploy.PROTECTED_KINDS | {"original", "stock", "original_sd", "stock_media", "nor", "device"}):
+            for spelling in (kind, kind.upper()):
+                with self.subTest(kind=spelling):
+                    write_marker(self.target, kind=spelling)
+                    self.assert_refused_without_writes("TARGET_PROTECTED")
 
     def test_cli_argument_errors_are_json(self):
         for args in (["deploy", "plan", "--target-id", TARGET_ID],

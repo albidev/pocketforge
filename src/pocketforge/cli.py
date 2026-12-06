@@ -72,9 +72,11 @@ def main(argv=None):
     deploy_cmd = sub.add_parser("deploy", help="Host-only directory deployment transaction")
     deploy_cmd.add_argument("action", choices=("plan", "apply", "recover", "rollback", "verify"),
                             help="plan is read-only; apply requires --confirm")
-    deploy_cmd.add_argument("--target", type=Path, required=True, help="explicit marked host directory")
+    # Raw strings, not type=Path: Path("") is ".", which would turn an empty or unset
+    # shell variable into "the current directory" and bypass explicit target selection.
+    deploy_cmd.add_argument("--target", required=True, help="explicit marked host directory")
     deploy_cmd.add_argument("--target-id", required=True, help="must match the target marker")
-    deploy_cmd.add_argument("--source", type=Path, help="directory containing deploy.json and payload files")
+    deploy_cmd.add_argument("--source", help="directory containing deploy.json and payload files")
     deploy_cmd.add_argument("--confirm", action="store_true", help="authorize host-directory apply only")
     deploy_cmd.add_argument("--plan-id", help="plan_id printed by the reviewed plan; required for apply")
     # deploy promises JSON for every outcome, including argument errors.

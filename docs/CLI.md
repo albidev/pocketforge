@@ -58,7 +58,7 @@ map from safe relative paths to `{ "sha256": "…", "size": N }`. Deploy stages
 an immutable generation, verifies checksums, then atomically switches the
 activation record while retaining the previous generation. `recover` rolls
 back an incomplete transaction; `rollback` explicitly restores the previous
-committed generation. All results are JSON; errors exit 2, including argument errors (`USAGE_INVALID`). Marker, journal,
+committed generation. All results are JSON; errors exit 2, including argument errors (`USAGE_INVALID`). An empty `--target`/`--source` is refused, never read as the current directory. Marker, journal,
 transaction states, recovery behavior and stable codes are defined in
 [DEPLOY.md](contracts/DEPLOY.md). Host-only tests provide no evidence of device
 mount mapping or physical-media behavior.

@@ -87,11 +87,17 @@ Each transaction uses `.pocketforge/` inside the marked host directory:
   outside `files/` so no payload name can collide with it.
 - `active.json`: the single activation record naming the current generation.
 
-Every state directory (`.pocketforge`, `generations`, the generation and its
-subdirectories) is checked with `lstat` before use and must be a real directory;
-a pre-existing symlink anywhere in the state tree fails closed with
-`STATE_INVALID` before anything is written, so writes cannot escape the
-selected target. A new generation directory is created exclusively.
+Every state path an operation traverses (`.pocketforge`, `generations`, the
+generation it reads or creates and their subdirectories, the activation record
+and journal) is checked with `lstat` before use and must be a real directory or
+regular file; a symlink on a traversed path fails closed with `STATE_INVALID`
+before anything is written. Inside a generation being verified, a symlink or
+special file is `VERIFY_FAILED` (exact verification). Entries the operation does
+not traverse (for example a retained generation that is neither active nor
+the rollback target, or an unrelated file in `.pocketforge`) are neither
+inspected nor followed. Records are replaced by rename, which replaces a link
+rather than writing through it, so writes cannot escape the selected target. A
+new generation directory is created exclusively.
 
 The prior active generation remains untouched and is the rollback backup. New
 files are staged separately, re-read and SHA-256/size verified, then
@@ -183,7 +189,8 @@ generation that cannot be listed fails verification instead of being skipped.
 `rollback` is a separately explicit rollback request. Errors return exit 2 with
 JSON `{status: "ERROR", code, message}`, including command-line argument errors
 (`USAGE_INVALID`). A `~user` that cannot be expanded is `TARGET_INVALID` /
-`SOURCE_INVALID`, not a traceback.
+`SOURCE_INVALID`, not a traceback. An empty `--target` or `--source` is
+`TARGET_INVALID` / `SOURCE_INVALID`; it never means the current directory.
 
 Stable error/status codes include: `DRY_RUN`, `APPLIED`, `VERIFIED`,
 `ROLLED_BACK`, `ALREADY_COMMITTED`, `NOTHING_TO_RECOVER`, `TARGET_INVALID`,
