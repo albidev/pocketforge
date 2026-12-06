@@ -250,7 +250,7 @@ static int can_insert_space(const pf_launcher *s){
 }
 
 static void edit_search_query(pf_launcher *s){
-    static const char keys[PF_SEARCH_KEY_COUNT]=
+    static const char keys[PF_SEARCH_KEY_COUNT+1]=
         "ABCDEFGHIJ" "KLMNOPQRST" "UVWXYZ0123" "456789.-'&";
     uint32_t focus=s->search_index;
     if(focus<PF_SEARCH_KEY_COUNT){
@@ -548,7 +548,7 @@ static void draw_search_key(pf_surface *s,int x,int y,int width,const char *labe
 }
 
 static void draw_search(pf_surface *s,const pf_launcher *st){
-    static const char keys[PF_SEARCH_KEY_COUNT]=
+    static const char keys[PF_SEARCH_KEY_COUNT+1]=
         "ABCDEFGHIJ" "KLMNOPQRST" "UVWXYZ0123" "456789.-'&";
     static const char *const actions[]={"SPACE","DELETE","CLEAR","DONE"};
     static const unsigned action_columns[]={0,3,5,7};
