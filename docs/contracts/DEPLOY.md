@@ -55,11 +55,18 @@ containing it → `SOURCE_INVALID`). `files` is a non-empty object of at most
 and an integer `size` (`MANIFEST_INVALID` otherwise). Paths are checked through
 Q07 `_relative_path`/`safe_join`; payloads must be regular files. A first
 segment equal to `deploy.json`, `.pocketforge-target.json` or `.pocketforge`
-(case-insensitively) is reserved. Paths that collide ignoring case, or a file
-that is also the parent of another path (`a` and `a/b`), are refused because
-targets may be case-insensitive FAT/exFAT. Size and SHA-256 are each verified
+(case-insensitively) is reserved. Targets may be case-insensitive (FAT/exFAT)
+or normalizing (APFS), so names are compared component by component after
+`casefold` and Unicode NFC: every path must already be NFC, two paths may not
+fold to the same name, one directory may not be spelled two ways (`Apps/a` and
+`apps/b`), and a file may not also be a directory of another path (`a` and
+`a/b`, also `A` and `a/b`). All of these fail as `MANIFEST_INVALID` in `plan`,
+before any write. Size and SHA-256 are each verified
 (`CHECKSUM_MISMATCH`) before any target writes. Files in the source that the
-manifest does not list are ignored and never staged. A wrong target ID, missing marker, stock
+manifest does not list are ignored and never staged. `plan` also refuses
+(`MANIFEST_INVALID`) a manifest whose journal or generation manifest would
+exceed the 1 MiB read limit once serialized, so `apply` never writes a record
+that `verify`/`recover` would then reject. A wrong target ID, missing marker, stock
 marker, unsafe path, special entry, symlink, or checksum mismatch fails closed.
 Payloads are data only; no install scripts are executed. `apps/` is an example
 path, not an app registry or ownership policy.
@@ -90,15 +97,22 @@ unrelated target content (including saves) is untouched. Old and incomplete
 generations are retained; garbage collection and retention limits are not
 implemented.
 
-Journal format v1 is deterministic JSON (sorted keys, compact separators, LF):
+Journal format v1 is deterministic UTF-8 JSON (sorted keys, compact
+separators, non-ASCII stored as UTF-8 rather than `\u` escapes, LF):
 
 ```json
 {"files":{"apps/demo.bin":{"sha256":"...","size":42}},"format_version":1,"next":"g-<32 lowercase hex>","previous":null,"state":"staging","target_id":"demo-host-a","transaction":"g-<32 lowercase hex>"}
 ```
 
 `previous` is null for first activation or the prior generation ID. State values
-are `staging`, `verified`, `committed`, or `rolled_back`. Journal and activation
-records are each Q07 atomic writes; a generation is immutable once activated.
+are `staging`, `verified`, `committed`, or `rolled_back`. The journal must have
+exactly these seven keys with valid values (non-empty file map of at most 4,096
+valid entries and names); `apply` and `recover` share one validator, so a
+missing field, unknown key, unknown state or unsupported version fails with
+`STATE_INVALID` (exit 2) and writes nothing. The generation manifest has exactly
+`files`, `format_version` and `target_id`; the activation record exactly
+`format_version` and `generation`. Journal and activation records are each Q07
+atomic writes; a generation is immutable once activated.
 
 ### Apply stages and crash recovery
 
@@ -106,8 +120,8 @@ records are each Q07 atomic writes; a generation is immutable once activated.
    no target writes occur on validation failure.
 2. Create transaction state/generation directories, persist `staging` journal,
    then copy files into the new generation through Q07 atomic writes.
-3. Persist generation manifest, reread and verify every file; persist `verified`
-   journal.
+3. Persist generation manifest, reread it through the same reader `verify` uses
+   and verify every file; persist `verified` journal.
 4. Atomically replace `active.json` to name `next` (activation/commit point).
 5. Persist `committed` journal.
 
@@ -130,9 +144,10 @@ not delete partial generations; these are inert and retained for inspection.
 generation after a committed transaction. The first generation has no prior
 backup, so rollback removes its activation record. Rollback itself atomically
 switches the activation record; if interrupted, repeat recovery/rollback. 
-Before switching back, rollback/recovery fully verifies the previous
-generation (manifest and every byte); a damaged backup fails closed without
-touching the activation record. Every recovery decision is cross-checked with
+Recovery never reports success without a verified whole version: before
+switching, finalizing a journal, or answering `ALREADY_COMMITTED`/`ROLLED_BACK`,
+it fully verifies the generation that ends up active (manifest and every byte);
+a damaged generation fails with `VERIFY_FAILED` and changes nothing. Every recovery decision is cross-checked with
 the activation record: a `rolled_back` journal whose activation names another
 generation, an activation naming neither `previous` nor `next`, or a journal
 whose `transaction` differs from `next` all fail with `STATE_INVALID` and
@@ -152,8 +167,9 @@ active generation and planned file map. CLI `apply` requires `--confirm` **and**
 and refuses with `PLAN_STALE`, writing nothing, if the source or the target's
 active generation changed since the reviewed plan. This is an integrity binding,
 not authentication. `verify` checks the active manifest, every active payload
-byte, and that the generation contains exactly the listed files (no extra
-files, symlinks or special entries). `recover` handles an interrupted apply;
+byte, and that the generation is exact: its root holds only the `files/`
+directory and the regular `manifest.json`, and `files/` holds exactly the listed
+files (no extra files, symlinks or special entries). `recover` handles an interrupted apply;
 `rollback` is a separately explicit rollback request. Errors return exit 2 with
 JSON `{status: "ERROR", code, message}`.
 

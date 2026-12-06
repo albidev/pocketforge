@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import stat
 from typing import NoReturn
+import unicodedata
 import uuid
 
 from . import storage
@@ -166,26 +167,37 @@ def _valid_spec(spec):
             and type(spec["size"]) is int and spec["size"] >= 0)
 
 
+def _fold(component):
+    return unicodedata.normalize("NFC", component.casefold())
+
+
 def _check_names(names):
-    """Reject reserved names and paths that collide on case-insensitive (FAT/exFAT) media."""
-    folded = {}
+    """Reject reserved names and any two paths a case-insensitive or normalizing file
+    system (FAT/exFAT, APFS) could treat as the same entry, component by component."""
+    files, dirs = {}, {}
     for name in names:
         try:
             storage._relative_path(name)
         except storage.StorageError as exc:
             _fail("MANIFEST_INVALID", f"unsafe payload path {name!r}: {exc}")
-        if name.split("/", 1)[0].casefold() in RESERVED_FIRST_SEGMENTS:
+        if unicodedata.normalize("NFC", name) != name:
+            _fail("MANIFEST_INVALID", f"payload path must be Unicode NFC: {name!r}")
+        parts = name.split("/")
+        folded = [_fold(part) for part in parts]
+        if folded[0] in RESERVED_FIRST_SEGMENTS:
             _fail("MANIFEST_INVALID", f"reserved payload path: {name}")
-        key = name.casefold()
-        if key in folded:
-            _fail("MANIFEST_INVALID", f"payload paths collide ignoring case: {folded[key]} / {name}")
-        folded[key] = name
-    for key, name in folded.items():
-        parts = key.split("/")
         for depth in range(1, len(parts)):
-            prefix = "/".join(parts[:depth])
-            if prefix in folded:
-                _fail("MANIFEST_INVALID", f"payload path {name} is beneath file {folded[prefix]}")
+            exact = "/".join(parts[:depth])
+            seen = dirs.setdefault("/".join(folded[:depth]), exact)
+            if seen != exact:
+                _fail("MANIFEST_INVALID", f"directory spellings collide ignoring case: {seen} / {exact}")
+        key = "/".join(folded)
+        if key in files:
+            _fail("MANIFEST_INVALID", f"payload paths collide ignoring case: {files[key]} / {name}")
+        files[key] = name
+    for key, name in files.items():
+        if key in dirs:
+            _fail("MANIFEST_INVALID", f"payload path {name} is also a directory of another path")
 
 
 def _manifest(source, target_id, root):
@@ -253,6 +265,11 @@ def _active(state):
 
 def _verify_generation(generation, files):
     """Every listed file byte-identical, and nothing else (no extras, links or special files)."""
+    for entry in os.listdir(generation):
+        mode = os.lstat(generation / entry).st_mode
+        if not ((entry == PAYLOAD_DIR and stat.S_ISDIR(mode))
+                or (entry == GENERATION_MANIFEST and stat.S_ISREG(mode))):
+            _fail("VERIFY_FAILED", f"generation root contains an unexpected entry: {entry}")
     payload = _plain_dir(generation, PAYLOAD_DIR)
     if payload is None:
         _fail("VERIFY_FAILED", "generation payload directory is missing")
@@ -286,8 +303,10 @@ def _load_generation(state, generation_id, target_id):
     if generation is None:
         _fail("STATE_INVALID", f"generation {generation_id} is missing")
     manifest = _read_json(generation / GENERATION_MANIFEST, "STATE_INVALID")
-    if (not isinstance(manifest, dict) or not _is_v1(manifest.get("format_version"))
-            or not isinstance(manifest.get("files"), dict) or not manifest["files"]
+    if (not isinstance(manifest, dict) or set(manifest) != {"files", "format_version", "target_id"}
+            or not _is_v1(manifest["format_version"])
+            or not isinstance(manifest["files"], dict) or not manifest["files"]
+            or len(manifest["files"]) > MAX_FILES
             or not all(_valid_spec(spec) for spec in manifest["files"].values())):
         _fail("STATE_INVALID", f"generation {generation_id} manifest is invalid")
     if manifest.get("target_id") != target_id:
@@ -303,11 +322,27 @@ def _plan_id(target_id, current, files):
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def _journal_record(txid, target_id, phase, current, files):
+    return {"format_version": 1, "transaction": txid, "target_id": target_id,
+            "state": phase, "previous": current, "next": txid, "files": files}
+
+
+def _check_record_sizes(target_id, current, files):
+    """Readers cap every record at MAX_JSON_BYTES, so refuse (in plan, before any write) a
+    manifest whose journal or generation manifest would exceed it once serialized."""
+    probe = "g-" + "0" * 32  # same length as a real generation ID
+    for record in (_journal_record(probe, target_id, "rolled_back", current, files),
+                   {"format_version": 1, "target_id": target_id, "files": files}):
+        if len(_serialize(record)) > MAX_JSON_BYTES:
+            _fail("MANIFEST_INVALID", f"state records for this manifest would exceed {MAX_JSON_BYTES} bytes")
+
+
 def _plan(target, target_id, source):
     root, marker = _target(target, target_id)
     src, files = _manifest(source, target_id, root)
     state = _state(root)
     current = _active(state)
+    _check_record_sizes(target_id, current, files)
     old_files = _load_generation(state, current, target_id) if current else {}
     report = {"status": "DRY_RUN", "target_id": target_id, "target_label": marker["label"],
               "source": str(src), "current_generation": current,
@@ -325,18 +360,41 @@ def plan(target, target_id, source):
     return _plan(target, target_id, source)[0]
 
 
+def _serialize(obj):
+    return (json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+
+
 def _atomic_json(root, relative, obj, hook, event):
-    payload = (json.dumps(obj, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    payload = _serialize(obj)
+    if len(payload) > MAX_JSON_BYTES:
+        _fail("STATE_INVALID", f"{relative} would exceed {MAX_JSON_BYTES} bytes")
     _event(hook, event + ":before")
     storage.atomic_write(root, relative, payload)
     _event(hook, event)
 
 
-def _pending_journal(state):
+JOURNAL_KEYS = frozenset(("files", "format_version", "next", "previous", "state", "target_id", "transaction"))
+
+
+def _journal(state, target_id):
+    """The one journal validator used by apply and recover: complete schema or STATE_INVALID."""
     if state is None or not os.path.lexists(state / JOURNAL):
         return None
     journal = _read_json(state / JOURNAL, "STATE_INVALID")
-    return journal.get("state") if isinstance(journal, dict) else "invalid"
+    if (not isinstance(journal, dict) or set(journal) != JOURNAL_KEYS
+            or not _is_v1(journal["format_version"])
+            or not _generation_id(journal["next"]) or journal["transaction"] != journal["next"]
+            or (journal["previous"] is not None and not _generation_id(journal["previous"]))
+            or journal["previous"] == journal["next"]
+            or journal["state"] not in JOURNAL_STATES
+            or not isinstance(journal["files"], dict) or not journal["files"]
+            or len(journal["files"]) > MAX_FILES
+            or not all(_valid_spec(spec) for spec in journal["files"].values())):
+        _fail("STATE_INVALID", "journal is missing fields or has invalid values")
+    if journal["target_id"] != target_id:
+        _fail("TARGET_MISMATCH", "journal target ID does not match")
+    _check_names(journal["files"])
+    return journal
 
 
 @_public
@@ -345,13 +403,14 @@ def apply(target, target_id, source, *, plan_id=None, hook=None):
     report, root, src, files, current = _plan(target, target_id, source)  # validation precedes mutation
     if plan_id is not None and plan_id != report["plan_id"]:
         _fail("PLAN_STALE", "target or source changed since the reviewed plan; run plan again")
-    if _pending_journal(_state(root)) not in (None, "committed", "rolled_back"):
+    pending = _journal(_state(root), target_id)
+    if pending is not None and pending["state"] not in ("committed", "rolled_back"):
         _fail("RECOVERY_REQUIRED", "an interrupted transaction exists; run recover first")
     state = _state(root, create=True)
     generations = _plain_dir(state, GENERATIONS, create=True)
     txid = "g-" + uuid.uuid4().hex
-    journal = {"format_version": 1, "transaction": txid, "target_id": target_id,
-               "state": "staging", "previous": current, "next": txid, "files": files}
+    journal = _journal_record(txid, target_id, "staging", current, files)
+    generation_manifest = {"format_version": 1, "target_id": target_id, "files": files}
     _atomic_json(state, JOURNAL, journal, hook, "journal_staging_durable")
     generation = _plain_dir(generations, txid, create=True, exclusive=True)
     payload = _plain_dir(generation, PAYLOAD_DIR, create=True, exclusive=True)
@@ -362,10 +421,10 @@ def apply(target, target_id, source, *, plan_id=None, hook=None):
             parent = _plain_dir(parent, part, create=True)
         storage.atomic_write(payload, name, storage.safe_join(src, name).read_bytes())
         _event(hook, "file_staged:" + name)
-    _atomic_json(generation, GENERATION_MANIFEST,
-                 {"format_version": 1, "target_id": target_id, "files": files}, hook, "manifest_durable")
+    _atomic_json(generation, GENERATION_MANIFEST, generation_manifest, hook, "manifest_durable")
     _event(hook, "verify_started")
-    _verify_generation(generation, files)
+    if _load_generation(state, txid, target_id) != files:  # reread exactly as readers will
+        _fail("VERIFY_FAILED", "generation manifest does not match the staged file map")
     _event(hook, "verified")
     journal["state"] = "verified"
     _atomic_json(state, JOURNAL, journal, hook, "journal_verified_durable")
@@ -398,30 +457,26 @@ def recover(target, target_id, *, hook=None, rollback_committed=False):
     state = _state(root)
     if state is None or not os.path.lexists(state / JOURNAL):
         return {"status": "NOTHING_TO_RECOVER", "target_id": target_id}
-    journal = _read_json(state / JOURNAL, "STATE_INVALID")
-    if (not isinstance(journal, dict) or not _is_v1(journal.get("format_version"))
-            or not _generation_id(journal.get("next")) or journal.get("transaction") != journal.get("next")
-            or (journal.get("previous") is not None and not _generation_id(journal.get("previous")))
-            or journal.get("previous") == journal.get("next")
-            or journal.get("state") not in JOURNAL_STATES):
-        _fail("STATE_INVALID", "journal transaction fields are invalid")
-    if journal.get("target_id") != target_id:
-        _fail("TARGET_MISMATCH", "journal target ID does not match")
+    journal = _journal(state, target_id)
     previous, next_gen, phase = journal["previous"], journal["next"], journal["state"]
     active = _active(state)
     rolled = {"status": "ROLLED_BACK", "target_id": target_id, "generation": previous,
               "discarded_generation": next_gen}
-    if phase == "rolled_back":
-        if active != previous:
-            _fail("STATE_INVALID", "journal is rolled back but activation names another generation")
-        return rolled
+    if phase == "rolled_back" and active != previous:
+        _fail("STATE_INVALID", "journal is rolled back but activation names another generation")
     if active not in (previous, next_gen):
         _fail("STATE_INVALID", "activation names neither the previous nor the next generation")
-    if phase == "committed" and active == next_gen and not rollback_committed:
+    keep_next = phase == "committed" and active == next_gen and not rollback_committed
+    selected = next_gen if keep_next else previous
+    if selected is not None:
+        # No success without a verified whole version: check the generation that ends up
+        # active before any switch, finalization or "already done" answer.
+        _load_generation(state, selected, target_id)
+    if keep_next:
         return {"status": "ALREADY_COMMITTED", "target_id": target_id, "generation": next_gen}
+    if phase == "rolled_back":
+        return rolled
     if active != previous:
-        if previous is not None:
-            _load_generation(state, previous, target_id)  # backup must be intact before switching
         _event(hook, "recovery_started")
         # Activation pointer is the sole commit point; restore old pointer atomically.
         if previous is None:

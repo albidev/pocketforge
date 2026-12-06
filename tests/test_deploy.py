@@ -202,6 +202,13 @@ class DeployTests(unittest.TestCase):
             "reserved manifest": {"DEPLOY.JSON": spec(data)},
             "case collision": {"a.bin": spec(data), "A.bin": spec(data)},
             "file and dir": {"a": spec(data), "a/b": spec(data)},
+            "file and dir ignoring case": {"A": spec(data), "a/b": spec(data)},
+            "directory case alias": {"Apps/a": spec(data), "apps/b": spec(data)},
+            "deep directory case alias": {"x/Apps/a": spec(data), "x/apps/b": spec(data)},
+            "decomposed name": {"e\u0301.bin": spec(data)},
+            "composed and decomposed": {"\u00e9.bin": spec(data), "e\u0301.bin": spec(data)},
+            # both NFC, different casefolds, equal once casefold is normalized again
+            "casefold then normalize": {"\u0390.bin": spec(data), "\u03aa\u0301.bin": spec(data)},
         }
         for label, files in cases.items():
             with self.subTest(label=label):
@@ -212,6 +219,37 @@ class DeployTests(unittest.TestCase):
         (self.source / deploy.SOURCE_MANIFEST).write_text(
             '{"format_version":1,"target_id":"fixture-host-a","files":{},"files":' + json.dumps(good) + "}")
         self.assert_refused_without_writes("MANIFEST_INVALID")
+
+    def test_limits_and_marker_label_are_enforced(self):
+        good = json.loads((self.source / deploy.SOURCE_MANIFEST).read_text())["files"]
+        with mock.patch.object(deploy, "MAX_FILES", 1):
+            self.assert_refused_without_writes("MANIFEST_INVALID")
+        oversized = json.dumps({"format_version": 1, "target_id": TARGET_ID, "files": good})
+        (self.source / deploy.SOURCE_MANIFEST).write_text(oversized + " " * deploy.MAX_JSON_BYTES)
+        self.assert_refused_without_writes("MANIFEST_INVALID")
+        write_manifest(self.source, good)
+        marker = (self.target / deploy.MARKER).read_text()
+        (self.target / deploy.MARKER).write_text(marker + " " * deploy.MAX_JSON_BYTES)
+        self.assert_refused_without_writes("TARGET_MARKER")
+        for label in ("", 5, None):
+            with self.subTest(label=label):
+                write_marker(self.target, label=label)
+                self.assert_refused_without_writes("TARGET_MARKER")
+
+    def test_state_records_always_fit_what_readers_accept(self):
+        # A source manifest the reader accepts, whose journal (extra fields) would not fit:
+        # refused by plan and apply before any write, instead of an unrecoverable deployment.
+        size = len((self.source / deploy.SOURCE_MANIFEST).read_bytes())
+        with mock.patch.object(deploy, "MAX_JSON_BYTES", size + 40):
+            self.assert_refused_without_writes("MANIFEST_INVALID")
+        # Non-ASCII names are stored as UTF-8, not \u escapes, and remain verifiable/recoverable.
+        add_payload(self.source, "\u00e9t\u00e9/\u00fcber.bin", b"synthetic\n")
+        applied = deploy.apply(self.target, TARGET_ID, self.source)
+        journal = self.state(deploy.JOURNAL).read_bytes()
+        self.assertIn("\u00fcber".encode(), journal)
+        self.assertEqual("VERIFIED", deploy.verify(self.target, TARGET_ID)["status"])
+        self.assertEqual("ROLLED_BACK", deploy.recover(self.target, TARGET_ID, rollback_committed=True)["status"])
+        self.assertIsNotNone(applied["generation"])
 
     def test_payload_named_like_internal_manifest_round_trips(self):
         add_payload(self.source, "manifest.json", b'{"app":"synthetic"}\n')
@@ -274,6 +312,35 @@ class DeployTests(unittest.TestCase):
         extra.symlink_to(payload)
         self.assert_code("VERIFY_FAILED", deploy.verify, self.target, TARGET_ID)
         extra.unlink()
+        root_extra = self.state(deploy.GENERATIONS, gen, "notes.txt")
+        root_extra.write_bytes(b"beside the manifest")
+        self.assert_code("VERIFY_FAILED", deploy.verify, self.target, TARGET_ID)
+        root_extra.unlink()
+        root_extra.symlink_to(self.base)
+        self.assert_code("VERIFY_FAILED", deploy.verify, self.target, TARGET_ID)
+        root_extra.unlink()
+        self.assertEqual("VERIFIED", deploy.verify(self.target, TARGET_ID)["status"])
+
+    def test_activation_and_generation_records_are_strict(self):
+        gen = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        active = self.state(deploy.ACTIVE)
+        good_active = active.read_text()
+        manifest = self.state(deploy.GENERATIONS, gen, deploy.GENERATION_MANIFEST)
+        good_manifest = json.loads(manifest.read_text())
+        for version in (True, 1.0, 2):
+            with self.subTest(record="active", version=version):
+                active.write_text(json.dumps({"format_version": version, "generation": gen}))
+                self.assert_code("STATE_INVALID", deploy.verify, self.target, TARGET_ID)
+        active.write_text(good_active)
+        for label, edit in {"bool version": {"format_version": True},
+                            "float version": {"format_version": 1.0},
+                            "extra key": {"note": "x"}}.items():
+            with self.subTest(record="generation", label=label):
+                manifest.write_text(json.dumps({**good_manifest, **edit}))
+                self.assert_code("STATE_INVALID", deploy.verify, self.target, TARGET_ID)
+        manifest.write_text(json.dumps(good_manifest))
+        with mock.patch.object(deploy, "MAX_FILES", 1):
+            self.assert_code("STATE_INVALID", deploy.verify, self.target, TARGET_ID)
         self.assertEqual("VERIFIED", deploy.verify(self.target, TARGET_ID)["status"])
 
     def test_staged_checksum_mismatch_aborts_before_activation(self):
@@ -333,6 +400,83 @@ class DeployTests(unittest.TestCase):
                 self.assertEqual(before, snapshot(self.target))
         self.state(deploy.JOURNAL).write_text(json.dumps(journal))
         self.assertEqual(second, deploy.verify(self.target, TARGET_ID)["generation"])
+
+    def test_journal_schema_is_complete_for_apply_and_recover(self):
+        deploy.apply(self.target, TARGET_ID, self.source)
+        journal = json.loads(self.state(deploy.JOURNAL).read_text())
+        broken = {
+            "missing previous": {k: v for k, v in journal.items() if k != "previous"},
+            "missing files": {k: v for k, v in journal.items() if k != "files"},
+            "empty files": {**journal, "files": {}},
+            "bad file spec": {**journal, "files": {"a.bin": {"sha256": "0", "size": 1}}},
+            "unsupported version": {**journal, "format_version": 2},
+            "unknown key": {**journal, "note": "x"},
+            "unknown state": {**journal, "state": "done"},
+        }
+        mutate_source(self.source)
+        for label, record in broken.items():
+            with self.subTest(label=label):
+                self.state(deploy.JOURNAL).write_text(json.dumps(record))
+                before = snapshot(self.target)
+                self.assert_code("STATE_INVALID", deploy.recover, self.target, TARGET_ID)
+                self.assert_code("STATE_INVALID", deploy.apply, self.target, TARGET_ID, self.source)
+                code, out = cli("deploy", "recover", "--target", str(self.target), "--target-id", TARGET_ID)
+                self.assertEqual((2, "ERROR", "STATE_INVALID"), (code, out["status"], out["code"]))
+                self.assertEqual(before, snapshot(self.target))
+        self.state(deploy.JOURNAL).write_text(json.dumps(journal))
+        with mock.patch.object(deploy, "MAX_FILES", 1):
+            self.assert_code("STATE_INVALID", deploy.recover, self.target, TARGET_ID)
+        # First deploy interrupted (no previous generation to load): the journal schema
+        # alone must still reject an over-limit file map.
+        fresh = self.base / "fresh"
+        shutil.copytree(FIXTURE / "target", fresh)
+
+        def crash(name):
+            if name == "generation_created":
+                raise RuntimeError("synthetic power loss")
+        with self.assertRaises(RuntimeError):
+            deploy.apply(fresh, TARGET_ID, FIXTURE / "source", hook=crash)
+        with mock.patch.object(deploy, "MAX_FILES", 1):
+            self.assert_code("STATE_INVALID", deploy.recover, fresh, TARGET_ID)
+        self.assertEqual("ROLLED_BACK", deploy.recover(fresh, TARGET_ID)["status"])
+
+    def test_apply_rereads_the_generation_manifest_before_activation(self):
+        old = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        mutate_source(self.source)
+
+        def rewrite(name):
+            if name == "manifest_durable":
+                journal = json.loads(self.state(deploy.JOURNAL).read_text())
+                path = self.state(deploy.GENERATIONS, journal["next"], deploy.GENERATION_MANIFEST)
+                manifest = json.loads(path.read_text())
+                manifest["files"].pop("config/demo.json")
+                path.write_text(json.dumps(manifest))
+        with self.assertRaises(deploy.DeployError):
+            deploy.apply(self.target, TARGET_ID, self.source, hook=rewrite)
+        self.assertEqual(old, deploy.verify(self.target, TARGET_ID)["generation"])
+
+    def test_recovery_never_reports_success_on_a_damaged_selected_generation(self):
+        first = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        mutate_source(self.source)
+        second = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        good = self.gen_file(second, "apps/demo.bin").read_bytes()
+        # Committed and active, but the active generation is damaged: not ALREADY_COMMITTED.
+        self.gen_file(second, "apps/demo.bin").write_bytes(b"damaged active")
+        before = snapshot(self.target)
+        self.assert_code("VERIFY_FAILED", deploy.recover, self.target, TARGET_ID)
+        self.assertEqual(before, snapshot(self.target))
+        self.gen_file(second, "apps/demo.bin").write_bytes(good)
+        # Pending journal while activation already names `previous`: verify it before finalizing.
+        journal = json.loads(self.state(deploy.JOURNAL).read_text())
+        self.state(deploy.JOURNAL).write_text(json.dumps({**journal, "state": "verified"}))
+        self.state(deploy.ACTIVE).write_text(json.dumps({"format_version": 1, "generation": first}))
+        self.gen_file(first, "apps/demo.bin").write_bytes(b"damaged previous")
+        before = snapshot(self.target)
+        self.assert_code("VERIFY_FAILED", deploy.recover, self.target, TARGET_ID)
+        self.assertEqual(before, snapshot(self.target))
+        # Already rolled back onto a damaged generation: not ROLLED_BACK either.
+        self.state(deploy.JOURNAL).write_text(json.dumps({**journal, "state": "rolled_back"}))
+        self.assert_code("VERIFY_FAILED", deploy.recover, self.target, TARGET_ID)
 
     def test_apply_refuses_to_overwrite_an_unrecovered_journal(self):
         deploy.apply(self.target, TARGET_ID, self.source)
