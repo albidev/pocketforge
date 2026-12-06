@@ -31,11 +31,18 @@ test-graphics:
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test
 	./build/graphics-test
 
-.PHONY: test-launcher
-test-launcher:
+.PHONY: test-launcher launcher-snap test-launcher-e2e
+test-launcher: launcher-snap
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test
-	./build/launcher-test
+	./build/launcher-test tests/fixtures
+# Portable-core renderer to PPM; review tool and e2e oracle (no SDL).
+launcher-snap:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/tools/launcher_snap.c -o build/launcher-snap
+# Real SDL app driven by cua-driver (macOS GUI session only; not in `check`).
+test-launcher-e2e: desktop launcher-snap
+	$(PYTHON) tests/e2e/launcher_cua.py $(E2E_ARGS)
 
 # PFC1 contract: C reader against committed golden fixtures + malformed mutations,
 # then Python golden/compiler tests (PYTHON must be >= 3.11).
@@ -62,7 +69,7 @@ test-sdk-mipsel:
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-mipsel
 	$(QEMU) build/graphics-test-mipsel
-	$(QEMU) build/launcher-test-mipsel
+	$(QEMU) build/launcher-test-mipsel tests/fixtures
 	$(QEMU) build/catalog-test-mipsel $(CATALOG_FIXTURES) build/catalog-case-mipsel.pfc
 
 # Host C tests under AddressSanitizer + UndefinedBehaviorSanitizer (clang or gcc).
@@ -74,7 +81,7 @@ test-sanitize:
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-san
 	./build/graphics-test-san
-	./build/launcher-test-san
+	./build/launcher-test-san tests/fixtures
 	./build/catalog-test-san $(CATALOG_FIXTURES) build/catalog-case-san.pfc
 
 # Required host checks (CI job "c-host"); see docs/CI.md.

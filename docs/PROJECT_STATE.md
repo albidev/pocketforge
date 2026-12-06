@@ -8,7 +8,9 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Static firmware ELF hard-float o32; C hello-world ran in QEMU. Physical ABI, RAM, framebuffer format/stride, input and USB roles unverified.
 - macOS SDL2 renderer, launcher, PFC1 game list and platform browser visually verified by maintainer screenshots. Latest pixel icons/right alignment committed, not visually confirmed.
 - Local scanner reported 10,437 candidate paths across 14 systems. Not unique verified games. Catalog stays private.
-- PFC1 frozen (Q01, PR #7) and fully validated at open (Q02, branch q02-pfc1-validation, stacked): explicit system ID table in Python/C, golden + 60-case shared malformed corpus, `make test-catalog`, `pf catalog-info`. Host-tested on macOS (clang 17, Python 3.11) and QEMU-tested (mipsel cross-build); not physically validated.
+- PFC1 frozen (Q01, PR #7) and fully validated at open (Q02, PR #8, merged): explicit system ID table in Python/C, golden + 60-case shared malformed corpus, `make test-catalog`, `pf catalog-info`. Host-tested on macOS (clang 17, Python 3.11) and QEMU-tested (mipsel cross-build); not physically validated.
+- Real private catalog (10,437 records) re-read on the maintainer's Mac (Q03): strict Python validator and C validating reader accept it, recompile is byte-identical, launcher counts match for all 14 systems, open 7–9 ms on host. Host evidence only; catalog stays private.
+- Launcher platform browser covered by deterministic C tests and 13 frozen frame hashes (Q03, branch q03-platform-browser), QEMU-tested, and driven end-to-end through the real SDL app with cua-driver on macOS. Not physically validated.
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
 
 ## Code map
@@ -23,12 +25,13 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 | apps/hello-world/ | MIPS probes |
 | toolchain/Dockerfile, Makefile | Build targets (`make check`, `test-sanitize`, `test-sdk-mipsel`) |
 | .github/workflows/ci.yml, docs/CI.md | CI jobs and required checks |
-| tests/ | Python and C tests; tests/fixtures/catalog holds synthetic PFC1 golden fixtures |
+| tests/ | Python and C tests; tests/fixtures/catalog holds synthetic PFC1 fixtures, tests/fixtures/launcher frame hashes |
+| tests/tools/launcher_snap.c, tests/e2e/launcher_cua.py | Launcher state renderer (PPM, e2e oracle) and cua-driver desktop e2e (local, macOS) |
 | docs/contracts/PFC1.md | Normative catalog wire contract and validation status |
 | boards/ | Board evidence and profiles |
 
 ## Known gaps
-PFC1 C reader tolerates title-order and duplicate-path violations by design (documented in PFC1.md; host validator rejects them). Launcher relies on contiguous groups, now guaranteed by open-time validation. Platform navigation regression tests missing (Q03). Golden fixtures exist but the real 10,437-entry local catalog has not been re-read with the validating reader (not on the agent host; run `pf catalog-info` or the desktop app locally) (G01 gate stays open). UI font lacks Unicode/punctuation coverage. No real app lifecycle, emulator adapter, HAL or connected services. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (docs/CI.md); not required in branch protection yet. Toolchain packages not pinned. No physical deployment approval implied.
+PFC1 C reader tolerates title-order and duplicate-path violations by design (documented in PFC1.md; host validator rejects them). Launcher relies on contiguous groups, now guaranteed by open-time validation. G01 host gate passed on the real catalog (Q03); device read not done. UI font covers ASCII letters, digits and common punctuation; other characters render as a visible box (no Unicode font). Long titles are truncated with `...` (no marquee or details view yet). Desktop e2e runs only on macOS with cua-driver, not in CI. No real app lifecycle, emulator adapter, HAL or connected services. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (docs/CI.md); not required in branch protection yet. Toolchain packages not pinned. No physical deployment approval implied.
 
 ## Next
 See EXECUTION_QUEUE.md. Host tasks can proceed without device. Update this document with evidence after each completed slice; do not erase unresolved risks.

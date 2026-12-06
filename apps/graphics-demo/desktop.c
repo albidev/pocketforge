@@ -1,11 +1,24 @@
 #include <SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "pf_graphics.h"
 #include "pf_launcher.h"
 static uint32_t pixels[640*480];
+/* Optional e2e trace (PF_DESKTOP_TRACE=path): one line per handled action with
+ * the resulting launcher state and frame hash. Desktop adapter only; off by default. */
+static void trace(FILE *f,unsigned long seq,const char *action,const pf_launcher *s,const pf_surface *surface){
+    if(!f)return;
+    fprintf(f,"seq=%lu action=%s screen=%s selected=%u platform=%u game=%lu hash=%08lx\n",seq,action,
+            pf_launcher_screen_name(pf_launcher_screen(s)),s->selected,s->platform,
+            (unsigned long)s->game_index,(unsigned long)pf_surface_hash(surface));
+    fflush(f);
+}
 int main(int argc,char **argv) {
     pf_catalog catalog={0};
     int rc=1, running=1;
+    unsigned long seq=0;
+    const char *trace_path=getenv("PF_DESKTOP_TRACE");
+    FILE *trace_file=NULL;
     SDL_Window *window=NULL;
     SDL_Renderer *renderer=NULL;
     SDL_Texture *texture=NULL;
@@ -26,7 +39,9 @@ int main(int argc,char **argv) {
     }
     SDL_GameController *pad=NULL;
     for(int i=0;i<SDL_NumJoysticks();i++) if(SDL_IsGameController(i)){pad=SDL_GameControllerOpen(i);if(pad)break;}
+    if(trace_path&&*trace_path&&!(trace_file=fopen(trace_path,"w"))){fprintf(stderr,"Cannot open trace file: %s\n",trace_path);if(pad)SDL_GameControllerClose(pad);goto done;}
     pf_launcher_draw(&surface,&state);
+    trace(trace_file,seq++,"start",&state,&surface);
     if (SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0) {if(pad)SDL_GameControllerClose(pad);goto done;}
     while (running) {
         SDL_Event event;
@@ -57,6 +72,7 @@ int main(int argc,char **argv) {
             if(action>=0){
                 pf_launcher_input(&state,(pf_action)action);
                 pf_launcher_draw(&surface,&state);
+                trace(trace_file,seq++,pf_launcher_action_name((pf_action)action),&state,&surface);
                 if(SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0){if(pad)SDL_GameControllerClose(pad);goto done;}
             }
         }
@@ -67,6 +83,7 @@ int main(int argc,char **argv) {
     if(pad)SDL_GameControllerClose(pad);
     rc=0;
 done:
+    if (trace_file) fclose(trace_file);
     pf_catalog_close(&catalog);
     if (rc) fprintf(stderr,"%s\n",SDL_GetError());
     if (texture) SDL_DestroyTexture(texture);
