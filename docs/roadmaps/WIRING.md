@@ -72,3 +72,7 @@ The four vertical tracks are peer capabilities, not independent products. This t
 ## Agent handoff
 
 Every change names task IDs, contract versions, dependencies, tests, hardware evidence (or explicit pending status), risks and rollback. Contract changes require coordinated consumer updates. Do not mark a task complete merely because code was committed. Prefer small PRs; no agent may bypass AGENTS.md.
+
+## UI design contract
+
+All UI work must follow [UI / UX Design Guidelines](../UI_DESIGN.md). Read it before modifying screens, rendering, navigation, typography or shared widgets. Apply its UI acceptance checks before handoff.
