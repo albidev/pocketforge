@@ -6,7 +6,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 |---|---|---|---|---|
 | Q01 | W01/G01 | DONE (PR #7 merged, 687cdf0) | none | Freeze PFC1 IDs and binary contract; golden Python/C fixture and malformed catalog tests |
 | Q02 | G01/G02 | DONE (PR #8 merged, 2c9e269) | Q01 | Validate ordering, offsets, strings and platform grouping; reject malformed catalog safely |
-| Q03 | G02 | REVIEW (branch q03-platform-browser) | Q02 | Platform counts, navigation, empty states, back stack and bounds regression tests |
+| Q03 | G02 | REVIEW (PR #11, branch q03-platform-browser) | Q02 | Platform counts, navigation, empty states, back stack and bounds regression tests |
 | Q04 | D09 | DONE (PR #9 merged, 4c1084d) | none | Add existing C tests to CI; add catalog tests when Q01 lands; document required checks |
 | Q05 | W02 | WAITING (frame-hash gate ready) | Q03 | Extract shared text/widgets/theme from launcher without changing visual behavior |
 | Q06 | W01/A01 | READY | none | Draft versioned app manifest and capability schema with synthetic validation tests |
@@ -33,7 +33,7 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
-### Q03 — Platform browser regression (2026-12-06, branch `q03-platform-browser`, status REVIEW)
+### Q03 — Platform browser regression (2026-12-06, PR #11, branch `q03-platform-browser`, status REVIEW)
 - Launcher core: state is normalized before input and drawing (out-of-range `opened`, `platform`, `game_index` cannot index past tables or a platform range; `selected > 3` is ignored). New `pf_screen` / `pf_launcher_screen()` plus stable screen and action names. `PF_LAUNCHER_PAGE_ROWS` (7) is shared by input, drawing and tests.
 - UI fixes per UI_DESIGN.md (layout unchanged, no new artwork): empty catalog shows 14 rows at 0 and an `EMPTY CATALOG` hint, not a message over the rows. A is disabled with a reason on empty platforms (`NO GAMES ON THIS PLATFORM`), in the game list (`PLAY NEEDS AN EMULATOR ADAPTER`, Play stays disabled until an adapter exists) and on mode screens. Page indicator `PAGE n OF m`. `1 ROM` singular. Game list header count right-aligned. Unreadable records render as `UNREADABLE ENTRY` instead of being skipped.
 - Text: UTF-8 decoding, punctuation glyphs (`.,-':!?()&/+`), a visible box glyph for characters the 5×7 font cannot draw, and truncation with `...` inside the row (47 cells at scale 2).
