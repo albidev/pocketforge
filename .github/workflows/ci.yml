@@ -48,8 +48,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mipsel-linux-gnu libc6-dev-mipsel-cross binutils-mipsel-linux-gnu qemu-user
+      # Ubuntu 26.04 runners no longer ship the mipsel cross toolchain; use the
+      # repository toolchain image (Debian bookworm), same as local evidence.
+      - name: Build toolchain image
+        run: docker build -t pocketforge-mips:ci toolchain
       - name: Native probes
-        run: make test-native test-probe
+        run: docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:ci make test-native test-probe
       - name: C SDK tests cross-built and run under qemu-mipsel
-        run: make test-sdk-mipsel
+        run: docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:ci make test-sdk-mipsel

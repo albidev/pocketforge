@@ -8,7 +8,7 @@ offline apart from fetching packages, and none needs credentials, ROMs, firmware
 | `test (<os>, <python>)` | Ubuntu, macOS × Python 3.11, 3.13 | `python -m unittest discover -s tests -v`, `pf --help` | Host tooling, PFC1 compiler/validator, shared malformed corpus, fixture freshness |
 | `c-host (<os>)` | Ubuntu (gcc), macOS (clang) | `make check PYTHON=python`, `make test-sanitize` | C SDK graphics/launcher/catalog tests with `-Wall -Wextra -Werror`, PFC1 golden + corpus, ASan + UBSan clean |
 | `desktop-build` | Ubuntu | `make desktop` | SDL2 adapter still compiles with `-Werror`. It is not run: there is no display in CI. |
-| `mipsel-qemu` | Ubuntu | `make test-native test-probe test-sdk-mipsel` | Portable C core cross-built for MIPS32r2 LE hard-float, run under `qemu-mipsel` |
+| `mipsel-qemu` | Ubuntu + `toolchain/Dockerfile` image (Debian bookworm) | `make test-native test-probe test-sdk-mipsel` inside the image | Portable C core cross-built for MIPS32r2 LE hard-float, run under `qemu-mipsel` |
 
 ## Required checks before review
 A PR is ready for review only when every CI job above passes. Locally, run at least:
@@ -33,7 +33,8 @@ gate. Do not report unrun checks as passing.
 - **Physically validated:** never produced by CI. It requires device logs under the W06 rules.
 
 ## Known limits
-- Toolchain and runner packages are not pinned yet (Q11). Ubuntu `gcc-mipsel-linux-gnu` and the
-  Debian bookworm image in `toolchain/Dockerfile` may differ in version.
+- The cross job uses the same `toolchain/Dockerfile` image locally and in CI, because Ubuntu 26.04
+  runners no longer package the mipsel cross toolchain. The base image and its packages are not
+  pinned yet (Q11). Debian bookworm is the last Debian release with mipsel.
 - Branch protection settings live in GitHub and are not visible from the repository. Making these
   jobs required is a maintainer action.
