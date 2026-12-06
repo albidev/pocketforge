@@ -1,0 +1,14 @@
+{
+  "id": "hichip-hc1600",
+  "status": "experimental",
+  "architecture": "mips32r2",
+  "endianness": "little",
+  "device_tree_board": "hc1600a@dbE3100v20",
+  "stock_kernel_reported": "4.4.186",
+  "display_target": [
+    640,
+    480
+  ],
+  "physical_validation": false,
+  "internal_flash_writes": false
+}
