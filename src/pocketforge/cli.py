@@ -1,5 +1,5 @@
 import argparse
-from . import intelligence, gaming
+from . import intelligence, gaming, catalog
 import json
 import re
 import sys
@@ -54,10 +54,15 @@ def main(argv=None):
             cmd.add_argument("--stats", action="store_true")
             cmd.add_argument("--hash", action="store_true")
             cmd.add_argument("--english-first", action="store_true")
+    compile_cmd = sub.add_parser("catalog", help="Compile JSON to a new PFC1 file")
+    compile_cmd.add_argument("path", type=Path)
+    compile_cmd.add_argument("output", type=Path)
     args = parser.parse_args(argv)
     if args.command != "verify":
         try:
-            if args.command == "doctor":
+            if args.command == "catalog":
+                result = catalog.write_catalog(json.loads(args.path.read_text(encoding="utf-8")), args.output)
+            elif args.command == "doctor":
                 result = intelligence.doctor()
             elif args.command == "games":
                 result = gaming.scan(args.path, hashes=args.hash)
