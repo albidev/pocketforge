@@ -29,3 +29,7 @@ class GamingTests(unittest.TestCase):
             games=scan(root,hashes=True)
             self.assertEqual(statistics(games)["identical_file_groups"],1)
             self.assertEqual(statistics(games)["total"],2)
+
+    def test_hyphen_languages(self):
+        self.assertEqual(metadata("Example (Europe) (En-Fr-De)")["english_rank"],0)
+        self.assertEqual(metadata("Example (En-Fr-De)")["display_title"],"Example")
