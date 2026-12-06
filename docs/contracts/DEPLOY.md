@@ -60,8 +60,10 @@ and an integer `size` (`MANIFEST_INVALID` otherwise). Paths are checked through
 Q07 `_relative_path`/`safe_join`; payloads must be regular files. A first
 segment equal to `deploy.json`, `.pocketforge-target.json` or `.pocketforge`
 (case-insensitively) is reserved. Targets may be case-insensitive (FAT/exFAT)
-or normalizing (APFS), so names are compared component by component after
-`casefold` and Unicode NFC: every path must already be NFC, two paths may not
+or normalizing (APFS), so names are compared component by component under
+Unicode canonical caseless matching (`NFD(casefold(NFD(name)))`; casefolding an
+NFC string alone misses pairs such as U+1FB7 / U+1FBC U+0342, which APFS treats
+as one name): every path must already be NFC, two paths may not
 fold to the same name, one directory may not be spelled two ways (`Apps/a` and
 `apps/b`), and a file may not also be a directory of another path (`a` and
 `a/b`, also `A` and `a/b`). All of these fail as `MANIFEST_INVALID` in `plan`,
@@ -180,7 +182,8 @@ generation that cannot be listed fails verification instead of being skipped.
 `recover` handles an interrupted apply;
 `rollback` is a separately explicit rollback request. Errors return exit 2 with
 JSON `{status: "ERROR", code, message}`, including command-line argument errors
-(`USAGE_INVALID`).
+(`USAGE_INVALID`). A `~user` that cannot be expanded is `TARGET_INVALID` /
+`SOURCE_INVALID`, not a traceback.
 
 Stable error/status codes include: `DRY_RUN`, `APPLIED`, `VERIFIED`,
 `ROLLED_BACK`, `ALREADY_COMMITTED`, `NOTHING_TO_RECOVER`, `TARGET_INVALID`,

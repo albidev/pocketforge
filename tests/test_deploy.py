@@ -185,6 +185,27 @@ class DeployTests(unittest.TestCase):
         write_manifest(outer, json.loads((self.source / deploy.SOURCE_MANIFEST).read_text())["files"])
         self.assert_refused_without_writes("SOURCE_INVALID", source=outer)
 
+    def test_source_manifest_target_and_payload_type_are_checked(self):
+        files = json.loads((self.source / deploy.SOURCE_MANIFEST).read_text())["files"]
+        write_manifest(self.source, files, target_id="other-target")
+        self.assert_refused_without_writes("TARGET_MISMATCH")
+        write_manifest(self.source, files)
+        payload = self.source / "apps/demo.bin"
+        payload.unlink()
+        payload.mkdir()  # listed payload that is not a regular file
+        self.assert_refused_without_writes("MANIFEST_INVALID")
+
+    def test_unknown_home_directory_is_a_json_error(self):
+        nobody = "~pf_no_such_user_6284"
+        base = ["--target-id", TARGET_ID]
+        before = snapshot(self.target)
+        for args, expected in ((["--target", nobody + "/t", "--source", str(self.source)], "TARGET_INVALID"),
+                               (["--target", str(self.target), "--source", nobody + "/s"], "SOURCE_INVALID")):
+            with self.subTest(expected=expected):
+                code, out = cli("deploy", "plan", *base, *args)
+                self.assertEqual((2, "ERROR", expected), (code, out["status"], out["code"]))
+        self.assertEqual(before, snapshot(self.target))
+
     def test_symlinked_source_directory_is_refused(self):
         link = self.base / "source-link"
         link.symlink_to(self.source, target_is_directory=True)
@@ -256,6 +277,10 @@ class DeployTests(unittest.TestCase):
             "composed and decomposed": {"\u00e9.bin": spec(data), "e\u0301.bin": spec(data)},
             # both NFC, different casefolds, equal once casefold is normalized again
             "casefold then normalize": {"\u0390.bin": spec(data), "\u03aa\u0301.bin": spec(data)},
+            # both NFC; equal only under canonical caseless matching (NFD before casefold)
+            "canonical caseless file": {"\u1fb7": spec(data), "\u1fbc\u0342": spec(data)},
+            "canonical caseless directory": {"\u1fb7/a": spec(data), "\u1fbc\u0342/b": spec(data)},
+            "canonical caseless file and dir": {"\u1fb7": spec(data), "\u1fbc\u0342/b": spec(data)},
         }
         for label, files in cases.items():
             with self.subTest(label=label):
@@ -423,9 +448,28 @@ class DeployTests(unittest.TestCase):
             with self.subTest(record="generation", label=label):
                 manifest.write_text(json.dumps({**good_manifest, **edit}))
                 self.assert_code("STATE_INVALID", deploy.verify, self.target, TARGET_ID)
+        manifest.write_text(json.dumps(good_manifest))  # isolate the activation-record check
+        self.assertEqual("VERIFIED", deploy.verify(self.target, TARGET_ID)["status"])
+        active.write_text(json.dumps({**json.loads(good_active), "note": "x"}))
+        self.assert_code("STATE_INVALID", deploy.verify, self.target, TARGET_ID)
+        active.write_text(good_active)
+        manifest.write_text(json.dumps({**good_manifest, "target_id": "other-target"}))
+        self.assert_code("TARGET_MISMATCH", deploy.verify, self.target, TARGET_ID)
+        # right digest, wrong size: the size comparison is checked on its own
+        files = {name: dict(item) for name, item in good_manifest["files"].items()}
+        files["apps/demo.bin"]["size"] += 1
+        manifest.write_text(json.dumps({**good_manifest, "files": files}))
+        self.assert_code("VERIFY_FAILED", deploy.verify, self.target, TARGET_ID)
         manifest.write_text(json.dumps(good_manifest))
         with mock.patch.object(deploy, "MAX_FILES", 1):
             self.assert_code("STATE_INVALID", deploy.verify, self.target, TARGET_ID)
+        journal = self.state(deploy.JOURNAL)
+        good_journal = journal.read_text()
+        journal.write_text(json.dumps({**json.loads(good_journal), "target_id": "other-target"}))
+        before = snapshot(self.target)
+        self.assert_code("TARGET_MISMATCH", deploy.recover, self.target, TARGET_ID)
+        self.assertEqual(before, snapshot(self.target))
+        journal.write_text(good_journal)
         self.assertEqual("VERIFIED", deploy.verify(self.target, TARGET_ID)["status"])
 
     def test_staged_checksum_mismatch_aborts_before_activation(self):

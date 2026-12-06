@@ -146,10 +146,10 @@ def _target(path, target_id):
         _fail("TARGET_INVALID", "an explicitly selected target directory is required")
     if not isinstance(target_id, str) or not TARGET_ID_RE.match(target_id):
         _fail("TARGET_ID", "an explicit target ID ([A-Za-z0-9][A-Za-z0-9._-], 1..64 characters) is required")
-    raw = Path(path).expanduser()
-    if not raw.is_absolute():
-        raw = Path.cwd() / raw
     try:
+        raw = Path(path).expanduser()  # an unknown ~user raises RuntimeError
+        if not raw.is_absolute():
+            raw = Path.cwd() / raw
         if raw.is_symlink():
             _fail("TARGET_SYMLINK", "target directory must not be a symlink")
         resolved = raw.resolve(strict=True)
@@ -192,7 +192,11 @@ def _valid_spec(spec):
 
 
 def _fold(component):
-    return unicodedata.normalize("NFC", component.casefold())
+    """Unicode canonical caseless matching, NFD(casefold(NFD(x))), then NFC for display.
+    Casefolding an NFC string misses pairs such as U+1FB7 / U+1FBC U+0342, which APFS
+    treats as one name."""
+    nfd = unicodedata.normalize("NFD", component)
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFD", nfd.casefold()))
 
 
 def _check_names(names, code="MANIFEST_INVALID"):
@@ -228,10 +232,10 @@ def _check_names(names, code="MANIFEST_INVALID"):
 def _manifest(source, target_id, root):
     if not isinstance(source, (str, os.PathLike)) or not os.fspath(source):
         _fail("SOURCE_INVALID", "an explicitly selected source directory is required")
-    source = Path(source).expanduser()
-    if not source.is_absolute():
-        source = Path.cwd() / source
     try:
+        source = Path(source).expanduser()
+        if not source.is_absolute():
+            source = Path.cwd() / source
         if source.is_symlink() or not source.is_dir():
             _fail("SOURCE_INVALID", "source must be an explicitly selected plain directory")
         source = source.resolve(strict=True)
