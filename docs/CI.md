@@ -31,7 +31,10 @@ gate. Do not report unrun checks as passing.
 desktop app on synthetic catalogs with `PF_DESKTOP_TRACE`, sends keys through
 [cua-driver](https://cua.ai/docs/cua-driver) (background delivery, no focus steal) and checks every
 reported frame hash against `build/launcher-snap`, which renders the same state with the portable
-core. It needs a macOS GUI session, SDL2 and cua-driver (`CUA_DRIVER` overrides the binary), so CI
+core, including the startup frame, sequence numbers and no trailing lines. Two scenarios walk every
+non-empty platform (built from per-platform counts) and assert that coverage. The oracle logic itself
+is tested without a GUI in `tests/test_e2e_trace.py` (`make test-e2e-oracle`, part of `check`). It
+needs a macOS GUI session, SDL2 and cua-driver (`CUA_DRIVER` overrides the binary), so CI
 cannot run it. Options: `E2E_ARGS="--shots DIR"` saves final screenshots (DIR must not exist);
 `--catalog PATH` also browses a private catalog. Keep those screenshots out of Git.
 

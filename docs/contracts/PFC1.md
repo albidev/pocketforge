@@ -78,7 +78,9 @@ actual game language.
 - Titles are display titles (`gaming.metadata().display_title`).
 - Consumers must treat strings as untrusted bytes; `pf_catalog_string` copies at most
   `capacity - 1` bytes and fails (empty output) on truncation, missing terminator or bad offset.
-  The current pixel font renders only A–Z and 0–9; other bytes are skipped visually.
+  The launcher decodes UTF-8 code points (malformed sequences become U+FFFD) and renders A–Z
+  (case-folded), 0–9, space and `.,-':!?()&/+` with its 5×7 font; every other code point is
+  drawn as a visible box, never skipped. Titles longer than the row end in `...`.
 
 ## Ordering and grouping
 - Records are sorted by `(system, rank, title.casefold(), path)` using Python `str.casefold`.

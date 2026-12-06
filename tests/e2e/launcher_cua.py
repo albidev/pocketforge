@@ -29,6 +29,7 @@ SNAP = ROOT / "build" / "launcher-snap"
 CATALOGS = ROOT / "tests" / "fixtures" / "catalog"
 KEYS = {"U": "up", "D": "down", "L": "left", "R": "right", "A": "return", "B": "x"}
 ACTION_NAMES = {"U": "up", "D": "down", "L": "left", "R": "right", "A": "accept", "B": "back"}
+PAGE_ROWS = 7  # PF_LAUNCHER_PAGE_ROWS
 
 # (name, catalog, actions): each scenario starts from a fresh process.
 SCENARIOS = [
@@ -78,32 +79,49 @@ def read_trace(path, count, deadline):
     while time.monotonic() < deadline:
         lines = path.read_text().splitlines() if path.exists() else []
         if len(lines) >= count:
-            return [dict(kv.split("=", 1) for kv in line.split()) for line in lines[:count]]
+            return [dict(kv.split("=", 1) for kv in line.split()) for line in lines]
         time.sleep(0.05)
     lines = path.read_text().splitlines() if path.exists() else []
     raise RuntimeError(f"expected {count} trace lines, got {len(lines)}")
 
 
+def check_frame(name, step, prefix, got, want_action, catalog, failures):
+    want = oracle(catalog, prefix)
+    if got.get("seq") != str(step):
+        failures.append(f"{name} step {step}: seq {got.get('seq')} != {step}")
+    if got.get("action") != want_action:
+        failures.append(f"{name} step {step}: action {got.get('action')} != {want_action}")
+    for field in ("screen", "selected", "platform", "game", "hash"):
+        if got.get(field) != want[field]:
+            failures.append(f"{name} step {step} ({prefix or 'start'}): {field} {got.get(field)} != {want[field]}")
+
+
+def check_line_count(name, rows, actions):
+    extra = len(rows) - len(actions) - 1
+    return [f"{name}: {extra} unexpected trailing trace line(s)"] if extra else []
+
+
 def run(name, catalog_name, actions, shots, workdir):
+    """Returns (failures, trace rows). Every trace line, including the startup frame,
+    must match the oracle, and the app must report exactly one line per key."""
     catalog = (CATALOGS / catalog_name) if catalog_name and "/" not in catalog_name else (
         Path(catalog_name) if catalog_name else None)
     trace = workdir / f"{name}.trace"
     env = dict(os.environ, PF_DESKTOP_TRACE=str(trace))
     argv = [str(DESKTOP)] + ([str(catalog)] if catalog else [])
     proc = subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    failures = []
+    failures, rows = [], []
     try:
         window = find_window(proc.pid, time.monotonic() + 10)
-        read_trace(trace, 1, time.monotonic() + 5)
+        rows = read_trace(trace, 1, time.monotonic() + 5)
+        check_frame(name, 0, "", rows[0], "start", catalog, failures)
         for i, key in enumerate(actions, start=1):
             cua("press_key", {"pid": proc.pid, "window_id": window, "key": KEYS[key]})
-            got = read_trace(trace, i + 1, time.monotonic() + 5)[i]
-            want = oracle(catalog, actions[:i])
-            if got["action"] != ACTION_NAMES[key]:
-                failures.append(f"{name} step {i}: action {got['action']} != {ACTION_NAMES[key]}")
-            for field in ("screen", "selected", "platform", "game", "hash"):
-                if got[field] != want[field]:
-                    failures.append(f"{name} step {i} ({actions[:i]}): {field} {got[field]} != {want[field]}")
+            rows = read_trace(trace, i + 1, time.monotonic() + 5)
+            check_frame(name, i, actions[:i], rows[i], ACTION_NAMES[key], catalog, failures)
+        time.sleep(0.5)  # let any stray event land before counting
+        rows = read_trace(trace, len(actions) + 1, time.monotonic() + 1)
+        failures += check_line_count(name, rows, actions)
         if shots:
             shot = (shots / f"{name}.png").resolve()   # the daemon has its own cwd
             # SDL exposes no accessibility tree; skip the AX walk (it times out at 20 s).
@@ -121,6 +139,42 @@ def run(name, catalog_name, actions, shots, workdir):
         except subprocess.TimeoutExpired:
             proc.kill()
     print(f"{name}: {len(actions)} key(s), {'ok' if not failures else f'{len(failures)} failure(s)'}")
+    return failures, rows
+
+
+def platform_counts(catalog):
+    """Per-platform counts from the Python reader, independent of the C launcher."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from pocketforge.catalog import SYSTEM_IDS, read_catalog
+    records = read_catalog(Path(catalog).read_bytes())
+    return [sum(1 for r in records if r["system"] == s) for s in SYSTEM_IDS]
+
+
+def all_platforms_walk(counts):
+    """Home -> platforms; for each non-empty platform open its games, show page 2 when
+    it exists, go back; move down; end at home. Empty platforms are only focused."""
+    keys = "A"
+    for p, n in enumerate(counts):
+        if n:
+            keys += "A" + ("R" if n > PAGE_ROWS else "") + "B"
+        if p < len(counts) - 1:
+            keys += "D"
+    return keys + "B"
+
+
+def walk_coverage(name, counts, rows):
+    """Asserts the walk really opened every non-empty platform and its second page."""
+    opened = {int(r["platform"]) for r in rows if r.get("screen") == "games"}
+    paged = {int(r["platform"]) for r in rows if r.get("screen") == "games" and int(r["game"]) >= PAGE_ROWS}
+    failures = []
+    for p, n in enumerate(counts):
+        if n and p not in opened:
+            failures.append(f"{name}: platform {p} ({n} games) never opened")
+        if n > PAGE_ROWS and p not in paged:
+            failures.append(f"{name}: platform {p} second page never shown")
+        if not n and p in opened:
+            failures.append(f"{name}: empty platform {p} opened a game list")
+    print(f"{name}: coverage {len(opened)} platform(s) opened, {len(paged)} with page 2")
     return failures
 
 
@@ -140,17 +194,23 @@ def main(argv=None):
     if args.shots:
         args.shots = args.shots.resolve()
         args.shots.mkdir(parents=True, exist_ok=False)
-    scenarios = list(SCENARIOS)
+    walks = [("all_platforms_browser", CATALOGS / "browser.pfc")]
     if args.catalog:
-        # Every platform, first and next page, back stack; works for any non-empty catalog.
-        scenarios.append(("private_catalog", str(args.catalog.resolve()), "A" + "ARRLBD" * 13 + "ARB" + "BAB"))
+        walks.append(("private_catalog", args.catalog.resolve()))
+    scenarios: list = [(n, c, a, None) for n, c, a in SCENARIOS]
+    for name, path in walks:
+        counts = platform_counts(path)
+        scenarios.append((name, str(path), all_platforms_walk(counts), counts))
     failures = []
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
-        for scenario in scenarios:
-            failures += run(*scenario, args.shots, Path(tmp))
+        for name, catalog, actions, counts in scenarios:
+            got, rows = run(name, catalog, actions, args.shots, Path(tmp))
+            failures += got
+            if counts is not None:
+                failures += walk_coverage(name, counts, rows)
     for f in failures:
         print("FAIL", f, file=sys.stderr)
-    steps = sum(len(s[2]) for s in scenarios)
+    steps = sum(len(sc[2]) for sc in scenarios)
     print(f"launcher-e2e: {len(failures)} failure(s), {len(scenarios)} scenario(s), {steps} key(s)")
     return 1 if failures else 0
 

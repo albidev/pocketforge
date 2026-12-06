@@ -31,8 +31,11 @@ static const unsigned char fallback[7]={31,17,17,17,17,17,31};
 #define COL_TEXT 0xf1f5f2u
 #define COL_MUTED 0x91aa9au
 #define COL_GAMING 0x71f5a1u
-/* Decodes one UTF-8 code point; malformed bytes yield U+FFFD and advance one byte. */
+/* Decodes one UTF-8 code point. Malformed input (bad lead or continuation byte,
+ * overlong form, surrogate, > U+10FFFF) yields U+FFFD and advances one byte, so it
+ * is drawn as the visible fallback glyph and never read past the terminating NUL. */
 static uint32_t next_cp(const char **text){
+    static const uint32_t min_cp[5]={0,0,0x80,0x800,0x10000};
     const unsigned char *p=(const unsigned char *)*text;
     uint32_t cp; size_t len;
     if(p[0]<0x80){*text+=1;return p[0];}
@@ -44,6 +47,7 @@ static uint32_t next_cp(const char **text){
         if((p[i]&0xc0)!=0x80){*text+=1;return 0xfffd;}
         cp=(cp<<6)|(p[i]&0x3f);
     }
+    if(cp<min_cp[len]||(cp>=0xd800&&cp<=0xdfff)||cp>0x10ffff){*text+=1;return 0xfffd;}
     *text+=len;
     return cp;
 }
