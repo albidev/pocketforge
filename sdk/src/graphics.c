@@ -15,6 +15,16 @@ void pf_rect(pf_surface *s, int x, int y, int w, int h, uint32_t rgb) {
 void pf_clear(pf_surface *s, uint32_t rgb) {
     if (s) pf_rect(s,0,0,s->width,s->height,rgb);
 }
+uint32_t pf_surface_hash(const pf_surface *s) {
+    uint32_t h=2166136261u;
+    if (!s || !s->pixels || s->width <= 0 || s->height <= 0 || s->stride < s->width) return 0;
+    for (int y=0;y<s->height;y++)
+        for (int x=0;x<s->width;x++) {
+            uint32_t p=s->pixels[(size_t)y*s->stride+(size_t)x];
+            for (int b=0;b<4;b++) { h^=(p>>(8*b))&0xffu; h*=16777619u; }
+        }
+    return h;
+}
 void pf_hello_scene(pf_surface *s) {
     pf_clear(s,0x101713);
     pf_rect(s,24,24,592,432,0x18241e);

@@ -26,8 +26,20 @@ docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:dev make test-native t
 If a check cannot run locally (for example no Docker or SDL2), say so in the PR. CI remains the
 gate. Do not report unrun checks as passing.
 
+## Local desktop e2e (not in CI)
+`make test-launcher-e2e PYTHON=python` runs `tests/e2e/launcher_cua.py`: it starts the real SDL
+desktop app on synthetic catalogs with `PF_DESKTOP_TRACE`, sends keys through
+[cua-driver](https://cua.ai/docs/cua-driver) (background delivery, no focus steal) and checks every
+reported frame hash against `build/launcher-snap`, which renders the same state with the portable
+core, including the startup frame, sequence numbers and no trailing lines. Two scenarios walk every
+non-empty platform (built from per-platform counts) and assert that coverage. The oracle logic itself
+is tested without a GUI in `tests/test_e2e_trace.py` (`make test-e2e-oracle`, part of `check`). It
+needs a macOS GUI session, SDL2 and cua-driver (`CUA_DRIVER` overrides the binary), so CI
+cannot run it. Options: `E2E_ARGS="--shots DIR"` saves final screenshots (DIR must not exist);
+`--catalog PATH` also browses a private catalog. Keep those screenshots out of Git.
+
 ## Evidence levels
-- **Host-tested:** `test`, `c-host`, `desktop-build`.
+- **Host-tested:** `test`, `c-host`, `desktop-build`, and the local desktop e2e.
 - **QEMU-tested:** `mipsel-qemu`. This uses user-mode emulation with the distro toolchain. It
   does not show that the stock kernel ABI, framebuffer, input or performance work on the device.
 - **Physically validated:** never produced by CI. It requires device logs under the W06 rules.
