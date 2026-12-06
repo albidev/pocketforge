@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pocketforge"
+version = "0.0.1"
+description = "Read-only tooling for Linux handhelds"
+requires-python = ">=3.11"
+
+[project.scripts]
+pf = "pocketforge.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
