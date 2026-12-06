@@ -49,12 +49,20 @@ def scan(root, *, hashes=False):
 REGIONS={"usa":"USA","europe":"Europe","japan":"Japan","world":"World","china":"China","asia":"Asia"}
 LANGUAGES={"en":"English","english":"English","ja":"Japanese","japanese":"Japanese","zh":"Chinese","chinese":"Chinese","fr":"French","de":"German","es":"Spanish","it":"Italian"}
 
+def tag_tokens(tag):
+    parts = [t.strip().lower() for t in tag.split(",")]
+    if len(parts)==1 and "-" in tag:
+        candidate = [t.strip().lower() for t in tag.split("-")]
+        if all(t in LANGUAGES for t in candidate):
+            return candidate
+    return parts
+
 def metadata(title):
     tags=re.findall(r"\(([^()]*)\)",title)
-    tokens=[t.strip().lower() for tag in tags for t in tag.split(",")]
+    tokens=[t for tag in tags for t in tag_tokens(tag)]
     regions=sorted({REGIONS[t] for t in tokens if t in REGIONS})
     languages=sorted({LANGUAGES[t] for t in tokens if t in LANGUAGES})
-    clean=re.sub(r"\s*\(([^()]*)\)",lambda m: "" if all(t.strip().lower() in REGIONS or t.strip().lower() in LANGUAGES for t in m[1].split(",")) else m[0],title).strip()
+    clean=re.sub(r"\s*\(([^()]*)\)",lambda m: "" if all(t in REGIONS or t in LANGUAGES for t in tag_tokens(m[1])) else m[0],title).strip()
     rank=0 if "English" in languages else 3 if languages else 1 if set(regions)&{"USA","Europe","World"} else 2
     return {"display_title":clean or title,"regions":regions,"languages":languages,"english_rank":rank}
 
