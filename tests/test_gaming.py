@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from pocketforge.gaming import scan
+from pocketforge.gaming import scan, metadata, statistics
 
 class GamingTests(unittest.TestCase):
     def test_scan(self):
@@ -13,3 +13,19 @@ class GamingTests(unittest.TestCase):
                 (root/name).touch()
             (root/"GBA/link.gba").symlink_to(root/"PS/Game.bin")
             self.assertEqual({g["path"] for g in scan(root)},{"GBA/Example.gba","PS/Game.cue","roms/FC/Test.zip"})
+
+    def test_metadata(self):
+        self.assertEqual(metadata("Game (USA)")["languages"],[])
+        self.assertEqual(metadata("Game (Japan) (En,Ja)")["english_rank"],0)
+        self.assertEqual(metadata("Game (USA) (Rev 1)")["display_title"],"Game (Rev 1)")
+        self.assertEqual(metadata("Game (Zh)")["english_rank"],3)
+
+    def test_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/"PCE").mkdir()
+            (root/"PCE/A.pce").write_bytes(b"same")
+            (root/"PCE/B.pce").write_bytes(b"same")
+            games=scan(root,hashes=True)
+            self.assertEqual(statistics(games)["identical_file_groups"],1)
+            self.assertEqual(statistics(games)["total"],2)
