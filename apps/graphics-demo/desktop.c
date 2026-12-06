@@ -37,7 +37,13 @@ int main(int argc,char **argv) {
         pf_catalog_status status=pf_catalog_open_status(&catalog,argv[1]);
         if(status!=PF_CATALOG_OK){fprintf(stderr,"Invalid catalog (%s): %s\n",pf_catalog_status_name(status),argv[1]);goto done;}
         state.catalog=&catalog;
-        if(catalog.count){matches=malloc((size_t)catalog.count*sizeof *matches);if(matches){state.matches=matches;state.match_capacity=catalog.count;}}
+        if(catalog.count>0){
+            matches=malloc((size_t)catalog.count*sizeof *matches);
+            if(matches){
+                state.matches=matches;
+                state.match_capacity=catalog.count;
+            }
+        }
     }
     SDL_GameController *pad=NULL;
     for(int i=0;i<SDL_NumJoysticks();i++) if(SDL_IsGameController(i)){pad=SDL_GameControllerOpen(i);if(pad)break;}

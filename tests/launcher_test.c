@@ -17,7 +17,6 @@
 #define CHECK(cond) do{ if(!(cond)){ fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#cond); failures++; } }while(0)
 
 static int failures, checks_frames;
-static uint32_t search_query_cases, search_navigation_cases;
 static const char *fixtures;
 static uint32_t pixels[W*H];
 static pf_surface surface={pixels,W,H,W};
@@ -138,39 +137,70 @@ static void test_game_navigation(void){
     pf_catalog c; pf_launcher s={0};
     open_catalog(&c,"browser.pfc");
     s.catalog=&c; press(&s,"A");
-    press(&s,"A");CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1); /* first game, after TOOLS */
-    press(&s,"U");CHECK(s.game_index==0); /* TOOLS */
-    press(&s,"D");CHECK(s.game_index==1);
-    press(&s,"R");CHECK(s.game_index==8);
-    press(&s,"R");CHECK(s.game_index==15);
-    press(&s,"R");CHECK(s.game_index==15); /* arcade: 15 games + TOOLS */
-    press(&s,"D");CHECK(s.game_index==15);
-    press(&s,"L");CHECK(s.game_index==8);
-    press(&s,"L");CHECK(s.game_index==1);
-    press(&s,"L");CHECK(s.game_index==1); /* never page backward onto TOOLS */
-    press(&s,"A");CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1); /* Play stays disabled */
-    press(&s,"B");CHECK(pf_launcher_screen(&s)==PF_SCREEN_PLATFORMS&&s.platform==0);
-    press(&s,"RA");CHECK(s.platform==7&&s.game_index==1); /* NES: 7 */
-    press(&s,"R");CHECK(s.game_index==7);
-    press(&s,"R");CHECK(s.game_index==7);
-    press(&s,"L");CHECK(s.game_index==1);
-    press(&s,"BDDDDDA");CHECK(s.platform==12&&pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1); /* SNES: 8 */
-    press(&s,"R");CHECK(s.game_index==8);
-    press(&s,"R");CHECK(s.game_index==8);
-    press(&s,"U");CHECK(s.game_index==7);
-    press(&s,"L");CHECK(s.game_index==1);
-    press(&s,"BUUA");CHECK(s.platform==10&&s.game_index==1); /* PS1: 1 */
-    press(&s,"DRLU");CHECK(s.game_index==0); /* UP reaches TOOLS */
-    press(&s,"BLDA");CHECK(s.platform==4&&s.game_index==1); /* GBA: 23 */
-    press(&s,"RRR");CHECK(s.game_index==22);
-    press(&s,"R");CHECK(s.game_index==23);
-    press(&s,"DD");CHECK(s.game_index==23);
-    /* Back stack preserves parent selection at every level. */
-    press(&s,"B");CHECK(pf_launcher_screen(&s)==PF_SCREEN_PLATFORMS&&s.platform==4);
-    press(&s,"B");CHECK(pf_launcher_screen(&s)==PF_SCREEN_HOME&&s.selected==0);
-    press(&s,"B");CHECK(pf_launcher_screen(&s)==PF_SCREEN_HOME&&s.selected==0);
-    press(&s,"A");CHECK(pf_launcher_screen(&s)==PF_SCREEN_PLATFORMS&&s.platform==4);
-    press(&s,"A");CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1);
+    press(&s,"A");
+    CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1);
+    press(&s,"U");
+    CHECK(s.game_index==0);
+    press(&s,"D");
+    CHECK(s.game_index==1);
+    press(&s,"R");
+    CHECK(s.game_index==8);
+    press(&s,"R");
+    CHECK(s.game_index==15);
+    press(&s,"R");
+    CHECK(s.game_index==15);
+    press(&s,"D");
+    CHECK(s.game_index==15);
+    press(&s,"L");
+    CHECK(s.game_index==8);
+    press(&s,"L");
+    CHECK(s.game_index==1);
+    press(&s,"L");
+    CHECK(s.game_index==1);
+    press(&s,"A");
+    CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1);
+    press(&s,"B");
+    CHECK(pf_launcher_screen(&s)==PF_SCREEN_PLATFORMS&&s.platform==0);
+    press(&s,"RA");
+    CHECK(s.platform==7&&s.game_index==1);
+    press(&s,"R");
+    CHECK(s.game_index==7);
+    press(&s,"R");
+    CHECK(s.game_index==7);
+    press(&s,"L");
+    CHECK(s.game_index==1);
+    press(&s,"BDDDDDA");
+    CHECK(s.platform==12&&pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1);
+    press(&s,"R");
+    CHECK(s.game_index==8);
+    press(&s,"R");
+    CHECK(s.game_index==8);
+    press(&s,"U");
+    CHECK(s.game_index==7);
+    press(&s,"L");
+    CHECK(s.game_index==1);
+    press(&s,"BUUA");
+    CHECK(s.platform==10&&s.game_index==1);
+    press(&s,"DRLU");
+    CHECK(s.game_index==0);
+    press(&s,"BLDA");
+    CHECK(s.platform==4&&s.game_index==1);
+    press(&s,"RRR");
+    CHECK(s.game_index==22);
+    press(&s,"R");
+    CHECK(s.game_index==23);
+    press(&s,"DD");
+    CHECK(s.game_index==23);
+    press(&s,"B");
+    CHECK(pf_launcher_screen(&s)==PF_SCREEN_PLATFORMS&&s.platform==4);
+    press(&s,"B");
+    CHECK(pf_launcher_screen(&s)==PF_SCREEN_HOME&&s.selected==0);
+    press(&s,"B");
+    CHECK(pf_launcher_screen(&s)==PF_SCREEN_HOME&&s.selected==0);
+    press(&s,"A");
+    CHECK(pf_launcher_screen(&s)==PF_SCREEN_PLATFORMS&&s.platform==4);
+    press(&s,"A");
+    CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1);
     pf_catalog_close(&c);
 }
 
@@ -184,7 +214,8 @@ static void test_bounds(void){
     press(&s,"U");CHECK(s.platform==12&&pf_launcher_screen(&s)==PF_SCREEN_PLATFORMS);  /* 13 is empty */
     s.opened=2; s.platform=4; s.game_index=500;
     draw(&s);
-    press(&s,"U");CHECK(s.game_index==22);
+    press(&s,"U");
+    CHECK(s.game_index==22);
     s.opened=7; press(&s,"D");CHECK(pf_launcher_screen(&s)==PF_SCREEN_HOME&&s.selected==2);
     s.opened=-3; draw(&s); CHECK(pf_launcher_screen(&s)==PF_SCREEN_HOME);
     /* selected > 3 is rejected: no input change and no drawing. */
@@ -193,7 +224,9 @@ static void test_bounds(void){
     press(&s,"ABUDLR"); CHECK(s.selected==9&&s.opened==1);
     draw(&s); CHECK(pixels[0]==0xababababu&&pixels[W*H-1]==0xababababu);
     pf_launcher_input(NULL,PF_ACCEPT); pf_launcher_draw(&surface,NULL);
-    CHECK(!strcmp(pf_launcher_screen_name(PF_SCREEN_GAMES),"games")&&!strcmp(pf_launcher_screen_name((pf_screen)9),"unknown"));
+    CHECK(!strcmp(pf_launcher_screen_name(PF_SCREEN_GAMES),"games"));
+    CHECK(!strcmp(pf_launcher_screen_name(PF_SCREEN_SEARCH),"search"));
+    CHECK(!strcmp(pf_launcher_screen_name((pf_screen)9),"unknown"));
     CHECK(!strcmp(pf_launcher_action_name(PF_BACK),"back")&&!strcmp(pf_launcher_action_name((pf_action)9),"unknown"));
     pf_catalog_close(&c);
 }
@@ -227,28 +260,38 @@ static void test_alignment(void){
 static void test_titles(void){
     pf_catalog c; pf_launcher s={0};
     open_catalog(&c,"browser.pfc");
-    s.catalog=&c; press(&s,"ADDDDA");CHECK(s.platform==4&&s.game_index==1);
-    /* The tools row shifts game positions; page 3 still contains the long title at record 20. */
-    press(&s,"RRDDDDDD");CHECK(s.game_index==21);
+    s.catalog=&c;
+    press(&s,"ADDDDA");
+    CHECK(s.platform==4&&s.game_index==1);
+    /* The tools row shifts the long title at record 20 to list index 21. */
+    press(&s,"RRDDDDDD");
+    CHECK(s.game_index==21);
     draw(&s);
     int y=row_y(21)+5;
-    CHECK(rightmost(24,640,y,y+14,TEXT)<=603&&rightmost(24,640,y,y+14,TEXT)>590);
+    CHECK(rightmost(24,640,y,y+14,TEXT)<=603);
+    CHECK(rightmost(24,640,y,y+14,TEXT)>590);
     for(int k=0;k<3;k++){
         int x=34+(44+k)*12;
-        CHECK(px(x+2,y+10)==TEXT&&count_color(x,x+10,y,y+10,TEXT)==0);
+        CHECK(px(x+2,y+10)==TEXT);
+        CHECK(count_color(x,x+10,y,y+10,TEXT)==0);
     }
-    for(uint32_t r=21;r<24;r++) CHECK(rightmost(24,640,row_y(r)+5,row_y(r)+19,TEXT)<=603);
-    /* Final GBA page: punctuation and the visible fallback for CJK. */
-    press(&s,"R");CHECK(s.game_index==23);
+    for(uint32_t row=21;row<24;row++){
+        CHECK(rightmost(24,640,row_y(row)+5,row_y(row)+19,TEXT)<=603);
+    }
+    /* The final GBA page contains punctuation and the CJK fallback boxes. */
+    press(&s,"R");
+    CHECK(s.game_index==23);
     draw(&s);
-    y=row_y(22)+5; /* title with apostrophe and question mark */
+    y=row_y(22)+5;
     CHECK(count_color(34+3*12,34+4*12,y,y+14,TEXT)>0);
     CHECK(count_color(34+10*12,34+11*12,y,y+14,TEXT)>0);
     CHECK(count_color(34+12*12,34+13*12,y,y+14,TEXT)>0);
     y=row_y(23)+5;
     for(int k=0;k<3;k++){
         int x=34+k*12;
-        CHECK(px(x,y)==TEXT&&px(x+9,y+13)==TEXT&&px(x+4,y+6)!=TEXT);
+        CHECK(px(x,y)==TEXT);
+        CHECK(px(x+9,y+13)==TEXT);
+        CHECK(px(x+4,y+6)!=TEXT);
     }
     CHECK(count_color(34+3*12,34+4*12,y,y+14,TEXT)==0);
     CHECK(count_color(34+4*12,34+5*12,y,y+14,TEXT)>0);
@@ -276,151 +319,717 @@ static void test_empty_catalog(void){
 static void test_unreadable_entry(void){
     pf_catalog c; pf_launcher s={0};
     open_catalog(&c,"browser.pfc");
-    s.catalog=&c; press(&s,"AA");CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1);
+    s.catalog=&c;
+    press(&s,"AA");
+    CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1);
     s.first[0]=c.count;
     draw(&s);
     CHECK(count_color(34,300,row_y(1)+5,row_y(1)+19,MUTED)>0);
     CHECK(count_color(34,616,row_y(1)+5,row_y(1)+19,TEXT)==0);
-    s.first[0]=15; /* records of another platform */
+    s.first[0]=15;
     draw(&s);
     CHECK(count_color(34,616,row_y(1)+5,row_y(1)+19,TEXT)==0);
     pf_catalog_close(&c);
 }
 
-static const char SEARCH_KEYS[41]="ABCDEFGHIJ""KLMNOPQRST""UVWXYZ0123""456789.-'&";
-static void open_search(pf_catalog *c,pf_launcher *s,uint32_t *matches,unsigned platform){
-    memset(s,0,sizeof *s);s->catalog=c;s->matches=matches;s->match_capacity=c->count;press(s,"A");
-    for(unsigned i=0;i<platform;i++)pf_launcher_input(s,PF_DOWN);
-    pf_launcher_input(s,PF_ACCEPT);CHECK(pf_launcher_screen(s)==PF_SCREEN_GAMES&&s->game_index==1);
-    pf_launcher_input(s,PF_UP);CHECK(s->game_index==0);pf_launcher_input(s,PF_ACCEPT);
-    CHECK(pf_launcher_screen(s)==PF_SCREEN_SEARCH&&s->search_index==0);
+static const char search_keys[]=
+    "ABCDEFGHIJ" "KLMNOPQRST" "UVWXYZ0123" "456789.-'&";
+static uint32_t search_query_cases, search_navigation_cases;
+
+static int search_key_index(char key){
+    if(key==' '){
+        return 40;
+    }
+    if(key>='a'&&key<='z'){
+        key=(char)(key-'a'+'A');
+    }
+    const char *found=strchr(search_keys,key);
+    return found?(int)(found-search_keys):-1;
 }
-static int test_key_index(char ch){if(ch==' ')return 40;if(ch>='a'&&ch<='z')ch=(char)(ch-'a'+'A');const char *p=strchr(SEARCH_KEYS,ch);return p?(int)(p-SEARCH_KEYS):-1;}
-static void type_query(pf_launcher *s,const char *q){
-    for(;*q;q++){int idx=test_key_index(*q);if(idx<0){fprintf(stderr,"invalid test query byte %u\n",(unsigned char)*q);failures++;return;}s->search_index=(uint32_t)idx;pf_launcher_input(s,PF_ACCEPT);}
-}
-static int reference_match(pf_catalog *c,uint32_t record,unsigned platform,const char *q,int hide){
-    pf_game g;char title[PF_CATALOG_MAX_STRING+1];
-    if(!pf_catalog_get(c,record,&g)||g.system!=platform)return 0;
-    if(hide&&g.rank==PF_RANK_OTHER_LANGUAGE)return 0;
-    if(!*q)return 1;
-    if(!pf_catalog_string(c,g.title,title,sizeof title))return 0;
-    size_t n=strlen(title),m=strlen(q);
-    for(size_t i=0;i+m<=n;i++){
-        size_t j=0;
-        for(;j<m;j++){
-            unsigned char a=(unsigned char)title[i+j],b=(unsigned char)q[j];
-            if(a>='A'&&a<='Z')a=(unsigned char)(a+('a'-'A'));
-            if(b>='A'&&b<='Z')b=(unsigned char)(b+('a'-'A'));
-            if(a!=b)break;
+
+static void type_query(pf_launcher *state,const char *query){
+    for(;*query;query++){
+        int key=search_key_index(*query);
+        if(key<0){
+            CHECK(0);
+            return;
         }
-        if(j==m)return 1;
+        state->search_index=(uint32_t)key;
+        pf_launcher_input(state,PF_ACCEPT);
+    }
+}
+
+static void open_search(pf_catalog *catalog,pf_launcher *state,uint32_t *matches,
+                        unsigned platform){
+    memset(state,0,sizeof *state);
+    state->catalog=catalog;
+    state->matches=matches;
+    state->match_capacity=catalog->count;
+    press(state,"A");
+    for(unsigned i=0;i<platform;i++){
+        pf_launcher_input(state,PF_DOWN);
+    }
+    pf_launcher_input(state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(state)==PF_SCREEN_GAMES&&state->game_index==1);
+    pf_launcher_input(state,PF_UP);
+    CHECK(state->game_index==0);
+    pf_launcher_input(state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(state)==PF_SCREEN_SEARCH&&state->search_index==0);
+}
+
+static unsigned char reference_upper(unsigned char value){
+    if(value>='a'&&value<='z'){
+        return (unsigned char)(value-'a'+'A');
+    }
+    return value;
+}
+
+static int reference_match(pf_catalog *catalog,uint32_t record,unsigned platform,
+                           const char *query,int hide_other_languages){
+    pf_game game;
+    char title[PF_CATALOG_MAX_STRING+1];
+    if(!pf_catalog_get(catalog,record,&game)||game.system!=platform){
+        return 0;
+    }
+    if(hide_other_languages&&game.rank==PF_RANK_OTHER_LANGUAGE){
+        return 0;
+    }
+    if(!*query){
+        return 1;
+    }
+    if(!pf_catalog_string(catalog,game.title,title,sizeof title)){
+        return 0;
+    }
+    size_t title_length=strlen(title),query_length=strlen(query);
+    for(size_t start=0;start+query_length<=title_length;start++){
+        size_t offset=0;
+        for(;offset<query_length;offset++){
+            unsigned char title_byte=(unsigned char)title[start+offset];
+            unsigned char query_byte=(unsigned char)query[offset];
+            if(title_byte<128&&query_byte<128){
+                title_byte=reference_upper(title_byte);
+                query_byte=reference_upper(query_byte);
+            }
+            if(title_byte!=query_byte){
+                break;
+            }
+        }
+        if(offset==query_length){
+            return 1;
+        }
     }
     return 0;
 }
-static void compare_reference(pf_catalog *c,pf_launcher *s,const char *q,int hide){
-    uint32_t expected[512],count=0;
-    for(uint32_t i=0;i<c->count;i++)if(reference_match(c,i,s->platform,q,hide)){CHECK(count<512);if(count<512)expected[count++]=i;}
-    CHECK(s->match_count==count);
-    for(uint32_t i=0;i<count&&i<s->match_count;i++)CHECK(s->matches[i]==expected[i]);
-}
-static void test_search_matching(const char *catalog_name){
-    pf_catalog c;pf_launcher s={0};open_catalog(&c,catalog_name);uint32_t *matches=calloc(c.count?c.count:1,sizeof *matches);CHECK(matches!=NULL);if(!matches){pf_catalog_close(&c);return;}
-    open_search(&c,&s,matches,0);
-    char queries[512][33];size_t nq=0;
-    for(uint32_t i=0;i<c.count;i++){pf_game g;char title[PF_CATALOG_MAX_STRING+1];if(!pf_catalog_get(&c,i,&g)||g.system!=0||!pf_catalog_string(&c,g.title,title,sizeof title))continue;
-        size_t length=strlen(title);for(size_t start=0;start<length&&nq<500;start++)for(size_t n=1;n<=3&&start+n<=length&&nq<500;n++){char q[4];memcpy(q,title+start,n);q[n]='\0';int valid=1;for(size_t z=0;z<n;z++)if(test_key_index(q[z])<0||(z==0&&q[z]==' ')||(z&&q[z]==' '&&q[z-1]==' '))valid=0;if(!valid)continue;int seen=0;for(size_t k=0;k<nq;k++)if(!strcmp(queries[k],q)){seen=1;break;}if(!seen)strcpy(queries[nq++],q);}}
-    static const char *extra[]={"a","AL","alp","TEST","SPACE","PUNCT","-","'","&","NO MATCH","CAF","ZZZ"};
-    for(size_t i=0;i<sizeof extra/sizeof extra[0]&&nq<448;i++){int seen=0;for(size_t k=0;k<nq;k++)if(!strcmp(queries[k],extra[i]))seen=1;if(!seen)strcpy(queries[nq++],extra[i]);}
-    uint32_t seed=0x08a5eedu;for(unsigned r=0;r<64&&nq<512;r++){seed=seed*1664525u+1013904223u;unsigned length=1+seed%3;char q[4];for(unsigned z=0;z<length;z++){seed=seed*1664525u+1013904223u;q[z]=SEARCH_KEYS[seed%36];}q[length]='\0';int seen=0;for(size_t k=0;k<nq;k++)if(!strcmp(queries[k],q))seen=1;if(!seen)strcpy(queries[nq++],q);}
-    search_query_cases+=(uint32_t)(nq*2+1);
-    for(size_t i=0;i<nq;i++)for(int hide=0;hide<2;hide++){s.search_index=42;pf_launcher_input(&s,PF_ACCEPT);if(s.hide_other_languages!=hide){s.search_index=44;pf_launcher_input(&s,PF_ACCEPT);}type_query(&s,queries[i]);compare_reference(&c,&s,queries[i],hide);}
-    s.search_index=42;pf_launcher_input(&s,PF_ACCEPT);if(s.hide_other_languages){s.search_index=44;pf_launcher_input(&s,PF_ACCEPT);}compare_reference(&c,&s,"",0);
-    if(!strcmp(catalog_name,"search-many.pfc")){CHECK(c.count==144&&s.match_count==144);s.search_index=44;pf_launcher_input(&s,PF_ACCEPT);CHECK(s.hide_other_languages&&s.match_count==108);compare_reference(&c,&s,"",1);}
-    free(matches);pf_catalog_close(&c);
-}
-static uint32_t down_target(uint32_t idx){
-    static const uint32_t map[]={40,40,40,41,41,42,42,43,43,43};
-    if(idx<40){unsigned row=idx/10,c=idx%10;if(row<3)return (row+1)*10+c;return map[c];}
-    return 44;
-}
-static void test_search_navigation(void){
-    pf_catalog c;pf_launcher s={0};open_catalog(&c,"browser.pfc");uint32_t *matches=calloc(c.count,sizeof *matches);CHECK(matches!=NULL);if(!matches){pf_catalog_close(&c);return;}open_search(&c,&s,matches,0);
-    for(uint32_t pos=0;pos<=44;pos++)for(unsigned remembered=0;remembered<10;remembered++)for(unsigned a=0;a<4;a++){
-        s.search_index=pos;s.remembered_col=remembered;pf_action action=(pf_action)a;uint32_t expected=pos;unsigned row=pos<40?pos/10:pos<44?4:5,col=pos<40?pos%10:0;
-        if(pos<40){if(action==PF_UP){if(row)expected=pos-10;}else if(action==PF_DOWN)expected=down_target(pos);else if(action==PF_LEFT){if(col)expected=pos-1;}else if(action==PF_RIGHT){if(col<9)expected=pos+1;}}
-        else if(pos<44){if(action==PF_LEFT&&pos>40)expected=pos-1;else if(action==PF_RIGHT&&pos<43)expected=pos+1;else if(action==PF_DOWN)expected=44;else if(action==PF_UP)expected=30+remembered;}
-        else if(action==PF_UP){static const uint32_t map[]={40,40,40,41,41,42,42,43,43,43};expected=map[remembered];}
-        (void)row;search_navigation_cases++;pf_launcher_input(&s,action);CHECK(s.search_index==expected);
+
+static void compare_matches(pf_catalog *catalog,pf_launcher *state,const char *query,
+                            int hide_other_languages){
+    uint32_t expected[512];
+    uint32_t count=0;
+    for(uint32_t record=0;record<catalog->count;record++){
+        if(reference_match(catalog,record,state->platform,query,hide_other_languages)){
+            CHECK(count<512);
+            if(count<512){
+                expected[count++]=record;
+            }
+        }
     }
-    /* A/B semantics are checked at every focus position, not only representative keys. */
-    for(uint32_t pos=0;pos<=44;pos++){pf_launcher f=s;f.search_index=pos;f.query_length=0;f.query[0]='\0';f.hide_other_languages=0;search_navigation_cases++;pf_launcher_input(&f,PF_ACCEPT);if(pos==43){CHECK(f.opened==2&&f.game_index==1);search_navigation_cases++;pf_launcher_input(&f,PF_BACK);CHECK(f.opened==1);}else{CHECK(f.opened==3);if(pos<40)CHECK(f.query_length==1&&f.query[0]==SEARCH_KEYS[pos]);else if(pos==44)CHECK(f.hide_other_languages==1);else CHECK(f.query_length==0);search_navigation_cases++;pf_launcher_input(&f,PF_BACK);CHECK(f.opened==2&&f.game_index==(f.match_count?1:0));}}
-    /* Invalid positions normalize before any action. */
-    s.search_index=UINT32_MAX;pf_launcher_input(&s,PF_LEFT);CHECK(s.search_index==44);
-    free(matches);pf_catalog_close(&c);
+    CHECK(state->match_count==count);
+    for(uint32_t i=0;i<count&&i<state->match_count;i++){
+        CHECK(state->matches[i]==expected[i]);
+    }
 }
+
+static int query_is_supported(const char *query){
+    for(size_t i=0;query[i];i++){
+        if(search_key_index(query[i])<0){
+            return 0;
+        }
+        if(i==0&&query[i]==' '){
+            return 0;
+        }
+        if(i&&query[i]==' '&&query[i-1]==' '){
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void add_unique_query(char queries[][33],size_t *count,const char *query){
+    for(size_t i=0;i<*count;i++){
+        if(!strcmp(queries[i],query)){
+            return;
+        }
+    }
+    if(*count<512){
+        strcpy(queries[(*count)++],query);
+    }
+}
+
+static void test_search_matching(const char *catalog_name){
+    pf_catalog catalog;
+    pf_launcher state={0};
+    open_catalog(&catalog,catalog_name);
+    uint32_t *matches=calloc(catalog.count?catalog.count:1,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    open_search(&catalog,&state,matches,0);
+
+    char queries[512][33];
+    size_t query_count=0;
+    for(uint32_t record=0;record<catalog.count;record++){
+        pf_game game;
+        char title[PF_CATALOG_MAX_STRING+1];
+        if(!pf_catalog_get(&catalog,record,&game)||game.system!=0
+           ||!pf_catalog_string(&catalog,game.title,title,sizeof title)){
+            continue;
+        }
+        size_t title_length=strlen(title);
+        for(size_t start=0;start<title_length&&query_count<500;start++){
+            for(size_t length=1;length<=3&&start+length<=title_length
+                &&query_count<500;length++){
+                char query[4];
+                memcpy(query,title+start,length);
+                query[length]='\0';
+                if(query_is_supported(query)){
+                    add_unique_query(queries,&query_count,query);
+                }
+            }
+        }
+    }
+    static const char *const extra_queries[]={
+        "a","AL","alp","TEST","SPACE","PUNCT","-","'","&","NO MATCH","CAF","ZZZ"
+    };
+    for(size_t i=0;i<sizeof extra_queries/sizeof extra_queries[0]&&query_count<448;i++){
+        add_unique_query(queries,&query_count,extra_queries[i]);
+    }
+    uint32_t seed=0x08a5eedu;
+    for(unsigned i=0;i<64&&query_count<512;i++){
+        char query[4];
+        seed=seed*1664525u+1013904223u;
+        unsigned length=1+seed%3;
+        for(unsigned j=0;j<length;j++){
+            seed=seed*1664525u+1013904223u;
+            query[j]=search_keys[seed%36];
+        }
+        query[length]='\0';
+        add_unique_query(queries,&query_count,query);
+    }
+
+    search_query_cases+=(uint32_t)(query_count*2+1);
+    for(size_t i=0;i<query_count;i++){
+        for(int hide=0;hide<2;hide++){
+            state.search_index=42;
+            pf_launcher_input(&state,PF_ACCEPT);
+            if(state.hide_other_languages!=hide){
+                state.search_index=44;
+                pf_launcher_input(&state,PF_ACCEPT);
+            }
+            type_query(&state,queries[i]);
+            compare_matches(&catalog,&state,queries[i],hide);
+        }
+    }
+    state.search_index=42;
+    pf_launcher_input(&state,PF_ACCEPT);
+    if(state.hide_other_languages){
+        state.search_index=44;
+        pf_launcher_input(&state,PF_ACCEPT);
+    }
+    compare_matches(&catalog,&state,"",0);
+    if(!strcmp(catalog_name,"search-many.pfc")){
+        CHECK(catalog.count==144&&state.match_count==144);
+        state.search_index=44;
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(state.hide_other_languages&&state.match_count==108);
+        compare_matches(&catalog,&state,"",1);
+    }
+    free(matches);
+    pf_catalog_close(&catalog);
+}
+
+static uint32_t expected_down_focus(uint32_t focus){
+    static const uint32_t action_for_column[]={40,40,40,41,41,42,42,43,43,43};
+    if(focus>=40){
+        return 44;
+    }
+    unsigned row=focus/10;
+    unsigned column=focus%10;
+    return row<3?(row+1)*10+column:action_for_column[column];
+}
+
+static uint32_t expected_action_column(unsigned column){
+    static const uint32_t action_for_column[]={40,40,40,41,41,42,42,43,43,43};
+    return action_for_column[column];
+}
+
+static void test_search_navigation(void){
+    pf_catalog catalog;
+    pf_launcher state={0};
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    open_search(&catalog,&state,matches,0);
+    for(uint32_t focus=0;focus<=44;focus++){
+        for(unsigned remembered=0;remembered<10;remembered++){
+            for(unsigned action=0;action<4;action++){
+                uint32_t expected=focus;
+                unsigned row=focus<40?focus/10:focus<44?4:5;
+                unsigned column=focus<40?focus%10:0;
+                state.search_index=focus;
+                state.remembered_col=remembered;
+                if(focus<40){
+                    if(action==PF_UP&&row>0){
+                        expected=focus-10;
+                    }else if(action==PF_DOWN){
+                        expected=expected_down_focus(focus);
+                    }else if(action==PF_LEFT&&column>0){
+                        expected=focus-1;
+                    }else if(action==PF_RIGHT&&column<9){
+                        expected=focus+1;
+                    }
+                }else if(focus<44){
+                    if(action==PF_LEFT&&focus>40){
+                        expected=focus-1;
+                    }else if(action==PF_RIGHT&&focus<43){
+                        expected=focus+1;
+                    }else if(action==PF_DOWN){
+                        expected=44;
+                    }else if(action==PF_UP){
+                        expected=30+remembered;
+                    }
+                }else if(action==PF_UP){
+                    expected=expected_action_column(remembered);
+                }
+                search_navigation_cases++;
+                pf_launcher_input(&state,(pf_action)action);
+                CHECK(state.search_index==expected);
+            }
+        }
+    }
+    for(uint32_t focus=0;focus<=44;focus++){
+        pf_launcher copy=state;
+        copy.search_index=focus;
+        copy.query_length=0;
+        copy.query[0]='\0';
+        copy.hide_other_languages=0;
+        search_navigation_cases++;
+        pf_launcher_input(&copy,PF_ACCEPT);
+        if(focus==43){
+            CHECK(copy.opened==2&&copy.game_index==1);
+            search_navigation_cases++;
+            pf_launcher_input(&copy,PF_BACK);
+            CHECK(copy.opened==1);
+        }else{
+            CHECK(copy.opened==3);
+            if(focus<40){
+                CHECK(copy.query_length==1&&copy.query[0]==search_keys[focus]);
+            }else if(focus==44){
+                CHECK(copy.hide_other_languages==1);
+            }else{
+                CHECK(copy.query_length==0);
+            }
+            search_navigation_cases++;
+            pf_launcher_input(&copy,PF_BACK);
+            CHECK(copy.opened==2&&copy.game_index==(copy.match_count?1:0));
+        }
+    }
+    state.search_index=UINT32_MAX;
+    pf_launcher_input(&state,PF_LEFT);
+    CHECK(state.search_index==44);
+    free(matches);
+    pf_catalog_close(&catalog);
+}
+
 static void test_search_edit_and_scope(void){
-    pf_catalog c;pf_launcher s={0};open_catalog(&c,"browser.pfc");uint32_t *matches=calloc(c.count,sizeof *matches);CHECK(matches!=NULL);if(!matches){pf_catalog_close(&c);return;}open_search(&c,&s,matches,0);
-    s.search_index=0;memset(s.query,'A',31);s.query_length=31;s.query[31]='\0';pf_launcher_input(&s,PF_ACCEPT);CHECK(s.query_length==32&&s.query[32]=='\0');pf_launcher_input(&s,PF_ACCEPT);CHECK(s.query_length==32&&s.query[32]=='\0');
-    s.search_index=40;s.query_length=31;s.query[31]='A';s.query[32]='\0';pf_launcher_input(&s,PF_ACCEPT);CHECK(s.query_length==32&&s.query[31]==' ');pf_launcher_input(&s,PF_ACCEPT);CHECK(s.query_length==32);
-    s.search_index=40;s.query_length=0;s.query[0]='\0';pf_launcher_input(&s,PF_ACCEPT);CHECK(s.query_length==0); /* no leading space */
-    s.query[0]='A';s.query[1]=' ';s.query[2]='\0';s.query_length=2;pf_launcher_input(&s,PF_ACCEPT);CHECK(s.query_length==2); /* no double space */
-    s.search_index=41;s.query_length=0;s.query[0]='\0';pf_launcher_input(&s,PF_ACCEPT);CHECK(s.query_length==0); /* delete empty */
-    type_query(&s,"ABC");s.search_index=41;pf_launcher_input(&s,PF_ACCEPT);CHECK(!strcmp(s.query,"AB"));s.search_index=42;pf_launcher_input(&s,PF_ACCEPT);CHECK(s.query_length==0&&s.query[0]=='\0');
-    s.search_index=44;pf_launcher_input(&s,PF_ACCEPT);CHECK(s.hide_other_languages==1);pf_launcher_input(&s,PF_ACCEPT);CHECK(s.hide_other_languages==0);
-    type_query(&s,"ALP");pf_launcher done=s,back=s;done.search_index=43;pf_launcher_input(&done,PF_ACCEPT);pf_launcher_input(&back,PF_BACK);CHECK(done.opened==2&&back.opened==2&&done.game_index==back.game_index&&done.query_length==back.query_length&&!strcmp(done.query,back.query)&&done.hide_other_languages==back.hide_other_languages);
-    s.search_index=43;pf_launcher_input(&s,PF_ACCEPT);CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&!strcmp(s.query,"ALP")&&s.game_index==(s.match_count?1:0));
-    pf_launcher_input(&s,PF_UP);CHECK(s.game_index==0);pf_launcher_input(&s,PF_ACCEPT);s.search_index=42;pf_launcher_input(&s,PF_ACCEPT);type_query(&s,"B");s.search_index=44;pf_launcher_input(&s,PF_ACCEPT);pf_launcher_input(&s,PF_BACK);CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&!strcmp(s.query,"B")&&s.hide_other_languages);s.search_index=43;s.remembered_col=8;pf_launcher_input(&s,PF_BACK);CHECK(pf_launcher_screen(&s)==PF_SCREEN_PLATFORMS&&s.query_length==0&&!s.hide_other_languages&&s.search_index==0&&s.remembered_col==0);
-    pf_launcher_input(&s,PF_RIGHT);CHECK(s.platform==7);pf_launcher_input(&s,PF_ACCEPT);CHECK(s.platform==7&&s.query_length==0&&!s.hide_other_languages);
-    free(matches);pf_catalog_close(&c);
+    pf_catalog catalog;
+    pf_launcher state={0};
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    open_search(&catalog,&state,matches,0);
+    state.search_index=0;
+    memset(state.query,'A',31);
+    state.query_length=31;
+    state.query[31]='\0';
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.query_length==32&&state.query[32]=='\0');
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.query_length==32&&state.query[32]=='\0');
+
+    state.search_index=40;
+    state.query_length=31;
+    state.query[31]='A';
+    state.query[32]='\0';
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.query_length==32&&state.query[31]==' ');
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.query_length==32);
+    state.query_length=0;
+    state.query[0]='\0';
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.query_length==0);
+    state.query[0]='A';
+    state.query[1]=' ';
+    state.query[2]='\0';
+    state.query_length=2;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.query_length==2);
+    state.search_index=41;
+    state.query_length=0;
+    state.query[0]='\0';
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.query_length==0);
+    type_query(&state,"ABC");
+    state.search_index=41;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(!strcmp(state.query,"AB"));
+    state.search_index=42;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.query_length==0&&state.query[0]=='\0');
+
+    state.search_index=44;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.hide_other_languages==1);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.hide_other_languages==0);
+    type_query(&state,"ALP");
+    pf_launcher done=state,back=state;
+    done.search_index=43;
+    pf_launcher_input(&done,PF_ACCEPT);
+    pf_launcher_input(&back,PF_BACK);
+    CHECK(done.opened==2&&back.opened==2);
+    CHECK(done.game_index==back.game_index);
+    CHECK(done.query_length==back.query_length);
+    CHECK(!strcmp(done.query,back.query));
+    CHECK(done.hide_other_languages==back.hide_other_languages);
+
+    state.search_index=43;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+    CHECK(!strcmp(state.query,"ALP"));
+    CHECK(state.game_index==(state.match_count?1:0));
+    pf_launcher_input(&state,PF_UP);
+    CHECK(state.game_index==0);
+    pf_launcher_input(&state,PF_ACCEPT);
+    state.search_index=42;
+    pf_launcher_input(&state,PF_ACCEPT);
+    type_query(&state,"B");
+    state.search_index=44;
+    pf_launcher_input(&state,PF_ACCEPT);
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+    CHECK(!strcmp(state.query,"B")&&state.hide_other_languages);
+    state.search_index=43;
+    state.remembered_col=8;
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_PLATFORMS);
+    CHECK(state.query_length==0&&!state.hide_other_languages);
+    CHECK(state.search_index==0&&state.remembered_col==0);
+    pf_launcher_input(&state,PF_RIGHT);
+    CHECK(state.platform==7);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.platform==7&&state.query_length==0&&!state.hide_other_languages);
+    free(matches);
+    pf_catalog_close(&catalog);
 }
+
 static void test_no_match_return_focus(void){
-    pf_catalog c;pf_launcher s={0};open_catalog(&c,"browser.pfc");uint32_t *matches=calloc(c.count,sizeof *matches);CHECK(matches!=NULL);if(!matches){pf_catalog_close(&c);return;}open_search(&c,&s,matches,0);type_query(&s,"ZZZ");CHECK(s.match_count==0);pf_launcher done=s,back=s;done.search_index=43;pf_launcher_input(&done,PF_ACCEPT);pf_launcher_input(&back,PF_BACK);CHECK(done.opened==2&&back.opened==2&&done.game_index==0&&back.game_index==0&&done.match_count==0&&back.match_count==0);free(matches);pf_catalog_close(&c);
+    pf_catalog catalog;
+    pf_launcher state={0};
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    open_search(&catalog,&state,matches,0);
+    type_query(&state,"ZZZ");
+    CHECK(state.match_count==0);
+    pf_launcher done=state,back=state;
+    done.search_index=43;
+    pf_launcher_input(&done,PF_ACCEPT);
+    pf_launcher_input(&back,PF_BACK);
+    CHECK(done.opened==2&&back.opened==2);
+    CHECK(done.game_index==0&&back.game_index==0);
+    CHECK(done.match_count==0&&back.match_count==0);
+    free(matches);
+    pf_catalog_close(&catalog);
 }
+
 static void test_filtered_paging(void){
-    pf_catalog c;pf_launcher s={0};open_catalog(&c,"search-many.pfc");uint32_t *matches=calloc(c.count,sizeof *matches);CHECK(matches!=NULL);if(!matches){pf_catalog_close(&c);return;}open_search(&c,&s,matches,0);
-    type_query(&s,"ALPHA");CHECK(s.match_count==40);s.search_index=43;pf_launcher_input(&s,PF_ACCEPT);CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1&&s.match_count==40);
-    pf_launcher_input(&s,PF_RIGHT);CHECK(s.game_index==8);pf_launcher_input(&s,PF_RIGHT);CHECK(s.game_index==15);pf_launcher_input(&s,PF_RIGHT);CHECK(s.game_index==22);pf_launcher_input(&s,PF_LEFT);CHECK(s.game_index==15);pf_launcher_input(&s,PF_UP);CHECK(s.game_index==14);
-    s.game_index=0;pf_launcher_input(&s,PF_ACCEPT);CHECK(pf_launcher_screen(&s)==PF_SCREEN_SEARCH);s.search_index=44;pf_launcher_input(&s,PF_ACCEPT);CHECK(s.hide_other_languages&&s.match_count==30);s.search_index=43;pf_launcher_input(&s,PF_ACCEPT);CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1);pf_launcher_input(&s,PF_RIGHT);CHECK(s.game_index==8);
-    free(matches);pf_catalog_close(&c);
+    pf_catalog catalog;
+    pf_launcher state={0};
+    open_catalog(&catalog,"search-many.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    open_search(&catalog,&state,matches,0);
+    type_query(&state,"ALPHA");
+    CHECK(state.match_count==40);
+    state.search_index=43;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+    CHECK(state.game_index==1&&state.match_count==40);
+    pf_launcher_input(&state,PF_RIGHT);
+    CHECK(state.game_index==8);
+    pf_launcher_input(&state,PF_RIGHT);
+    CHECK(state.game_index==15);
+    pf_launcher_input(&state,PF_RIGHT);
+    CHECK(state.game_index==22);
+    pf_launcher_input(&state,PF_LEFT);
+    CHECK(state.game_index==15);
+    pf_launcher_input(&state,PF_UP);
+    CHECK(state.game_index==14);
+    state.game_index=0;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_SEARCH);
+    state.search_index=44;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.hide_other_languages&&state.match_count==30);
+    state.search_index=43;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==1);
+    pf_launcher_input(&state,PF_RIGHT);
+    CHECK(state.game_index==8);
+    free(matches);
+    pf_catalog_close(&catalog);
 }
+
 static void test_search_buffer_and_empty(void){
-    pf_catalog c;pf_launcher s={0};open_catalog(&c,"browser.pfc");uint32_t *matches=calloc(c.count,sizeof *matches);CHECK(matches!=NULL);if(!matches){pf_catalog_close(&c);return;}open_search(&c,&s,matches,0);pf_launcher_input(&s,PF_BACK);CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES);s.matches=NULL;s.match_capacity=0;s.game_index=0;draw(&s);CHECK(count_color(400,616,450,457,MUTED)>0);CHECK(px(26,453)==BORDER);pf_launcher_input(&s,PF_ACCEPT);CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES);
-    uint32_t *small=calloc(1,sizeof *small);CHECK(small!=NULL);s.matches=small;s.match_capacity=1;draw(&s);CHECK(count_color(400,616,450,457,MUTED)>0);CHECK(px(26,453)==BORDER);pf_launcher_input(&s,PF_ACCEPT);CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES);
-    free(small);free(matches);pf_catalog_close(&c);
+    pf_catalog catalog;
+    pf_launcher state={0};
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    open_search(&catalog,&state,matches,0);
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+    state.matches=NULL;
+    state.match_capacity=0;
+    state.game_index=0;
+    draw(&state);
+    CHECK(count_color(400,616,450,457,MUTED)>0);
+    CHECK(px(26,453)==BORDER);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+
+    uint32_t *small=calloc(1,sizeof *small);
+    CHECK(small!=NULL);
+    state.matches=small;
+    state.match_capacity=1;
+    draw(&state);
+    CHECK(count_color(400,616,450,457,MUTED)>0);
+    CHECK(px(26,453)==BORDER);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+    free(small);
+    free(matches);
+    pf_catalog_close(&catalog);
 }
+
 static uint32_t fuzz_rng=0x5a17c9e3u;
-static uint32_t fuzz_next(void){fuzz_rng^=fuzz_rng<<13;fuzz_rng^=fuzz_rng>>17;fuzz_rng^=fuzz_rng<<5;return fuzz_rng;}
+static uint32_t fuzz_next(void){
+    fuzz_rng^=fuzz_rng<<13;
+    fuzz_rng^=fuzz_rng>>17;
+    fuzz_rng^=fuzz_rng<<5;
+    return fuzz_rng;
+}
+
 static void test_normalize_fuzz(void){
-    pf_catalog c;open_catalog(&c,"browser.pfc");uint32_t *matches=calloc(c.count,sizeof *matches);CHECK(matches!=NULL);if(!matches){pf_catalog_close(&c);return;}pf_launcher base={0};base.catalog=&c;base.matches=matches;base.match_capacity=c.count;press(&base,"A");
-    uint32_t pixel=0;pf_surface tiny={&pixel,1,1,1};
-    for(unsigned n=0;n<2000;n++){pf_launcher f=base;f.platform=fuzz_next();f.opened=(int)fuzz_next();f.game_index=fuzz_next();f.query_length=fuzz_next();f.match_count=fuzz_next();f.search_index=fuzz_next();f.remembered_col=fuzz_next();f.hide_other_languages=(int)fuzz_next();f.match_capacity=fuzz_next()%(c.count+1);if(fuzz_next()&1)f.matches=NULL;for(unsigned i=0;i<33;i++)f.query[i]=(char)fuzz_next();for(unsigned a=0;a<PF_ACTION_COUNT;a++)pf_launcher_input(&f,(pf_action)a);pf_launcher_input(&f,(pf_action)99);pf_launcher_draw(&tiny,&f);CHECK(f.query_length<=32&&f.query[f.query_length]=='\0');CHECK(f.search_index<=44&&f.remembered_col<=9);CHECK((f.hide_other_languages==0||f.hide_other_languages==1)&&f.match_count<=f.match_capacity);}
-    free(matches);pf_catalog_close(&c);
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher base={0};
+    base.catalog=&catalog;
+    base.matches=matches;
+    base.match_capacity=catalog.count;
+    press(&base,"A");
+    uint32_t pixel=0;
+    pf_surface tiny={&pixel,1,1,1};
+    for(unsigned iteration=0;iteration<2000;iteration++){
+        pf_launcher state=base;
+        state.platform=fuzz_next();
+        state.opened=(int)fuzz_next();
+        state.game_index=fuzz_next();
+        state.query_length=fuzz_next();
+        state.match_count=fuzz_next();
+        state.search_index=fuzz_next();
+        state.remembered_col=fuzz_next();
+        state.hide_other_languages=(int)fuzz_next();
+        state.match_capacity=fuzz_next()%(catalog.count+1);
+        if(fuzz_next()&1){
+            state.matches=NULL;
+        }
+        for(unsigned i=0;i<sizeof state.query;i++){
+            state.query[i]=(char)fuzz_next();
+        }
+        for(unsigned action=0;action<PF_ACTION_COUNT;action++){
+            pf_launcher_input(&state,(pf_action)action);
+        }
+        pf_launcher_input(&state,(pf_action)99);
+        pf_launcher_draw(&tiny,&state);
+        CHECK(state.query_length<=32&&state.query[state.query_length]=='\0');
+        CHECK(state.search_index<=44&&state.remembered_col<=9);
+        CHECK((state.hide_other_languages==0||state.hide_other_languages==1)
+              &&state.match_count<=state.match_capacity);
+    }
+    free(matches);
+    pf_catalog_close(&catalog);
 }
 
 static void test_unreadable_search_semantics(void){
-    char src[1024],dst[1024];snprintf(src,sizeof src,"%s/catalog/search-many.pfc",fixtures);snprintf(dst,sizeof dst,"build/launcher-unreadable.pfc");
-    FILE *in=fopen(src,"rb"),*out=fopen(dst,"wb");CHECK(in&&out);if(!in||!out){if(in)fclose(in);if(out)fclose(out);return;}
-    int ch;while((ch=fgetc(in))!=EOF)if(fputc(ch,out)==EOF){CHECK(0);break;}fclose(in);CHECK(fclose(out)==0);
-    pf_catalog c={0};CHECK(pf_catalog_open(&c,dst));uint32_t *matches=calloc(c.count,sizeof *matches);CHECK(matches!=NULL);if(!matches){pf_catalog_close(&c);return;}pf_launcher s={0};open_search(&c,&s,matches,0);
-    FILE *rw=fopen(dst,"r+b");CHECK(rw!=NULL);if(rw){CHECK(fseek(rw,20,SEEK_SET)==0);const unsigned char invalid_rank[4]={4,0,0,0};CHECK(fwrite(invalid_rank,1,4,rw)==4);CHECK(fflush(rw)==0);fclose(rw);}fclose(c.file);c.file=fopen(dst,"rb");CHECK(c.file!=NULL);
-    s.search_index=44;pf_launcher_input(&s,PF_ACCEPT);CHECK(s.hide_other_languages&&s.match_count==108&&s.matches[0]==0); /* unreadable record is not filtered */
-    type_query(&s,"ZZZ");CHECK(s.match_count==0); /* unreadable record never matches a query */
-    s.search_index=42;pf_launcher_input(&s,PF_ACCEPT); /* empty query, retain language filter */
-    rw=fopen(dst,"r+b");CHECK(rw!=NULL);if(rw){CHECK(fseek(rw,20,SEEK_SET)==0);const unsigned char valid_rank[4]={0,0,0,0};CHECK(fwrite(valid_rank,1,4,rw)==4);CHECK(fflush(rw)==0);fclose(rw);}fclose(c.file);c.file=fopen(dst,"rb");CHECK(c.file!=NULL);
-    uint32_t unreadable_string=UINT32_MAX;char title[PF_CATALOG_MAX_STRING+1];
-    for(uint32_t i=0;i<c.count;i++){pf_game g;if(pf_catalog_get(&c,i,&g)&&g.system==0&&g.rank==PF_RANK_OTHER_LANGUAGE&&pf_catalog_string(&c,g.title,title,sizeof title)&&strlen(title)==PF_CATALOG_MAX_STRING){unreadable_string=i;break;}}
-    CHECK(unreadable_string!=UINT32_MAX);
-    if(unreadable_string!=UINT32_MAX){pf_game g;CHECK(pf_catalog_get(&c,unreadable_string,&g));rw=fopen(dst,"r+b");CHECK(rw!=NULL);if(rw){long terminator=(long)c.pool+(long)g.title+(long)PF_CATALOG_MAX_STRING;CHECK(fseek(rw,terminator,SEEK_SET)==0);CHECK(fputc('Q',rw)=='Q');CHECK(fflush(rw)==0);fclose(rw);}fclose(c.file);c.file=fopen(dst,"rb");CHECK(c.file!=NULL);s.search_index=42;pf_launcher_input(&s,PF_ACCEPT);CHECK(s.match_count==109);int found=0;for(uint32_t i=0;i<s.match_count;i++)found|=s.matches[i]==unreadable_string;CHECK(found);}
-    free(matches);pf_catalog_close(&c);
+    char source[1024],destination[1024];
+    snprintf(source,sizeof source,"%s/catalog/search-many.pfc",fixtures);
+    snprintf(destination,sizeof destination,"build/launcher-unreadable.pfc");
+    FILE *input=fopen(source,"rb");
+    FILE *output=fopen(destination,"wb");
+    CHECK(input&&output);
+    if(!input||!output){
+        if(input){
+            fclose(input);
+        }
+        if(output){
+            fclose(output);
+        }
+        return;
+    }
+    int byte;
+    while((byte=fgetc(input))!=EOF){
+        if(fputc(byte,output)==EOF){
+            CHECK(0);
+            break;
+        }
+    }
+    fclose(input);
+    CHECK(fclose(output)==0);
+
+    pf_catalog catalog={0};
+    CHECK(pf_catalog_open(&catalog,destination));
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher state={0};
+    open_search(&catalog,&state,matches,0);
+
+    FILE *rw=fopen(destination,"r+b");
+    CHECK(rw!=NULL);
+    if(rw){
+        const unsigned char invalid_rank[4]={4,0,0,0};
+        CHECK(fseek(rw,20,SEEK_SET)==0);
+        CHECK(fwrite(invalid_rank,1,4,rw)==4);
+        CHECK(fflush(rw)==0);
+        fclose(rw);
+    }
+    fclose(catalog.file);
+    catalog.file=fopen(destination,"rb");
+    CHECK(catalog.file!=NULL);
+    state.search_index=44;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.hide_other_languages&&state.match_count==108&&state.matches[0]==0);
+    type_query(&state,"ZZZ");
+    CHECK(state.match_count==0);
+    state.search_index=42;
+    pf_launcher_input(&state,PF_ACCEPT);
+
+    rw=fopen(destination,"r+b");
+    CHECK(rw!=NULL);
+    if(rw){
+        const unsigned char valid_rank[4]={0,0,0,0};
+        CHECK(fseek(rw,20,SEEK_SET)==0);
+        CHECK(fwrite(valid_rank,1,4,rw)==4);
+        CHECK(fflush(rw)==0);
+        fclose(rw);
+    }
+    fclose(catalog.file);
+    catalog.file=fopen(destination,"rb");
+    CHECK(catalog.file!=NULL);
+    uint32_t unreadable_record=UINT32_MAX;
+    char title[PF_CATALOG_MAX_STRING+1];
+    for(uint32_t i=0;i<catalog.count;i++){
+        pf_game game;
+        if(pf_catalog_get(&catalog,i,&game)&&game.system==0
+           &&game.rank==PF_RANK_OTHER_LANGUAGE
+           &&pf_catalog_string(&catalog,game.title,title,sizeof title)
+           &&strlen(title)==PF_CATALOG_MAX_STRING){
+            unreadable_record=i;
+            break;
+        }
+    }
+    CHECK(unreadable_record!=UINT32_MAX);
+    if(unreadable_record!=UINT32_MAX){
+        pf_game game;
+        CHECK(pf_catalog_get(&catalog,unreadable_record,&game));
+        rw=fopen(destination,"r+b");
+        CHECK(rw!=NULL);
+        if(rw){
+            long terminator=(long)catalog.pool+(long)game.title
+                +(long)PF_CATALOG_MAX_STRING;
+            CHECK(fseek(rw,terminator,SEEK_SET)==0);
+            CHECK(fputc('Q',rw)=='Q');
+            CHECK(fflush(rw)==0);
+            fclose(rw);
+        }
+        fclose(catalog.file);
+        catalog.file=fopen(destination,"rb");
+        CHECK(catalog.file!=NULL);
+        state.search_index=42;
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(state.match_count==109);
+        int found=0;
+        for(uint32_t i=0;i<state.match_count;i++){
+            if(state.matches[i]==unreadable_record){
+                found=1;
+            }
+        }
+        CHECK(found);
+    }
+    free(matches);
+    pf_catalog_close(&catalog);
 }
 
-/* Frame hashes freeze the rendered pixels of representative states (Q05 extracts
- * shared widgets "without changing visual behavior"; this is that gate). */
+
 static uint32_t frame_hash(const char *catalog,const char *actions){
-    pf_catalog c={0}; pf_launcher s={0};
-    if(strcmp(catalog,"-")){open_catalog(&c,catalog);s.catalog=&c;if(c.count){s.matches=calloc(c.count,sizeof *s.matches);if(s.matches)s.match_capacity=c.count;}}
-    if(strcmp(actions,"-"))press(&s,actions);
+    pf_catalog c={0};
+    pf_launcher s={0};
+    if(strcmp(catalog,"-")){
+        open_catalog(&c,catalog);
+        s.catalog=&c;
+        if(c.count>0){
+            s.matches=calloc(c.count,sizeof *s.matches);
+            if(s.matches){
+                s.match_capacity=c.count;
+            }
+        }
+    }
+    if(strcmp(actions,"-")){
+        press(&s,actions);
+    }
     draw(&s);
     free(s.matches);
     pf_catalog_close(&c);
@@ -467,7 +1076,9 @@ int main(int argc,char **argv){
     test_unreadable_search_semantics();
     test_frames(0);
     CHECK(checks_frames>=12);
-    printf("launcher-search-coverage: query/filter cases=%lu keyboard/action cases=%lu normalize fuzz iterations=2000\n",(unsigned long)search_query_cases,(unsigned long)search_navigation_cases);
+    printf("launcher-search-coverage: query/filter cases=%lu keyboard/action cases=%lu "
+           "normalize fuzz iterations=2000\n",
+           (unsigned long)search_query_cases,(unsigned long)search_navigation_cases);
     printf("launcher-test: %d failure(s), %d frame hash(es)\n",failures,checks_frames);
     return failures?1:0;
 }

@@ -19,7 +19,10 @@ int main(int argc,char **argv){
         pf_catalog_status st=pf_catalog_open_status(&catalog,argv[1]);
         if(st!=PF_CATALOG_OK){fprintf(stderr,"Invalid catalog (%s): %s\n",pf_catalog_status_name(st),argv[1]);return 2;}
         state.catalog=&catalog;
-        if(catalog.count){state.matches=malloc((size_t)catalog.count*sizeof *state.matches);if(state.matches)state.match_capacity=catalog.count;}
+        if(catalog.count>0){
+            state.matches=malloc((size_t)catalog.count*sizeof *state.matches);
+            if(state.matches)state.match_capacity=catalog.count;
+        }
     }
     if(strcmp(argv[2],"-"))
         for(const char *p=argv[2];*p;p++){
