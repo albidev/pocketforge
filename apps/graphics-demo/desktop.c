@@ -20,7 +20,8 @@ int main(int argc,char **argv) {
     if (!texture) goto done;
     pf_launcher state={0};
     if(argc>1){
-        if(!pf_catalog_open(&catalog,argv[1])){fprintf(stderr,"Invalid catalog\n");goto done;}
+        pf_catalog_status status=pf_catalog_open_status(&catalog,argv[1]);
+        if(status!=PF_CATALOG_OK){fprintf(stderr,"Invalid catalog (%s): %s\n",pf_catalog_status_name(status),argv[1]);goto done;}
         state.catalog=&catalog;
     }
     SDL_GameController *pad=NULL;
