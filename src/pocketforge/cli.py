@@ -50,13 +50,21 @@ def main(argv=None):
         if name == "compare":
             cmd.add_argument("right", type=Path)
         cmd.add_argument("--json", action="store_true")
+        if name == "games":
+            cmd.add_argument("--stats", action="store_true")
+            cmd.add_argument("--hash", action="store_true")
+            cmd.add_argument("--english-first", action="store_true")
     args = parser.parse_args(argv)
     if args.command != "verify":
         try:
             if args.command == "doctor":
                 result = intelligence.doctor()
             elif args.command == "games":
-                result = gaming.scan(args.path)
+                result = gaming.scan(args.path, hashes=args.hash)
+                if args.english_first:
+                    result.sort(key=lambda g:(g["english_rank"],g["system"],g["display_title"].casefold()))
+                if args.stats:
+                    result = gaming.statistics(result)
             elif args.command == "compare":
                 result = intelligence.compare(args.path, args.right)
             else:
