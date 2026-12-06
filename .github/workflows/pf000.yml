@@ -10,6 +10,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make -C apps/pf-000 test
+      - run: cd apps/pf-000 && python3 -m unittest -v test_stage
+      - run: sh -n apps/pf-000/diagnostics.sh && sh apps/pf-000/diagnostics.sh > /tmp/pf000-diagnostics.txt && grep -q 'END PF-000' /tmp/pf000-diagnostics.txt
       - run: docker build -t pocketforge-mips:pf000 toolchain
       - run: docker run --rm -v "$PWD:/workspace" pocketforge-mips:pf000 make -C apps/pf-000 inspect test-qemu
       - name: Reject dynamic dependencies and undefined imports
@@ -19,4 +21,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pf000-mips-experimental
-          path: apps/pf-000/build/libemu_pocketforge.so
+          path: |
+            apps/pf-000/build/libemu_pocketforge.so
+            apps/pf-000/diagnostics.sh
+            apps/pf-000/stage.py
+            docs/experiments/PF-000.md
