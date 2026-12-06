@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import secrets
 import stat
 from pathlib import Path
 
@@ -216,17 +217,19 @@ def _atomic_sidecar(output, data, protected):
         _fail("OUTPUT_INVALID", "output path must be non-empty")
     absolute = Path(os.path.abspath(output))
     try:
-        canonical_target = Path(os.path.realpath(absolute.parent, strict=True)) / absolute.name
-        canonical_inputs = {Path(os.path.realpath(os.fspath(p), strict=True)) for p in protected}
-    except (OSError, RuntimeError):
-        _fail("OUTPUT_INVALID", "output parent and all inputs must resolve")
-    if canonical_target in canonical_inputs:
-        _fail("OUTPUT_INVALID", "output must not equal an input")
-    try:
+        canonical_parent = Path(os.path.realpath(absolute.parent, strict=True))
+        canonical_target = canonical_parent / absolute.name
+        canonical_inputs = {Path(os.path.realpath(os.fspath(path), strict=True)) for path in protected}
+        parent_info = os.stat(canonical_parent)
+        if not stat.S_ISDIR(parent_info.st_mode):
+            _fail("OUTPUT_INVALID", "output parent must be a directory")
+        parent_identity = (parent_info.st_dev, parent_info.st_ino)
         input_identities = set()
         for path in protected:
             info = os.stat(path)
             input_identities.add((info.st_dev, info.st_ino))
+        if canonical_target in canonical_inputs:
+            _fail("OUTPUT_INVALID", "output must not equal an input")
         for candidate in (absolute, canonical_target):
             try:
                 info = os.stat(candidate)
@@ -234,19 +237,97 @@ def _atomic_sidecar(output, data, protected):
                 continue
             if (info.st_dev, info.st_ino) in input_identities:
                 _fail("OUTPUT_INVALID", "output aliases an input file")
+        try:
+            final = os.lstat(absolute)
+        except FileNotFoundError:
+            final = None
+        if final is not None and not stat.S_ISREG(final.st_mode):
+            _fail("OUTPUT_INVALID", "output must be a regular, non-symlink file")
     except MetadataError:
         raise
-    except OSError as exc:
-        _fail("OUTPUT_INVALID", f"cannot identify output or inputs: {exc}")
-    if not absolute.parent.is_dir() or absolute.is_symlink():
-        _fail("OUTPUT_INVALID", "output parent must exist and output must not be a symlink")
-    if absolute.exists() and not stat.S_ISREG(os.lstat(absolute).st_mode):
-        _fail("OUTPUT_INVALID", "output must be a regular file")
-    # Existing sidecars can be atomically replaced; only input paths are protected.
+    except (OSError, RuntimeError) as exc:
+        _fail("OUTPUT_INVALID", f"cannot identify output, parent, or inputs: {exc}")
+
+    required_dir_fd = (os.open, os.stat, os.unlink, os.rename)
+    if (not all(function in os.supports_dir_fd for function in required_dir_fd)
+            or not hasattr(os, "O_DIRECTORY")):
+        _fail("OUTPUT_INVALID", "platform lacks safe directory-relative file operations")
+
+    directory_fd = None
+    file_fd = None
+    temporary_name = None
     try:
-        storage.atomic_write(str(absolute.parent), absolute.name, data)
-    except (storage.StorageError, OSError) as exc:
-        _fail("OUTPUT_INVALID", str(exc))
+        directory_flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
+        directory_fd = os.open(canonical_parent, directory_flags)
+        opened_parent = os.fstat(directory_fd)
+        if (not stat.S_ISDIR(opened_parent.st_mode) or
+                (opened_parent.st_dev, opened_parent.st_ino) != parent_identity):
+            _fail("OUTPUT_INVALID", "output parent changed during validation")
+        # Also refuse a retargeted spelling, although all writes below use directory_fd.
+        selected_parent = os.stat(absolute.parent)
+        if (selected_parent.st_dev, selected_parent.st_ino) != parent_identity:
+            _fail("OUTPUT_INVALID", "output parent path changed during validation")
+
+        for _ in range(32):
+            candidate_name = ".pf-tmp-" + secrets.token_hex(8)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            try:
+                file_fd = os.open(candidate_name, flags, 0o600, dir_fd=directory_fd)
+            except FileExistsError:
+                continue
+            temporary_name = candidate_name
+            break
+        if file_fd is None or temporary_name is None:
+            _fail("OUTPUT_INVALID", "unable to allocate a unique sidecar temporary file")
+
+        view = memoryview(data)
+        while view:
+            written = os.write(file_fd, view)
+            if written <= 0:
+                raise OSError("short sidecar write")
+            view = view[written:]
+        os.fsync(file_fd)
+        os.close(file_fd)
+        file_fd = None
+
+        try:
+            destination = os.stat(absolute.name, dir_fd=directory_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            destination = None
+        if destination is not None:
+            if not stat.S_ISREG(destination.st_mode):
+                _fail("OUTPUT_INVALID", "output destination must be a regular, non-symlink file")
+            if (destination.st_dev, destination.st_ino) in input_identities:
+                _fail("OUTPUT_INVALID", "output destination aliases an input file")
+        # If dir_fd replacement is unsupported, the call raises and we fail closed;
+        # there is deliberately no path-based fallback.
+        os.replace(temporary_name, absolute.name,
+                   src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+        temporary_name = None
+        os.fsync(directory_fd)
+    except MetadataError:
+        raise
+    except (OSError, TypeError, NotImplementedError, ValueError) as exc:
+        _fail("OUTPUT_INVALID", f"atomic sidecar write failed: {exc}")
+    finally:
+        if file_fd is not None:
+            try:
+                os.close(file_fd)
+            except OSError:
+                pass
+        if directory_fd is not None:
+            if temporary_name is not None:
+                try:
+                    os.unlink(temporary_name, dir_fd=directory_fd)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    pass
+            try:
+                os.close(directory_fd)
+            except OSError:
+                pass
+
 
 
 def build_sidecar(catalog_path, root_id, provider_paths, output):
@@ -289,7 +370,7 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
         system_id = catalog.SYSTEM_IDS.index(game["system"])
         gid = storage.game_id(root_id, system_id, game["path"])
         unknown = {"value": "unknown", "confidence": "unknown", "provenance": {"source": "none"}}
-        data = {"regions": [], "languages": [], "parent_short_name": dict(unknown), "mame_short_name": dict(unknown)}
+        data = {"regions": [], "languages": [], "sha1": dict(unknown), "crc32": dict(unknown), "parent_short_name": dict(unknown), "mame_short_name": dict(unknown)}
         for field in ("regions", "languages"):
             values = gaming.metadata(Path(game["path"]).stem)[field]
             data[field] = [{"value": val if field == "regions" else next((k for k,v in gaming.LANGUAGES.items() if v == val and len(k)==2), val), "confidence": "filename", "provenance": {"source": "filename"}} for val in values]
@@ -306,6 +387,17 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
                     match_entries.append((prov, entry, provider_index))
         for prov, entry, provider_index in match_entries:
             provider_ref = {"provider_index": provider_index}
+            for field in ("sha1", "crc32"):
+                if field not in entry:
+                    continue
+                candidate = {"value": entry[field], "confidence": "declared", "provenance": provider_ref}
+                current = data[field]
+                if current["confidence"] == "unknown":
+                    data[field] = candidate
+                elif current["value"] != candidate["value"]:
+                    conflicts.append({"game_id": gid, "field": field, "kept": current, "rejected": candidate})
+                elif provider_index < current["provenance"]["provider_index"]:
+                    data[field] = candidate
             if "mame_short_name" in entry:
                 mame = {"value": entry["mame_short_name"], "confidence": "declared", "provenance": provider_ref}
                 if data["mame_short_name"]["confidence"] == "unknown":

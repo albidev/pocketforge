@@ -91,7 +91,7 @@ class MetadataProviderTests(unittest.TestCase):
   for version in (True,1.0):
    with self.subTest(version=version):
     value=json.loads(json.dumps(base));value["format_version"]=version;self.assertEqual(metadata.validate_provider_bytes(json.dumps(value).encode())["errors"][0]["code"],"PROVIDER_SCHEMA_INVALID")
-  cases=[({"system":"nes","rom_name":"x","sha1":"x"},"PROVIDER_SCHEMA_INVALID"),( {"system":"nes","rom_name":"x","crc32":"xyz"},"PROVIDER_SCHEMA_INVALID"),( {"system":"nes","rom_name":"x","languages":[{"value":"en","confidence":"declared","evidence":"provider"}]},"PROVIDER_SCHEMA_INVALID"),( {"system":"nes","rom_path":"dir/x.nes","rom_name":"wrong.nes","languages":[{"value":"fr","confidence":"declared"}]},None),( {"system":"nes","rom_name":"x","parent_short_name":"base"},"PROVIDER_SCHEMA_INVALID")]
+  cases=[({"system":"nes","rom_name":"x","sha1":"x"},"PROVIDER_SCHEMA_INVALID"),( {"system":"nes","rom_name":"x","crc32":"xyz"},"PROVIDER_SCHEMA_INVALID"),( {"system":"nes","rom_name":"x","languages":[{"value":"en","confidence":"declared","evidence":"provider"}]},"PROVIDER_SCHEMA_INVALID"),( {"system":"nes","rom_name":"x","languages":[{"value":"en","confidence":"filename"}]},"PROVIDER_SCHEMA_INVALID"),( {"system":"nes","rom_name":"x","regions":[{"value":"Atlantis","confidence":"declared"}]},"VOCABULARY_UNKNOWN"),( {"system":"nes","rom_path":"dir/x.nes","rom_name":"wrong.nes","languages":[{"value":"fr","confidence":"declared"}]},None),( {"system":"nes","rom_name":"x","parent_short_name":"base"},"PROVIDER_SCHEMA_INVALID")]
   for entry,code in cases:
    value=json.loads(json.dumps(base));value["entries"]=[entry];result=metadata.validate_provider_bytes(json.dumps(value).encode())
    with self.subTest(entry=entry):self.assertTrue(result["valid"] if code is None else not result["valid"]);self.assertEqual(None if code is None else result["errors"][0]["code"],code)
@@ -99,6 +99,80 @@ class MetadataProviderTests(unittest.TestCase):
  def test_rom_name_is_not_ignored_when_rom_path_is_present(self):
   with tempfile.TemporaryDirectory() as td:
    td=Path(td);cat=td/"path-and-name.pfc";cat.write_bytes(catalog.compile_catalog([{"system":"nes","title":"Example","path":"FC/Example.nes"}]));provider=json.loads((FIX/"valid_minimal.json").read_text());provider["entries"]=[{"system":"nes","rom_path":"FC/Example.nes","rom_name":"wrong.nes","languages":[{"value":"fr","confidence":"declared"}]}];p=td/"provider.json";p.write_text(json.dumps(provider));out=td/"out.json";metadata.build_sidecar(str(cat),"main",[str(p)],str(out));self.assertEqual(json.loads(out.read_text())["games"][0]["metadata"]["languages"][0]["value"],"unknown")
+ def test_rom_path_case_matching_is_exact(self):
+  with tempfile.TemporaryDirectory() as td:
+   td=Path(td);cat=td/"case.pfc";cat.write_bytes(catalog.compile_catalog([{"system":"nes","title":"Example","path":"FC/example.nes"}]));provider=json.loads((FIX/"valid_minimal.json").read_text());provider["entries"]=[{"system":"nes","rom_path":"FC/Example.nes","languages":[{"value":"fr","confidence":"declared"}]}];p=td/"provider.json";p.write_text(json.dumps(provider));out=td/"out.json";metadata.build_sidecar(str(cat),"main",[str(p)],str(out));self.assertEqual(json.loads(out.read_text())["games"][0]["metadata"]["languages"][0]["value"],"unknown")
+ def test_subset_declarations_conflict(self):
+  with tempfile.TemporaryDirectory() as td:
+   td=Path(td);cat=td/"subset.pfc";cat.write_bytes(catalog.compile_catalog([{"system":"nes","title":"Example","path":"FC/Example.nes"}]));paths=[]
+   for name,langs in (("first",("en",)),("second",("en","fr"))):
+    value=json.loads((FIX/"valid_minimal.json").read_text());value["provenance"]["provider_name"]=name;value["entries"]=[{"system":"nes","rom_path":"FC/Example.nes","languages":[{"value":lang,"confidence":"declared"} for lang in langs]}];p=td/f"{name}.json";p.write_text(json.dumps(value));paths.append(str(p))
+   out=td/"out.json";metadata.build_sidecar(str(cat),"main",paths,str(out));result=json.loads(out.read_text());self.assertEqual(len(result["conflicts"]),1);self.assertEqual([x["value"] for x in result["conflicts"][0]["kept"]],["en"]);self.assertEqual([x["value"] for x in result["conflicts"][0]["rejected"]],["en","fr"])
+ def test_sha1_metadata_is_retained_with_provenance(self):
+  with tempfile.TemporaryDirectory() as td:
+   td=Path(td);cat=td/"sha.pfc";cat.write_bytes(catalog.compile_catalog([{"system":"nes","title":"Example","path":"FC/Example.nes"}]));value=json.loads((FIX/"valid_minimal.json").read_text());sha="0123456789abcdef0123456789abcdef01234567";crc="89abcdef";value["entries"]=[{"system":"nes","rom_path":"FC/Example.nes","sha1":sha,"crc32":crc}];p=td/"provider.json";p.write_text(json.dumps(value));out=td/"out.json";metadata.build_sidecar(str(cat),"main",[str(p)],str(out));record=json.loads(out.read_text())["games"][0]["metadata"]
+   for field,expected in (("sha1",sha),("crc32",crc)):
+    self.assertEqual(record[field]["value"],expected);self.assertEqual(json.loads(out.read_text())["providers"][record[field]["provenance"]["provider_index"]],value["provenance"])
+ def test_mame_names_never_match_non_arcade(self):
+  with tempfile.TemporaryDirectory() as td:
+   td=Path(td);cat=td/"not-arcade.pfc";cat.write_bytes(catalog.compile_catalog([{"system":"nes","title":"pxrun","path":"FC/pxrun.nes"}]));value=json.loads((FIX/"valid_minimal.json").read_text());value["entries"]=[{"mame_short_name":"pxrun","languages":[{"value":"fr","confidence":"declared"}]}];p=td/"provider.json";p.write_text(json.dumps(value));out=td/"out.json";metadata.build_sidecar(str(cat),"main",[str(p)],str(out));record=json.loads(out.read_text())["games"][0]["metadata"];self.assertEqual(record["mame_short_name"]["value"],"unknown");self.assertEqual(record["languages"][0]["value"],"unknown")
+ def test_interrupted_sidecar_write_preserves_old_target_and_cleans_temp(self):
+  import errno
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as td:
+   td=Path(td);out=td/"existing.json";previous=b"existing complete sidecar";out.write_bytes(previous);real_write=os.write;calls=0
+   def fail_after_partial(fd,data):
+    nonlocal calls
+    calls+=1
+    if calls==1:return real_write(fd,memoryview(data)[:min(7,len(data))])
+    raise OSError(errno.EIO,"injected partial write failure")
+   with patch("pocketforge.storage.os.write",side_effect=fail_after_partial):
+    with self.assertRaises(metadata.MetadataError) as error:metadata.build_sidecar(str(CAT),"main",[],str(out))
+   self.assertEqual(error.exception.code,"OUTPUT_INVALID");self.assertEqual(out.read_bytes(),previous);self.assertEqual(list(td.glob(".pf-tmp-*")),[])
+ def test_parent_symlink_retarget_between_check_and_write_is_json_error(self):
+  import io
+  from contextlib import redirect_stdout
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td);protected=root/"input";safe=root/"output";protected.mkdir();safe.mkdir();catalog_path=protected/"games.pfc";original=catalog.compile_catalog([]);catalog_path.write_bytes(original);selected=root/"selected";selected.symlink_to(safe,target_is_directory=True);real_stat=os.stat;swapped=False
+   def retarget_after_destination_check(path,*args,**kwargs):
+    nonlocal swapped
+    try:result=real_stat(path,*args,**kwargs)
+    except FileNotFoundError:
+     if not swapped and os.fspath(path)==str(safe/"games.pfc"):
+      selected.unlink();selected.symlink_to(protected,target_is_directory=True);swapped=True
+     raise
+    return result
+   stdout=io.StringIO()
+   with patch("pocketforge.metadata.os.stat",side_effect=retarget_after_destination_check) as stat_mock:
+    supported=set(os.supports_dir_fd);supported.add(stat_mock)
+    with patch("pocketforge.metadata.os.supports_dir_fd",supported),redirect_stdout(stdout):
+     code=main(["metadata","build","--catalog",str(catalog_path),"--output",str(selected/"games.pfc")])
+   result=json.loads(stdout.getvalue());self.assertTrue(swapped);self.assertEqual(catalog_path.read_bytes(),original);self.assertEqual(code,2);self.assertEqual(result["errors"][0]["code"],"OUTPUT_INVALID");self.assertEqual(list(safe.glob(".pf-tmp-*")),[])
+ def test_opened_parent_fd_must_match_checked_parent(self):
+  import io
+  from contextlib import redirect_stdout
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td);protected=root/"input";safe=root/"output";protected.mkdir();safe.mkdir();catalog_path=protected/"games.pfc";original=catalog.compile_catalog([]);catalog_path.write_bytes(original);before=set(protected.iterdir());real_open=os.open;canonical_safe=Path(os.path.realpath(safe,strict=True))
+   def wrong_directory_fd(path,flags,*args,**kwargs):
+    if kwargs.get("dir_fd") is None and Path(os.path.realpath(os.fspath(path),strict=True))==canonical_safe:return real_open(protected,flags,*args,**kwargs)
+    return real_open(path,flags,*args,**kwargs)
+   stdout=io.StringIO()
+   with patch("pocketforge.metadata.os.open",side_effect=wrong_directory_fd) as open_mock:
+    supported=set(os.supports_dir_fd);supported.add(open_mock)
+    with patch("pocketforge.metadata.os.supports_dir_fd",supported),redirect_stdout(stdout):
+     code=main(["metadata","build","--catalog",str(catalog_path),"--output",str(safe/"other.json")])
+   result=json.loads(stdout.getvalue());self.assertEqual(code,2);self.assertEqual(result["errors"][0]["code"],"OUTPUT_INVALID");self.assertEqual(catalog_path.read_bytes(),original);self.assertEqual(set(protected.iterdir()),before)
+ def test_temp_symlink_is_never_followed(self):
+  import io
+  from contextlib import redirect_stdout
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td);protected=root/"input";safe=root/"output";protected.mkdir();safe.mkdir();catalog_path=protected/"games.pfc";original=catalog.compile_catalog([]);catalog_path.write_bytes(original);(safe/".pf-tmp-fixed").symlink_to(catalog_path);stdout=io.StringIO()
+   with patch("pocketforge.metadata.secrets.token_hex",return_value="fixed"),redirect_stdout(stdout):
+    code=main(["metadata","build","--catalog",str(catalog_path),"--output",str(safe/"sidecar.json")])
+   result=json.loads(stdout.getvalue());self.assertEqual(code,2);self.assertEqual(result["errors"][0]["code"],"OUTPUT_INVALID");self.assertEqual(catalog_path.read_bytes(),original);self.assertFalse((safe/"sidecar.json").exists())
  def test_mame_matching_is_case_sensitive(self):
   with tempfile.TemporaryDirectory() as td:
    td=Path(td);cat=td/"mame.pfc";cat.write_bytes(catalog.compile_catalog([{"system":"arcade","title":"pxrun","path":"MAME/pxrun.zip"}]));provider=json.loads((FIX/"valid_minimal.json").read_text());provider["entries"]=[{"mame_short_name":"PXRUN","languages":[{"value":"fr","confidence":"declared"}]}];p=td/"provider.json";p.write_text(json.dumps(provider));out=td/"out.json";metadata.build_sidecar(str(cat),"main",[str(p)],str(out));self.assertEqual(json.loads(out.read_text())["games"][0]["metadata"]["languages"][0]["value"],"unknown")
@@ -129,8 +203,8 @@ class MetadataProviderTests(unittest.TestCase):
      with self.subTest(escape=raw,action=action):self.assertEqual(run.returncode,expected_exit);self.assertEqual(result["errors"][0]["code"],expected)
  def test_output_refusals_do_not_change_inputs(self):
   with tempfile.TemporaryDirectory() as td:
-   p=str(FIX/"valid_minimal.json");before=(CAT.read_bytes(),Path(p).read_bytes());link=str(Path(td)/"link");Path(link).symlink_to(Path(td)/"target");alias=Path(td)/"catalog-alias";alias.symlink_to(CAT.parent,target_is_directory=True)
-   for out in ("",str(CAT),p,link,str(Path(td)/"absent/out"),str(alias/CAT.name)):
+   p=str(FIX/"valid_minimal.json");before=(CAT.read_bytes(),Path(p).read_bytes());link=str(Path(td)/"link");Path(link).symlink_to(Path(td)/"target");input_link=Path(td)/"catalog-link";input_link.symlink_to(CAT);alias=Path(td)/"catalog-alias";alias.symlink_to(CAT.parent,target_is_directory=True)
+   for out in ("",str(CAT),p,link,str(input_link),str(Path(td)/"absent/out"),str(alias/CAT.name)):
     with self.assertRaises(metadata.MetadataError) as e:metadata.build_sidecar(str(CAT),"main",[p],out)
     self.assertEqual(e.exception.code,"OUTPUT_INVALID")
    self.assertEqual(before,(CAT.read_bytes(),Path(p).read_bytes()))
