@@ -707,7 +707,9 @@ class MetadataProviderTests(unittest.TestCase):
         from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
+            # Resolve symlinked temp roots (macOS /var -> /private/var) so the hooks
+            # compare against the canonical paths the code under test uses.
+            root = Path(os.path.realpath(td))
             protected = root / "input"
             safe = root / "output"
             protected.mkdir()
@@ -765,7 +767,9 @@ class MetadataProviderTests(unittest.TestCase):
         from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
+            # Resolve symlinked temp roots (macOS /var -> /private/var) so the hooks
+            # compare against the canonical paths the code under test uses.
+            root = Path(os.path.realpath(td))
             protected = root / "input"
             safe = root / "output"
             protected.mkdir()
@@ -815,7 +819,9 @@ class MetadataProviderTests(unittest.TestCase):
         from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
+            # Resolve symlinked temp roots (macOS /var -> /private/var) so the hooks
+            # compare against the canonical paths the code under test uses.
+            root = Path(os.path.realpath(td))
             protected = root / "input"
             safe = root / "output"
             protected.mkdir()
