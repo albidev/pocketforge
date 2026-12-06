@@ -49,3 +49,6 @@ Scope: maintainer's stock XB-6-labelled SD, static inspection only. VERIFIED mea
 5. BLOCKED on physical USB test: keyboard enumeration and key events, hotplug, power stability. Only then design keyboard attachment or select connectivity hardware.
 
 This document is a discovery baseline, not a deployment authorization. Keep Q12 and physical gates open. Record exact commands, results and evidence levels for future updates.
+
+## Registry discovery (2026-12-06)
+Maintainer supplied both stock registries. They are XML fragments with multiple top-level elements. filelist.xml maps relative content paths to core filenames; config.xml registers core names, filenames and extensions. Additive FC/PocketForge.nes mapping to libemu_pocketforge.so is the preferred experiment; arbitrary core loading, FC override precedence and scanner acceptance remain unverified. Host preview preserves original registry bytes and appends entries, generates an original minimal NROM fixture, rejects duplicate mappings, and never activates files. No commercial filenames or ROMs committed.
