@@ -1,0 +1,22 @@
+[
+  {"system": "wonderswan", "title": "Lantern Drift (Japan)", "path": "WSC/Lantern Drift (Japan).wsc"},
+  {"system": "gba", "title": "beta Orchard (USA)", "path": "GBA/beta Orchard (USA).gba"},
+  {"system": "gba", "title": "Alpha Orchard (Europe) (En,Fr,De)", "path": "GBA/Alpha Orchard (Europe) (En,Fr,De).gba"},
+  {"system": "gba", "title": "星の庭 (Japan) (Ja)", "path": "GBA/星の庭 (Japan) (Ja).gba"},
+  {"system": "gba", "title": "Gamma Orchard", "path": "GBA/Gamma Orchard.gba"},
+  {"system": "arcade", "title": "pixelrun", "path": "MAME/pixelrun.zip"},
+  {"system": "atari", "title": "Comet Field (USA)", "path": "ATARI/Comet Field (USA).a26"},
+  {"system": "gamegear", "title": "Tide Pool (World)", "path": "GG/Tide Pool (World).gg"},
+  {"system": "gb", "title": "Pocket Garden (Europe) (En-Fr-De)", "path": "GB/Pocket Garden (Europe) (En-Fr-De).gb"},
+  {"system": "gbc", "title": "Crème Brûlée Quest (France) (Fr)", "path": "GBC/Crème Brûlée Quest (France) (Fr).gbc"},
+  {"system": "megadrive", "title": "Rail Signal (USA) (Rev 1)", "path": "MD/Rail Signal (USA) (Rev 1).md"},
+  {"system": "nes", "title": "Brick Lane", "path": "roms/FC/Brick Lane.nes"},
+  {"system": "ngpc", "title": "Ember Cards (Japan)", "path": "NGPC/Ember Cards (Japan).ngc"},
+  {"system": "pce", "title": "Orbit Tennis (Japan) (En,Ja)", "path": "PCE/Orbit Tennis (Japan) (En,Ja).pce"},
+  {"system": "ps1", "title": "Quiet Harbor (Europe)", "path": "PS/Quiet Harbor (Europe).cue"},
+  {"system": "sms", "title": "Lighthouse Run (Brazil)", "path": "SMS/Lighthouse Run (Brazil).sms"},
+  {"system": "snes", "title": "龍の峠 (China) (Zh)", "path": "SFC/龍の峠 (China) (Zh).sfc"},
+  {"system": "snes", "title": "Canal Story (USA)", "path": "SFC/Canal Story (USA).sfc"},
+  {"system": "snes", "title": "anchor Bay (USA)", "path": "SFC/anchor Bay (USA).sfc"},
+  {"system": "arcade", "title": "pixelrun", "path": "roms/MAME/pixelrun.zip"}
+]

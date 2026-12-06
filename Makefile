@@ -36,3 +36,17 @@ test-launcher:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test
 	./build/launcher-test
+
+# PFC1 contract: C reader against committed golden fixtures + malformed mutations,
+# then Python golden/compiler tests (PYTHON must be >= 3.11).
+PYTHON ?= python3
+CATALOG_FIXTURES = tests/fixtures/catalog
+.PHONY: test-catalog test-catalog-c test-catalog-python
+test-catalog: test-catalog-c test-catalog-python
+test-catalog-c:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test
+	./build/catalog-test $(CATALOG_FIXTURES) build/catalog-case.pfc
+test-catalog-python:
+	PYTHONPATH=src $(PYTHON) $(CATALOG_FIXTURES)/generate.py --check
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_catalog.py' -v

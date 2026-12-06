@@ -16,3 +16,5 @@ build/
 staging/
 firmware/
 roms/
+.venv/
+*.egg-info/
