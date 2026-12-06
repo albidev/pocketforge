@@ -1,5 +1,5 @@
 import argparse
-from . import intelligence, gaming, catalog, manifest, deploy, storage
+from . import intelligence, gaming, catalog, manifest, deploy, storage, metadata
 import json
 import re
 import sys
@@ -68,7 +68,20 @@ def main(argv=None):
     info_cmd = sub.add_parser("catalog-info", help="Validate a PFC1 file read-only and print per-system counts")
     info_cmd.add_argument("path", type=Path)
     manifest_cmd = sub.add_parser("manifest-check", help="Validate a Q06 app manifest read-only")
-    manifest_cmd.add_argument("path", type=Path)
+    manifest_cmd.add_argument("path")
+    metadata_cmd = sub.add_parser("metadata", help="Offline provider metadata tools")
+    metadata_cmd.error = _raise_usage
+    metadata_sub = metadata_cmd.add_subparsers(dest="metadata_action", required=True)
+    metadata_sub.required = True
+    metadata_check = metadata_sub.add_parser("check", help="Validate a metadata provider JSON file")
+    metadata_check.error = _raise_usage
+    metadata_check.add_argument("provider")
+    metadata_build = metadata_sub.add_parser("build", help="Build deterministic catalog metadata sidecar")
+    metadata_build.error = _raise_usage
+    metadata_build.add_argument("--catalog", required=True)
+    metadata_build.add_argument("--root-id", default="main")
+    metadata_build.add_argument("--provider", action="append", default=[])
+    metadata_build.add_argument("--output", required=True)
     deploy_cmd = sub.add_parser("deploy", help="Host-only directory deployment transaction")
     deploy_cmd.add_argument("action", choices=("plan", "apply", "recover", "rollback", "verify"),
                             help="plan is read-only; apply requires --confirm")
@@ -85,7 +98,7 @@ def main(argv=None):
         args = parser.parse_args(argv)
     except _UsageError as exc:
         tokens = sys.argv[1:] if argv is None else list(argv)
-        if tokens[:1] == ["deploy"]:
+        if tokens[:1] in (["deploy"], ["metadata"]):
             print(json.dumps({"status": "ERROR", "code": "USAGE_INVALID", "message": str(exc)}, indent=2))
         else:
             parser.print_usage(sys.stderr)
@@ -115,6 +128,18 @@ def main(argv=None):
             return 2
         print(json.dumps(result, indent=2))
         return 0
+    if args.command == "metadata":
+        if args.metadata_action == "check":
+            result = metadata.validate_provider_file(args.provider)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["valid"] else 2 if result["errors"][0]["code"] == "IO_ERROR" else 1
+        try:
+            result = metadata.build_sidecar(args.catalog, args.root_id, args.provider, args.output)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
+        except metadata.MetadataError as exc:
+            print(json.dumps({"valid": False, "errors": [{"code": exc.code, "message": exc.message}], "warnings": []}, ensure_ascii=False, indent=2))
+            return 2
     if args.command == "manifest-check":
         result = manifest.validate_file(args.path)
         print(json.dumps(result, indent=2))

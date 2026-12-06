@@ -11,7 +11,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q05 | W02 | DONE (PR #13, merged `3e5f68d`) | Q03 | Extract shared text/widgets/theme from launcher without changing visual behavior |
 | Q06 | W01/A01 | DONE (PR #15 merged) | none | Draft versioned app manifest and capability schema with synthetic validation tests |
 | Q07 | W03 | DONE (PR #14 merged) | Q01 | Define storage roots and stable identity; atomic persistence tests |
-| Q08 | G03/G04 | READY | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
+| Q08 | G03/G04 | IN PROGRESS (Q08a search UI: branch q08a-search-ui; Q08b metadata contract: branch q08b-metadata-contract) | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
 | Q09 | G05/G06 | WAITING | Q07,Q08 | Favorites, history contract and game details; Play disabled until adapter |
 | Q10 | W04/A04 | DONE (PR #17 merged `f7d799c`) | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
 | Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
@@ -32,6 +32,12 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q08b — Metadata provider contract (2026-12-06, branch q08b-metadata-contract, status REVIEW)
+- Contract/implementation: new [METADATA.md](contracts/METADATA.md) and stdlib host `pocketforge.metadata`; local strict-JSON providers, required provenance, exact keys, declared/filename evidence, deterministic sidecar output and `pf metadata check|build`. No network, scraping, bundled metadata, ROM reads, or deletion.
+- Fixtures/tests: synthetic `tests/fixtures/metadata/` and `tests/test_metadata.py`; strict JSON/schema, vocabulary/limits, provenance, parent warnings, provider precedence/conflicts, rank-2 unknown language, catalog completeness, determinism, output path refusals and CLI JSON.
+- Checks run: `make check` with project Python 3.11 passed (launcher 13 frame hashes, catalog 60 corpus cases, storage 245 assertions, runtime 9,022 assertions / 300 sequences, all host Python targets including 11 metadata tests); `PYTHONPATH=src python -m unittest discover -s tests` passed (118 tests); metadata fixture generator `--check` passed. Mutation suite: 12/12 single-point defects killed (record omission, rank-2 language inference, precedence/merge, vocabulary/provenance, limit boundary, symlink/input overwrite, ordering/duplicate keys, parent-cycle warning).
+- Not done/open: compiled device representation, converters from real licensed DATs, G04 region/clone filters on device, physical validation. G03 remains pending; host software only. C code was untouched; sanitizer and mipsel gates are not required for this slice and were not run.
 
 ### Q13 — Host-only deploy transaction (2026-12-06, PR #16 merged `15ad760`, status DONE)
 - Contract/implementation: new [DEPLOY.md](contracts/DEPLOY.md), stdlib `src/pocketforge/deploy.py`, and `pf deploy plan|apply|verify|recover|rollback`. Target is an explicitly selected marked plain host directory only; marker ID and source manifest ID must match. Markerless, stock/original/device kinds, mismatches, symlinks, special files, mount roots and `/Volumes` paths are refused. No device discovery or raw media writes.

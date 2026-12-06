@@ -138,9 +138,15 @@ test-runtime:
 	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test
 	./build/runtime-test tests/fixtures
 
+# Q08b offline metadata provider contract: synthetic provider fixtures + validator/build tests.
+.PHONY: test-metadata
+test-metadata:
+	$(PYTHON) tests/fixtures/metadata/generate.py --check
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_metadata.py' -v
+
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
-check: test-graphics test-launcher test-catalog test-storage test-runtime test-e2e-oracle test-ui-tokens test-manifest test-deploy
+check: test-graphics test-launcher test-catalog test-storage test-runtime test-e2e-oracle test-ui-tokens test-manifest test-deploy test-metadata
 
 # Toolchain identity and clean-build repeatability; run inside the toolchain image
 # (see docs/TOOLCHAIN.md). CI job "mipsel-qemu" runs both.
