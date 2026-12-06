@@ -8,7 +8,7 @@ The Python host tooling parses and validates source JSON using only the standard
 
 ## Encoding, envelope and fields
 
-Input is one UTF-8 JSON object, maximum 65,536 bytes including whitespace. UTF-8 must be strict; duplicate object keys are invalid. JSON numbers must be integers where specified; booleans are not integers for `format_version`. Unknown fields are rejected at every defined object level. The validator reports the first error in the field/order specified below. Optional unknown capabilities produce warnings, not errors.
+Input is one UTF-8 JSON object, maximum 65,536 bytes including whitespace. UTF-8 must be strict; duplicate object keys are invalid. Every decoded key and string must consist of Unicode scalar values: a JSON escape of a lone surrogate (`\ud800`) anywhere is `JSON_UTF8_INVALID`, while a valid escaped surrogate pair is one character. Integer tokens longer than 18 digits are `LIMIT_EXCEEDED` wherever they appear, so the result never depends on the Python process's integer-conversion limit. JSON numbers must be integers where specified; booleans are not integers for `format_version`. Unknown fields are rejected at every defined object level. The validator reports the first error in schema order — the order of the field table below, then `required` before `optional`, then `icon`, `splash`, `screenshots` — never in JSON member order; within an array, the first offending element wins. Optional unknown capabilities produce warnings, not errors.
 
 Version 1 has these top-level fields (all except `assets` required):
 
@@ -17,24 +17,24 @@ Version 1 has these top-level fields (all except `assets` required):
 | `format_version` | integer | Exactly `1`; future versions are rejected, never interpreted as v1. |
 | `id` | string | Stable reverse-DNS identifier, grammar below; 1–128 UTF-8 bytes. |
 | `name` | string | Display name, 1–128 UTF-8 bytes, no NUL. |
-| `version` | string | Semantic Versioning 2.0.0, maximum 64 UTF-8 bytes. |
+| `version` | string | Semantic Versioning 2.0.0, maximum 64 UTF-8 bytes (the bound for every semantic-version string, including `abi.version`). |
 | `entrypoint` | string | Required safe relative path, maximum 256 UTF-8 bytes. |
-| `abi` | object | Exactly `{"id": string, "version": semver}`; compatible ABI policy below. |
+| `abi` | object | Exactly `{"id": string ≤64 bytes, "version": semver ≤64 bytes}`; compatible ABI policy below. |
 | `min_runtime` | string | Minimum runtime semantic version; maximum 64 UTF-8 bytes. |
-| `capabilities` | object | Exactly `{"required": [string…], "optional": [string…]}`; each list max 32 unique values. |
+| `capabilities` | object | Exactly `{"required": [string…], "optional": [string…]}`; each list max 32 unique values; each identifier 1–64 UTF-8 bytes, known or not. |
 | `assets` | object | Optional; only `icon`, `splash` (one path each), `screenshots` (array of at most 16 paths). |
 
 Every bounded string is measured in UTF-8 bytes, not Unicode code points. Strings cannot be empty or contain NUL unless explicitly stated (none do). JSON escaping does not bypass decoded string limits.
 
 ## App identity and versions
 
-`id` is lowercase reverse-DNS with at least two dot-separated segments. Each segment is 1–63 ASCII characters, starts/ends with `[a-z0-9]`, and otherwise contains only `[a-z0-9-]`; the full ID is at most 128 bytes. Thus an ID is a safe single path segment for per-app data: slash, backslash, colon, `.`/`..`, uppercase and empty segments are impossible. IDs are stable and must not be silently renamed or reused for another app.
+`id` is lowercase reverse-DNS with at least two dot-separated segments. Each segment is 1–63 ASCII characters, starts/ends with `[a-z0-9]`, and otherwise contains only `[a-z0-9-]`; the full ID is at most 128 bytes. Thus an ID is a safe single path segment for per-app data: slash, backslash, colon, `.`/`..`, uppercase and empty segments are impossible. The first segment must not be a Windows reserved device name (`con`, `prn`, `aux`, `nul`, `com0`–`com9`, `lpt0`–`lpt9`), because Windows reserves those names even with an extension and the per-app directory may live on FAT/exFAT media read from Windows. IDs are stable and must not be silently renamed or reused for another app.
 
 `version` follows SemVer 2.0.0 (three numeric components, no leading zeroes, optional prerelease and build metadata); prerelease numeric identifiers may not have leading zeroes. App version ordering/upgrade policy is not implied by this validator.
 
 ## Entrypoint and assets
 
-Paths are slash-separated relative paths. Reject absolute paths, empty path/segments, `.` or `..` segments, backslashes, colon, NUL, and paths over 256 UTF-8 bytes. `.` inside an ordinary filename is allowed. The rule applies equally to `entrypoint`, icon, splash, and each screenshot path. Validation is lexical; a future consumer must resolve paths beneath the package root and verify containment after filesystem resolution (including symlinks). This contract does not prove that referenced assets exist or are safe to decode.
+Paths are slash-separated relative paths. Reject absolute paths, empty path/segments, `.` or `..` segments, backslashes, colon, NUL, and paths over 256 UTF-8 bytes; every path violation, including length, is `PATH_UNSAFE`. `.` inside an ordinary filename is allowed. The rule applies equally to `entrypoint`, icon, splash, and each screenshot path. Validation is lexical; a future consumer must resolve paths beneath the package root and verify containment after filesystem resolution (including symlinks). This contract does not prove that referenced assets exist or are safe to decode.
 
 ## ABI and runtime compatibility
 
@@ -74,13 +74,13 @@ A required capability unknown to this validator rejects the manifest with `CAPAB
 | `FORMAT_VERSION_UNSUPPORTED` | `format_version` is not exactly 1. |
 | `APP_ID_INVALID` | ID violates the grammar or length bound. |
 | `VERSION_INVALID` | Invalid SemVer or overlong version. |
-| `LIMIT_EXCEEDED` | String/list bound or NUL violation outside path-specific classification. |
+| `LIMIT_EXCEEDED` | String/list/integer-token bound or NUL violation outside path-specific classification (includes more than 16 screenshots). |
 | `PATH_UNSAFE` | Unsafe relative path. |
 | `ABI_INCOMPATIBLE` | ABI identifier or version is unsupported. |
 | `RUNTIME_INCOMPATIBLE` | Minimum runtime is above the declared baseline. |
 | `CAPABILITY_UNKNOWN_REQUIRED` | Unknown required capability. |
 
-A valid manifest can carry warning `CAPABILITY_UNKNOWN_OPTIONAL`. CLI: `pf manifest-check PATH` prints JSON; exit 0 means accepted (warnings may exist), 1 means invalid manifest, and 2 means file I/O failure. Validation is read-only. No shell is invoked.
+A valid manifest can carry warning `CAPABILITY_UNKNOWN_OPTIONAL`. CLI: `pf manifest-check PATH` always prints the JSON result on stdout; exit 0 means accepted (warnings may exist), 1 means invalid manifest, and 2 means file I/O failure (the result carries `FILE_READ`, and a one-line summary also goes to stderr). Validation is read-only. No shell is invoked.
 
 ## Version negotiation and compatibility
 
@@ -92,4 +92,4 @@ This slice does not decide the compiled device representation, package/container
 
 ## Synthetic validation coverage
 
-Fixtures under `tests/fixtures/manifest/` are deterministic synthetic JSON bytes. `generate.py --check` verifies freshness. Tests cover valid minimal/full manifests; absolute, parent, backslash, NUL and overlong paths/strings; bad IDs and versions; required/optional unknown capabilities; incompatible ABI/runtime; future format; wrong types; duplicate keys; invalid UTF-8; unknown fields; and file-size limit. Run `make test-manifest` or the full `make check`.
+Fixtures under `tests/fixtures/manifest/` are deterministic synthetic JSON bytes. `generate.py --check` verifies freshness. Tests cover every documented byte and count bound at N and N+1 (multibyte where applicable), lone surrogates in every string field, schema-order error selection across member permutations, reserved device names, integer classification under different process limits, CLI JSON on missing/directory/unreadable files, valid minimal/full manifests; absolute, parent, backslash, NUL and overlong paths/strings; bad IDs and versions; required/optional unknown capabilities; incompatible ABI/runtime; future format; wrong types; duplicate keys; invalid UTF-8; unknown fields; and file-size limit. Run `make test-manifest` or the full `make check`.

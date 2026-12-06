@@ -64,10 +64,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "manifest-check":
         result = manifest.validate_file(args.path)
+        print(json.dumps(result, indent=2))
         if result["errors"] and result["errors"][0]["code"] == "FILE_READ":
             print(f"pf: FILE_READ: {result['errors'][0]['message']}", file=sys.stderr)
             return 2
-        print(json.dumps(result, indent=2))
         return 0 if result["valid"] else 1
     if args.command != "verify":
         try:

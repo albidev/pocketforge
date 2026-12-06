@@ -33,6 +33,14 @@
   },
   {
     "name": "overlong_path.json",
+    "code": "PATH_UNSAFE"
+  },
+  {
+    "name": "reserved_id.json",
+    "code": "APP_ID_INVALID"
+  },
+  {
+    "name": "too_many_screenshots.json",
     "code": "LIMIT_EXCEEDED"
   },
   {
@@ -82,5 +90,13 @@
   {
     "name": "oversized.json",
     "code": "FILE_TOO_LARGE"
+  },
+  {
+    "name": "lone_surrogate.json",
+    "code": "JSON_UTF8_INVALID"
+  },
+  {
+    "name": "huge_integer.json",
+    "code": "LIMIT_EXCEEDED"
   }
 ]

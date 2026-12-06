@@ -32,4 +32,4 @@ Inspect reads the first MBR sector (512-byte sectors assumed), recognizing plain
 
     pf manifest-check path/to/APP_MANIFEST.json
 
-`manifest-check` reads a UTF-8 JSON app manifest without modifying it, prints JSON validation results, and exits 0 when accepted (including unknown-optional-capability warnings), 1 for invalid manifest content, or 2 for file read failure. The normative schema, limits, stable error codes, version negotiation and compatibility rules are in [APP_MANIFEST.md](contracts/APP_MANIFEST.md). This host-side check does not install or launch an app.
+`manifest-check` reads a UTF-8 JSON app manifest without modifying it, always prints the JSON validation result on stdout, and exits 0 when accepted (including unknown-optional-capability warnings), 1 for invalid manifest content, or 2 for file read failure (result code `FILE_READ`). The normative schema, limits, stable error codes, version negotiation and compatibility rules are in [APP_MANIFEST.md](contracts/APP_MANIFEST.md). This host-side check does not install or launch an app.

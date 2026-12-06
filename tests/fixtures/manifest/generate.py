@@ -38,7 +38,9 @@ def generate_files():
         ("unsafe_nul.json", lambda x: x.update(entrypoint="bin/demo\0x"), "PATH_UNSAFE"),
         ("unsafe_empty.json", lambda x: x.update(entrypoint=""), "PATH_UNSAFE"),
         ("unsafe_dot_segment.json", lambda x: x.update(entrypoint="bin/./demo"), "PATH_UNSAFE"),
-        ("overlong_path.json", lambda x: x.update(entrypoint="a" * 257), "LIMIT_EXCEEDED"),
+        ("overlong_path.json", lambda x: x.update(entrypoint="a" * 257), "PATH_UNSAFE"),
+        ("reserved_id.json", lambda x: x.update(id="con.app"), "APP_ID_INVALID"),
+        ("too_many_screenshots.json", lambda x: x.update(assets={"screenshots": ["s.png"] * 17}), "LIMIT_EXCEEDED"),
         ("overlong_string.json", lambda x: x.update(name="N" * 257), "LIMIT_EXCEEDED"),
         ("unknown_required_capability.json", lambda x: x["capabilities"].update(required=["network.unrestricted"]), "CAPABILITY_UNKNOWN_REQUIRED"),
         ("unknown_optional_capability.json", lambda x: x["capabilities"].update(optional=["future.sensor"]), "CAPABILITY_UNKNOWN_OPTIONAL"),
@@ -54,6 +56,8 @@ def generate_files():
         ("duplicate_keys.json", b'{"format_version":1,"format_version":1}\n', "JSON_DUPLICATE_KEY"),
         ("non_utf8.json", b'{\xff}\n', "JSON_UTF8_INVALID"),
         ("oversized.json", b"\xff" * 65537, "FILE_TOO_LARGE"),
+        ("lone_surrogate.json", encode(base()).replace(b'"1.2.3"', b'"\\ud800"'), "JSON_UTF8_INVALID"),
+        ("huge_integer.json", encode(base()).replace(b'"format_version": 1', b'"format_version": ' + b"9" * 5000), "LIMIT_EXCEEDED"),
     ])
     minimal = copy.deepcopy(obj); minimal["capabilities"] = {"required": [], "optional": []}
     full = copy.deepcopy(obj); full["assets"] = {"icon": "assets/icon.png", "splash": "assets/splash.png", "screenshots": ["assets/demo-1.png"]}
