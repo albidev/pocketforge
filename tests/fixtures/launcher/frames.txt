@@ -1,27 +1,42 @@
 # Launcher frame hashes: name catalog actions fnv1a32 (pf_surface_hash).
 # catalog is a file in tests/fixtures/catalog or "-" for none; actions use
-# U D L R A B (up down left right accept back) or "-". Regenerate only for a
-# reviewed, deliberate visual change: build/launcher-test --print-frames tests/fixtures
+# U D L R A B Y Q W (direction, accept/back, search, page-prev/next), or "-".
+# Regenerate only after a deliberate visual change and native-size PNG review:
+# build/launcher-test --print-frames tests/fixtures
 home - - 3266a369
 home_connected_focus - RD 6325e52b
 mode_applications - RA f988f4af
 mode_gaming_no_catalog - A 75b6191f
-platforms_empty_catalog empty.pfc A 1f65d423
-platforms_golden golden.pfc A f7b824d7
-platforms_golden_page2 golden.pfc AR 18107741
-games_golden_gba golden.pfc ADDDDA ff22bfcb
-platforms_browser_empty_platform browser.pfc AD 1b497c21
-games_browser_arcade_page3 browser.pfc AARR a9fd02d4
-games_browser_gba_long_title browser.pfc ADDDDARRDDDDDD c125b957
-games_browser_gba_last_page browser.pfc ADDDDARRRR 3368edff
-games_browser_ps1_single browser.pfc ADDDDDDDDDDA 79fdf860
-games_tools_focused browser.pfc AAU 44c5c50e
-games_filtered_query browser.pfc AAUADDRRRRRRARADDA a78da8c8
-games_filtered_later_page browser.pfc AAUAADDDDRRRAR 7845a660
-games_no_matches browser.pfc AAUADDRRRRRAAADDRA 0f300cbd
-search_empty browser.pfc AAUA dc1c0f54
-search_query browser.pfc AAUAA 58fecebc
-search_query_full_disabled browser.pfc AAUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA 43193114
-search_action_key browser.pfc AAUADDDD 6e72f1ac
-search_space_full_disabled browser.pfc AAUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADDDD cb51063c
-search_language_hidden browser.pfc AAUADDDDDA 7402a100
+platforms_empty_catalog empty.pfc A 2197f6b4
+platforms_golden golden.pfc A 7db8e8f0
+platforms_golden_page2 golden.pfc AR f7558b29
+games_golden_gba golden.pfc ADDDDA a3dc4a30
+platforms_browser_empty_platform browser.pfc AD a773f136
+games_browser_arcade_page3 browser.pfc AARR 77d64ec3
+games_browser_gba_long_title browser.pfc ADDDDARRDDDDDD 7967c0a0
+games_browser_gba_last_page browser.pfc ADDDDARRRR 90b59330
+games_browser_ps1_single browser.pfc ADDDDDDDDDDA bcddfa0b
+games_tools_focused browser.pfc AAU c2ee3495
+games_filtered_query browser.pfc AAUADDRRRRRRARADDA 819392f3
+games_filtered_later_page browser.pfc AAUAADDDDRRRAR 412b8e30
+games_no_matches browser.pfc AAUADDRRRRRAAADDRA a096ae52
+search_empty browser.pfc AAUA b892e8c7
+search_query browser.pfc AAUAA 39e533cf
+search_query_full_disabled browser.pfc AAUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA 726c1c17
+search_action_key browser.pfc AAUADDDD dc2c74ef
+search_space_full_disabled browser.pfc AAUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADDDD c3ca6e3f
+search_language_hidden browser.pfc AAUADDDDDA 9ef0bc4b
+# Q08c additions: tools/search/results routes and L1/R1/Y states.
+platforms_tools_focused browser.pfc AU 15835c7c
+global_search_empty browser.pfc AUA 93c11607
+global_search_query_golden golden.pfc AUAA de86a70f
+global_search_query_browser browser.pfc AUAA 61a509df
+global_results_page1 browser.pfc AUAB 52412695
+global_results_later_page browser.pfc AUAABWD 560d583b
+global_no_matches browser.pfc AUADRRRARADDDLAUUULLAULLADRRRRRRRRRAULLLLLLLARRRRRAB 9e7c24ea
+global_result_opened_game browser.pfc AUAABDA e9423f13
+global_result_back_to_results browser.pfc AUAABDAB 696786e0
+games_after_r1 browser.pfc AAW 30afad4b
+games_after_l1 browser.pfc AAWQ 6661e823
+y_from_platforms browser.pfc AUY 93c11607
+y_from_games browser.pfc AAY b892e8c7

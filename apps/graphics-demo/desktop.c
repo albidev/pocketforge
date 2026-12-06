@@ -64,6 +64,9 @@ int main(int argc,char **argv) {
                 case SDLK_RIGHT:action=PF_RIGHT;break;
                 case SDLK_RETURN:case SDLK_z:action=PF_ACCEPT;break;
                 case SDLK_BACKSPACE:case SDLK_x:action=PF_BACK;break;
+                case SDLK_y:action=PF_SEARCH;break;
+                case SDLK_q:case SDLK_PAGEUP:action=PF_PAGE_PREV;break;
+                case SDLK_w:case SDLK_PAGEDOWN:action=PF_PAGE_NEXT;break;
                 case SDLK_ESCAPE:running=0;break;
                 }
             }
@@ -75,6 +78,9 @@ int main(int argc,char **argv) {
                 case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:action=PF_RIGHT;break;
                 case SDL_CONTROLLER_BUTTON_A:action=PF_ACCEPT;break;
                 case SDL_CONTROLLER_BUTTON_B:action=PF_BACK;break;
+                case SDL_CONTROLLER_BUTTON_Y:action=PF_SEARCH;break;
+                case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:action=PF_PAGE_PREV;break;
+                case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:action=PF_PAGE_NEXT;break;
                 }
             }
             if(action>=0){

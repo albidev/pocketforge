@@ -37,6 +37,40 @@ D-pad moves focus; A selects/confirms; B returns one level. Desktop arrows, Ente
 - Home: four modes, truthful backend status.
 - Gaming: Home > Platforms > Games > Details > Play. Dynamic counts, English-first within platform, platform search and language filter on the game list; favorites/history remain separate navigable views when implemented. No fake metadata or counts. Preserve saves.
 
+### Global gaming search and page controls (Q08c)
+Platforms has a first `SEARCH ALL GAMES` tools row. Focus enters on the first real
+platform; UP reaches the tools row. A or Y opens `SEARCH ALL GAMES`, reusing the
+Q08a virtual keyboard and 32-character ASCII query limit across the full catalog.
+The language toggle hides other-language entries but preserves unknown ranks.
+
+DONE or B opens `ALL GAMES`, mixed in catalog order. The first row is
+`SEARCH AND FILTER`; game rows show the title and platform subtitle. The header
+shows `N OF M ROMS`; no matches shows `NO MATCHING TITLES`. Selecting a result
+opens its platform Games list, unfiltered, focused on that game and page. B from
+that list returns to the same global result, query, filter and focus. B from
+Global Results returns to Platforms focused on `SEARCH ALL GAMES` and clears the
+global query/filter. Per-platform Q08a search behavior is unchanged.
+
+Y on Platforms or Global Results opens global search; Y on platform Games opens
+that platform's search. Y on Home, Mode and either keyboard does nothing. Desktop
+Y maps to PF_SEARCH. SDL controller `SDL_CONTROLLER_BUTTON_Y` uses SDL's
+positional button name; this does not assert an HC1600 physical mapping.
+
+L1/R1 move one page on Platforms, Games and Global Results, clamping at both
+ends and retaining the row slot where possible. LEFT/RIGHT keep their existing
+page behavior. List hints read `L1 R1 PAGE  Y SEARCH  B BACK`, with `PAGE X OF Y`.
+A token-colored track and thumb appear only for multiple pages at x=608 on the
+right edge; 592×38 rows remain unchanged. Filtered later pages prefix the hints
+with `FILTERED UP TO SEARCH/FILTER`; all hints remain within the content margins.
+List titles fit 47 cells from x=34 (ending at x=598), leaving space before the
+8-pixel thumb at x=606. The track uses border/gaming tokens and does not overlap text.
+
+Global search needs a caller-owned match buffer with capacity for the catalog.
+Without it or with insufficient capacity, the tools row explains the disabled
+search and A does nothing; Y can still open the keyboard, whose results remain
+empty. No catalog data is changed. No details screen exists and Play remains
+disabled until an emulator adapter exists.
+
 ### Gaming search and language filter (Q08a)
 The Games screen begins with a reachable `SEARCH AND FILTER` tools row followed by the current platform's games. The tools row uses the same list-row geometry; its muted summary is `ALL TITLES`, the quoted query, `NO OTHER LANG`, or the query and filter joined by two spaces. Counts cover the filtered set while retaining the platform total (`N OF M ROMS`). The D-pad virtual-keyboard screen has a 592×38 query field in list slot 0, four rows of ten 55×38 keys at 59-pixel pitch in slots 1–4, SPACE/DELETE/CLEAR/DONE wide keys in slot 5, and a 592×38 language row in slot 6. The character rows are `ABCDEFGHIJ`, `KLMNOPQRST`, `UVWXYZ0123`, and `456789.-'&`. Focus is visible through a 2-pixel gaming-accent outline versus an unfocused 1-pixel border, not color alone. A accepts the focused key/action; B keeps the query/filter and returns one level. D-pad navigation clamps at the keyboard edges; the language row ignores left/right and returns to the action covering the remembered character column. Matching is ASCII case-insensitive substring matching, preserves catalog order, and leaves unknown-language records visible when other languages are hidden. Search/filter state is scoped to one platform and clears on return to Platforms; no catalog records are modified. The portable core uses caller-provided match-index storage; if absent or too small, search is disabled with an explanation and the unfiltered list remains usable. Unreadable records remain visible when the query is empty but do not match a non-empty query. Non-ASCII title bytes do not fold to ASCII keyboard characters; diacritic folding remains open. Region/clone filtering awaits Q08b metadata. Physical-key typing is not included in Q08a.
 Search queries are ASCII-only and capped at exactly 32 characters (`PF_LAUNCHER_QUERY_MAX`); the field remains NUL-terminated. SPACE is enabled only after a non-space query byte. Its disabled reasons distinguish the 32-character limit, a leading space and a repeated space. When filters are active on later list pages, the paging hint tells users to move up to SEARCH AND FILTER. Identical key sequences are not a frame-equivalence guarantee across this deeper back stack: for example, `AAUABDBBA` and `AAUABBDB` can end on different Home/Platforms selections than the pre-search stack. Frames remain byte-identical for equivalent logical screen states.
