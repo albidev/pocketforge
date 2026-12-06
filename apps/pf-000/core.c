@@ -1,4 +1,14 @@
 #include "retro.h"
+/* Freestanding GCC may emit memcpy for aggregate assignments. */
+#if defined(__mips__)
+__attribute__((visibility("hidden")))
+void *memcpy(void *dst, const void *src, size_t n) {
+    volatile unsigned char *d = dst;
+    const volatile unsigned char *s = src;
+    for (size_t i = 0; i < n; ++i) d[i] = s[i];
+    return dst;
+}
+#endif
 #define API __attribute__((visibility("default")))
 #define W 640u
 #define H 480u
