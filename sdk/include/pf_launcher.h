@@ -14,6 +14,7 @@ typedef enum {
 } pf_screen;
 /* Rows per page in the platform and game lists; LEFT/RIGHT move by one page. */
 #define PF_LAUNCHER_PAGE_ROWS PF_LIST_PAGE_ROWS
+#define PF_LAUNCHER_QUERY_MAX 32u
 /* selected: home card (0 Gaming, 1 Applications, 2 Developer, 3 Connected).
  * opened: 0 home, 1 mode or platform list, 2 game list, 3 virtual-keyboard search.
  * Zero-initialize, then set catalog to a validated pf_catalog (or NULL).
@@ -31,7 +32,7 @@ typedef struct {
     int indexed;
     uint32_t *matches;
     uint32_t match_capacity;
-    char query[33];
+    char query[PF_LAUNCHER_QUERY_MAX+1u];
     uint32_t query_length;
     uint32_t match_count;
     uint32_t search_index;

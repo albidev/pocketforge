@@ -17,6 +17,7 @@
 #define CHECK(cond) do{ if(!(cond)){ fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#cond); failures++; } }while(0)
 
 static int failures, checks_frames;
+static unsigned normalize_draws[3][5];
 static const char *fixtures;
 static uint32_t pixels[W*H];
 static pf_surface surface={pixels,W,H,W};
@@ -454,7 +455,8 @@ static int query_is_supported(const char *query){
     return 1;
 }
 
-static void add_unique_query(char queries[][33],size_t *count,const char *query){
+static void add_unique_query(char queries[][PF_LAUNCHER_QUERY_MAX+1u],
+                             size_t *count,const char *query){
     for(size_t i=0;i<*count;i++){
         if(!strcmp(queries[i],query)){
             return;
@@ -463,6 +465,154 @@ static void add_unique_query(char queries[][33],size_t *count,const char *query)
     if(*count<512){
         strcpy(queries[(*count)++],query);
     }
+}
+
+static void test_existing_normalization_compatibility(void){
+    pf_launcher state={0};
+    state.opened=2;
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_MODE);
+    draw(&state);
+    CHECK(pf_surface_hash(&surface)==0x75b6191fu);
+    pf_launcher_input(&state,PF_UP);
+    CHECK(state.opened==1);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_MODE);
+
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    state=(pf_launcher){0};
+    state.selected=1;
+    state.opened=2;
+    state.catalog=&catalog;
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_MODE);
+    draw(&state);
+    CHECK(pf_surface_hash(&surface)==0xf988f4afu);
+
+    state=(pf_launcher){0};
+    state.opened=77;
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_HOME);
+    draw(&state);
+    CHECK(pf_surface_hash(&surface)==0x3266a369u);
+
+    /* opened=3 is the new Search level; 4 and above stay invalid as in be26ea1. */
+    state=(pf_launcher){0};
+    state.opened=4;
+    state.catalog=&catalog;
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_HOME);
+    draw(&state);
+    CHECK(pf_surface_hash(&surface)==0x3266a369u);
+
+    /* be26ea1: a NULL catalog wins over stale counts and falls back to Mode. */
+    state=(pf_launcher){0};
+    state.opened=2;
+    state.platform=3;
+    state.counts[3]=5;
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_MODE);
+    pf_launcher_input(&state,PF_UP);
+    CHECK(state.opened==1&&state.platform==3);
+
+    state=(pf_launcher){0};
+    state.selected=UINT32_MAX;
+    state.opened=2;
+    state.catalog=&catalog;
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_HOME);
+
+    state=(pf_launcher){0};
+    state.catalog=&catalog;
+    state.opened=2;
+    state.platform=UINT32_MAX;
+    state.game_index=100;
+    pf_launcher_input(&state,PF_UP);
+    CHECK(state.opened==1&&state.platform==12);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_PLATFORMS);
+
+    state=(pf_launcher){0};
+    state.catalog=&catalog;
+    state.opened=1;
+    state.platform=UINT32_MAX;
+    pf_launcher_input(&state,PF_UP);
+    CHECK(state.opened==1&&state.platform==12);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_PLATFORMS);
+
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(matches){
+        state=(pf_launcher){0};
+        state.catalog=&catalog;
+        state.matches=matches;
+        state.match_capacity=catalog.count;
+        state.opened=2;
+        state.platform=1;
+        state.counts[1]=1;
+        state.game_index=1;
+        state.match_count=1;
+        pf_launcher_input(&state,PF_UP);
+        CHECK(state.opened==1&&state.platform==0&&state.game_index==1);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_PLATFORMS);
+        free(matches);
+    }
+    pf_catalog_close(&catalog);
+}
+
+static void test_navigation_backstack_differential(void){
+    typedef struct {
+        const char *actions;
+        pf_screen base_screen;
+        unsigned base_selected;
+        unsigned base_platform;
+        uint32_t base_game;
+        uint32_t base_hash;
+        pf_screen head_screen;
+        unsigned head_selected;
+        unsigned head_platform;
+        uint32_t head_game;
+        uint32_t head_hash;
+        int same_logical_frame;
+    } case_entry;
+    /* Frozen be26ea1 launcher-snap results for the same key scripts. */
+    static const case_entry cases[]={
+        {"AAUABDBBA",PF_SCREEN_PLATFORMS,0,1,0,0x30fde6ed,
+         PF_SCREEN_PLATFORMS,0,0,0,0xf7b824d7,0},
+        {"AAUABBDB",PF_SCREEN_HOME,2,0,0,0xe7c810f7,
+         PF_SCREEN_HOME,0,1,0,0x3266a369,0},
+        {"AAUABDBBAA",PF_SCREEN_GAMES,0,1,0,0x44f22273,
+         PF_SCREEN_GAMES,0,0,1,0x1028cd97,0},
+        {"AAUABDBBD",PF_SCREEN_HOME,2,1,0,0xe7c810f7,
+         PF_SCREEN_HOME,2,0,0,0xe7c810f7,1}
+    };
+    pf_catalog catalog;
+    open_catalog(&catalog,"golden.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    for(size_t i=0;i<sizeof cases/sizeof cases[0];i++){
+        pf_launcher state={0};
+        state.catalog=&catalog;
+        state.matches=matches;
+        state.match_capacity=catalog.count;
+        press(&state,cases[i].actions);
+        CHECK(pf_launcher_screen(&state)==cases[i].head_screen);
+        CHECK(state.selected==cases[i].head_selected);
+        CHECK(state.platform==cases[i].head_platform);
+        CHECK(state.game_index==cases[i].head_game);
+        pf_launcher_draw(&surface,&state);
+        uint32_t actual_hash=pf_surface_hash(&surface);
+        int same_logical_state=pf_launcher_screen(&state)==cases[i].base_screen
+            &&state.selected==cases[i].base_selected;
+        if(cases[i].base_screen==PF_SCREEN_PLATFORMS
+           ||cases[i].base_screen==PF_SCREEN_GAMES){
+            same_logical_state=same_logical_state
+                &&state.platform==cases[i].base_platform
+                &&state.game_index==cases[i].base_game;
+        }
+        CHECK(actual_hash==cases[i].head_hash);
+        CHECK(same_logical_state==cases[i].same_logical_frame);
+        CHECK((actual_hash==cases[i].base_hash)==cases[i].same_logical_frame);
+    }
+    free(matches);
+    pf_catalog_close(&catalog);
 }
 
 static void test_search_matching(const char *catalog_name){
@@ -477,7 +627,7 @@ static void test_search_matching(const char *catalog_name){
     }
     open_search(&catalog,&state,matches,0);
 
-    char queries[512][33];
+    char queries[512][PF_LAUNCHER_QUERY_MAX+1u];
     size_t query_count=0;
     for(uint32_t record=0;record<catalog.count;record++){
         pf_game game;
@@ -646,7 +796,10 @@ static void test_search_navigation(void){
     pf_catalog_close(&catalog);
 }
 
+#define SEARCH_SPACE_INDEX 40u
+
 static void test_search_edit_and_scope(void){
+    CHECK(PF_LAUNCHER_QUERY_MAX==32u);
     pf_catalog catalog;
     pf_launcher state={0};
     open_catalog(&catalog,"browser.pfc");
@@ -658,22 +811,34 @@ static void test_search_edit_and_scope(void){
     }
     open_search(&catalog,&state,matches,0);
     state.search_index=0;
-    memset(state.query,'A',31);
-    state.query_length=31;
-    state.query[31]='\0';
+    /* N-1 accepts one key; key N+1 is rejected after reaching the shared cap. */
+    memset(state.query,'A',PF_LAUNCHER_QUERY_MAX-1);
+    state.query_length=PF_LAUNCHER_QUERY_MAX-1;
+    state.query[PF_LAUNCHER_QUERY_MAX-1]='\0';
     pf_launcher_input(&state,PF_ACCEPT);
-    CHECK(state.query_length==32&&state.query[32]=='\0');
+    CHECK(state.query_length==PF_LAUNCHER_QUERY_MAX
+          &&state.query[PF_LAUNCHER_QUERY_MAX]=='\0');
     pf_launcher_input(&state,PF_ACCEPT);
-    CHECK(state.query_length==32&&state.query[32]=='\0');
+    CHECK(state.query_length==PF_LAUNCHER_QUERY_MAX
+          &&state.query[PF_LAUNCHER_QUERY_MAX]=='\0');
 
-    state.search_index=40;
-    state.query_length=31;
-    state.query[31]='A';
-    state.query[32]='\0';
+    state.search_index=SEARCH_SPACE_INDEX;
+    /* The space action shares the max-length predicate with its footer. */
+    draw(&state);
+    CHECK(px(26,453)==BORDER);
+    CHECK(count_color(400,616,450,457,MUTED)>0);
     pf_launcher_input(&state,PF_ACCEPT);
-    CHECK(state.query_length==32&&state.query[31]==' ');
+    CHECK(state.query_length==PF_LAUNCHER_QUERY_MAX);
+
+    state.search_index=SEARCH_SPACE_INDEX;
+    state.query_length=PF_LAUNCHER_QUERY_MAX-1;
+    state.query[PF_LAUNCHER_QUERY_MAX-1]='A';
+    state.query[PF_LAUNCHER_QUERY_MAX]='\0';
     pf_launcher_input(&state,PF_ACCEPT);
-    CHECK(state.query_length==32);
+    CHECK(state.query_length==PF_LAUNCHER_QUERY_MAX
+          &&state.query[PF_LAUNCHER_QUERY_MAX-1]==' ');
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.query_length==PF_LAUNCHER_QUERY_MAX);
     state.query_length=0;
     state.query[0]='\0';
     pf_launcher_input(&state,PF_ACCEPT);
@@ -805,6 +970,10 @@ static void test_filtered_paging(void){
     CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==1);
     pf_launcher_input(&state,PF_RIGHT);
     CHECK(state.game_index==8);
+    for(unsigned i=0;i<8;i++){
+        pf_launcher_input(&state,PF_UP);
+    }
+    CHECK(state.game_index==0);
     free(matches);
     pf_catalog_close(&catalog);
 }
@@ -846,6 +1015,7 @@ static void test_search_buffer_and_empty(void){
 }
 
 static uint32_t fuzz_rng=0x5a17c9e3u;
+
 static uint32_t fuzz_next(void){
     fuzz_rng^=fuzz_rng<<13;
     fuzz_rng^=fuzz_rng>>17;
@@ -853,7 +1023,51 @@ static uint32_t fuzz_next(void){
     return fuzz_rng;
 }
 
+static pf_launcher state_for_screen(pf_catalog *catalog,uint32_t *matches,
+                                    pf_screen screen){
+    pf_launcher state={0};
+    state.catalog=catalog;
+    state.matches=matches;
+    state.match_capacity=catalog->count;
+    if(screen==PF_SCREEN_MODE){
+        state.selected=1;
+        pf_launcher_input(&state,PF_ACCEPT);
+    }else if(screen==PF_SCREEN_PLATFORMS){
+        pf_launcher_input(&state,PF_ACCEPT);
+    }else if(screen==PF_SCREEN_GAMES||screen==PF_SCREEN_SEARCH){
+        pf_launcher_input(&state,PF_ACCEPT);
+        pf_launcher_input(&state,PF_ACCEPT);
+        if(screen==PF_SCREEN_SEARCH){
+            pf_launcher_input(&state,PF_UP);
+            pf_launcher_input(&state,PF_ACCEPT);
+        }
+    }
+    return state;
+}
+
+static unsigned draw_fuzz_state(pf_surface *surface,const pf_launcher *state){
+    pf_screen screen=pf_launcher_screen(state);
+    unsigned index=(unsigned)screen;
+    if(index<5)pf_launcher_draw(surface,state);
+    return index<5?index:0;
+}
+
+static void check_normalized_fields(const pf_launcher *state){
+    CHECK(state->query_length<=PF_LAUNCHER_QUERY_MAX);
+    CHECK(state->query[state->query_length]=='\0');
+    for(uint32_t i=0;i<state->query_length;i++){
+        unsigned char byte=(unsigned char)state->query[i];
+        CHECK(byte>=32&&byte<=126);
+    }
+    CHECK(state->search_index<=44&&state->remembered_col<=9);
+    CHECK(state->hide_other_languages==0||state->hide_other_languages==1);
+    CHECK(state->match_count<=state->match_capacity);
+}
+
 static void test_normalize_fuzz(void){
+    static const char *const screen_names[]={
+        "home","mode","platforms","games","search"
+    };
     pf_catalog catalog;
     open_catalog(&catalog,"browser.pfc");
     uint32_t *matches=calloc(catalog.count,sizeof *matches);
@@ -862,40 +1076,78 @@ static void test_normalize_fuzz(void){
         pf_catalog_close(&catalog);
         return;
     }
-    pf_launcher base={0};
-    base.catalog=&catalog;
-    base.matches=matches;
-    base.match_capacity=catalog.count;
-    press(&base,"A");
     uint32_t pixel=0;
     pf_surface tiny={&pixel,1,1,1};
-    for(unsigned iteration=0;iteration<2000;iteration++){
-        pf_launcher state=base;
-        state.platform=fuzz_next();
-        state.opened=(int)fuzz_next();
-        state.game_index=fuzz_next();
-        state.query_length=fuzz_next();
-        state.match_count=fuzz_next();
-        state.search_index=fuzz_next();
-        state.remembered_col=fuzz_next();
-        state.hide_other_languages=(int)fuzz_next();
-        state.match_capacity=fuzz_next()%(catalog.count+1);
-        if(fuzz_next()&1){
-            state.matches=NULL;
+    for(unsigned invalid=0;invalid<2;invalid++){
+        for(unsigned target=0;target<5;target++){
+            pf_launcher seed=state_for_screen(&catalog,matches,(pf_screen)target);
+            if(invalid){
+                if(target==PF_SCREEN_HOME)seed.opened=-1;
+                else if(target==PF_SCREEN_MODE)seed.opened=2;
+                else if(target==PF_SCREEN_PLATFORMS)seed.platform=UINT32_MAX;
+                else if(target==PF_SCREEN_GAMES)seed.game_index=UINT32_MAX;
+                else{
+                    seed.query_length=UINT32_MAX;
+                    seed.match_count=UINT32_MAX;
+                    seed.search_index=UINT32_MAX;
+                    seed.remembered_col=UINT32_MAX;
+                    seed.hide_other_languages=-9;
+                    seed.matches=NULL;
+                    seed.match_capacity=0;
+                    memset(seed.query,0xff,sizeof seed.query);
+                }
+            }
+            for(unsigned action=0;action<=PF_ACTION_COUNT;action++){
+                pf_launcher state=seed;
+                unsigned before=draw_fuzz_state(&tiny,&state);
+                normalize_draws[invalid][before]++;
+                pf_action key=action==PF_ACTION_COUNT?(pf_action)99:(pf_action)action;
+                pf_launcher_input(&state,key);
+                check_normalized_fields(&state);
+                unsigned after=draw_fuzz_state(&tiny,&state);
+                normalize_draws[invalid][after]++;
+            }
         }
-        for(unsigned i=0;i<sizeof state.query;i++){
-            state.query[i]=(char)fuzz_next();
-        }
-        for(unsigned action=0;action<PF_ACTION_COUNT;action++){
-            pf_launcher_input(&state,(pf_action)action);
-        }
-        pf_launcher_input(&state,(pf_action)99);
-        pf_launcher_draw(&tiny,&state);
-        CHECK(state.query_length<=32&&state.query[state.query_length]=='\0');
-        CHECK(state.search_index<=44&&state.remembered_col<=9);
-        CHECK((state.hide_other_languages==0||state.hide_other_languages==1)
-              &&state.match_count<=state.match_capacity);
     }
+
+    for(unsigned iteration=0;iteration<2000;iteration++){
+        unsigned target=iteration%5;
+        pf_launcher seed=state_for_screen(&catalog,matches,(pf_screen)target);
+        seed.platform=fuzz_next()%(PF_CATALOG_SYSTEM_COUNT+2);
+        seed.game_index=fuzz_next();
+        seed.query_length=fuzz_next();
+        seed.match_count=fuzz_next();
+        seed.search_index=fuzz_next();
+        seed.remembered_col=fuzz_next();
+        seed.hide_other_languages=(int)fuzz_next();
+        seed.match_capacity=fuzz_next()%(catalog.count+1);
+        if(fuzz_next()&1)seed.matches=NULL;
+        for(unsigned i=0;i<sizeof seed.query;i++){
+            seed.query[i]=(char)fuzz_next();
+        }
+        for(unsigned action=0;action<=PF_ACTION_COUNT;action++){
+            pf_launcher state=seed;
+            unsigned before=draw_fuzz_state(&tiny,&state);
+            normalize_draws[2][before]++;
+            pf_action key=action==PF_ACTION_COUNT?(pf_action)99:(pf_action)action;
+            pf_launcher_input(&state,key);
+            check_normalized_fields(&state);
+            unsigned after=draw_fuzz_state(&tiny,&state);
+            normalize_draws[2][after]++;
+        }
+    }
+    for(unsigned screen=0;screen<5;screen++){
+        CHECK(normalize_draws[0][screen]>0);
+        CHECK(normalize_draws[1][screen]>0);
+        CHECK(normalize_draws[2][screen]>0);
+    }
+    printf("launcher-normalize-coverage:");
+    for(unsigned screen=0;screen<5;screen++){
+        printf(" %s valid=%u invalid=%u random=%u",screen_names[screen],
+               normalize_draws[0][screen],normalize_draws[1][screen],
+               normalize_draws[2][screen]);
+    }
+    printf(" random_iterations=2000\n");
     free(matches);
     pf_catalog_close(&catalog);
 }
@@ -1061,6 +1313,8 @@ int main(int argc,char **argv){
     test_platform_navigation();
     test_game_navigation();
     test_bounds();
+    test_existing_normalization_compatibility();
+    test_navigation_backstack_differential();
     test_alignment();
     test_titles();
     test_empty_catalog();

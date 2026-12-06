@@ -17,9 +17,11 @@ games_browser_gba_last_page browser.pfc ADDDDARRRR 3368edff
 games_browser_ps1_single browser.pfc ADDDDDDDDDDA 79fdf860
 games_tools_focused browser.pfc AAU 44c5c50e
 games_filtered_query browser.pfc AAUADDRRRRRRARADDA a78da8c8
+games_filtered_later_page browser.pfc AAUAADDDDRRRAR 7845a660
 games_no_matches browser.pfc AAUADDRRRRRAAADDRA 0f300cbd
 search_empty browser.pfc AAUA dc1c0f54
 search_query browser.pfc AAUAA 58fecebc
 search_query_full_disabled browser.pfc AAUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA 43193114
-search_action_key browser.pfc AAUADDDD c7922624
+search_action_key browser.pfc AAUADDDD 6e72f1ac
+search_space_full_disabled browser.pfc AAUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADDDD cb51063c
 search_language_hidden browser.pfc AAUADDDDDA 7402a100

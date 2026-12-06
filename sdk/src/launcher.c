@@ -42,8 +42,8 @@ static void normalize(pf_launcher *s){
     if(s->platform>=PF_CATALOG_SYSTEM_COUNT){
         s->platform=PF_CATALOG_SYSTEM_COUNT-1;
     }
-    if(s->query_length>32){
-        s->query_length=32;
+    if(s->query_length>PF_LAUNCHER_QUERY_MAX){
+        s->query_length=PF_LAUNCHER_QUERY_MAX;
     }
     s->query[s->query_length]='\0';
     for(uint32_t i=0;i<s->query_length;i++){
@@ -59,10 +59,8 @@ static void normalize(pf_launcher *s){
         s->remembered_col=9;
     }
     s->hide_other_languages=!!s->hide_other_languages;
-    if(s->opened>=2&&(s->selected!=0||!s->catalog)){
-        s->opened=0;
-    }
-    if(s->opened==2&&!s->counts[s->platform]){
+    if(s->opened>=2
+       &&(s->selected!=0||!s->catalog||!s->counts[s->platform])){
         s->opened=1;
     }
     if(s->match_count>s->counts[s->platform]){
@@ -246,17 +244,21 @@ static void move_search_focus(pf_launcher *s,pf_action action){
     }
 }
 
+static int can_insert_space(const pf_launcher *s){
+    return s->query_length>0&&s->query_length<PF_LAUNCHER_QUERY_MAX
+        &&s->query[s->query_length-1]!=' ';
+}
+
 static void edit_search_query(pf_launcher *s){
     static const char keys[PF_SEARCH_KEY_COUNT]=
         "ABCDEFGHIJ" "KLMNOPQRST" "UVWXYZ0123" "456789.-'&";
     uint32_t focus=s->search_index;
     if(focus<PF_SEARCH_KEY_COUNT){
-        if(s->query_length<32){
+        if(s->query_length<PF_LAUNCHER_QUERY_MAX){
             s->query[s->query_length++]=keys[focus];
         }
     }else if(focus==PF_SEARCH_SPACE){
-        if(s->query_length>0&&s->query_length<32
-           &&s->query[s->query_length-1]!=' '){
+        if(can_insert_space(s)){
             s->query[s->query_length++]=' ';
         }
     }else if(focus==PF_SEARCH_DELETE){
@@ -507,6 +509,13 @@ static void draw_games(pf_surface *s,const pf_launcher *st){
     }
     if(count){
         pf_list_hint(s,st->game_index,count+1,"NO MATCHING TITLES");
+        if(start>0&&(st->query_length||st->hide_other_languages)){
+            /* On later filtered pages, keep the route back to filter tools visible. */
+            pf_rect(s,PF_MARGIN,PF_LIST_HINT_Y,PF_CONTENT_W-160,8,PF_COLOR_BG);
+            pf_text_draw_fit(s,PF_MARGIN,PF_LIST_HINT_Y,
+                             "FILTERED  UP TO SEARCH/FILTER  LEFT RIGHT PAGE",
+                             1,PF_COLOR_MUTED,48);
+        }
     }else{
         pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"LEFT RIGHT PAGE   B BACK",1,PF_COLOR_MUTED);
         pf_text_draw_right(s,616,PF_LIST_HINT_Y,"NO MATCHING TITLES",1,PF_COLOR_MUTED);
@@ -593,14 +602,31 @@ static void draw_search(pf_surface *s,const pf_launcher *st){
     pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"A TYPE  B KEEP AND RETURN",1,PF_COLOR_MUTED);
 
     const char *label=st->search_index<PF_SEARCH_KEY_COUNT?"TYPE":"SELECT";
-    int enabled=st->query_length<32||st->search_index>=PF_SEARCH_SPACE;
-    if(st->search_index==PF_SEARCH_SPACE
-       &&(!st->query_length||st->query[st->query_length-1]==' '))enabled=0;
-    if(st->search_index>PF_SEARCH_SPACE){
-        enabled=1;
+    int enabled=1;
+    char disabled_reason[48];
+    const char *reason=NULL;
+    if(st->search_index<PF_SEARCH_KEY_COUNT){
+        enabled=st->query_length<PF_LAUNCHER_QUERY_MAX;
+        if(!enabled){
+            snprintf(disabled_reason,sizeof disabled_reason,
+                     "SEARCH IS LIMITED TO %u CHARACTERS",
+                     (unsigned)PF_LAUNCHER_QUERY_MAX);
+            reason=disabled_reason;
+        }
+    }else if(st->search_index==PF_SEARCH_SPACE){
+        enabled=can_insert_space(st);
+        if(!enabled&&st->query_length>=PF_LAUNCHER_QUERY_MAX){
+            snprintf(disabled_reason,sizeof disabled_reason,
+                     "SEARCH IS LIMITED TO %u CHARACTERS",
+                     (unsigned)PF_LAUNCHER_QUERY_MAX);
+            reason=disabled_reason;
+        }else if(!enabled&&st->query_length==0){
+            reason="SPACE CANNOT BE FIRST";
+        }else if(!enabled){
+            reason="NO REPEATED SPACES";
+        }
     }
-    pf_footer_launcher(s,label,enabled,
-                       enabled?NULL:"SEARCH IS LIMITED TO 32 CHARACTERS");
+    pf_footer_launcher(s,label,enabled,reason);
 }
 
 void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
