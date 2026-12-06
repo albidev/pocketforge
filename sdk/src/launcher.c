@@ -25,12 +25,31 @@ static void text(pf_surface *s,int x,int y,const char *p,int scale,uint32_t colo
 static const char *names[]={"GAMING","APPLICATIONS","DEVELOPER","CONNECTED"};
 static const char *desc[]={"RETRO COLLECTION","NATIVE APPS","TOOLS AND TERMINAL","AI AND IOT"};
 static const uint32_t colors[]={0x71f5a1,0x83baff,0xc4a0ff,0xf4c77c};
+static const char *systems[]={"ARCADE","ATARI","GAME GEAR","GAME BOY","GAME BOY ADVANCE","GAME BOY COLOR","MEGA DRIVE","NES","NEO GEO POCKET","PC ENGINE","PLAYSTATION","MASTER SYSTEM","SUPER NINTENDO","WONDERSWAN"};
+static void index_catalog(pf_launcher *s){
+    if(s->indexed)return;
+    for(uint32_t i=0;i<s->catalog->count;i++){
+        pf_game g;
+        if(!pf_catalog_get(s->catalog,i,&g))continue;
+        if(!s->counts[g.system])s->first[g.system]=i;
+        s->counts[g.system]++;
+    }
+    s->indexed=1;
+}
 void pf_launcher_input(pf_launcher *s,pf_action a){
     if(!s || s->selected>3) return;
     if(s->opened){
-        if(a==PF_BACK)s->opened=0;
-        else if(s->selected==0&&s->catalog&&s->catalog->count){
-            uint32_t n=s->catalog->count;
+        if(s->selected!=0||!s->catalog){if(a==PF_BACK)s->opened=0;return;}
+        if(s->opened==1){
+            if(a==PF_BACK)s->opened=0;
+            if(a==PF_UP&&s->platform)s->platform--;
+            if(a==PF_DOWN&&s->platform<13)s->platform++;
+            if(a==PF_LEFT)s->platform=s->platform>=7?s->platform-7:0;
+            if(a==PF_RIGHT)s->platform=s->platform<7?s->platform+7:13;
+            if(a==PF_ACCEPT&&s->counts[s->platform]){s->opened=2;s->game_index=0;}
+        }else{
+            uint32_t n=s->counts[s->platform];
+            if(a==PF_BACK)s->opened=1;
             if(a==PF_UP&&s->game_index)s->game_index--;
             if(a==PF_DOWN&&s->game_index<n-1)s->game_index++;
             if(a==PF_LEFT)s->game_index=s->game_index>7?s->game_index-7:0;
@@ -43,7 +62,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
     case PF_DOWN: if(s->selected<2)s->selected+=2;break;
     case PF_LEFT: if(s->selected%2)s->selected--;break;
     case PF_RIGHT: if(!(s->selected%2))s->selected++;break;
-    case PF_ACCEPT:s->opened=1;break;
+    case PF_ACCEPT:s->opened=1;if(s->selected==0&&s->catalog)index_catalog(s);break;
     case PF_BACK:break;
     }
 }
@@ -85,20 +104,33 @@ void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
     rounded(s,520,24,96,26,12,0x26372e);
     text(s,530,31,"DESKTOP",2,0x91aa9a);
     if(state->opened&&state->selected==0&&state->catalog){
-        static const char *systems[]={"ARCADE","ATARI","GAME GEAR","GB","GBA","GBC","MEGA DRIVE","NES","NGPC","PCE","PS1","SMS","SNES","WONDERSWAN"};
         char title[1024], info[64];
         pf_catalog *c=state->catalog;
-        snprintf(info,sizeof info,"GAMING   %u ROMS",(unsigned)c->count);
+        if(state->opened==1){
+            snprintf(info,sizeof info,"PLATFORMS   %u ROMS",(unsigned)c->count);
+            text(s,24,82,info,3,0x71f5a1);
+            unsigned start=state->platform/7*7;
+            for(unsigned i=start;i<start+7;i++){
+                int y=120+(int)(i-start)*42;
+                rounded(s,24,y,592,38,5,i==state->platform?0x20392b:0x1a2420);
+                text(s,34,y+10,systems[i],2,0xf1f5f2);
+                snprintf(info,sizeof info,"%u ROMS",(unsigned)state->counts[i]);
+                text(s,480,y+10,info,2,0x91aa9a);
+            }
+        }else{
+        uint32_t n=state->counts[state->platform];
+        snprintf(info,sizeof info,"%s",systems[state->platform]);
         text(s,24,82,info,3,0x71f5a1);
         uint32_t start=state->game_index/7*7;
-        for(uint32_t i=start;i<c->count&&i-start<7;i++){
+        for(uint32_t i=start;i<n&&i-start<7;i++){
             pf_game g;
-            if(!pf_catalog_get(c,i,&g)||!pf_catalog_string(c,g.title,title,sizeof title))continue;
+            if(!pf_catalog_get(c,state->first[state->platform]+i,&g)||!pf_catalog_string(c,g.title,title,sizeof title))continue;
             int y=120+(int)(i-start)*42;
             rounded(s,24,y,592,38,5,i==state->game_index?0x20392b:0x1a2420);
             title[48]=0;
             text(s,34,y+5,title,2,0xf1f5f2);
             text(s,34,y+23,systems[g.system],1,0x91aa9a);
+        }
         }
         if(!c->count)text(s,24,150,"EMPTY CATALOG",2,0x91aa9a);
         text(s,24,418,"LEFT RIGHT PAGE   B BACK",1,0x91aa9a);
