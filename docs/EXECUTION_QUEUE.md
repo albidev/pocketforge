@@ -16,7 +16,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q10 | W04/A04 | DONE (PR #17 merged `f7d799c`) | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
 | Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
-| Q13 | D05/W07 | REVIEW (branch q13-staging-deploy) | Q07 | Host-only staging/deploy transaction dry-run, manifest, backup, verification and rollback tests |
+| Q13 | D05/W07 | DONE (PR #16 merged `15ad760`) | Q07 | Host-only staging/deploy transaction dry-run, manifest, backup, verification and rollback tests |
 | Q14 | G07/G08/W06 | BLOCKED | Q10,Q12,Q13 + approval | Physical emulator handoff and save regression |
 | Q15 | A03/A05/A06 | WAITING | Q06,Q07,Q10,Q13 | App registry, package lifecycle and reference apps |
 | Q16 | W08/C04 | READY | Q06,Q07 | Mock transport and trust contracts, no live credentials |
@@ -33,7 +33,7 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
-### Q13 — Host-only deploy transaction (2026-12-06, branch `q13-staging-deploy`, status REVIEW)
+### Q13 — Host-only deploy transaction (2026-12-06, PR #16 merged `15ad760`, status DONE)
 - Contract/implementation: new [DEPLOY.md](contracts/DEPLOY.md), stdlib `src/pocketforge/deploy.py`, and `pf deploy plan|apply|verify|recover|rollback`. Target is an explicitly selected marked plain host directory only; marker ID and source manifest ID must match. Markerless, stock/original/device kinds, mismatches, symlinks, special files, mount roots and `/Volumes` paths are refused. No device discovery or raw media writes.
 - Transaction design: immutable versioned generations; payload SHA-256 + size validation before target mutation and again after staging; journaled `staging` → `verified` → `committed` protocol; Q07 `safe_join`/`atomic_write`; single atomically switched active-generation record; prior generation retained for rollback. `plan` performs zero writes; `apply` requires explicit `--confirm`. Saves/unowned files remain untouched.
 - Fixtures/tests: `tests/fixtures/deploy/generate.py` deterministically emits 2 synthetic payloads, source manifest and host target marker. Eight deploy tests cover refusal cases, full-tree dry-run snapshot, pre/post-stage checksum mismatches, retained backup + byte-identical rollback, interrupted rollback recovery, CLI confirmation, actual journal/activation state and ordering, and injected interruption at all 16 apply seam events followed by recovery; each recovery ends old or whole new, and synthetic save bytes stay identical. Existing storage syscall-seam tests assert write → file fsync → rename → directory fsync.
@@ -66,7 +66,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - Contract: new [APP_MANIFEST.md](contracts/APP_MANIFEST.md) defines UTF-8 JSON v1, reverse-DNS safe app IDs (single path segment), SemVer, safe relative entrypoint/assets, `pocketforge.c11` ABI compatibility, runtime baseline `0.1.0`, capability vocabulary/required-vs-optional semantics, limits, stable error codes, exact-version negotiation and explicit undecided areas. Host Python validates source JSON; portable C does not parse it, and the compiled device form remains undecided.
 - Implementation: stdlib-only `src/pocketforge/manifest.py`; `pf manifest-check PATH` always prints the JSON result (also for `FILE_READ`), with exit 0 accepted (optional unknown-capability warning allowed), 1 invalid input and 2 file I/O failure. Unknown fields and duplicate JSON keys reject; no shell or writes.
 - Fixtures/tests: `tests/fixtures/manifest/generate.py` deterministically emits 28 files with `--check`; valid minimal/full plus 25 synthetic cases (24 rejected with exact codes, one unknown optional capability accepted with warning). Coverage includes absolute, parent, dot, empty, backslash, NUL and overlong paths/strings, bad IDs/versions, unknown required/optional capability, incompatible ABI/runtime, future format, wrong type, duplicate keys, invalid UTF-8, lone surrogate escapes, reserved device-name IDs, >16 screenshots, 5,000-digit integers and >65,536-byte input. In-memory tests pin every byte/count bound at N and N+1 (multibyte), surrogates in every string field, schema-order error selection over member permutations, integer classification under two `sys.set_int_max_str_digits` settings, and CLI JSON for missing/directory/unreadable files. `test_manifest.py` is included in unittest discovery; `make test-manifest` is wired into `make check`.
-- Docs/state: CLI documentation and code map/project-state bullet updated. Q06 status is REVIEW; W01/A01 parent gates remain unchecked.
+- Docs/state: CLI documentation and code map/project-state bullet updated. Q06 was merged in PR #15 (`113b0dd`); W01/A01 parent gates remain unchecked.
 - Checks run: `make check PYTHON=.venv/bin/python` passed (launcher 0 failures/13 frame hashes; catalog 0 failures/60 corpus; catalog Python 21 tests; e2e oracle 6 tests; manifest 12 tests). `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests` passed (45 tests); fixture generator reports fresh (28 files). Independent review (Codex gpt-6.1-sol): REQUEST_CHANGES, 7 findings addressed (surrogate crash, undocumented limits, reserved names, CLI JSON on I/O errors, member-order first error, screenshot code, process-dependent integers) plus overlong paths aligned to `PATH_UNSAFE`; 11 of 12 reintroduced defects fail the tests (the survivor is an equivalent mutant behind the global scalar check).
 - Not done/open: no registry, installer, runtime, device/C JSON parser, compiled manifest representation, signature/trust or filesystem-resolution implementation; capability grants and asset existence are deferred. No physical/device validation; A01 and W01 remain open pending review and downstream ABI/runtime decisions.
 
@@ -115,14 +115,14 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - Not run: physical device; real catalog on device; keyboard or gamepad on device.
 - Open: G02 parent stays open until physically validated at 640×480 on device.
 
-### Q04 — CI C and cross gates (2026-12-06, branch `q04-ci-c-gates` stacked on Q02, status REVIEW)
+### Q04 — CI C and cross gates (2026-12-06, PR #9 merged `4c1084d`, status DONE)
 - CI: new jobs `c-host` (Ubuntu gcc + macOS clang: `make check`, `make test-sanitize`), `desktop-build` (SDL2 `-Werror` compile) and `mipsel-qemu` (`make test-native test-probe test-sdk-mipsel`). The existing `test` job and its check names are unchanged.
 - Makefile: `check`, `test-sanitize` (ASan + UBSan) and `test-sdk-mipsel` (graphics, launcher and catalog tests under qemu-mipsel).
 - Docs: [CI.md](CI.md) lists required checks and evidence levels. The runbook points to it.
 - Checks run locally: `make check` and `make test-sanitize` (macOS clang 17) are clean. In the toolchain Docker image, `make test-native test-probe test-sdk-mipsel` passes. The GitHub Actions result is recorded on the PR.
 - Open: making the jobs required in branch protection is a maintainer action. Toolchain pinning is Q11.
 
-### Q02 — PFC1 validation (2026-12-06, branch `q02-pfc1-validation` stacked on Q01, status REVIEW)
+### Q02 — PFC1 validation (2026-12-06, PR #8 merged `2c9e269`, status DONE)
 - C reader: `pf_catalog_open_status` validates in one streaming pass with no heap (header, layout, ranges, contiguous sorted (system, rank) groups, canonical string offsets, ≤1023-byte non-empty strings, strict UTF-8, safe paths, full pool coverage). It returns a stable `pf_catalog_status`. `pf_catalog_open` is a wrapper. Per-access checks are kept as defense in depth.
 - Python: `read_catalog` strict host validator (also enforces title casefold order and unique paths), `catalog_summary`, `pf catalog-info`. Compiler rejects strings over 1023 bytes.
 - Contract: PFC1.md adds canonical layout, string limit, a status table and the invariants the reader tolerates by design (title order, duplicate paths). Wire format and magic are unchanged.
@@ -131,7 +131,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - Checks run: `make test-catalog PYTHON=.venv/bin/python` passes (C: 0 failures, 60 corpus cases; Python: 21 tests). Full Python suite and `make test-graphics test-launcher desktop` pass. The catalog test was cross-built for mipsel and passes under `qemu-mipsel` (0 failures, 60 cases). Compatibility: a 10,437-record synthetic catalog compiled with the pre-Q01 compiler (c92d12f) is byte-identical to the current output and validates. C open takes about 11 ms on the macOS host, 94 ms for 100k records.
 - Not run: the real private 10,437-entry catalog (not on this host; maintainer can run `pf catalog-info`). Device timing. CI C job (Q04).
 
-### Q01 — PFC1 freeze (2026-12-06, branch `q01-pfc1-contract`, status REVIEW)
+### Q01 — PFC1 freeze (2026-12-06, PR #7 merged `687cdf0`, status DONE)
 - Contract: [PFC1.md](contracts/PFC1.md) now normative; wire format unchanged (no new magic). System IDs frozen as an explicit table in Python (`SYSTEM_IDS`) and C (`pf_system_id`, `pf_catalog_system_key`); launcher arrays sized by `PF_CATALOG_SYSTEM_COUNT`.
 - Compiler: explicit size limit (`MAX_CATALOG_BYTES`), rejects empty display titles (new input rejection, no format change).
 - Reader: NULL-argument guards only; no behavior change for valid or invalid files.
