@@ -10,7 +10,11 @@ The slice does not implement DNS or sockets. A mock adapter is the only test ser
 
 ## Bounded request model
 
-`pf_transport_request` carries counted byte strings and a borrowed body/header array. Lengths exclude terminators. Every text value is non-empty, has no embedded NUL, and must be valid in the caller's representation; the adapter is responsible for protocol-specific encoding validation. The caller keeps all request storage alive and unchanged through terminal completion, including retries. The request struct contains only an opaque credential handle, never secret bytes. A response body is adapter-owned and limited to 1024 bytes; Q16 exposes no response-body storage or logging API.
+`pf_transport_request` carries counted byte strings and a borrowed body/header array. Lengths exclude terminators. Every text value is non-empty, has no embedded NUL, and must be valid in the caller's representation; the adapter is responsible for protocol-specific encoding validation. All request fields and their pointed-to memory are borrowed, not copied. Keep the request and all pointed-to strings, header entries/strings, and body alive and unchanged from successful submission until the request reaches `TERMINAL` or `pf_transport_close` returns, whichever ends the active request first.
+
+The coordinator stores the request struct by value but retains its pointers. During `pf_transport_submit`, validation reads the text bytes and header entries, grant lookup reads `app_id`, credential lookup may read the handle, and the initial adapter `submit` may read the full request. Each retry resubmits those same pointers. A normal poll uses the adapter response; a poll in `RETRY_WAIT` calls adapter `submit` again. Cancellation passes only adapter context to `cancel`; close passes only adapter context to `close`, and neither dereferences the stored request. After terminal completion, no later poll/cancel/close path dereferences request fields; close returns only after its synchronous callback. A submission resolved immediately as offline, denied, invalid, or zero-timeout does not create an accepted active request.
+
+The request struct contains only an opaque credential handle, never secret bytes. A response body is adapter-owned and limited to 1024 bytes; Q16 exposes no response-body storage or logging API.
 
 | Field | Maximum | N accepted | N+1 |
 |---|---:|---|---|
