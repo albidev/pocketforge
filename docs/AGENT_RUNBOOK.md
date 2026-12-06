@@ -39,3 +39,7 @@ A slice is complete only with acceptance evidence, tests and docs. A parent road
 - Risks, compatibility, rollback
 - Next task and blockers
 Do not invent logs or mark a physical gate passed from simulator results. No release publishing, merging, hardware writes or secret provisioning without authorization.
+
+## UI design contract
+
+All UI work must follow [UI / UX Design Guidelines](UI_DESIGN.md). Read it before modifying screens, rendering, navigation, typography or shared widgets. Apply its UI acceptance checks before handoff.
