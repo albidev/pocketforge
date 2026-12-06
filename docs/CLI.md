@@ -19,3 +19,11 @@ Exit codes: 0 all listed checks match; 1 missing or mismatched files; 2 invalid 
     pf doctor
 
 Inspect reads the first MBR sector (512-byte sectors assumed), recognizing plain and known XOR encoding. It does not mount or parse FAT. Fingerprint reports preliminary DTB string hints, not live hardware. Raw-image fingerprint reports image metadata only. Compare covers seven boot-critical paths, not the entire filesystem; differences are informational (exit 0). Doctor checks executable presence, not toolchain ABI. All commands are read-only; errors return 2.
+
+## Game catalog (PFC1)
+
+    pf games /path/to/sd-root > games.json
+    pf catalog games.json games.pfc
+    pf catalog-info games.pfc
+
+`catalog` compiles a JSON game list into a new PFC1 file and refuses to overwrite an existing output. `catalog-info` reads a PFC1 file without modifying it, validates it strictly against [the PFC1 contract](contracts/PFC1.md), prints JSON per-system record counts and exits 0. It exits 2 and names the first violation when the file is invalid. Keep personal catalogs out of Git.

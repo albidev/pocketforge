@@ -1,4 +1,6 @@
+import io
 import json
+from contextlib import redirect_stderr, redirect_stdout
 import struct
 import subprocess
 import sys
@@ -8,7 +10,8 @@ from pathlib import Path
 from unittest import mock
 
 from pocketforge import catalog
-from pocketforge.catalog import SYSTEM_IDS, compile_catalog, write_catalog
+from pocketforge.catalog import SYSTEM_IDS, catalog_summary, compile_catalog, read_catalog, write_catalog
+from pocketforge.cli import main as cli_main
 from pocketforge.gaming import SYSTEMS
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "catalog"
@@ -115,6 +118,12 @@ class CompilerRejectionTests(unittest.TestCase):
             self.assertRejected([game()])
             self.assertEqual(len(compile_catalog([])), 16)
 
+    def test_string_length_limit(self):
+        compile_catalog([game(title="T" * 1023)])
+        self.assertRejected([game(title="T" * 1024)])
+        self.assertRejected([game(title="\u00e9" * 512)])  # 1024 UTF-8 bytes
+        self.assertRejected([game(path="GBA/" + "p" * 1020)])
+
     def test_write_catalog_never_overwrites(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "games.pfc"
@@ -124,6 +133,56 @@ class CompilerRejectionTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 write_catalog([], out)
             self.assertEqual(out.read_bytes(), compile_catalog([game()]))
+
+
+class ReaderTests(unittest.TestCase):
+    def test_golden_roundtrip(self):
+        games = json.loads((FIXTURES / "golden.json").read_text(encoding="utf-8"))
+        decoded = read_catalog((FIXTURES / "golden.pfc").read_bytes())
+        self.assertEqual(len(decoded), len(games))
+        self.assertEqual({g["path"] for g in decoded}, {g["path"] for g in games})
+        self.assertEqual(decoded[0], {"system": "arcade", "english_rank": 2, "title": "pixelrun",
+                                      "path": "MAME/pixelrun.zip"})
+        self.assertEqual(read_catalog((FIXTURES / "empty.pfc").read_bytes()), [])
+
+    def test_compiler_output_always_validates(self):
+        cases = [[], [game()], [game(title="Ünïcödé 星 (Japan) (Ja)", path="GBA/u.gba"), game(system="ps1", path="PS/a.cue")]]
+        for games in cases:
+            with self.subTest(n=len(games)):
+                self.assertEqual(len(read_catalog(compile_catalog(games))), len(games))
+
+    def test_shared_malformed_corpus(self):
+        lines = (FIXTURES / "malformed" / "cases.txt").read_text().splitlines()
+        cases = [line.split() for line in lines if line and not line.startswith("#")]
+        self.assertGreaterEqual(len(cases), 50)
+        for name, c_status, python_expect in cases:
+            data = (FIXTURES / "malformed" / name).read_bytes()
+            with self.subTest(case=name):
+                if python_expect == "valid":
+                    self.assertEqual(c_status, "ok", "Python-valid cases must be C-valid too")
+                    read_catalog(data)
+                else:
+                    with self.assertRaises(ValueError):
+                        read_catalog(data)
+
+    def test_rejects_non_bytes(self):
+        with self.assertRaises(ValueError):
+            read_catalog("PFC1")
+
+    def test_summary_and_cli(self):
+        summary = catalog_summary(FIXTURES / "golden.pfc")
+        self.assertEqual(summary["records"], 20)
+        self.assertEqual(sum(summary["systems"].values()), 20)
+        self.assertEqual(summary["systems"]["gba"], 4)
+        self.assertEqual(list(summary["systems"]), list(SYSTEM_IDS))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(cli_main(["catalog-info", str(FIXTURES / "golden.pfc")]), 0)
+        self.assertEqual(json.loads(out.getvalue())["records"], 20)
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(cli_main(["catalog-info", str(FIXTURES / "malformed" / "path_traversal.pfc")]), 2)
+        self.assertIn("unsafe path", err.getvalue())
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
 # PFC1 — catalog wire contract (frozen)
 
-Status: **frozen as of Q01** (2026-12-06). Magic `PFC1`, layout version 1. This document is
-the normative description of the existing format plus the validation status of every
-invariant. Producer: `src/pocketforge/catalog.py`. Consumer: `sdk/include/pf_catalog.h`,
+Status: **frozen as of Q01**, reader validation completed in Q02 (2026-12-06). Magic `PFC1`,
+layout version 1. This document is the normative description of the format plus the validation
+status of every invariant. Producer: `src/pocketforge/catalog.py`. Consumer: `sdk/include/pf_catalog.h`,
 `sdk/src/catalog.c`, launcher indexing in `sdk/src/launcher.c`.
 
 ## Compatibility policy
@@ -64,11 +64,18 @@ derivation "sorted system names" is no longer used; the table above is authorita
 language, 2 unknown, 3 other declared language only. Rank is a filename heuristic, not proof of
 actual game language.
 
-## Strings
-- UTF-8, terminated by a single NUL; NUL never appears inside a value.
-- Compiler emits title then path for each record, in record order, each at a fresh offset, so
-  every offset points at the start of a string.
-- Titles are non-empty display titles (`gaming.metadata().display_title`).
+## Strings and canonical layout
+- Strict UTF-8 (no overlong forms, surrogates or code points above U+10FFFF), terminated by a
+  single NUL; NUL never appears inside a value.
+- Titles and paths are non-empty and at most 1023 bytes (`MAX_STRING_BYTES`,
+  `PF_CATALOG_MAX_STRING`), so every valid string fits a 1024-byte consumer buffer.
+- **Canonical layout:** the pool holds, in record order, record 0 title, record 0 path, record 1
+  title, … with no gaps, sharing or trailing bytes. Equivalently: record *i* title offset equals
+  the running cursor, path offset equals the cursor after the title, and the final cursor equals
+  `pool_size`. Every compiler version so far emits exactly this layout, so the rule rejects no
+  catalog produced by `pf catalog` (verified: a 10,437-record synthetic catalog compiled with the
+  pre-Q01 compiler is byte-identical to the current output and validates).
+- Titles are display titles (`gaming.metadata().display_title`).
 - Consumers must treat strings as untrusted bytes; `pf_catalog_string` copies at most
   `capacity - 1` bytes and fails (empty output) on truncation, missing terminator or bad offset.
   The current pixel font renders only A–Z and 0–9; other bytes are skipped visually.
@@ -88,27 +95,48 @@ a catalog path to a shell; resolve it under the ROM root and re-check containmen
 
 ## Validation status
 
-| Invariant | Compiler (Python) | Reader (C) |
-|---|---|---|
-| Magic, header arithmetic, exact file length, size limit | enforced | enforced at open |
-| system < 14, rank < 4, offsets < pool_size | enforced | enforced per record (`pf_catalog_get`) |
-| String terminated within pool, fits caller buffer | enforced | enforced per string (`pf_catalog_string`) |
-| Contiguous system groups, non-decreasing (system, rank) | enforced | **not enforced** (Q02) |
-| Offsets point at string start | enforced | **not enforced** (Q02) |
-| Valid UTF-8, non-empty title | enforced | **not enforced** (Q02) |
-| Safe relative paths, no duplicates | enforced | **not enforced** (Q02 to enforce or reclassify) |
-| Title casefold order | enforced | tolerated, not validated by design |
+| Invariant | Compiler (Python) | Host validator `read_catalog` | Reader (C) at open | Reader status |
+|---|---|---|---|---|
+| Magic, ≥16-byte header | enforced | enforced | enforced | `header` |
+| pool_offset = 16+16·count, size limit, exact file length | enforced | enforced | enforced | `layout` |
+| system < 14, rank < 4 | enforced | enforced | enforced | `record` |
+| Contiguous system groups, non-decreasing (system, rank) | enforced | enforced | enforced | `order` |
+| Canonical string offsets | enforced | enforced | enforced | `offset` |
+| Terminated, non-empty, ≤ 1023 bytes | enforced | enforced | enforced | `string` |
+| Strict UTF-8 (titles and paths) | enforced | enforced | enforced | `utf8` |
+| Safe relative path | enforced | enforced | enforced | `path` |
+| No unreferenced pool bytes | enforced | enforced | enforced | `pool` |
+| Title casefold order within (system, rank) | enforced | enforced | tolerated | — |
+| Unique paths | enforced | enforced | tolerated | — |
+
+`pf_catalog_open_status` returns the first violation (`pf_catalog_status`, stable values, names
+via `pf_catalog_status_name`); `pf_catalog_open` is the boolean wrapper. Open validates in one
+streaming pass with no heap allocation (about 1.5 KiB of stack) and leaves the file closed and
+the struct zeroed on failure. Measured on the macOS host: about 11 ms for 10,437 synthetic records
+(0.86 MB) and 94 ms for 100,000 records. Device timing is not measured yet.
+
+Tolerated by the C reader, by design:
+- Title casefold order: validating it needs Unicode case-folding tables. Consumers must not
+  depend on it for correctness.
+- Duplicate paths: detecting them needs O(n) memory. A duplicate only lists the same file twice
+  and cannot cause unsafe access. The compiler and `read_catalog` / `pf catalog-info` reject
+  duplicates.
+
+`pf_catalog_get` and `pf_catalog_string` keep their per-record range and termination checks as
+defense in depth, because the file can change after open. Consumers must still resolve paths
+under the selected ROM root and re-check containment at use time.
 
 ## Tests
 - `tests/fixtures/catalog/golden.json` → `golden.pfc` (20 synthetic records, all 14 systems,
   all ranks, Japanese/Chinese/accented titles, casefold and path tie-break ordering) and
   `empty.pfc`, generated by `tests/fixtures/catalog/generate.py` (`--check` verifies).
+- `tests/fixtures/catalog/malformed/`: shared corpus (60 cases) plus `cases.txt`, which lists
+  the expected C status and the Python verdict for each file. Both languages test the same bytes.
 - `tests/test_catalog.py`: frozen IDs, byte-exact golden output, order, compiler rejections,
-  size limit, no-overwrite output.
-- `tests/catalog_test.c`: C reader against the golden fixtures plus byte mutations (bad magic,
-  truncation, trailing data, count/size overflow, out-of-range system/rank/offset, unterminated
-  strings). Reader gaps listed above run as strict expected failures: if the reader starts
-  rejecting one, the test fails until the case is promoted to an enforced expectation.
+  limits, round-trip, shared corpus, `pf catalog-info`.
+- `tests/catalog_test.c`: golden decode, shared corpus with an exact status for each case, a
+  full walk of every accepted catalog, and per-access checks on bytes that change after open.
+- Host check for a private catalog (read-only, never commit it): `pf catalog-info games.pfc`.
 - Run: `make test-catalog` (`PYTHON=` must point to Python ≥ 3.11).
 - SHA-256 at freeze (informational; the Python byte-equality test is authoritative):
   `golden.pfc` `6721861dc9a5536cedf9f22212077b4e44e51f857b2d360d15fd2ec591347f6f`,

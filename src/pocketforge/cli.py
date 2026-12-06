@@ -57,11 +57,15 @@ def main(argv=None):
     compile_cmd = sub.add_parser("catalog", help="Compile JSON to a new PFC1 file")
     compile_cmd.add_argument("path", type=Path)
     compile_cmd.add_argument("output", type=Path)
+    info_cmd = sub.add_parser("catalog-info", help="Validate a PFC1 file read-only and print per-system counts")
+    info_cmd.add_argument("path", type=Path)
     args = parser.parse_args(argv)
     if args.command != "verify":
         try:
             if args.command == "catalog":
                 result = catalog.write_catalog(json.loads(args.path.read_text(encoding="utf-8")), args.output)
+            elif args.command == "catalog-info":
+                result = catalog.catalog_summary(args.path)
             elif args.command == "doctor":
                 result = intelligence.doctor()
             elif args.command == "games":

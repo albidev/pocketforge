@@ -8,7 +8,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Static firmware ELF hard-float o32; C hello-world ran in QEMU. Physical ABI, RAM, framebuffer format/stride, input and USB roles unverified.
 - macOS SDL2 renderer, launcher, PFC1 game list and platform browser visually verified by maintainer screenshots. Latest pixel icons/right alignment committed, not visually confirmed.
 - Local scanner reported 10,437 candidate paths across 14 systems. Not unique verified games. Catalog stays private.
-- PFC1 frozen (Q01, branch q01-pfc1-contract, pending review): explicit system ID table in Python/C, golden synthetic fixtures, `make test-catalog`. Host-tested on macOS (clang 17, Python 3.11) and QEMU-tested (mipsel cross-build); not physically validated.
+- PFC1 frozen (Q01, PR #7) and fully validated at open (Q02, branch q02-pfc1-validation, stacked): explicit system ID table in Python/C, golden + 60-case shared malformed corpus, `make test-catalog`, `pf catalog-info`. Host-tested on macOS (clang 17, Python 3.11) and QEMU-tested (mipsel cross-build); not physically validated.
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
 
 ## Code map
@@ -27,7 +27,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 | boards/ | Board evidence and profiles |
 
 ## Known gaps
-PFC1 reader validates header and individual offsets but not contiguous/sorted platform groups, string-start offsets, UTF-8, empty titles or path safety at open; these are strict XFAIL cases in tests/catalog_test.c for Q02. Launcher indexing assumes contiguous groups; malformed records may be skipped. Platform navigation regression tests missing (Q03). Golden fixtures exist but the real 10,437-entry local catalog has not been re-read with the Q01 reader in this session (G01 gate stays open). UI font lacks Unicode/punctuation coverage. No real app lifecycle, emulator adapter, HAL or connected services. CI lacks C and cross-build gates. Toolchain packages not pinned. No physical deployment approval implied.
+PFC1 C reader tolerates title-order and duplicate-path violations by design (documented in PFC1.md; host validator rejects them). Launcher relies on contiguous groups, now guaranteed by open-time validation. Platform navigation regression tests missing (Q03). Golden fixtures exist but the real 10,437-entry local catalog has not been re-read with the validating reader (not on the agent host; run `pf catalog-info` or the desktop app locally) (G01 gate stays open). UI font lacks Unicode/punctuation coverage. No real app lifecycle, emulator adapter, HAL or connected services. CI lacks C and cross-build gates. Toolchain packages not pinned. No physical deployment approval implied.
 
 ## Next
 See EXECUTION_QUEUE.md. Host tasks can proceed without device. Update this document with evidence after each completed slice; do not erase unresolved risks.
