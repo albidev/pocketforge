@@ -28,6 +28,13 @@ Inspect reads the first MBR sector (512-byte sectors assumed), recognizing plain
 
 `catalog` compiles a JSON game list into a new PFC1 file and refuses to overwrite an existing output. `catalog-info` reads a PFC1 file without modifying it, validates it strictly against [the PFC1 contract](contracts/PFC1.md), prints JSON per-system record counts and exits 0. It exits 2 and names the first violation when the file is invalid. Keep personal catalogs out of Git.
 
+## Offline game metadata provider (Q08b)
+
+    pf metadata check provider.json
+    pf metadata build --catalog games.pfc --root-id main --provider provider.json --output metadata.json
+
+`check` validates a local, user-supplied strict-JSON provider and prints JSON (exit 0 valid, 1 invalid, 2 I/O failure). `build` applies zero or more `--provider` files in command-line order to every PFC1 record and atomically writes a deterministic JSON sidecar only to the explicit output path (exit 0 success, 2 error). Sidecars carry a full provenance registry; declared values and conflicts refer to it by index. Empty catalog/provider paths are refused as `IO_ERROR`; empty output is `OUTPUT_INVALID`, never the current directory. No network, scraping, bundled third-party data, ROM modification, or automatic deletion occurs. Format, exact-match keys, evidence/provenance policy, limits and codes are normative in [METADATA.md](contracts/METADATA.md). The compiled device representation is undecided; this host draft does not mark G03 complete.
+
 ## App manifest (Q06)
 
     pf manifest-check path/to/APP_MANIFEST.json
