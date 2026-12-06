@@ -27,3 +27,6 @@ English UI/docs, 640x480 logical surface, D-pad/A/B, pixel icons, no console pho
 ## UI design contract
 
 All UI work must follow [UI / UX Design Guidelines](docs/UI_DESIGN.md). Read it before modifying screens, rendering, navigation, typography or shared widgets. Apply its UI acceptance checks before handoff.
+
+## HC1600 discovery gate
+Read [HC1600 firmware findings](docs/HC1600_FIRMWARE_FINDINGS.md) before native, HAL, firmware or connectivity work. PF-000 host work may proceed; physical deployment remains blocked pending approval. Preserve existing upstream adapters and do not assume SD rootfs is live.
