@@ -1,5 +1,6 @@
 #include "pf_launcher.h"
 #include <ctype.h>
+#include <stdio.h>
 /* Original compact 5x7 uppercase bitmap alphabet, rows encoded as bits. */
 static const unsigned char font[26][7]={
 {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},
@@ -11,12 +12,14 @@ static const unsigned char font[26][7]={
 {15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},
 {17,17,17,17,17,10,4},{17,17,17,21,21,27,17},{17,17,10,4,10,17,17},
 {17,17,10,4,4,4,4},{31,1,2,4,8,16,31}};
+static const unsigned char digits[10][7]={{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14}};
 static void text(pf_surface *s,int x,int y,const char *p,int scale,uint32_t color){
     for(;*p;p++,x+=6*scale){
         int c=toupper((unsigned char)*p);
-        if(c<'A'||c>'Z') continue;
+        const unsigned char *glyph=c>='A'&&c<='Z'?font[c-'A']:c>='0'&&c<='9'?digits[c-'0']:NULL;
+        if(!glyph) continue;
         for(int r=0;r<7;r++) for(int b=0;b<5;b++)
-            if(font[c-'A'][r]&(16>>b)) pf_rect(s,x+b*scale,y+r*scale,scale,scale,color);
+            if(glyph[r]&(16>>b)) pf_rect(s,x+b*scale,y+r*scale,scale,scale,color);
     }
 }
 static const char *names[]={"GAMING","APPLICATIONS","DEVELOPER","CONNECTED"};
@@ -24,7 +27,17 @@ static const char *desc[]={"RETRO COLLECTION","NATIVE APPS","TOOLS AND TERMINAL"
 static const uint32_t colors[]={0x71f5a1,0x83baff,0xc4a0ff,0xf4c77c};
 void pf_launcher_input(pf_launcher *s,pf_action a){
     if(!s || s->selected>3) return;
-    if(s->opened){if(a==PF_BACK)s->opened=0;return;}
+    if(s->opened){
+        if(a==PF_BACK)s->opened=0;
+        else if(s->selected==0&&s->catalog&&s->catalog->count){
+            uint32_t n=s->catalog->count;
+            if(a==PF_UP&&s->game_index)s->game_index--;
+            if(a==PF_DOWN&&s->game_index<n-1)s->game_index++;
+            if(a==PF_LEFT)s->game_index=s->game_index>7?s->game_index-7:0;
+            if(a==PF_RIGHT)s->game_index=n-1-s->game_index>7?s->game_index+7:n-1;
+        }
+        return;
+    }
     switch(a){
     case PF_UP: if(s->selected>=2)s->selected-=2;break;
     case PF_DOWN: if(s->selected<2)s->selected+=2;break;
@@ -71,7 +84,25 @@ void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
     text(s,72,47,"PLAY BUILD HACK",2,0x71f5a1);
     rounded(s,520,24,96,26,12,0x26372e);
     text(s,530,31,"DESKTOP",2,0x91aa9a);
-    if(state->opened){
+    if(state->opened&&state->selected==0&&state->catalog){
+        static const char *systems[]={"ARCADE","ATARI","GAME GEAR","GB","GBA","GBC","MEGA DRIVE","NES","NGPC","PCE","PS1","SMS","SNES","WONDERSWAN"};
+        char title[1024], info[64];
+        pf_catalog *c=state->catalog;
+        snprintf(info,sizeof info,"GAMING   %u ROMS",(unsigned)c->count);
+        text(s,24,82,info,3,0x71f5a1);
+        uint32_t start=state->game_index/7*7;
+        for(uint32_t i=start;i<c->count&&i-start<7;i++){
+            pf_game g;
+            if(!pf_catalog_get(c,i,&g)||!pf_catalog_string(c,g.title,title,sizeof title))continue;
+            int y=120+(int)(i-start)*42;
+            rounded(s,24,y,592,38,5,i==state->game_index?0x20392b:0x1a2420);
+            title[48]=0;
+            text(s,34,y+5,title,2,0xf1f5f2);
+            text(s,34,y+23,systems[g.system],1,0x91aa9a);
+        }
+        if(!c->count)text(s,24,150,"EMPTY CATALOG",2,0x91aa9a);
+        text(s,24,418,"LEFT RIGHT PAGE   B BACK",1,0x91aa9a);
+    }else if(state->opened){
         text(s,24,120,names[state->selected],4,colors[state->selected]);
         text(s,24,190,"BACKEND NOT CONNECTED",2,0xf1f5f2);
         text(s,24,230,"PRESS B TO RETURN",2,0x91aa9a);
