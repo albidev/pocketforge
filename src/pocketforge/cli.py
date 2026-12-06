@@ -76,7 +76,9 @@ def main(argv=None):
     metadata_check = metadata_sub.add_parser("check", help="Validate a metadata provider JSON file")
     metadata_check.error = _raise_usage
     metadata_check.add_argument("provider")
-    metadata_build = metadata_sub.add_parser("build", help="Build deterministic catalog metadata sidecar")
+    metadata_build = metadata_sub.add_parser(
+        "build", help="Build deterministic catalog metadata sidecar"
+    )
     metadata_build.error = _raise_usage
     metadata_build.add_argument("--catalog", required=True)
     metadata_build.add_argument("--root-id", default="main")
@@ -132,13 +134,28 @@ def main(argv=None):
         if args.metadata_action == "check":
             result = metadata.validate_provider_file(args.provider)
             print(json.dumps(result, indent=2))
-            return 0 if result["valid"] else 2 if result["errors"][0]["code"] == "IO_ERROR" else 1
+            return (
+                0
+                if result["valid"]
+                else 2
+                if result["errors"][0]["code"] == "IO_ERROR"
+                else 1
+            )
         try:
             result = metadata.build_sidecar(args.catalog, args.root_id, args.provider, args.output)
             print(json.dumps(result, indent=2))
             return 0
         except metadata.MetadataError as exc:
-            print(json.dumps({"valid": False, "errors": [{"code": exc.code, "message": exc.message}], "warnings": []}, indent=2))
+            print(
+                json.dumps(
+                    {
+                        "valid": False,
+                        "errors": [{"code": exc.code, "message": exc.message}],
+                        "warnings": [],
+                    },
+                    indent=2,
+                )
+            )
             return 2
     if args.command == "manifest-check":
         result = manifest.validate_file(args.path)
