@@ -22,16 +22,21 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/workspace" pocketforge-mips:pf000 mipsel-linux-gnu-nm -D --defined-only apps/pf-000/build/libemu_pocketforge.so > apps/pf-000/build/exports.txt
           python3 apps/pf-000/audit.py apps/pf-000/build/exports.txt > apps/pf-000/build/abi-audit.json
+      - name: Assemble hardware test kit
+        run: |
+          mkdir -p build/pf000-kit
+          cp apps/pf-000/build/{libemu_pocketforge.so,exports.txt,abi-audit.json} build/pf000-kit/
+          cp apps/pf-000/{diagnostics.sh,stage.py,package.py,registry.py,audit.py} build/pf000-kit/
+          cp docs/experiments/{PF-000.md,PF-000-HARDWARE.md} build/pf000-kit/
+          cd build/pf000-kit
+          python3 -c 'from registry import synthetic_nes; from pathlib import Path; Path("PocketForge.nes").write_bytes(synthetic_nes())'
+          printf '%s\n' "$GITHUB_SHA" > COMMIT
+          printf '%s\n' "$GITHUB_RUN_ID" > CI_RUN
+          rm -rf __pycache__
+          sha256sum * > SHA256SUMS
+          sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: pf000-mips-experimental
-          path: |
-            apps/pf-000/build/libemu_pocketforge.so
-            apps/pf-000/diagnostics.sh
-            apps/pf-000/stage.py
-            apps/pf-000/package.py
-            apps/pf-000/registry.py
-            apps/pf-000/audit.py
-            apps/pf-000/build/exports.txt
-            apps/pf-000/build/abi-audit.json
-            docs/experiments/PF-000.md
+          name: pf000-hardware-test-kit
+          path: build/pf000-kit/
+          if-no-files-found: error
