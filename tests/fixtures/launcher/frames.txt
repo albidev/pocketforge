@@ -31,7 +31,7 @@ platforms_tools_focused browser.pfc AU 15835c7c
 platforms_tools_capacity_disabled browser.pfc AVU 26816d37
 platforms_tool_row_after_page_prev golden.pfc ARUQ 4c880448
 global_search_after_aruqa golden.pfc ARUQA 67cafb47
-games_global_result_tools_focused browser.pfc AUAADDDDRRRADAU c2ee3495
+games_after_aruq_tools_focused golden.pfc ARUQAADDDDRRRADAU cefa6a77
 global_search_empty browser.pfc AUA 93c11607
 global_search_query_golden golden.pfc AUAA de86a70f
 global_search_query_browser browser.pfc AUAA 61a509df

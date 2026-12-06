@@ -82,7 +82,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   `platforms_tools_focused` 15835c7c; `global_search_empty` 93c11607;
   `platforms_tools_capacity_disabled` 26816d37; `platforms_tool_row_after_page_prev`
   4c880448; `global_search_after_aruqa` 67cafb47;
-  `games_global_result_tools_focused` c2ee3495;
+  `games_after_aruq_tools_focused` cefa6a77;
   `global_search_query_golden` de86a70f; `global_search_query_browser` 61a509df;
   `global_results_page1` 52412695; `global_results_later_page` 560d583b;
   `global_no_matches` 9e7c24ea; `global_result_opened_game` 6661e823;
@@ -131,9 +131,9 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   e9423f13->6661e823 (the unfiltered platform Games screen now matches the ordinary
   first-game rendering); added `platforms_tools_capacity_disabled` 26816d37,
   `platforms_tool_row_after_page_prev` 4c880448 and `global_search_after_aruqa`
-  67cafb47; added `games_global_result_tools_focused` c2ee3495 to cover the
-  Games tools row reached from a result. Untouched Home/Mode hashes remain 3266a369,
-  6325e52b, f988f4af and 75b6191f. PNGs remain scratch-only under
+  67cafb47; added `games_after_aruq_tools_focused` cefa6a77 after ARUQ opens
+  global search and a result's Games tools row is focused. Untouched Home/Mode hashes
+  remain 3266a369, 6325e52b, f988f4af and 75b6191f. PNGs remain scratch-only under
   `scratch/q08c-png-r1/`.
 - Checks run: `make check PYTHON=.venv/bin/python`, `make test-sanitize`, pinned
   `test-sdk-mipsel`, `make desktop`, GCC 15 syntax-only, public-header self-containment,
