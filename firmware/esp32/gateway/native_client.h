@@ -6,6 +6,8 @@
 typedef int (*pf_exchange)(void *, const char *, char *, size_t);
 typedef struct { pf_exchange exchange; void *ctx; int ready; int opened; } pf_client;
 int pf_client_hello(pf_client *c);
+int pf_client_status(pf_client *c);
+int pf_client_probe(pf_client *c);
 int pf_client_open(pf_client *c);
 int pf_client_send(pf_client *c, const unsigned char *data, size_t n);
 int pf_client_recv(pf_client *c, unsigned char *data, size_t cap);
