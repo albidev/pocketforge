@@ -98,7 +98,7 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
 bool retro_load_game(const struct retro_game_info *game)
 {
     enum retro_pixel_format format = RETRO_PIXEL_FORMAT_RGB565;
-    if (game || !environment || !refresh || !poll_input || !input_state) {
+    if (game || !environment) {
         return false;
     }
     if (!environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
@@ -138,7 +138,7 @@ static void draw_bits(unsigned top, unsigned count, unsigned value)
 void retro_run(void)
 {
     static const uint16_t bars[] = {0xf800, 0x07e0, 0x001f, 0x8410};
-    if (!loaded) return;
+    if (!loaded || !refresh || !poll_input || !input_state) return;
     poll_input();
     unsigned buttons = 0;
     for (unsigned id = 0; joypad && id < BUTTONS; id++) {

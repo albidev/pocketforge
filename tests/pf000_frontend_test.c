@@ -47,6 +47,7 @@ static uint32_t hashes[VECTORS];
 static unsigned mask, polls, videos, queried, logs, announcements, formats, log_requests;
 static uint32_t digest;
 static int16_t pressed = 1;
+static bool expect_idle;
 static bool format_ok, log_ok, no_game_ok, provide_logger;
 
 static void logger(enum retro_log_level level, const char *fmt, ...)
@@ -85,6 +86,7 @@ static bool environment(unsigned cmd, void *data)
 
 static void poll(void)
 {
+    CHECK(!expect_idle);
     polls++;
 }
 
@@ -154,7 +156,9 @@ static void run_frame(unsigned buttons, uint32_t expected, bool joypad)
 static void idle(void)
 {
     unsigned before = videos;
+    expect_idle = true;
     API(run)();
+    expect_idle = false;
     CHECK(videos == before && polls == before);
 }
 
@@ -301,7 +305,39 @@ static void lifecycle_matrix(void)
     }
 }
 
-/* After deinit, restore every callback except one. A stale pointer would permit load. */
+static void callback_changes(void)
+{
+    configure();
+    format_ok = true;
+    CHECK(API(load_game)(NULL));
+    run_frame(masks[0], hashes[0], true);
+    API(set_video_refresh)(NULL);
+    idle();
+    API(set_video_refresh)(video);
+    run_frame(masks[1], hashes[1], true);
+    API(set_input_poll)(NULL);
+    idle();
+    API(set_input_poll)(poll);
+    run_frame(masks[2], hashes[2], true);
+    API(set_input_state)(NULL);
+    idle();
+    API(set_input_state)(input);
+    run_frame(masks[3], hashes[3], true);
+    API(deinit)();
+
+    API(set_environment)(environment);
+    unsigned before = formats;
+    CHECK(API(load_game)(NULL));
+    CHECK(formats == before + 1);
+    idle();
+    API(set_video_refresh)(video);
+    API(set_input_poll)(poll);
+    API(set_input_state)(input);
+    run_frame(masks[0], hashes[0], true);
+    API(deinit)();
+}
+
+/* After deinit a stale environment would permit load, other stale callbacks would permit run. */
 static void callback_lifetime(void)
 {
     format_ok = true;
@@ -312,7 +348,7 @@ static void callback_lifetime(void)
         if (missing != 1) API(set_video_refresh)(video);
         if (missing != 2) API(set_input_poll)(poll);
         if (missing != 3) API(set_input_state)(input);
-        CHECK(!API(load_game)(NULL));
+        CHECK(API(load_game)(NULL) == (missing != 0));
         idle();
     }
     API(set_environment)(NULL);
@@ -340,6 +376,7 @@ int main(int argc, char **argv)
     CHECK(announcements == 8 && log_requests == 8 && logs == 2);
     CHECK(formats == 32);
     lifecycle_matrix();
+    callback_changes();
     callback_lifetime();
 #ifdef PF000_DLOPEN
     CHECK(dlclose(handle) == 0);
