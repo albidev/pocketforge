@@ -100,7 +100,7 @@ int main(int argc,char **argv) {
                 }
             }
             if(action>=0){
-                if(!(pending&&state.selected==PF_MODE_CONNECTED&&state.opened&&(state.connected_menu.page==1||state.connected_menu.page==5||state.connected_menu.page==6)&&action!=PF_BACK)){
+                if(!(pending&&state.selected==PF_MODE_CONNECTED&&state.opened&&(state.connected_menu.page==1||state.connected_menu.page==5||state.connected_menu.page==6||state.connected_menu.page==2)&&action!=PF_BACK)){
                     generation++;
                     pf_launcher_input(&state,(pf_action)action);
                 }
@@ -112,7 +112,7 @@ int main(int argc,char **argv) {
         if(worker_ready){
             if(pending&&pf_io_worker_take(&worker,&snapshot)==1){
                 pending=0;
-                if(generation==submitted&&state.selected==PF_MODE_CONNECTED&&state.opened&&(state.connected_menu.page==1||state.connected_menu.page==5||state.connected_menu.page==6)){
+                if(generation==submitted&&state.selected==PF_MODE_CONNECTED&&state.opened&&(state.connected_menu.page==1||state.connected_menu.page==5||state.connected_menu.page==6||state.connected_menu.page==2)){
                     state.connected_menu=snapshot;
                     pf_launcher_draw(&surface,&state);
                     if(SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0)goto done;
@@ -121,7 +121,7 @@ int main(int argc,char **argv) {
                 for(size_t i=0;i<sizeof snapshot;i++)p[i]=0;
             }
             Uint32 now=SDL_GetTicks();
-            if(!pending&&(Sint32)(now-next_poll)>=0&&state.selected==PF_MODE_CONNECTED&&state.opened&&(state.connected_menu.page==1||state.connected_menu.page==5||state.connected_menu.page==6)&&state.connected_menu.wifi_editor!=1&&state.connected_menu.wifi_editor!=2){
+            if(!pending&&(Sint32)(now-next_poll)>=0&&state.selected==PF_MODE_CONNECTED&&state.opened&&(state.connected_menu.page==1||state.connected_menu.page==5||state.connected_menu.page==6||state.connected_menu.page==2)&&state.connected_menu.wifi_editor!=1&&state.connected_menu.wifi_editor!=2){
                 if(!state.connected_menu.profile_confirm&&pf_io_worker_submit(&worker,&state.connected_menu)==1){pending=1;submitted=generation;next_poll=now+250;}
             }
         }
