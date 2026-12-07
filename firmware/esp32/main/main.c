@@ -185,9 +185,9 @@ void app_main(void) {
         const char *reply = pf_gateway_feed(&parser, byte, online);
         char stream_reply[127];
         if (stream_request) reply = stream_command(cmd, online, stream_reply);
-        /* Provisioning only while no network was enabled at boot. Physical USB only.
-         * Staged values become active after an explicit commit and power cycle. */
-        if (byte == '\n' && !enabled && storage_ready) {
+        /* Local USB provisioning stages settings for next boot only.
+         * Never changes the active endpoint or VPN identity. */
+        if (byte == '\n' && storage_ready) {
             if (strncmp(cmd,"CFG SSID ",9)==0) {
                 size_t n=strlen(cmd+9);
                 reply="ERR CONFIG\n";
@@ -212,6 +212,9 @@ void app_main(void) {
                 }
             } else if (strcmp(cmd,"CFG CANCEL")==0) {
                 pending=settings;
+                reply="OK CONFIG\n";
+            } else if (strcmp(cmd,"CFG CLEAR ENDPOINT")==0) {
+                memset(pending.ip,0,sizeof pending.ip);pending.port=0;
                 reply="OK CONFIG\n";
             } else if (strcmp(cmd,"CFG SAVE")==0) {
                 reply="ERR CONFIG\n";
