@@ -26,7 +26,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q18 | C05–C09/A07 | WAITING | Q10,Q16,Q17 | Optional connected services, gaming isolation |
 | Q19 | D08 | BLOCKED | physical access + approval | Isolated SD-only experimental Linux; not stable release dependency |
 | Q20 | G07/W04 | READY | Q09,Q10 | Versioned platform-to-core map, explicit argv/cwd; no shell |
-| Q21 | G07/W04 | READY | Q10 | Host POSIX process adapter for the runtime; synthetic child only |
+| Q21 | G07/W04 | REVIEW (q21-process-adapter) | Q10 | Host POSIX adapter and synthetic child |
 | Q22 | G05 | READY | Q09 | Favorites and Recent lists in the launcher; missing games shown |
 | Q23 | G05/W03 | READY | Q09 | Gaming-state revision for change detection without notification |
 | Q24 | G06/G07 | WAITING | Q20,Q21,Q22 | Play in Details via runtime; history only after a clean exit |
@@ -45,6 +45,27 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q21 — Host POSIX process adapter (2026-12-08, `q21-process-adapter`, REVIEW)
+
+- Q10 can run an explicitly selected host executable with bounded argv/envp, cwd and a child
+  group. A close-on-exec pipe reports setup and exec errors. Group cancellation uses the Q10
+  clock. A reserved waiter collects the owned PID if synchronous cleanup reaches its deadline.
+  See [PROCESS.md](contracts/PROCESS.md).
+- Test-first RED included a rejected first launch, a residual child on a failed spawn and a
+  Darwin group-exit race (EPERM with a SIGTERM wait status). The fork/exec adapter passes 61
+  synthetic scenarios on macOS, including failed exec after validation, interrupted waits,
+  exact environment and argument transport, deferred reaping and both group signals.
+- `make check` and ASan/UBSan exited 0. Both ran the 61 process scenarios, the Q10 suite
+  (9,022 assertions, 19 scenarios, 300 seeded sequences, 11/11 reachable state/event pairs)
+  and 46 launcher frame hashes. Host check also passed 157 Python cases across its subtargets.
+  The portable launcher link and GCC 15 syntax checks passed.
+- Mutation run on source copies used 33 compiled variants. Assertions killed 32. Removing the
+  explicit SIGCHLD-ignore check survived on Darwin, which also sets SA_NOCLDWAIT on SIG_IGN.
+  The distinct ignore policy remains checked for other hosts.
+- Docker socket access was denied (exit 126). MIPS build, frame sizes and nested exec in QEMU
+  await the parent gate. Emulator mapping (Q20), Play (Q24), W05/Q14 and physical handoff remain
+  open. Host evidence only.
 
 ### Q09b — Game details and favorite toggle (2026-12-07, PR #26 merged `8f7c1d9`, status DONE)
 
