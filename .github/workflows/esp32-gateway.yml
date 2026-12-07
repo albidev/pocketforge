@@ -24,6 +24,18 @@ jobs:
       - run: |
           cd firmware/esp32/gateway
           python3 -m unittest -v test_simulator test_client
+  mips-client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t pocketforge-mips:gateway toolchain
+      - run: |
+          docker run --rm -v "$PWD:/workspace" -w /workspace/firmware/esp32/gateway pocketforge-mips:gateway sh -ec '
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror native_client.c test_native_client.c -o /tmp/native-client
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror serial_transport.c test_serial_transport.c -o /tmp/serial-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/native-client
+            QEMU_CPU=74Kf qemu-mipsel /tmp/serial-test
+          '
   firmware:
     runs-on: ubuntu-latest
     container: espressif/idf:v5.3.3
