@@ -82,9 +82,11 @@ Search queries are ASCII-only and capped at exactly 32 characters (`PF_LAUNCHER_
 ### Game details (Q09b)
 
 Selecting a game row, or a global result, opens Details; B returns to that parent
-list with its route, query, filter and the row holding the same game in the rebuilt
-list, else its first readable row. Details is bound on entry to its record's identity:
-the Q07 ID (ROM root, system, path), or system and path when no Q07 ID exists. While
+list as it was on entry (route, query, filter, and for Games the platform), rebuilt
+from the current catalog. Focus goes to the row Details came from while it still holds
+the bound record, else the first row with the bound game's identity, else the first
+readable row. Details is bound on entry to its record's identity: the Q07 ID (ROM
+root, system, path), or ROM root, system and path when no Q07 ID exists. While
 the record keeps that identity, Details shows and acts on it whatever happens to the
 parent list; otherwise the first action only falls back to the parent list and is
 consumed, whatever screen the fallback leaves. The title uses scale 3 when it fits and
@@ -109,7 +111,8 @@ on entry: another store, a store that failed Q09a validation on entry, or a stor
 changed elsewhere during the visit (count or this game's membership, or any change the
 caller reports with `pf_launcher_gaming_changed`) shows `FAVORITES UNAVAILABLE` until
 re-entry. A change that restores the entry count and membership is visible to the
-launcher only through that call. `FAVORITES FULL` blocks only adding: at full
+launcher only through that call, which callers make before the next input or draw and
+before freeing a replaced store. `FAVORITES FULL` blocks only adding: at full
 capacity a favorite can still be removed.
 Re-entering Details clears the last favorite action error. Details uses only the
 Q09a in-memory gaming store; the desktop adapter persists only after a successful

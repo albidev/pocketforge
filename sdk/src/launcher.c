@@ -23,15 +23,18 @@ const char *pf_launcher_action_name(pf_action action){
 }
 static void normalize(pf_launcher *s);
 static uint32_t visible_game_count(const pf_launcher *s);
-/* Identity key of a record: its Q07 ID (returns 1), else "-:<system>:<path>", which no Q07
- * ID can equal (returns 0). key holds PF_GS_MAX_GAME_ID + 1 bytes. */
+/* Identity key of a record: its Q07 ID (returns 1), else
+ * "-:<system>:<root length>:<root>:<path>", which no Q07 ID can equal and which keeps the
+ * root (returns 0). key holds PF_GS_MAX_GAME_ID + 1 bytes: a fallback key is cut only for
+ * a root longer than about 35 bytes beside a path near PF_CATALOG_MAX_STRING. */
 static int details_key(const pf_launcher *s,const pf_game *game,const char *path,
                        char *key,size_t size){
     const char *root=s->rom_root_id?s->rom_root_id:"main";
     if(pf_storage_game_id(root,game->system,path,strlen(path),key,size)==PF_STORAGE_OK){
         return 1;
     }
-    snprintf(key,size,"-:%u:%s",(unsigned)game->system,path);
+    snprintf(key,size,"-:%u:%u:%s:%s",(unsigned)game->system,(unsigned)strlen(root),root,
+             path);
     return 0;
 }
 /* A record reads only when its title and path both decode; lists, footers, entry and
@@ -515,6 +518,11 @@ static void open_details(pf_launcher *s,int global,uint32_t row){
         return;
     }
     s->global_parent=global;
+    s->details_row=row;
+    s->details_platform=s->platform;
+    memcpy(s->details_query,s->query,sizeof s->details_query);
+    s->details_query_length=s->query_length;
+    s->details_hide_other_languages=s->hide_other_languages;
     s->platform=game.system;
     s->platform_index=game.system+1u;
     s->details_record=record;
@@ -527,12 +535,27 @@ static void open_details(pf_launcher *s,int global,uint32_t row){
     s->opened=6;
     s->details_focus=details_favorite_enabled(s)?0u:1u;
 }
-/* Back from Details (B, or a stale Details): rebuild the parent list and focus the bound
- * game's row, else its first readable row, else the tools row. */
+/* Whether a parent row still holds the bound game: readable and with the bound key. */
+static int row_bound(const pf_launcher *s,int global,uint32_t row,uint32_t *record,
+                     pf_game *game,char *text,char *key){
+    return row_game(s,global,row,record,game,text,1)
+        &&(details_key(s,game,text,key,PF_GS_MAX_GAME_ID+1u),!strcmp(key,s->details_id));
+}
+/* Back from Details (B, or a stale Details): restore the parent's context on entry, rebuild
+ * the list and focus the row Details came from while it holds the bound record and key,
+ * else the first row with the bound key, else the first readable row, else the tools row. */
 static void restore_parent(pf_launcher *s){
     if(s->opened==4){
         s->global_scope=1;
         load_global_query(s);
+    }else if(s->opened==2){
+        /* global_scope is already global_parent (0) on both routes here. */
+        s->platform=s->details_platform;
+        s->platform_index=s->details_platform+1u;
+        memcpy(s->query,s->details_query,sizeof s->query);
+        s->query[sizeof s->query-1u]='\0';
+        s->query_length=s->details_query_length;
+        s->hide_other_languages=s->details_hide_other_languages;
     }
     rebuild_matches(s);
     normalize(s);
@@ -545,10 +568,14 @@ static void restore_parent(pf_launcher *s){
     pf_game game;
     char text[PF_CATALOG_MAX_STRING+1u];
     char key[PF_GS_MAX_GAME_ID+1u];
+    uint32_t record;
+    const uint32_t saved=s->details_row;
+    if(saved>=1u&&saved<=rows&&row_bound(s,global,saved,&record,&game,text,key)
+       &&record==s->details_record){
+        pick=saved;
+    }
     for(uint32_t row=1;row<=rows&&!pick;row++){
-        uint32_t record;
-        if(row_game(s,global,row,&record,&game,text,1)
-           &&(details_key(s,&game,text,key,sizeof key),!strcmp(key,s->details_id))){
+        if(row_bound(s,global,row,&record,&game,text,key)){
             pick=row;
         }
     }
@@ -564,9 +591,10 @@ static void restore_parent(pf_launcher *s){
     }
 }
 void pf_launcher_gaming_changed(pf_launcher *s){
-    /* Outside Details this is harmless: entering Details clears the status. */
+    /* Forgetting the entry store keeps FAVORITE unavailable until re-entry, and drops the
+     * only reference to a store the caller may free next. Entering Details sets it again. */
     if(s){
-        s->gaming_action_status=PF_GS_INVALID;
+        s->details_store=NULL;
     }
 }
 void pf_launcher_input(pf_launcher *s,pf_action a){

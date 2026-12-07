@@ -57,13 +57,21 @@ typedef struct {
     /* Last favorite result; A on a FAVORITE shown unavailable latches INVALID. */
     pf_gs_status gaming_action_status;
     uint32_t details_record; /* Catalog record Details was opened on. */
-    /* Identity of that record on entry: its Q07 ID, or "-:<system>:<path>" when it has none.
-     * Details stays open, and acts, only while the record still has exactly this identity,
-     * whatever happens to the parent list. */
+    /* Identity of that record on entry: its Q07 ID, or "-:<system>:<root length>:<root>:<path>"
+     * when it has none. Details stays open, and acts, only while the record still has exactly
+     * this identity, whatever happens to the parent list. */
     char details_id[PF_GS_MAX_GAME_ID+1u];
-    int details_id_ok; /* details_id is a Q07 ID, else the key "-:<system>:<path>". */
+    int details_id_ok; /* details_id is a Q07 ID, else the fallback key above. */
+    /* Parent row Details was opened from, and for Games the platform and platform filter on
+     * entry: B restores them, and returns to that row while it still holds the bound game. */
+    uint32_t details_row;
+    unsigned details_platform;
+    char details_query[PF_LAUNCHER_QUERY_MAX+1u];
+    uint32_t details_query_length;
+    int details_hide_other_languages;
     /* Store attached on entry and whether it validated then; another store, or one invalid
-     * on entry, keeps FAVORITE unavailable for the visit. */
+     * on entry, keeps FAVORITE unavailable for the visit. pf_launcher_gaming_changed()
+     * clears it, so a store replaced during Details must be reported before it is freed. */
     const pf_gaming_state *details_store;
     int details_store_ok;
     /* Store as seen on entry or after Details' own toggle; a change made elsewhere during
@@ -73,7 +81,8 @@ typedef struct {
 } pf_launcher;
 void pf_launcher_input(pf_launcher *state, pf_action action);
 /* Report a gaming-store change made outside pf_launcher_input (load, repair, another
- * writer). An open Details then keeps FAVORITE unavailable until it is re-entered; a
+ * writer, a replaced store), before the next input or draw and before freeing a replaced
+ * store. An open Details then keeps FAVORITE unavailable until it is re-entered; a
  * change that restores the entry count and membership is detectable only this way. */
 void pf_launcher_gaming_changed(pf_launcher *state);
 void pf_launcher_draw(pf_surface *surface, const pf_launcher *state);

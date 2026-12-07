@@ -212,6 +212,38 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   in `pf_launcher_gaming_changed` (entering Details clears the status) and the ID check
   before reading entry membership (eligibility stops at `ID NOT SUPPORTED` first).
   MIPS GCC frames after the fix: `pf_launcher_draw` 3664 B at `-O2`, `restore_parent` 3248.
+- Review round 6 (same reviewer, on `deedba9`): REQUEST_CHANGES, 1 major + 4 minor + 1
+  suspected; the reviewer accepted the notification contract above for this slice. Fixed
+  test-first (RED on `deedba9`: 13 launcher failures, scratch `r6-red.txt`; the gate probes
+  below); the reviewer's `new_probes.c` replayed on the fix:
+  - major: B from Games used the caller's current platform and filter, so a platform
+    changed during Details returned to another list (next A opened `gba.zip`). Entry now
+    saves the Games platform, query and language filter; B restores them first.
+  - minor: with two rows sharing an ID (PFC1 allows duplicate paths) B focused the first
+    one, and scanning every row made B from the last of 10,437 results 2.3x slower. Entry
+    saves the row; B keeps it while it still holds the bound record and key, then scans.
+    Reviewer's bench, 3 runs each: base 15.6-15.8 ms, `deedba9` 36.5-37.3, fix 15.7-16.6.
+  - minor: the fallback key `-:<system>:<path>` ignored the ROM root, so `bad:root` to
+    `other:root` kept Details open. It is now `-:<system>:<root length>:<root>:<path>`
+    (unambiguous; cut only for a root over about 35 bytes beside a path near 1023 bytes).
+  - minor: `fopen (path,"wb")` (space or tab before the parenthesis) passed the source
+    check. `catalog.c` must now hold the token `fopen` exactly once, as `fopen(path,"rb")`;
+    negative probes (space, tab + `"r+b"`, a second `fopen`, a split call, `"wb"`, launcher
+    `fopen`, catalog `fputc`, core `fopen`, failing `nm`) each fail the gate.
+  - minor: the round-5 claim above that `test_details_unreadable_title_row` kills "ignore
+    title loss during Details" was wrong: its fixture also changed the path, so the ID
+    check alone closed Details. The test now changes only record 1's title; the mutant
+    fails it (`T01`).
+  - suspected: a replaced store freed during Details left a dangling entry pointer.
+    `pf_launcher_gaming_changed()` now clears it (and no longer latches a status, which
+    became redundant), and the header requires the call before freeing.
+  Mutation round 6 (`r6-mutants.txt`): 66 mutants (round 5 set re-run, six re-derived on
+  rewritten lines, plus 12 new), all killed by a FAIL line except the two `-Werror`-only
+  kills, whose compiling variants are killed by a FAIL. Removed as equivalent:
+  `global_scope=0` in the Games restore (both routes already set it) and the status latch
+  in the notification. Kept, equivalent: saving the Games platform from `s->platform`
+  rather than the game's system (Games rows always match). MIPS GCC frames: `pf_launcher_draw`
+  3720 B at `-O2`, `restore_parent` 3256.
 
 ### Q09a — Favorites and history store (2026-12-07, PR #25 merged `18945be`, status DONE)
 - Added `docs/contracts/GAMING_STATE.md`, fixed-capacity C SDK state, stdlib Python mirror,

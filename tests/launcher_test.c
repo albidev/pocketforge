@@ -3274,15 +3274,14 @@ static void test_details_unreadable_title_row(void){
     }
     pf_launcher state;
     open_first_game(&e.catalog,&state,e.matches,e.gaming);
-    press(&state,"DDA");
-    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==2u);
+    press(&state,"DA");
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==1u);
     unsigned char bytes[256];
     size_t size=catalog_bytes(&e,bytes,sizeof bytes);
-    /* Record 2: title -> last pool byte, now not NUL; path -> record 1's path. */
+    /* Record 1: title -> last pool byte, now not NUL (record 2's path loses its NUL
+     * too). Record 1's path, system and ID stay exactly as they were. */
     uint32_t title=e.catalog.size-1u;
-    uint32_t path=45u;
-    set_record_field(bytes,2u,REC_TITLE,title);
-    set_record_field(bytes,2u,REC_PATH,path);
+    set_record_field(bytes,1u,REC_TITLE,title);
     bytes[e.catalog.pool+title]='x';
     if(!install_catalog_bytes(&e,bytes,size)){
         details_env_close(&e);
@@ -3290,27 +3289,30 @@ static void test_details_unreadable_title_row(void){
     }
     pf_game game;
     char text[PF_CATALOG_MAX_STRING+1u];
-    CHECK(pf_catalog_get(&e.catalog,2u,&game)&&game.title==title&&game.path==path);
+    CHECK(pf_catalog_get(&e.catalog,1u,&game)&&game.title==title&&game.path==45u);
     CHECK(!pf_catalog_string(&e.catalog,game.title,text,sizeof text));
     CHECK(pf_catalog_string(&e.catalog,game.path,text,sizeof text));
     CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.gaming_dirty==0);
+    CHECK(e.gaming->favorite_count==0u);
     open_first_game(&e.catalog,&state,e.matches,e.gaming);
-    press(&state,"DD");
-    CHECK(state.game_index==3u);
+    press(&state,"D");
+    CHECK(state.game_index==2u);
     draw(&state);
     CHECK(footer_is("DETAILS",0,"UNREADABLE ENTRY"));
     pf_launcher_input(&state,PF_ACCEPT);
     CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
     open_global_results(&e,&state);
-    press(&state,"DDD");
-    CHECK(state.global_index==3u);
+    press(&state,"DD");
+    CHECK(state.global_index==2u);
     draw(&state);
     CHECK(footer_is("DETAILS",0,"UNREADABLE ENTRY"));
     pf_launcher_input(&state,PF_ACCEPT);
     CHECK(pf_launcher_screen(&state)==PF_SCREEN_GLOBAL_RESULTS&&state.opened==4);
     /* No hidden Details swallows the next action. */
     pf_launcher_input(&state,PF_UP);
-    CHECK(state.global_index==2u);
+    CHECK(state.global_index==1u);
     details_env_close(&e);
 }
 
@@ -3389,6 +3391,166 @@ static void test_details_back_ignores_other_system(void){
         pf_launcher_input(&state,PF_BACK);
         CHECK(pf_launcher_screen(&state)==PF_SCREEN_GLOBAL_RESULTS&&state.global_index==1u);
     }
+    details_env_close(&e);
+}
+
+/* B returns to the Games list Details was opened from: platform and platform filter as
+ * on entry, even if the caller changed them during the visit. */
+static void test_details_back_restores_games_context(void){
+    details_env e;
+    if(!details_env_open(&e,"browser.pfc")){
+        return;
+    }
+    pf_launcher state;
+    open_first_game(&e.catalog,&state,e.matches,e.gaming);
+    /* Platform search "A", back to the filtered Games list. */
+    press(&state,"YAB");
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.query_length==1u);
+    CHECK(state.query[0]=='A'&&!state.global_scope);
+    const uint32_t filtered=state.match_count;
+    CHECK(filtered>=3u);
+    const unsigned platform=state.platform;
+    unsigned other=platform;
+    for(unsigned p=0;p<PF_CATALOG_SYSTEM_COUNT;p++){
+        if(p!=platform&&state.counts[p]>0u){
+            other=p;
+            break;
+        }
+    }
+    CHECK(other!=platform);
+    press(&state,"DDA");
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS);
+    char bound[PF_GS_MAX_GAME_ID+1u];
+    memcpy(bound,state.details_id,sizeof bound);
+    state.platform=other;
+    state.platform_index=other+1u;
+    memcpy(state.query,"ZZ",3);
+    state.query_length=2u;
+    state.hide_other_languages=1;
+    state.global_scope=1;
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.platform==platform);
+    CHECK(state.platform_index==platform+1u&&state.game_index==3u);
+    CHECK(state.query_length==1u&&state.query[0]=='A'&&state.hide_other_languages==0);
+    CHECK(!state.global_scope&&state.match_count==filtered);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&!strcmp(state.details_id,bound));
+    /* A saved filter without its terminator is restored terminated. */
+    memset(state.details_query,'x',sizeof state.details_query);
+    state.details_query_length=0u;
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(state.query[sizeof state.query-1u]=='\0'&&state.query_length==0u);
+    details_env_close(&e);
+}
+
+/* Two rows may share an ID (the catalog accepts duplicate paths): B returns to the row
+ * Details was opened from, not to the first row with that ID. */
+static void test_details_back_duplicate_ids(void){
+    for(int global=0;global<=1;global++){
+        details_env e;
+        if(!details_env_open(&e,"details-ids.pfc")){
+            return;
+        }
+        unsigned char bytes[256];
+        size_t size=catalog_bytes(&e,bytes,sizeof bytes);
+        set_record_field(bytes,2u,REC_PATH,45u);
+        if(!install_catalog_bytes(&e,bytes,size)){
+            details_env_close(&e);
+            return;
+        }
+        pf_launcher state;
+        if(global){
+            open_global_results(&e,&state);
+            press(&state,"DDD");
+        }else{
+            open_first_game(&e.catalog,&state,e.matches,e.gaming);
+            press(&state,"DD");
+        }
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==2u);
+        pf_launcher_input(&state,PF_BACK);
+        CHECK((global?state.global_index:state.game_index)==3u);
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==2u);
+        details_env_close(&e);
+    }
+}
+
+/* A reload can put a duplicate of the bound game on the saved row: B prefers the bound
+ * record, found by key, over another record with the same ID. */
+static void test_details_back_duplicate_moved(void){
+    details_env e;
+    if(!details_env_open(&e,"details-ids.pfc")){
+        return;
+    }
+    unsigned char bytes[256];
+    size_t size=catalog_bytes(&e,bytes,sizeof bytes);
+    set_record_field(bytes,2u,REC_PATH,45u);
+    if(!install_catalog_bytes(&e,bytes,size)){
+        details_env_close(&e);
+        return;
+    }
+    pf_launcher state;
+    open_first_game(&e.catalog,&state,e.matches,e.gaming);
+    press(&state,"DA");
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==1u);
+    /* Record 0 moves to another platform: records 1 and 2 become rows 1 and 2. */
+    size=catalog_bytes(&e,bytes,sizeof bytes);
+    set_record_field(bytes,0u,0u,1u);
+    if(install_catalog_bytes(&e,bytes,size)){
+        state.indexed=0;
+        pf_launcher_input(&state,PF_BACK);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==1u);
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==1u);
+    }
+    details_env_close(&e);
+}
+
+/* Without a Q07 ID the identity still includes the ROM root: another root, or the same
+ * root string changed in place, makes Details stale. */
+static void test_details_fallback_root_change(void){
+    details_env e;
+    if(!details_env_open(&e,"details-ids.pfc")){
+        return;
+    }
+    static const char *const roots[]={"other:root","bad:root"};
+    for(size_t i=0;i<2u;i++){
+        char root[]="bad:root";
+        pf_launcher state;
+        open_first_game(&e.catalog,&state,e.matches,e.gaming);
+        state.rom_root_id=root;
+        press(&state,"DDA");
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&!state.details_id_ok);
+        if(i==0u){
+            state.rom_root_id=roots[0];
+        }else{
+            root[7]='x';
+        }
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.gaming_dirty==0);
+    }
+    details_env_close(&e);
+}
+
+/* The notification also forgets the entry store, so a caller may free a replaced store
+ * after reporting it; FAVORITE stays unavailable until re-entry. */
+static void test_details_notification_releases_store(void){
+    details_env e;
+    if(!details_env_open(&e,"details-ids.pfc")){
+        return;
+    }
+    pf_launcher state;
+    open_first_game(&e.catalog,&state,e.matches,e.gaming);
+    press(&state,"DDA");
+    CHECK(state.details_store==e.gaming);
+    pf_launcher_gaming_changed(&state);
+    CHECK(state.details_store==NULL);
+    draw(&state);
+    CHECK(favorite_reason_is("FAVORITES UNAVAILABLE"));
+    press(&state,"BA");
+    CHECK(state.details_store==e.gaming&&state.details_focus==0u);
     details_env_close(&e);
 }
 
@@ -3676,6 +3838,11 @@ int main(int argc,char **argv){
     test_details_unreadable_title_row();
     test_details_back_finds_bound_game();
     test_details_back_ignores_other_system();
+    test_details_back_restores_games_context();
+    test_details_back_duplicate_ids();
+    test_details_back_duplicate_moved();
+    test_details_fallback_root_change();
+    test_details_notification_releases_store();
     test_details_unrepresentable_identity();
     test_details_store_identity();
     test_details_stale_consumes_before_dispatch();

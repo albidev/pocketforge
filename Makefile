@@ -32,8 +32,8 @@ LAUNCHER_SRC = $(UI_SRC) sdk/src/launcher.c sdk/src/catalog.c $(GS_CORE_SRC)
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 # The launcher links without the persistence sources. No portable object imports a file
-# call, except that catalog.o may import the read-only stdio of the catalog reader; its one
-# fopen must use mode "rb" (nm cannot see the mode, so the source is checked).
+# call, except that catalog.o may import the read-only stdio of the catalog reader. nm cannot
+# see the mode, so catalog.c must hold the token fopen exactly once, as fopen(path,"rb").
 FILE_CALLS := fopen|freopen|fdopen|tmpfile|fread|fwrite|fseek|fseeko|ftell|ftello|fgetc
 FILE_CALLS := $(FILE_CALLS)|getc|fgets|fputc|putc|fputs|fprintf|vfprintf|fscanf|fflush
 FILE_CALLS := $(FILE_CALLS)|fclose|open|openat|read|write|close|lseek|stat|lstat|fstat
@@ -55,8 +55,9 @@ test-launcher-portable:
 		if grep -E $(FILE_SYMBOLS) $$obj.syms | grep -Ev "$$allow"; then \
 			echo "launcher-portable: $$src imports file calls"; exit 1; fi; \
 	done
-	@if grep -n 'fopen(' sdk/src/catalog.c | grep -v '"rb")'; then \
-		echo "launcher-portable: catalog.c fopen not read-only"; exit 1; fi
+	@if [ "$$(grep -ow fopen sdk/src/catalog.c | wc -l)" -ne 1 ] \
+		|| [ "$$(grep -cF 'fopen(path,"rb")' sdk/src/catalog.c)" -ne 1 ]; then \
+		echo "launcher-portable: catalog.c needs exactly one fopen(path,\"rb\")"; exit 1; fi
 	@echo "launcher-portable: ok"
 .PHONY: desktop test-graphics
 desktop:
