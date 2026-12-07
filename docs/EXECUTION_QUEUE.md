@@ -28,7 +28,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q20 | G07/W04 | READY | Q09,Q10 | Versioned platform-to-core map, explicit argv/cwd; no shell |
 | Q21 | G07/W04 | READY | Q10 | Host POSIX process adapter for the runtime; synthetic child only |
 | Q22 | G05 | READY | Q09 | Favorites and Recent lists in the launcher; missing games shown |
-| Q23 | G05/W03 | READY | Q09 | Gaming-state revision for change detection without notification |
+| Q23 | G05/W03 | REVIEW (q23-gaming-revision) | Q09 | Detect gaming-state changes in Details |
 | Q24 | G06/G07 | WAITING | Q20,Q21,Q22 | Play in Details via runtime; history only after a clean exit |
 | Q25 | D01/D04 | READY | Q11 | PF-000 host gates 1-2: diagnostic Libretro core, ABI checks |
 
@@ -45,6 +45,23 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q23 — Gaming-state revision (2026-12-08, `q23-gaming-revision`, REVIEW)
+
+- C and Python assign a 64-bit in-memory revision on resets, loads that replace state, and
+  favorite/history edits. PFGS 1 bytes are unchanged. See `docs/contracts/GAMING_STATE.md`.
+- Details remembers the revision on entry and after its own toggle. The add/remove regression
+  failed three checks on the base, including a stale A press that dirtied the store.
+  Replacement and direct edits still use `pf_launcher_gaming_changed()`.
+- Host `make check` and ASan/UBSan passed. Gaming state had 7,025 C assertions and 30 Python
+  tests. C/Python parity covered 45 vectors, 500 valid stores and 500 byte mutations. A seeded
+  host probe also matched at UINT64_MAX, zero and one. The launcher passed 46 frozen hashes,
+  63/63 state/event pairs and 12,000 actions. The portable link, desktop build and GCC 15
+  syntax checks passed. The disabled row and footer were reviewed at 640x480 and 2x.
+- All 24 source mutants failed runtime assertions. One initially survived the C suite by
+  advancing the revision on CORRUPT. Adding revision checks to the shared load vectors caught it.
+- Open gates are local branch transfer (linked Git index lock denied) and mipsel/QEMU
+  (Docker socket denied). No physical validation. G05/W03 remain open.
 
 ### Q09b — Game details and favorite toggle (2026-12-07, PR #26 merged `8f7c1d9`, status DONE)
 
