@@ -32,3 +32,13 @@ int pf_provision_wifi(pf_client *c,const char *ssid,const char *password){
     if(rc==-1&&send(c,"CFG CANCEL","","OK CONFIG")!=0)return -2;
     return rc;
 }
+
+int pf_provision_reboot(pf_client *c){
+    if(!c||!c->ready||c->opened||!c->exchange)return -1;
+    char r[128]={0};
+    int n=c->exchange(c->ctx,"REBOOT\n",r,sizeof r);
+    if(n==8&&!memcmp(r,"ERR BUSY",8))return -1;
+    if(n==23&&!memcmp(r,"ERR REBOOT_NOT_REQUIRED",23))return -1;
+    c->ready=0;
+    return n==12&&!memcmp(r,"OK REBOOTING",12)?0:-2;
+}
