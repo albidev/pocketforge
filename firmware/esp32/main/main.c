@@ -272,6 +272,14 @@ void app_main(void) {
                 }
             }
         }
+        if (byte=='\n' && strcmp(cmd,"NET STATUS")==0) {
+            wifi_ap_record_t associated;
+            bool association=radio_ready && esp_wifi_sta_get_ap_info(&associated)==ESP_OK;
+            bool ip_ready=association && atomic_load(&wifi_ready);
+            snprintf(scan_reply,sizeof scan_reply,"NET %u %u %u\n",
+                     (unsigned)association,(unsigned)ip_ready,(unsigned)(ip_ready&&online));
+            reply=scan_reply;
+        }
         if (do_probe) reply = probe(online);
         char url[MICROLINK_AUTH_URL_MAX] = {0};
         char auth_reply[MICROLINK_AUTH_URL_MAX + 6];
