@@ -39,3 +39,7 @@ Provisioning transport is a separate security gate: raw USB commands alone are i
 6. Verify owner-approved provisioning and recovery on the actual XIAO ESP32-S3.
 
 Until these gates pass, do not enable authenticated Hermes requests or claim production credential protection.
+
+## Envelope transport
+
+The staged encrypted envelope is limited to 272 bytes, including the 16-byte authentication tag. USB chunks carry at most 32 bytes and must arrive in order. The frame assembler is not yet connected to the firmware dispatcher; production provisioning remains disabled.
