@@ -9,6 +9,7 @@
 #include "microlink.h"
 #include <stdatomic.h>
 #include <string.h>
+#include "lwip/inet.h"
 
 static atomic_bool wifi_ready;
 static microlink_t *ml;
@@ -42,6 +43,20 @@ static esp_err_t network_init(void) {
     return esp_wifi_start();
 }
 
+/* A fixed destination only. TCP handshake is not application authentication. */
+static const char *probe(bool online) {
+    if (!online) return "ERR OFFLINE\n";
+    struct in_addr addr;
+    if (inet_pton(AF_INET, CONFIG_PF_PROBE_IP, &addr) != 1 ||
+        (ntohl(addr.s_addr) & 0xffc00000u) != 0x64400000u)
+        return "ERR PROBE_DISABLED\n";
+    uint32_t ip = microlink_parse_ip(CONFIG_PF_PROBE_IP);
+    microlink_tcp_socket_t *sock = microlink_tcp_connect(ml, ip, CONFIG_PF_PROBE_PORT, 2000);
+    if (!sock) return "ERR UNREACHABLE\n";
+    microlink_tcp_close(sock);
+    return "PROBE TCP_OK\n";
+}
+
 void app_main(void) {
     usb_serial_jtag_driver_config_t cfg = { .tx_buffer_size = 512, .rx_buffer_size = 512 };
     ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&cfg));
@@ -67,7 +82,10 @@ void app_main(void) {
         /* AUTH is a local, explicit request; never print the login URL automatically. */
         bool auth = byte == '\n' && !parser.discard && parser.len == 4 &&
                     memcmp(parser.line, "AUTH", 4) == 0;
+        bool do_probe = byte == '\n' && !parser.discard && parser.len == 5 &&
+                        memcmp(parser.line, "PROBE", 5) == 0;
         const char *reply = pf_gateway_feed(&parser, byte, online);
+        if (do_probe) reply = probe(online);
         char url[MICROLINK_AUTH_URL_MAX] = {0};
         char auth_reply[MICROLINK_AUTH_URL_MAX + 6];
         if (auth) {
