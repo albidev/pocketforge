@@ -1,4 +1,5 @@
 #include "pf_connected.h"
+#include "pf_qr.h"
 #include "pf_widgets.h"
 #include "pf_text.h"
 #include <stdio.h>
@@ -80,6 +81,13 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
                 }
             }
         }
+        return;
+    }
+    if(m->page==2){
+        if(a==PF_BACK){
+            volatile char *p=m->pairing_url;for(unsigned i=0;i<sizeof m->pairing_url;i++)p[i]=0;
+            m->pairing_request=0;m->pairing_result=0;m->page=0;
+        }else if(a==PF_ACCEPT&&m->wifi_ready&&!m->pairing_request&&!(m->wifi_net_valid&&m->wifi_tailnet))m->pairing_request=1;
         return;
     }
     if(m->page){if(a==PF_BACK)m->page=0;return;}
@@ -170,6 +178,17 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
         pf_list_hint(s,focus,count+1,0);
         pf_footer(s,focus?"SELECT":"SCAN",m->wifi_ready&&!m->wifi_busy,PF_COLOR_CONNECTED,
                   m->wifi_ready?m->wifi_busy?"SCAN IN PROGRESS":"Y SAVED PROFILES":"ADAPTER REQUIRED");
+        return;
+    }
+    if(m->page==2){
+        pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"TAILSCALE PAIRING",3,PF_COLOR_CONNECTED);
+        if(m->wifi_net_valid&&m->wifi_tailnet)
+            pf_text_draw(s,PF_MARGIN,PF_LIST_Y,"TAILNET AVAILABLE",2,PF_COLOR_CONNECTED);
+        else if(m->pairing_url[0]){
+            if(pf_qr_draw(s,160,100,320,m->pairing_url)<0)
+                pf_text_draw(s,PF_MARGIN,PF_LIST_Y,"QR UNAVAILABLE",2,PF_COLOR_MUTED);
+        }else pf_text_draw(s,PF_MARGIN,PF_LIST_Y,m->pairing_result<0?"LOGIN UNAVAILABLE":"REQUEST LOGIN",2,PF_COLOR_MUTED);
+        pf_footer(s,"LOGIN",m->wifi_ready&&!m->pairing_request&&!(m->wifi_net_valid&&m->wifi_tailnet),PF_COLOR_CONNECTED,0);
         return;
     }
     if(m->page>=2&&m->page<=4){
