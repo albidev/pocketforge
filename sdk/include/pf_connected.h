@@ -15,6 +15,7 @@ typedef struct {
     pf_keyboard password;
     char selected_ssid[33];
     unsigned wifi_editor;
+    int wifi_net_valid, wifi_associated, wifi_ip_ready, wifi_tailnet;
     int wifi_reboot_requested;
     int wifi_reboot_result; /* 0 pending, 1 acknowledged, -1 refused, -2 unknown */
     int wifi_save_requested;
