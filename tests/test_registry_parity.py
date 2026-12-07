@@ -6,6 +6,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from pocketforge import registry
 
@@ -49,6 +50,9 @@ class ReaderParity:
 
     def agree(self, data, expected=None):
         view = View()
+        self.assertEqual(self.lib.pf_registry_open(c.byref(view), GOLDEN, len(GOLDEN)), 0)
+        self.assertIsNotNone(view.data)
+        self.assertEqual(view.count, 2)
         status = self.lib.pf_registry_open(c.byref(view), data, len(data))
         try:
             rows = registry.decode(data)
@@ -58,7 +62,11 @@ class ReaderParity:
             code = error.code
         if expected is not None:
             self.assertEqual(code, expected)
-        self.assertEqual(("OK", "INVALID", "VERSION")[status], code)
+        statuses = {"OK": 0, "INVALID": 1, "VERSION": 2}
+        self.assertIn(status, statuses.values())
+        self.assertEqual(status, statuses[code])
+        if status != 0:
+            self.assertIsNone(view.data)
         self.assertEqual(view.count, len(rows))
         for i, row in enumerate(rows):
             item = Entry()
@@ -66,14 +74,44 @@ class ReaderParity:
             self.assertEqual(os.fsdecode(item.directory), row["directory"])
             for field in registry.FIELDS[1:]:
                 self.assertEqual(getattr(item, field).decode(), row[field])
-            self.assertEqual(registry.STATES[item.state], row["state"])
-            self.assertEqual(registry.REASONS[item.reason], row["reason"])
-            caps = [cap for bit, cap in enumerate(registry.CAPS) if item.required & (1 << bit)]
-            self.assertEqual(caps, row["required"])
+            self.assertEqual(item.state, registry.STATES.index(row["state"]))
+            self.assertEqual(item.reason, registry.REASONS.index(row["reason"]))
+            mask = sum(1 << registry.CAPS.index(cap) for cap in row["required"])
+            self.assertEqual(item.required, mask)
         return code
 
 
 class Parity(ReaderParity, unittest.TestCase):
+    def test_parity_rejects_bad_api_results(self):
+        real_open = self.lib.pf_registry_open
+        real_get = self.lib.pf_registry_get
+
+        def bad_mask(view, i, entry):
+            result = real_get(view, i, entry)
+            c.cast(entry, c.POINTER(Entry)).contents.required |= 0x8000
+            return result
+
+        with self.subTest(wrong="reserved capability bit"):
+            with mock.patch.object(self.lib, "pf_registry_get", side_effect=bad_mask):
+                with self.assertRaises(AssertionError):
+                    self.agree(index(record(caps=511)), "OK")
+
+        for wrong in (-1, 3, 1, "stale pointer"):
+            def bad_open(view, data, size):
+                previous = c.cast(view, c.POINTER(View)).contents.data
+                result = real_open(view, data, size)
+                if result != 2:
+                    return result
+                if wrong == "stale pointer":
+                    c.cast(view, c.POINTER(View)).contents.data = previous
+                    return result
+                return wrong
+
+            with self.subTest(wrong=wrong):
+                with mock.patch.object(self.lib, "pf_registry_open", side_effect=bad_open):
+                    with self.assertRaises(AssertionError):
+                        self.agree(b"PFA\x02", "VERSION")
+
     def test_envelope_and_limits(self):
         for size in range(len(GOLDEN)):
             self.agree(GOLDEN[:size], "INVALID")
