@@ -242,3 +242,23 @@ toolchain-verify:
 	sh toolchain/verify.sh check toolchain/versions.lock
 toolchain-repro:
 	sh toolchain/repro.sh
+
+# PF-000 uses the public Libretro v1 interface and its own static RGB565 surface.
+PF000_CORE = cores/pf000/core.c
+PF000_TEST = tests/pf000_frontend_test.c
+PF000_FIXTURES = tests/fixtures/pf000
+.PHONY: test-pf000 test-pf000-sanitize
+test-pf000:
+	mkdir -p build
+	$(PYTHON) $(PF000_FIXTURES)/generate.py --check
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(PF000_CORE) $(PF000_TEST) -o build/pf000-test
+	./build/pf000-test $(PF000_FIXTURES)
+
+test-pf000-sanitize:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(PF000_CORE) $(PF000_TEST) \
+		-o build/pf000-test-san
+	./build/pf000-test-san $(PF000_FIXTURES)
+
+check: test-pf000
+test-sanitize: test-pf000-sanitize
