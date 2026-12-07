@@ -34,7 +34,7 @@ class Entry(c.Structure):
     ]
 
 
-class Parity(unittest.TestCase):
+class ReaderParity:
     @classmethod
     def setUpClass(cls):
         tmp = tempfile.TemporaryDirectory()
@@ -72,6 +72,8 @@ class Parity(unittest.TestCase):
             self.assertEqual(caps, row["required"])
         return code
 
+
+class Parity(ReaderParity, unittest.TestCase):
     def test_envelope_and_limits(self):
         for size in range(len(GOLDEN)):
             self.agree(GOLDEN[:size], "INVALID")

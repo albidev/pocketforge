@@ -135,6 +135,9 @@ def _output(root_info, output, data, protected):
         raise RegistryError("OUTPUT_INVALID", "empty output path")
     path = Path(output)
     try:
+        for ancestor in path.absolute().parents:
+            if os.path.samestat(ancestor.stat(), root_info):
+                raise RegistryError("OUTPUT_INVALID", "output path passes through apps root")
         parent = path.parent.resolve(strict=True)
         with _directory(parent) as fd:
             if not _outside_root(fd, root_info):

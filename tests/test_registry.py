@@ -9,12 +9,12 @@ from pathlib import Path
 from unittest import mock
 
 from pocketforge.cli import main
-from pocketforge import registry
+from test_registry_parity import ReaderParity
 
 FIXTURE = Path(__file__).parent / "fixtures/manifest/valid_full.json"
 
 
-class Discovery(unittest.TestCase):
+class Discovery(ReaderParity, unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -41,7 +41,11 @@ class Discovery(unittest.TestCase):
         return json.loads(out.getvalue())
 
     def build(self, target=None, status=0):
-        return self.cli("apps-index", self.apps, "-o", target or self.output, status=status)
+        target = target or self.output
+        result = self.cli("apps-index", self.apps, "-o", target, status=status)
+        if status == 0 and target.is_file():
+            self.agree(target.read_bytes(), "OK")
+        return result
 
     def test_states_order_and_bytes(self):
         self.app("org.z", name="é🎮")
@@ -124,7 +128,9 @@ class Discovery(unittest.TestCase):
         linked_marker.hardlink_to(marker)
         alias = self.base / "alias"
         alias.symlink_to(source.parent, target_is_directory=True)
-        targets = [linked, linked_marker, self.apps / "new", alias / "new", source]
+        outward = self.apps / ".out"
+        outward.symlink_to(self.base, target_is_directory=True)
+        targets = [outward / "new", linked, linked_marker, self.apps / "new", alias / "new", source]
         if (self.base / "PACKAGES").exists():
             targets.append(self.base / "PACKAGES/new")
         original = source.read_bytes()
