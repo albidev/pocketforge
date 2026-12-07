@@ -108,11 +108,12 @@ PLAY is always disabled with `NO EMULATOR ADAPTER YET`, shown
 on the row and in the footer when focused. Save failures remain visible as
 `FAVORITES NOT SAVED (<STATUS>)`. FAVORITE never becomes more available than it was
 on entry: another store, a store that failed Q09a validation on entry, or a store
-changed elsewhere during the visit (count or this game's membership, or any change the
-caller reports with `pf_launcher_gaming_changed`) shows `FAVORITES UNAVAILABLE` until
-re-entry. A change that restores the entry count and membership is visible to the
-launcher only through that call, which callers make before the next input or draw and
-before freeing a replaced store. `FAVORITES FULL` blocks only adding: at full
+changed elsewhere through the gaming-state API shows `FAVORITES UNAVAILABLE` until
+re-entry. Details compares the store revision even when two API calls between frames
+restore the original count and membership. Its own successful toggle refreshes the
+snapshot so FAVORITE can be used again in the same visit. Callers report store
+replacement or direct field edits with `pf_launcher_gaming_changed()` before the next
+input or draw and before freeing a replaced store. `FAVORITES FULL` blocks only adding: at full
 capacity a favorite can still be removed.
 Re-entering Details clears the last favorite action error. Details uses only the
 Q09a in-memory gaming store; the desktop adapter persists only after a successful

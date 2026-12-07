@@ -235,7 +235,7 @@ static const char *details_favorite_eval(const pf_launcher *s,char *id_out,
     }
     *favorite=pf_gs_is_favorite(s->gaming,s->details_id)!=0;
     if(s->gaming!=s->details_store||!s->details_store_ok
-       ||s->gaming_action_status!=PF_GS_OK){
+       ||s->gaming->revision!=s->details_revision||s->gaming_action_status!=PF_GS_OK){
         return favorites_unavailable;
     }
     /* Above capacity the store is invalid (Q09a), not merely full. */
@@ -529,6 +529,7 @@ static void open_details(pf_launcher *s,int global,uint32_t row){
     s->details_id_ok=details_key(s,&game,path,s->details_id,sizeof s->details_id);
     s->details_store=s->gaming;
     s->details_store_ok=s->gaming&&pf_gs_validate_state(s->gaming)==PF_GS_OK;
+    s->details_revision=s->gaming?s->gaming->revision:0u;
     s->details_favorites=s->gaming?s->gaming->favorite_count:0u;
     s->details_favorite=s->gaming&&pf_gs_is_favorite(s->gaming,s->details_id);
     s->gaming_action_status=PF_GS_OK;
@@ -771,6 +772,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
                 s->gaming_action_status=status;
                 if(status==PF_GS_OK){
                     s->gaming_dirty=1;
+                    s->details_revision=s->gaming->revision;
                     s->details_favorites=s->gaming->favorite_count;
                     s->details_favorite=!favorite;
                 }

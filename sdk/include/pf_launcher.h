@@ -76,14 +76,14 @@ typedef struct {
     int details_store_ok;
     /* Store as seen on entry or after Details' own toggle; a change made elsewhere during
      * the visit keeps FAVORITE unavailable until re-entry. */
+    uint64_t details_revision;
     uint32_t details_favorites;
     int details_favorite;
 } pf_launcher;
 void pf_launcher_input(pf_launcher *state, pf_action action);
-/* Report a gaming-store change made outside pf_launcher_input (load, repair, another
- * writer, a replaced store), before the next input or draw and before freeing a replaced
- * store. An open Details then keeps FAVORITE unavailable until it is re-entered; a
- * change that restores the entry count and membership is detectable only this way. */
+/* Report a replaced store before freeing it and before the next input or draw.
+ * Also use for edits outside the gaming-state API. Details observes in-place API
+ * changes through the store revision and accepts its own successful toggles. */
 void pf_launcher_gaming_changed(pf_launcher *state);
 void pf_launcher_draw(pf_surface *surface, const pf_launcher *state);
 pf_screen pf_launcher_screen(const pf_launcher *state);
