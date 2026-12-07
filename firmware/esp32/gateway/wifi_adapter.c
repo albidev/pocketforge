@@ -1,4 +1,5 @@
 #include "wifi_adapter.h"
+#include "provision.h"
 #include <string.h>
 static void stop(pf_wifi_adapter *a,pf_connected_menu *m){
     a->phase=0;m->wifi_busy=0;m->wifi_scan_requested=0;
@@ -7,6 +8,15 @@ void pf_wifi_adapter_step(pf_wifi_adapter *a,pf_client *c,pf_connected_menu *m){
     if(!a||!c||!m)return;
     m->wifi_ready=c->ready&&!c->opened;
     if(m->page!=1||!m->wifi_ready){stop(a,m);return;}
+    if(m->wifi_save_requested&&m->wifi_editor==3&&!a->phase){
+        m->wifi_save_requested=0;
+        int rc=pf_provision_wifi(c,m->selected_ssid,m->password.value);
+        volatile unsigned char *p=(volatile unsigned char*)&m->password;
+        for(size_t i=0;i<sizeof m->password;i++)p[i]=0;
+        m->wifi_save_result=rc==0?1:rc;
+        m->wifi_ready=c->ready&&!c->opened;
+        return;
+    }
     if(!a->phase){
         if(!m->wifi_scan_requested)return;
         m->wifi_scan_requested=0;m->wifi_selected=0;m->wifi_count=0;m->wifi_focus=0;
