@@ -123,6 +123,7 @@ static void restored(pf_runtime_result result) {
 static void start(void) {
     CHECK(pf_runtime_step(&rt) == PF_RUNTIME_OK);
     CHECK(rt.state == PF_RUNTIME_RUNNING);
+    CHECK(process.launch_status == PF_PROCESS_OK);
     CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_ERR_BUSY);
 }
 
@@ -260,6 +261,11 @@ static void test_validation(void) {
         setup("executable", args);
         process.request.executable = bad_paths[i];
         rejected_errno(i == 3 ? EISDIR : i == 4 ? EACCES : 0);
+        const pf_process_status want[] = {
+            PF_PROCESS_INVALID_REQUEST, PF_PROCESS_INVALID_REQUEST, PF_PROCESS_INVALID_REQUEST,
+            PF_PROCESS_DIRECTORY_EXECUTABLE, PF_PROCESS_PERMISSION_DENIED
+        };
+        CHECK(process.launch_status == want[i]);
         CHECK(process.error_stage == (i >= 3 ? PF_PROCESS_CHECK_EXEC : PF_PROCESS_NONE));
     }
     char saved[PATH_MAX];
@@ -281,6 +287,7 @@ static void test_validation(void) {
     process.request.executable = output;
     CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
     restored(PF_RUNTIME_RESULT_FAILED);
+    CHECK(process.launch_status == PF_PROCESS_BAD_FORMAT);
     CHECK(process.exec_errno == ENOEXEC && process.error_stage == PF_PROCESS_EXEC);
     scenario = "relaunch after exec failure";
     scenarios++;
@@ -293,10 +300,12 @@ static void test_validation(void) {
     setup("missing executable", args);
     process.request.executable = output;
     rejected_errno(ENOENT);
+    CHECK(process.launch_status == PF_PROCESS_MISSING_EXECUTABLE);
     CHECK(process.error_stage == PF_PROCESS_CHECK_EXEC);
     setup("missing cwd", args);
     process.request.cwd = output;
     rejected_errno(ENOENT);
+    CHECK(process.launch_status == PF_PROCESS_BAD_CWD);
     CHECK(process.error_stage == PF_PROCESS_CHECK_CWD);
     setup("null argv", NULL);
     rejected();
@@ -356,6 +365,9 @@ static void test_start_races(void) {
         int error;
     } races[] = {{REMOVE, ENOENT}, {DISABLE, EACCES}, {DIRECTORY, EISDIR},
                  {REMOVE_CWD, ENOENT}, {STOP, ETIMEDOUT}};
+    char *probe[] = {"/alias", NULL};
+    CHECK(execve(work, probe, empty_env) == -1);
+    races[2].error = errno;
     CHECK(pthread_atfork(change_file, NULL, stop_before_group) == 0);
     for (unsigned i = 0; i < sizeof races / sizeof races[0]; i++) {
         char *args[] = {"/alias", "exit", "0", NULL};
@@ -374,6 +386,11 @@ static void test_start_races(void) {
         action = KEEP;
         CHECK(!fork_error);
         CHECK(process.exec_errno == races[i].error);
+        const pf_process_status want[] = {
+            PF_PROCESS_MISSING_EXECUTABLE, PF_PROCESS_PERMISSION_DENIED,
+            PF_PROCESS_DIRECTORY_EXECUTABLE, PF_PROCESS_BAD_CWD, PF_PROCESS_LAUNCH_ERROR
+        };
+        CHECK(process.launch_status == want[i]);
         pf_process_stage stage = PF_PROCESS_EXEC;
         if (races[i].action == REMOVE_CWD) {
             stage = PF_PROCESS_CHDIR;

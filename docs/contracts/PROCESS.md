@@ -64,29 +64,30 @@ An interrupted observation or reap can continue on a later step.
 | Reap or observation failure | poll FAILED | FAILED / ERR_ADAPTER |
 | Cleanup failure after exit 0 | cleanup FAILED | RELEASE_FAILED / ERR_RESOURCE |
 
-Preparation resets diagnostics. Inspect the pair `error_stage` and `exec_errno` for the
-specific launch status. Q10 reports ERR_ADAPTER for each failure.
+Preparation resets diagnostics. Inspect `launch_status`, `error_stage` and `exec_errno` for the
+specific launch outcome. The status and stage names below omit the PF_PROCESS_ prefix.
+Q10 reports ERR_ADAPTER for each failure.
 
-| Condition | Stage (PF_PROCESS_ prefix) | errno |
+| Launch status | Stage | errno |
 |---|---|---|
-| Invalid vector, path syntax or wait policy | NONE | 0 |
-| Missing executable | CHECK_EXEC or EXEC | ENOENT |
-| Execute permission denied | CHECK_EXEC or EXEC | EACCES |
-| Executable is a directory | CHECK_EXEC or EXEC | EISDIR |
-| Unusable working directory | CHECK_CWD or CHDIR | ENOENT, ENOTDIR, EACCES or OS errno |
-| Unrecognized executable format | EXEC | ENOEXEC |
-| Local resources or child setup failed | SETUP | OS errno |
-| Status pipe failed or timed out | HANDSHAKE | OS errno or ETIMEDOUT |
-| Death before exec | HANDSHAKE | ECHILD |
-| Successful exec | NONE | 0 |
+| INVALID_REQUEST | NONE | 0 (invalid request syntax or wait policy) |
+| MISSING_EXECUTABLE | CHECK_EXEC or EXEC | ENOENT |
+| PERMISSION_DENIED | CHECK_EXEC or EXEC | EACCES or EPERM |
+| DIRECTORY_EXECUTABLE | CHECK_EXEC or EXEC | EISDIR on type check, OS errno on exec |
+| BAD_CWD | CHECK_CWD or CHDIR | ENOENT, ENOTDIR, EACCES or OS errno |
+| BAD_FORMAT | EXEC | ENOEXEC |
+| LAUNCH_ERROR | SETUP, CHECK_EXEC or EXEC | other setup, lookup or exec errno |
+| LAUNCH_ERROR | HANDSHAKE | OS errno, EIO for truncation, ETIMEDOUT or ECHILD for death |
+| OK | NONE | 0 |
 
 On EOF the parent confirms exec using the owned PID's kernel flags (Darwin P_EXEC, Linux
 procfs PF_FORKNOEXEC). It requires access to this observation, including for a waitable zombie.
 An unavailable observation fails the handshake. Other host kernels require an observation
 backend before launch can succeed.
 
-An exec permission error is classified as EISDIR if the path resolves to a directory when
-checked. Path observations describe the instant of lookup.
+An exec permission error is classified as DIRECTORY_EXECUTABLE if the path resolves to a directory when
+checked. The diagnostic retains the original execve errno. Path observations describe the
+instant of lookup.
 
 `wait_status` holds the direct child's raw wait status or -1 while unavailable.
 `cleanup_errno` records a signal, observation, reap or cleanup deadline error. Q10 preserves

@@ -28,7 +28,19 @@ typedef enum {
     PF_PROCESS_HANDSHAKE
 } pf_process_stage;
 
+typedef enum {
+    PF_PROCESS_OK,
+    PF_PROCESS_INVALID_REQUEST,
+    PF_PROCESS_MISSING_EXECUTABLE,
+    PF_PROCESS_PERMISSION_DENIED,
+    PF_PROCESS_DIRECTORY_EXECUTABLE,
+    PF_PROCESS_BAD_CWD,
+    PF_PROCESS_BAD_FORMAT,
+    PF_PROCESS_LAUNCH_ERROR
+} pf_process_status;
+
 typedef struct {
+    pf_process_status launch_status;
     pf_process_stage error_stage;
     pf_process_request request;
     int exec_errno; /* errno for the recorded stage */

@@ -121,9 +121,26 @@ static int path_error(const char *path, int directory) {
     return result < 0 ? errno : 0;
 }
 
+static pf_process_status executable_status(int error) {
+    switch (error) {
+    case ENOENT:
+        return PF_PROCESS_MISSING_EXECUTABLE;
+    case EACCES:
+    case EPERM:
+        return PF_PROCESS_PERMISSION_DENIED;
+    case EISDIR:
+        return PF_PROCESS_DIRECTORY_EXECUTABLE;
+    case ENOEXEC:
+        return PF_PROCESS_BAD_FORMAT;
+    default:
+        return PF_PROCESS_LAUNCH_ERROR;
+    }
+}
+
 static pf_runtime_adapter_status prepare(void *context) {
     pf_process *p = context;
     const pf_process_request *r = &p->request;
+    p->launch_status = PF_PROCESS_INVALID_REQUEST;
     p->error_stage = PF_PROCESS_NONE;
     p->exec_errno = 0;
     p->wait_status = -1;
@@ -137,14 +154,17 @@ static pf_runtime_adapter_status prepare(void *context) {
     }
     p->exec_errno = path_error(r->executable, 0);
     if (p->exec_errno) {
+        p->launch_status = executable_status(p->exec_errno);
         p->error_stage = PF_PROCESS_CHECK_EXEC;
         return PF_RUNTIME_ADAPTER_FAILED;
     }
     p->exec_errno = path_error(r->cwd, 1);
     if (p->exec_errno) {
+        p->launch_status = PF_PROCESS_BAD_CWD;
         p->error_stage = PF_PROCESS_CHECK_CWD;
         return PF_RUNTIME_ADAPTER_FAILED;
     }
+    p->launch_status = PF_PROCESS_OK;
     return PF_RUNTIME_ADAPTER_OK;
 }
 
@@ -182,12 +202,13 @@ static int remaining_ms(struct interval *wall, unsigned budget) {
 
 /* Only async-signal-safe operations between fork and exec. */
 struct launch_error {
+    pf_process_status status;
     pf_process_stage stage;
     int number;
 };
 
-static void child_error(int report, pf_process_stage stage) {
-    struct launch_error error = {stage, errno};
+static void child_error(int report, pf_process_stage stage, pf_process_status status) {
+    struct launch_error error = {status, stage, errno};
     size_t sent = 0;
     while (sent < sizeof error) {
         ssize_t n;
@@ -206,7 +227,7 @@ static void child_exec(const pf_process_request *r, int report, long fd_limit) {
         int copy;
         RETRY_EINTR(copy, dup2(report, 3));
         if (copy < 0 || fcntl(3, F_SETFD, FD_CLOEXEC) < 0) {
-            child_error(report, PF_PROCESS_SETUP);
+            child_error(report, PF_PROCESS_SETUP, PF_PROCESS_LAUNCH_ERROR);
         }
         close(report);
         report = 3;
@@ -224,42 +245,43 @@ static void child_exec(const pf_process_request *r, int report, long fd_limit) {
     for (int sig = 1; sig < NSIG; sig++) {
         if (sig != SIGKILL && sig != SIGSTOP && sigaction(sig, &action, NULL) < 0
             && errno != EINVAL) {
-            child_error(report, PF_PROCESS_SETUP);
+            child_error(report, PF_PROCESS_SETUP, PF_PROCESS_LAUNCH_ERROR);
         }
     }
     if (setpgid(0, 0) < 0 || sigprocmask(SIG_SETMASK, &action.sa_mask, NULL) < 0) {
-        child_error(report, PF_PROCESS_SETUP);
+        child_error(report, PF_PROCESS_SETUP, PF_PROCESS_LAUNCH_ERROR);
     }
     int result;
     RETRY_EINTR(result, chdir(r->cwd));
     if (result < 0) {
-        child_error(report, PF_PROCESS_CHDIR);
+        child_error(report, PF_PROCESS_CHDIR, PF_PROCESS_BAD_CWD);
     }
     int input;
     RETRY_EINTR(input, open("/dev/null", O_RDONLY | O_CLOEXEC));
     if (input < 0) {
-        child_error(report, PF_PROCESS_SETUP);
+        child_error(report, PF_PROCESS_SETUP, PF_PROCESS_LAUNCH_ERROR);
     }
     if (input != STDIN_FILENO) {
         RETRY_EINTR(result, dup2(input, STDIN_FILENO));
         if (result < 0) {
-            child_error(report, PF_PROCESS_SETUP);
+            child_error(report, PF_PROCESS_SETUP, PF_PROCESS_LAUNCH_ERROR);
         }
         close(input);
     } else if (fcntl(input, F_SETFD, 0) < 0) {
-        child_error(report, PF_PROCESS_SETUP);
+        child_error(report, PF_PROCESS_SETUP, PF_PROCESS_LAUNCH_ERROR);
     }
     RETRY_EINTR(result, execve(r->executable, r->argv, r->envp));
     int error = errno;
+    pf_process_status status = executable_status(error);
     if (error == EACCES) {
         struct stat st;
         RETRY_EINTR(result, stat(r->executable, &st));
         if (result == 0 && S_ISDIR(st.st_mode)) {
-            error = EISDIR;
+            status = PF_PROCESS_DIRECTORY_EXECUTABLE;
         }
     }
     errno = error;
-    child_error(report, PF_PROCESS_EXEC);
+    child_error(report, PF_PROCESS_EXEC, status);
 }
 
 /* EOF also occurs on _exit or signal death. The owned PID remains inspectable until reap. */
@@ -308,7 +330,7 @@ static int image_executed(pid_t pid, int *executed) {
 
 static void pause_ms(void);
 
-static int exec_result(int fd, pid_t pid, pf_process_stage *stage) {
+static int exec_result(int fd, pf_process *p) {
     struct pollfd pipe_fd = {.fd = fd, .events = POLLIN};
     struct launch_error error;
     size_t received = 0;
@@ -326,22 +348,23 @@ static int exec_result(int fd, pid_t pid, pf_process_stage *stage) {
                     return EIO;
                 }
                 siginfo_t info = {0};
-                if (waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT | WNOHANG) < 0) {
+                if (waitid(P_PID, (id_t)p->pid, &info, WEXITED | WNOWAIT | WNOHANG) < 0) {
                     if (errno == EINTR) {
                         continue;
                     }
                     return errno;
                 }
                 int executed = 0;
-                int observation = image_executed(pid, &executed);
+                int observation = image_executed(p->pid, &executed);
                 if (observation) {
                     return observation;
                 }
                 if (executed) {
-                    *stage = PF_PROCESS_NONE;
+                    p->error_stage = PF_PROCESS_NONE;
+                    p->launch_status = PF_PROCESS_OK;
                     return 0;
                 }
-                if (info.si_pid == pid) {
+                if (info.si_pid == p->pid) {
                     return ECHILD;
                 }
                 pause_ms();
@@ -352,7 +375,8 @@ static int exec_result(int fd, pid_t pid, pf_process_stage *stage) {
                 if (received < sizeof error) {
                     continue;
                 }
-                *stage = error.stage;
+                p->error_stage = error.stage;
+                p->launch_status = error.status;
                 return error.number;
             }
         }
@@ -405,6 +429,7 @@ static long descriptor_limit(void) {
 
 static pf_runtime_adapter_status start(void *context) {
     pf_process *p = context;
+    p->launch_status = PF_PROCESS_LAUNCH_ERROR;
     p->error_stage = PF_PROCESS_SETUP;
     p->reaper = reserve_waiter(&p->exec_errno);
     if (!p->reaper) {
@@ -450,7 +475,7 @@ static pf_runtime_adapter_status start(void *context) {
     close(channel[1]);
     if (p->pid) {
         p->error_stage = PF_PROCESS_HANDSHAKE;
-        p->exec_errno = exec_result(channel[0], p->pid, &p->error_stage);
+        p->exec_errno = exec_result(channel[0], p);
         p->group_possible = !p->exec_errno || p->error_stage == PF_PROCESS_HANDSHAKE;
     }
     close(channel[0]);
