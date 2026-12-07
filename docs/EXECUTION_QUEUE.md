@@ -46,6 +46,25 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q23 — Review round 2 (2026-12-08, `q23-gaming-revision`, REVIEW)
+
+- Python stores copy the three history fields into plain entries. The path-only constructor
+  raised TypeError and the post-init hook changed a count from 2 to 3 before the fix.
+- Four revision mutants passed both suites before the new assertions. On replay, the copy
+  reused its source token, two C loads of tied slots both returned revision 6, and a repeat
+  play kept its old token in C or Python. All four failed runtime assertions in both suites.
+- Host check, ASan/UBSan, desktop and GCC 15 syntax each exited 0. The store passed 7,042 C
+  assertions and 35 Python tests. The launcher passed 46 frozen hashes, 63/63 state/event pairs
+  and 12,000 actions. The portable launcher link passed.
+- At `d6a97e1` the maintainer's check, sanitizer, desktop, GCC 15 and pinned-image MIPS/QEMU
+  gates all exited 0. CI's pinned MIPS job passed on the merge replay, including the portable
+  link without libatomic. [CI job][q23-mips]
+- Round 2 uses the local Git bundle because the linked index lock was denied. The new C
+  assertions await a pinned-image rerun (local Docker socket denied, exit 126).
+  Physical validation and G05/W03 remain open.
+
+[q23-mips]: https://github.com/albidev/pocketforge/actions/runs/47946618159/job/147073656940
+
 ### Q23 — Review round 1 (2026-12-08, `q23-gaming-revision`, REVIEW)
 
 - Python stores copy input lists and mutable history entries. Four ownership subcases failed
@@ -62,8 +81,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   hashes, 63/63 launcher state/event pairs and 12,000 actions. The Python store suite passed
   34 tests, including 45 parity vectors, 500 valid stores and 500 byte mutations. The portable
   launcher link, desktop build and GCC 15 syntax checks passed.
-- Handoff uses the local bundle because the linked index lock was denied. Mipsel/QEMU remains
-  open because Docker socket access was denied. Physical validation and G05/W03 remain open.
+- Round 1 used the local bundle because the linked index lock was denied. Docker socket access
+  was denied locally. The round 2 entry records the maintainer and CI reruns at `d6a97e1`.
 
 ### Q23 — Gaming-state revision (2026-12-08, `q23-gaming-revision`, REVIEW)
 
@@ -79,8 +98,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   syntax checks passed. The disabled row and footer were reviewed at 640x480 and 2x.
 - All 24 source mutants failed runtime assertions. One initially survived the C suite by
   advancing the revision on CORRUPT. Adding revision checks to the shared load vectors caught it.
-- Open gates are local branch transfer (linked Git index lock denied) and mipsel/QEMU
-  (Docker socket denied). No physical validation. G05/W03 remain open.
+- The linked Git index lock and Docker socket were denied in the initial sandbox run.
+  See round 2 for subsequent MIPS/QEMU evidence. Physical validation and G05/W03 remain open.
 
 ### Q09b — Game details and favorite toggle (2026-12-07, PR #26 merged `8f7c1d9`, status DONE)
 
