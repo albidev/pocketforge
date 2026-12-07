@@ -101,8 +101,10 @@ in PFC1 ID order. Failure includes the status name. The exit code is the corresp
 | 8 | IO | Host CLI could not open or read the requested file. |
 
 After version dispatch, check file size, then whole-file encoding/framing, then rows in file
-order. Within each row, read system, executable and core fields, check key and uniqueness, validate
-paths, then check argument fields in order and required placeholders.
+order. Thus an oversized v1 file with a BOM reports LIMIT. A CR between version digits makes
+the envelope CORRUPT before dispatch. Within each row, read system, executable and core fields,
+check key and uniqueness, validate paths, then check argument fields in order and required
+placeholders. A duplicate key with an unsafe executable reports DUPLICATE.
 
 ## Evidence and open decisions
 

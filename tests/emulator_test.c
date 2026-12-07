@@ -181,6 +181,19 @@ static void test_bounds(void)
     CHECK(pf_emulator_parse(&map, bytes, 4097) == PF_EMULATOR_UNSUPPORTED);
 }
 
+static void test_error_precedence(void)
+{
+    const char split_version[] = "PFEM 2\r3\n";
+    const char duplicate[] = "PFEM 1\nnes\te\t\t{rom}\nnes\t../e\t\t{rom}\n";
+    static char oversized[PF_EMULATOR_MAX_FILE + 1];
+    const char header[] = "\xef\xbb\xbfPFEM 1\n";
+    memset(oversized, 'x', sizeof(oversized));
+    memcpy(oversized, header, sizeof(header) - 1);
+    CHECK(pf_emulator_parse(&map, split_version, strlen(split_version)) == PF_EMULATOR_CORRUPT);
+    CHECK(pf_emulator_parse(&map, oversized, sizeof(oversized)) == PF_EMULATOR_LIMIT);
+    CHECK(pf_emulator_parse(&map, duplicate, strlen(duplicate)) == PF_EMULATOR_DUPLICATE);
+}
+
 int main(int argc, char **argv)
 {
     char path[1024];
@@ -196,6 +209,7 @@ int main(int argc, char **argv)
     test_bad_rows();
     test_arguments();
     test_bounds();
+    test_error_precedence();
     printf("emulator: %u checks passed\n", checks);
     return 0;
 }

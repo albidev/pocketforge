@@ -125,6 +125,11 @@ class EmulatorTests(unittest.TestCase):
                 self.parse(bom + b"PFEM 2" + ending + b"\0", UNSUPPORTED)
         self.parse(HEADER, OK)
 
+    def test_error_precedence(self):
+        self.parse(b"PFEM 2\r3\n", CORRUPT)
+        self.parse((b"\xef\xbb\xbf" + HEADER).ljust(emulator.MAX_FILE + 1, b"x"), LIMIT)
+        self.parse(HEADER + row() + row(exe=b"../e"), DUPLICATE)
+
     def test_malformed_fields_in_either_position(self):
         bad_paths = (b"", b"/x", b".", b"..", b"a//b", b"a/../b", b"a/.", b"a/",
                      b"x\0y", b"a:b", b"a\\b", b"\xed\xa0\x80")
