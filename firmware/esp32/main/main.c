@@ -9,6 +9,7 @@
 #include "nvs.h"
 #include "esp_system.h"
 #include <stdlib.h>
+#include <stdio.h>
 #include "microlink.h"
 #include <stdatomic.h>
 #include <string.h>
@@ -19,6 +20,11 @@ typedef struct { char ssid[33]; char password[64]; char ip[16]; uint16_t port; }
 static pf_settings settings;
 static bool storage_ready;
 static atomic_bool wifi_ready;
+static atomic_bool scan_done;
+static bool scan_pending;
+static wifi_ap_record_t scan_records[12];
+static uint16_t scan_count;
+
 
 static bool load_settings(void) {
     nvs_handle_t h;
@@ -50,6 +56,7 @@ static TickType_t stream_last;
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
     (void)arg; (void)data;
+    if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) atomic_store(&scan_done,true);
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED)
         atomic_store(&wifi_ready, false);
     if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP)
@@ -156,7 +163,12 @@ void app_main(void) {
     bool attempted = false;
     for (;;) {
         TickType_t now = xTaskGetTickCount();
-        if (enabled && !atomic_load(&wifi_ready) && now - last >= pdMS_TO_TICKS(10000)) {
+        if (scan_pending && atomic_exchange(&scan_done,false)) {
+            scan_count=12;
+            if(esp_wifi_scan_get_ap_records(&scan_count,scan_records)!=ESP_OK) scan_count=0;
+            scan_pending=false;
+        }
+        if (enabled && !scan_pending && !atomic_load(&wifi_ready) && now - last >= pdMS_TO_TICKS(10000)) {
             last = now;
             esp_wifi_connect();
         }
@@ -183,6 +195,35 @@ void app_main(void) {
                 strcmp(cmd,"RECV")==0 || strncmp(cmd,"SEND ",5)==0;
         }
         const char *reply = pf_gateway_feed(&parser, byte, online);
+        char scan_reply[96];
+        if(byte=='\n' && strcmp(cmd,"SCAN START")==0){
+            reply="ERR SCAN_UNAVAILABLE\n";
+            if(scan_pending)reply="ERR BUSY\n";
+            else if(enabled && !stream){
+                scan_count=0;
+                atomic_store(&scan_done,false);
+                wifi_scan_config_t sc={0};
+                if(esp_wifi_scan_start(&sc,false)==ESP_OK){scan_pending=true;reply="OK SCAN\n";}
+            }
+        }else if(byte=='\n' && strcmp(cmd,"SCAN STATUS")==0){
+            if(scan_pending)reply="SCAN BUSY\n";
+            else {snprintf(scan_reply,sizeof scan_reply,"SCAN %u\n",(unsigned)scan_count);reply=scan_reply;}
+        }else if(byte=='\n' && strncmp(cmd,"SCAN GET ",9)==0){
+            const char *v=cmd+9;
+            reply="ERR SCAN_INDEX\n";
+            if(!scan_pending && *v && strlen(v)<=2 && strspn(v,"0123456789")==strlen(v)){
+                unsigned long i=strtoul(v,NULL,10);
+                if(i<scan_count){
+                    const wifi_ap_record_t *ap=&scan_records[i];
+                    int n=snprintf(scan_reply,sizeof scan_reply,"AP %d %u ",(int)ap->rssi,(unsigned)ap->authmode);
+                    static const char h[]="0123456789abcdef";
+                    for(unsigned k=0;k<32 && ap->ssid[k];k++){
+                        scan_reply[n++]=h[ap->ssid[k]>>4];scan_reply[n++]=h[ap->ssid[k]&15];
+                    }
+                    scan_reply[n++]='\n';scan_reply[n]=0;reply=scan_reply;
+                }
+            }
+        }
         char stream_reply[127];
         if (stream_request) reply = stream_command(cmd, online, stream_reply);
         /* Local USB provisioning stages settings for next boot only.
