@@ -51,7 +51,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   states with identical save bytes, and 500 seeded single-byte mutations with identical
   statuses. Output: `gaming-state parity: vectors=35, valid_states=500, mutations=500`.
 - Gates: `make check PYTHON=<project venv>` passed; final Python tail `Ran 28 tests in
-  0.507s` / `OK`. `make test-sanitize` passed (gaming-state C: 3,093 assertions; final
+  0.522s` / `OK`. `make test-sanitize` passed (gaming-state C: 3,093 assertions; final
   `transport-test: 0 failures, 2588 assertions, 29 scenarios`). Pinned MIPS QEMU passed
   (gaming-state C: 3,093 assertions; final `transport-test: 0 failures, 2588 assertions,
   29 scenarios`). GCC 15 syntax-only checks on both C files and header self-containment passed.
