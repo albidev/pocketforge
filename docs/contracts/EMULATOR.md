@@ -104,7 +104,8 @@ After version dispatch, check file size, then whole-file encoding/framing, then 
 order. Thus an oversized v1 file with a BOM reports LIMIT. A CR between version digits makes
 the envelope CORRUPT before dispatch. Within each row, read system, executable and core fields,
 check key and uniqueness, validate paths, then check argument fields in order and required
-placeholders. A duplicate key with an unsafe executable reports DUPLICATE.
+placeholders. A duplicate key with an unsafe executable reports DUPLICATE. A NUL in a
+duplicate row's argument makes the entire v1 file CORRUPT before the key is checked.
 
 ## Evidence and open decisions
 

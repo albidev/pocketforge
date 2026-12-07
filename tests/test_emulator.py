@@ -116,7 +116,7 @@ class EmulatorTests(unittest.TestCase):
     def test_header_and_full_consumption(self):
         for data in (b"", b"PFEM 1", b"PFEM 0\n", b"PFEM 01\n", b"PFEM +2\n",
                      b"PFEM 2x\n", b"PFEM 2", b"PFEM 1\r\n", b"\xef\xbb\xbf" + HEADER,
-                     HEADER + row() + b"trailing", HEADER + row() + b"\n"):
+                     b"PFEM 1 \n", HEADER + row() + b"trailing", HEADER + row() + b"\n"):
             with self.subTest(data=data):
                 self.parse(data, CORRUPT)
         for version in (b"2", b"10", b"9" * 4100):
@@ -130,6 +130,7 @@ class EmulatorTests(unittest.TestCase):
         self.parse(b"PFEM 2\r3\n", CORRUPT)
         self.parse((b"\xef\xbb\xbf" + HEADER).ljust(emulator.MAX_FILE + 1, b"x"), LIMIT)
         self.parse(HEADER + row() + row(exe=b"../e"), DUPLICATE)
+        self.parse(HEADER + row() + row(args=(b"{rom}", b"bad\0arg")), CORRUPT)
 
     def test_malformed_fields_in_either_position(self):
         bad_paths = (b"", b"/x", b".", b"..", b"a//b", b"a/../b", b"a/.", b"a/",
