@@ -27,6 +27,8 @@ jobs:
           /tmp/pf-adapter-test
           cc -pthread -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -I../../../sdk/include native_client.c wifi_scan.c provision.c wifi_adapter.c io_worker.c test_io_worker.c -o /tmp/pf-worker-test
           /tmp/pf-worker-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined network_status.c test_network_status.c -o /tmp/pf-network-test
+          /tmp/pf-network-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined provision.c test_provision.c -o /tmp/pf-provision-test
           /tmp/pf-provision-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined serial_transport.c test_serial_transport.c -o /tmp/pf-serial-test
@@ -53,6 +55,8 @@ jobs:
             QEMU_CPU=74Kf qemu-mipsel /tmp/adapter-test
             mipsel-linux-gnu-gcc -pthread -static -std=c11 -Wall -Wextra -Werror -I../../../sdk/include native_client.c wifi_scan.c provision.c wifi_adapter.c io_worker.c test_io_worker.c -o /tmp/worker-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/worker-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror network_status.c test_network_status.c -o /tmp/network-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/network-test
             mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror provision.c test_provision.c -o /tmp/provision-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/provision-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/serial-test
