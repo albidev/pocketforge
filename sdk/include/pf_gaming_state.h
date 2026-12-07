@@ -38,7 +38,9 @@ typedef struct {
     char game_id[PF_GS_MAX_GAME_ID + 1u];
 } pf_gs_history_entry;
 
-/* Fixed-capacity, caller-owned state. No allocation; init/free delimit use. */
+/* Fixed-capacity caller-owned state, approximately 1.18 MB. Callers must
+ * allocate statically or on the heap, never as an automatic local. No internal
+ * allocation; init/free delimit use. */
 typedef struct {
     uint32_t generation;
     uint32_t next_seq;
@@ -70,6 +72,7 @@ const pf_gs_history_entry *pf_gs_history_at(const pf_gaming_state *state,
 pf_gs_status pf_gs_count_unmatched(const pf_gaming_state *state,
                                    pf_gs_catalog_contains_fn contains,
                                    void *context, pf_gs_unmatched *out);
+/* Revalidates disk generations then writes the other slot (single writer/root). */
 pf_gs_status pf_gs_save(const pf_gaming_state *state, const char *gaming_root);
 const char *pf_gs_status_name(pf_gs_status status);
 #endif

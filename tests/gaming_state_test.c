@@ -2,28 +2,567 @@
 #define _XOPEN_SOURCE 700
 #define _POSIX_C_SOURCE 200809L
 #include "pf_gaming_state.h"
+#include "../sdk/src/storage_hooks.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-static int failures;
-static int checks;
 #define CHECK(value) do { checks++; if (!(value)) { \
     fprintf(stderr, "CHECK failed at %d: %s\n", __LINE__, #value); failures++; \
 } } while (0)
 
+static int failures;
+static int checks;
+static char root[512];
+static char path[2048];
+static char rom_path[1024];
+static const char rom_bytes[] = "unchanged synthetic ROM";
+static pf_gaming_state state;
+static pf_gaming_state restored;
+static const char *alpha = "game:v1:main:7:synthetic/alpha.nes";
+static const char *beta = "game:v1:main:4:synthetic/beta.gba";
+static int fail_write;
+static int fail_rename;
+static int fail_fsync_call;
+static int fsync_calls;
+
+static void clear_slots(void)
+{
+    snprintf(path, sizeof path, "%s/gaming-state.a", root);
+    unlink(path);
+    snprintf(path, sizeof path, "%s/gaming-state.b", root);
+    unlink(path);
+}
+
+static void assert_states_equal(const pf_gaming_state *left,
+                                const pf_gaming_state *right)
+{
+    CHECK(left->generation == right->generation);
+    CHECK(left->next_seq == right->next_seq);
+    CHECK(left->favorite_count == right->favorite_count);
+    CHECK(left->history_count == right->history_count);
+    for (size_t i = 0; i < left->favorite_count; i++) {
+        CHECK(strcmp(left->favorites[i].game_id, right->favorites[i].game_id) == 0);
+    }
+    for (size_t i = 0; i < left->history_count; i++) {
+        CHECK(left->history[i].play_count == right->history[i].play_count);
+        CHECK(left->history[i].last_seq == right->history[i].last_seq);
+        CHECK(strcmp(left->history[i].game_id, right->history[i].game_id) == 0);
+    }
+}
+
+static int copy_file(const char *source, const char *target)
+{
+    FILE *input = fopen(source, "rb");
+    FILE *output;
+    unsigned char buffer[4096];
+    size_t count;
+    if (!input) {
+        return 0;
+    }
+    output = fopen(target, "wb");
+    if (!output) {
+        fclose(input);
+        return 0;
+    }
+    while ((count = fread(buffer, 1, sizeof buffer, input)) > 0) {
+        if (fwrite(buffer, 1, count, output) != count) {
+            fclose(input);
+            fclose(output);
+            return 0;
+        }
+    }
+    return fclose(input) == 0 && fclose(output) == 0;
+}
+
+static int read_file(const char *filename, unsigned char **bytes, size_t *length)
+{
+    struct stat info;
+    FILE *file;
+    if (stat(filename, &info) != 0 || info.st_size < 0) {
+        return 0;
+    }
+    *length = (size_t)info.st_size;
+    *bytes = malloc(*length ? *length : 1u);
+    if (!*bytes) {
+        return 0;
+    }
+    file = fopen(filename, "rb");
+    if (!file) {
+        free(*bytes);
+        *bytes = NULL;
+        return 0;
+    }
+    int ok = fread(*bytes, 1, *length, file) == *length;
+    ok = fclose(file) == 0 && ok;
+    return ok;
+}
+
+static int same_mtime(const struct stat *left, const struct stat *right)
+{
+    return left->st_mtime == right->st_mtime;
+}
+
+static pf_gs_status expected_status(const char *name)
+{
+    if (!strcmp(name, "OK")) {
+        return PF_GS_OK;
+    }
+    if (!strcmp(name, "UNSUPPORTED")) {
+        return PF_GS_UNSUPPORTED;
+    }
+    return PF_GS_CORRUPT;
+}
+
+static void test_shared_cases(const char *fixtures)
+{
+    char list_path[2048];
+    char case_path[2048];
+    char line[256];
+    char name[64];
+    char filename[64];
+    char status_name[32];
+    int count = 0;
+    snprintf(list_path, sizeof list_path, "%s/cases.txt", fixtures);
+    FILE *list = fopen(list_path, "r");
+    CHECK(list != NULL);
+    if (!list) {
+        return;
+    }
+    while (fgets(line, sizeof line, list)) {
+        CHECK(sscanf(line, "%63s %63s %31s", name, filename, status_name) == 3);
+        snprintf(case_path, sizeof case_path, "%s/%s", fixtures, filename);
+        clear_slots();
+        snprintf(path, sizeof path, "%s/gaming-state.a", root);
+        CHECK(copy_file(case_path, path));
+        pf_gs_init(&state);
+        pf_gs_status actual = pf_gs_load(&state, root);
+        CHECK(actual == expected_status(status_name));
+        count++;
+    }
+    fclose(list);
+    CHECK(count == 34);
+}
+
+static void test_restart_outcomes_and_rom(void)
+{
+    clear_slots();
+    pf_gs_init(&state);
+    CHECK(pf_gs_load(&state, root) == PF_GS_EMPTY);
+    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
+    state.generation = 55;
+    restored = state;
+    CHECK(pf_gs_record_play(&state, beta, PF_GS_FAILED) == PF_GS_OK);
+    assert_states_equal(&state, &restored);
+    CHECK(pf_gs_record_play(&state, beta, PF_GS_CANCELLED) == PF_GS_OK);
+    assert_states_equal(&state, &restored);
+    CHECK(pf_gs_record_play(&state, beta, PF_GS_SUCCESS) == PF_GS_OK);
+    CHECK(pf_gs_save(&state, root) == PF_GS_OK);
+    pf_gs_init(&restored);
+    CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
+    CHECK(restored.generation == 1 && restored.favorite_count == 1);
+    CHECK(restored.history_count == 1 && restored.history[0].play_count == 1);
+}
+
+static void test_favorite_and_id_bounds(void)
+{
+    char root_id[33];
+    char long_path[1025];
+    char game_id[PF_GS_MAX_GAME_ID + 2u];
+    pf_gs_init(&state);
+    for (size_t i = 0; i < PF_GS_MAX_FAVORITES; i++) {
+        char relative[64];
+        snprintf(relative, sizeof relative, "fav/%04u.nes", (unsigned)i);
+        CHECK(pf_storage_game_id("main", 7, relative, strlen(relative),
+                                 game_id, sizeof game_id) == PF_STORAGE_OK);
+        CHECK(pf_gs_set_favorite(&state, game_id, 1) == PF_GS_OK);
+    }
+    CHECK(state.favorite_count == PF_GS_MAX_FAVORITES);
+    CHECK(pf_gs_set_favorite(&state, "game:v1:main:7:extra.nes", 1) == PF_GS_INVALID);
+    CHECK(state.favorite_count == PF_GS_MAX_FAVORITES);
+    memset(root_id, 'a', 32);
+    root_id[32] = '\0';
+    memset(long_path, 'x', 1023);
+    long_path[1023] = '\0';
+    pf_gs_init(&state);
+    CHECK(pf_storage_game_id(root_id, 13, long_path, 1023,
+                             game_id, sizeof game_id) == PF_STORAGE_OK);
+    CHECK(strlen(game_id) == PF_GS_MAX_GAME_ID);
+    CHECK(pf_gs_set_favorite(&state, game_id, 1) == PF_GS_OK);
+    long_path[1023] = 'x';
+    long_path[1024] = '\0';
+    CHECK(pf_storage_game_id(root_id, 13, long_path, 1024,
+                             game_id, sizeof game_id) == PF_STORAGE_INVALID);
+}
+
+static void test_history_eviction_and_overflow(void)
+{
+    char game_id[PF_GS_MAX_GAME_ID + 1u];
+    char relative[64];
+    pf_gs_init(&state);
+    for (size_t i = 0; i < PF_GS_MAX_HISTORY; i++) {
+        snprintf(relative, sizeof relative, "hist/%03u.nes", (unsigned)i);
+        CHECK(pf_storage_game_id("main", 7, relative, strlen(relative),
+                                 game_id, sizeof game_id) == PF_STORAGE_OK);
+        CHECK(pf_gs_record_play(&state, game_id, PF_GS_SUCCESS) == PF_GS_OK);
+    }
+    CHECK(state.history_count == PF_GS_MAX_HISTORY);
+    snprintf(relative, sizeof relative, "hist/extra.nes");
+    CHECK(pf_storage_game_id("main", 7, relative, strlen(relative),
+                             game_id, sizeof game_id) == PF_STORAGE_OK);
+    CHECK(pf_gs_record_play(&state, game_id, PF_GS_SUCCESS) == PF_GS_OK);
+    CHECK(state.history_count == PF_GS_MAX_HISTORY);
+    CHECK(strcmp(state.history[PF_GS_MAX_HISTORY - 1u].game_id,
+                 "game:v1:main:7:hist/001.nes") == 0);
+    CHECK(strcmp(state.history[0].game_id, game_id) == 0);
+    state.next_seq = UINT32_MAX;
+    state.generation = 17;
+    restored = state;
+    CHECK(pf_gs_record_play(&state, game_id, PF_GS_SUCCESS) == PF_GS_OVERFLOW);
+    assert_states_equal(&state, &restored);
+}
+
+static uint32_t slot_generation(const char *slot)
+{
+    char first[16];
+    char third[16];
+    unsigned schema;
+    unsigned generation;
+    snprintf(path, sizeof path, "%s/%s", root, slot);
+    FILE *file = fopen(path, "r");
+    if (!file) {
+        return 0;
+    }
+    int fields = fscanf(file, "%15s %u %15s %u", first, &schema, third,
+                        &generation);
+    fclose(file);
+    return fields == 4 && !strcmp(first, "PFGS") && !strcmp(third, "generation") ?
+        generation : 0;
+}
+
+static void test_generations_and_corruption(void)
+{
+    struct stat before_a;
+    struct stat before_b;
+    struct stat after_a;
+    struct stat after_b;
+    unsigned char *a_before = NULL;
+    unsigned char *b_before = NULL;
+    unsigned char *a_after = NULL;
+    unsigned char *b_after = NULL;
+    size_t a_before_len = 0;
+    size_t b_before_len = 0;
+    size_t a_after_len = 0;
+    size_t b_after_len = 0;
+    clear_slots();
+    pf_gs_init(&state);
+    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
+    for (uint32_t expected = 1; expected <= 4; expected++) {
+        CHECK(pf_gs_save(&state, root) == PF_GS_OK);
+        CHECK(slot_generation(expected % 2u ? "gaming-state.a" : "gaming-state.b") ==
+              expected);
+        if (expected > 1u) {
+            CHECK(slot_generation(expected % 2u ? "gaming-state.b" :
+                                  "gaming-state.a") == expected - 1u);
+        }
+        pf_gs_init(&restored);
+        CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
+        CHECK(restored.generation == expected);
+    }
+    snprintf(path, sizeof path, "%s/gaming-state.a", root);
+    CHECK(stat(path, &before_a) == 0);
+    snprintf(path, sizeof path, "%s/gaming-state.b", root);
+    CHECK(stat(path, &before_b) == 0);
+    snprintf(path, sizeof path, "%s/gaming-state.a", root);
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL);
+    if (file) {
+        fputs("broken\n", file);
+        fclose(file);
+    }
+    CHECK(pf_gs_load(&restored, root) == PF_GS_FALLBACK);
+    CHECK(restored.generation == 4);
+    CHECK(pf_gs_save(&restored, root) == PF_GS_OK);
+    CHECK(slot_generation("gaming-state.a") == 5);
+    CHECK(slot_generation("gaming-state.b") == 4);
+    CHECK(pf_gs_load(&state, root) == PF_GS_OK);
+    CHECK(state.generation == 5);
+    clear_slots();
+    snprintf(path, sizeof path, "%s/gaming-state.a", root);
+    file = fopen(path, "wb");
+    CHECK(file != NULL);
+    if (file) {
+        fputs("bad a\n", file);
+        fclose(file);
+    }
+    snprintf(path, sizeof path, "%s/gaming-state.b", root);
+    file = fopen(path, "wb");
+    CHECK(file != NULL);
+    if (file) {
+        fputs("bad b\n", file);
+        fclose(file);
+    }
+    snprintf(path, sizeof path, "%s/gaming-state.a", root);
+    CHECK(read_file(path, &a_before, &a_before_len));
+    CHECK(stat(path, &before_a) == 0);
+    snprintf(path, sizeof path, "%s/gaming-state.b", root);
+    CHECK(read_file(path, &b_before, &b_before_len));
+    CHECK(stat(path, &before_b) == 0);
+    CHECK(pf_gs_load(&state, root) == PF_GS_CORRUPT);
+    CHECK(pf_gs_save(&state, root) == PF_GS_CORRUPT);
+    snprintf(path, sizeof path, "%s/gaming-state.a", root);
+    CHECK(read_file(path, &a_after, &a_after_len));
+    CHECK(stat(path, &after_a) == 0);
+    CHECK(a_before_len == a_after_len);
+    CHECK(!memcmp(a_before, a_after, a_before_len));
+    CHECK(same_mtime(&before_a, &after_a));
+    snprintf(path, sizeof path, "%s/gaming-state.b", root);
+    CHECK(read_file(path, &b_after, &b_after_len));
+    CHECK(stat(path, &after_b) == 0);
+    CHECK(b_before_len == b_after_len);
+    CHECK(!memcmp(b_before, b_after, b_before_len));
+    CHECK(same_mtime(&before_b, &after_b));
+    free(a_before);
+    free(a_after);
+    free(b_before);
+    free(b_after);
+}
+
+static int member_alpha(const char *game_id, void *context)
+{
+    (void)context;
+    return strcmp(game_id, alpha) == 0;
+}
+
+static void test_unmatched_and_argument_validation(void)
+{
+    pf_gs_unmatched unmatched = {0, 0};
+    clear_slots();
+    pf_gs_init(&state);
+    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
+    CHECK(pf_gs_set_favorite(&state, beta, 1) == PF_GS_OK);
+    CHECK(pf_gs_record_play(&state, beta, PF_GS_SUCCESS) == PF_GS_OK);
+    CHECK(pf_gs_count_unmatched(&state, member_alpha, NULL, &unmatched) == PF_GS_OK);
+    CHECK(unmatched.favorites_unmatched == 1 && unmatched.history_unmatched == 1);
+    CHECK(pf_gs_save(&state, root) == PF_GS_OK);
+    pf_gs_init(&restored);
+    CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
+    CHECK(restored.favorite_count == 2 && restored.history_count == 1);
+    CHECK(pf_gs_count_unmatched(&restored, member_alpha, NULL, &unmatched) == PF_GS_OK);
+    CHECK(unmatched.favorites_unmatched == 1 && unmatched.history_unmatched == 1);
+
+    restored = state;
+    CHECK(pf_gs_load(NULL, root) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_load(&restored, NULL) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_load(&restored, "") == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_set_favorite(NULL, alpha, 1) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_set_favorite(&restored, NULL, 1) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_set_favorite(&restored, "bad", 1) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_set_favorite(&restored, alpha, 2) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    int bad_enabled[] = {-1, INT_MIN, INT_MAX};
+    for (size_t i = 0; i < sizeof bad_enabled / sizeof bad_enabled[0]; i++) {
+        CHECK(pf_gs_set_favorite(&restored, alpha, bad_enabled[i]) == PF_GS_INVALID);
+        assert_states_equal(&restored, &state);
+    }
+    CHECK(pf_gs_record_play(NULL, alpha, PF_GS_SUCCESS) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_record_play(&restored, NULL, PF_GS_SUCCESS) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_record_play(&restored, "bad", PF_GS_SUCCESS) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_record_play(&restored, alpha, (pf_gs_outcome)99) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    int bad_outcomes[] = {-1, 3, INT_MIN, INT_MAX};
+    for (size_t i = 0; i < sizeof bad_outcomes / sizeof bad_outcomes[0]; i++) {
+        CHECK(pf_gs_record_play(&restored, alpha,
+                                (pf_gs_outcome)bad_outcomes[i]) == PF_GS_INVALID);
+        assert_states_equal(&restored, &state);
+    }
+    CHECK(pf_gs_favorite_at(NULL, 0) == NULL);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_favorite_at(&restored, restored.favorite_count) == NULL);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_history_at(NULL, 0) == NULL);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_history_at(&restored, restored.history_count) == NULL);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_count_unmatched(NULL, member_alpha, NULL, &unmatched) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_count_unmatched(&restored, NULL, NULL, &unmatched) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_count_unmatched(&restored, member_alpha, NULL, NULL) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_save(NULL, root) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_save(&restored, NULL) == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_save(&restored, "") == PF_GS_INVALID);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_is_favorite(NULL, alpha) == 0);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_is_favorite(&restored, NULL) == 0);
+    assert_states_equal(&restored, &state);
+    CHECK(pf_gs_is_favorite(&restored, "invalid") == 0);
+    assert_states_equal(&restored, &state);
+    CHECK(unmatched.favorites_unmatched == 1 && unmatched.history_unmatched == 1);
+}
+
+static int traced_mkstemp(char *pattern)
+{
+    return mkstemp(pattern);
+}
+
+static ssize_t traced_write(int fd, const void *data, size_t size)
+{
+    if (fail_write) {
+        errno = EIO;
+        return -1;
+    }
+    return write(fd, data, size);
+}
+
+static int traced_fsync(int fd)
+{
+    fsync_calls++;
+    if (fail_fsync_call == fsync_calls) {
+        errno = EIO;
+        return -1;
+    }
+    return fsync(fd);
+}
+
+static int traced_rename(const char *from, const char *to)
+{
+    if (fail_rename) {
+        errno = EIO;
+        return -1;
+    }
+    return rename(from, to);
+}
+
+static int traced_open_dir(const char *directory)
+{
+    return open(directory, O_RDONLY);
+}
+
+static const pf_storage_ops fault_ops = {
+    traced_mkstemp, traced_write, traced_fsync, traced_rename, traced_open_dir
+};
+
+static void test_storage_faults_and_read_only(void)
+{
+    clear_slots();
+    pf_gs_init(&state);
+    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
+    CHECK(pf_gs_save(&state, root) == PF_GS_OK);
+    CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
+    CHECK(restored.generation == 1);
+    CHECK(pf_gs_set_favorite(&state, beta, 1) == PF_GS_OK);
+    pf_storage_set_ops(&fault_ops);
+    fail_write = 1;
+    CHECK(pf_gs_save(&state, root) == PF_GS_IO);
+    fail_write = 0;
+    CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
+    CHECK(restored.generation == 1);
+    fail_rename = 1;
+    CHECK(pf_gs_save(&state, root) == PF_GS_IO);
+    fail_rename = 0;
+    CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
+    CHECK(restored.generation == 1);
+    fsync_calls = 0;
+    fail_fsync_call = 1;
+    CHECK(pf_gs_save(&state, root) == PF_GS_IO);
+    fail_fsync_call = 0;
+    CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
+    CHECK(restored.generation == 1);
+    fsync_calls = 0;
+    fail_fsync_call = 2;
+    CHECK(pf_gs_save(&state, root) == PF_GS_IO);
+    fail_fsync_call = 0;
+    CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
+    CHECK(restored.generation == 2);
+    pf_storage_set_ops(NULL);
+    CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
+    CHECK(restored.generation >= 1 && restored.favorite_count >= 1);
+
+    clear_slots();
+    CHECK(chmod(root, 0555) == 0);
+    CHECK(pf_gs_save(&state, root) == PF_GS_READ_ONLY);
+    snprintf(path, sizeof path, "%s/gaming-state.a", root);
+    CHECK(access(path, F_OK) != 0);
+    snprintf(path, sizeof path, "%s/gaming-state.b", root);
+    CHECK(access(path, F_OK) != 0);
+    CHECK(chmod(root, 0700) == 0);
+}
+
+static void test_future_schema_and_generation_overflow(const char *fixtures)
+{
+    char target[2048];
+    struct stat before;
+    struct stat after;
+    unsigned char *old = NULL;
+    unsigned char *now = NULL;
+    size_t old_length = 0;
+    size_t now_length = 0;
+    clear_slots();
+    snprintf(path, sizeof path, "%s/generation-max.pfgs", fixtures);
+    snprintf(target, sizeof target, "%s/gaming-state.a", root);
+    CHECK(copy_file(path, target));
+    CHECK(pf_gs_load(&state, root) == PF_GS_OK);
+    CHECK(state.generation == UINT32_MAX);
+    restored = state;
+    CHECK(pf_gs_save(&state, root) == PF_GS_OVERFLOW);
+    assert_states_equal(&state, &restored);
+
+    clear_slots();
+    snprintf(target, sizeof target, "%s/gaming-state.a", root);
+    FILE *file = fopen(target, "wb");
+    CHECK(file != NULL);
+    if (file) {
+        fputs("PFGS 2\n", file);
+        fclose(file);
+    }
+    CHECK(read_file(target, &old, &old_length));
+    CHECK(stat(target, &before) == 0);
+    pf_gs_init(&state);
+    CHECK(pf_gs_save(&state, root) == PF_GS_UNSUPPORTED);
+    CHECK(read_file(target, &now, &now_length));
+    CHECK(stat(target, &after) == 0);
+    CHECK(old_length == now_length);
+    CHECK(!memcmp(old, now, old_length));
+    CHECK(same_mtime(&before, &after));
+    free(old);
+    free(now);
+}
+
+static void test_init_free_and_invalid_game_ids(void)
+{
+    pf_gs_init(NULL);
+    pf_gs_free(NULL);
+    CHECK(pf_gs_set_favorite(&state, "game:v1:Bad:0:x", 1) == PF_GS_INVALID);
+    CHECK(pf_gs_set_favorite(&state, "game:v1:main:99:x", 1) == PF_GS_INVALID);
+    CHECK(pf_gs_set_favorite(&state, "game:v1:main:0:", 1) == PF_GS_INVALID);
+}
+
 int main(int argc, char **argv)
 {
-    char root[512];
-    char path[1024];
     const char *temporary = getenv("TMPDIR");
-    int temporary_fd;
-    const char *alpha = "game:v1:main:7:synthetic/alpha.nes";
-    const char *beta = "game:v1:main:4:synthetic/beta.gba";
-    pf_gaming_state state;
-    pf_gaming_state restored;
+    char rom_dir[2048];
+    unsigned char *rom_after = NULL;
+    size_t rom_after_len = 0;
+    int fd;
     if (argc != 2 || access(argv[1], R_OK) != 0) {
         return 2;
     }
@@ -34,59 +573,35 @@ int main(int argc, char **argv)
         (int)sizeof root) {
         return 2;
     }
-    temporary_fd = mkstemp(root);
-    if (temporary_fd < 0 || close(temporary_fd) != 0 || unlink(root) != 0 ||
-        mkdir(root, 0700) != 0) {
+    fd = mkstemp(root);
+    if (fd < 0 || close(fd) != 0 || unlink(root) != 0 || mkdir(root, 0700) != 0) {
         return 2;
     }
-    pf_gs_init(&state);
-    CHECK(pf_gs_load(&state, root) == PF_GS_EMPTY);
-    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
-    CHECK(pf_gs_set_favorite(&state, beta, 1) == PF_GS_OK);
-    CHECK(pf_gs_is_favorite(&state, alpha));
-    CHECK(pf_gs_record_play(&state, beta, PF_GS_FAILED) == PF_GS_OK);
-    CHECK(state.history_count == 0 && state.next_seq == 1);
-    CHECK(pf_gs_record_play(&state, beta, PF_GS_CANCELLED) == PF_GS_OK);
-    CHECK(state.history_count == 0 && state.next_seq == 1);
-    CHECK(pf_gs_record_play(&state, beta, PF_GS_SUCCESS) == PF_GS_OK);
-    CHECK(state.history_count == 1 && state.next_seq == 2);
-    CHECK(pf_gs_save(&state, root) == PF_GS_OK);
-    pf_gs_init(&restored);
-    CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
-    CHECK(restored.favorite_count == 2 && restored.history_count == 1);
-    CHECK(pf_gs_is_favorite(&restored, alpha));
-    CHECK(pf_gs_history_at(&restored, 0)->play_count == 1);
-    CHECK(pf_gs_save(&restored, root) == PF_GS_OK);
-    CHECK(pf_gs_save(&restored, root) == PF_GS_OK);
-    snprintf(path, sizeof path, "%s/gaming-state.a", root);
-    CHECK(access(path, F_OK) == 0);
-    FILE *corrupt = fopen(path, "wb");
-    CHECK(corrupt != NULL);
-    if (corrupt) {
-        fputs("corrupt\n", corrupt);
-        fclose(corrupt);
+    snprintf(rom_dir, sizeof rom_dir, "%s/roms", root);
+    CHECK(mkdir(rom_dir, 0700) == 0);
+    snprintf(rom_path, sizeof rom_path, "%s/synthetic.bin", rom_dir);
+    FILE *rom = fopen(rom_path, "wb");
+    CHECK(rom != NULL);
+    if (rom) {
+        CHECK(fwrite(rom_bytes, 1, sizeof rom_bytes - 1u, rom) == sizeof rom_bytes - 1u);
+        CHECK(fclose(rom) == 0);
     }
-    CHECK(pf_gs_load(&restored, root) == PF_GS_FALLBACK);
-    snprintf(path, sizeof path, "%s/gaming-state.b", root);
-    CHECK(access(path, F_OK) == 0);
-    FILE *future = fopen(path, "wb");
-    CHECK(future != NULL);
-    if (future) {
-        fputs("PFGS 2\n", future);
-        fclose(future);
-    }
-    CHECK(pf_gs_save(&restored, root) == PF_GS_UNSUPPORTED);
-    CHECK(pf_gs_set_favorite(&restored, "bad-id", 1) == PF_GS_INVALID);
-    CHECK(restored.favorite_count == 2);
-    CHECK(pf_gs_record_play(&restored, beta, (pf_gs_outcome)99) == PF_GS_INVALID);
-    CHECK(restored.history_count == 1);
-    CHECK(pf_gs_save(&restored, "/path/that/does/not/exist") == PF_GS_IO);
-    pf_gs_free(&state);
-    pf_gs_free(&restored);
-    snprintf(path, sizeof path, "%s/gaming-state.a", root);
-    unlink(path);
-    snprintf(path, sizeof path, "%s/gaming-state.b", root);
-    unlink(path);
+    test_shared_cases(argv[1]);
+    test_restart_outcomes_and_rom();
+    test_favorite_and_id_bounds();
+    test_history_eviction_and_overflow();
+    test_generations_and_corruption();
+    test_unmatched_and_argument_validation();
+    test_storage_faults_and_read_only();
+    test_future_schema_and_generation_overflow(argv[1]);
+    test_init_free_and_invalid_game_ids();
+    CHECK(read_file(rom_path, &rom_after, &rom_after_len));
+    CHECK(rom_after_len == sizeof rom_bytes - 1u);
+    CHECK(!memcmp(rom_after, rom_bytes, rom_after_len));
+    free(rom_after);
+    clear_slots();
+    CHECK(unlink(rom_path) == 0);
+    CHECK(rmdir(rom_dir) == 0);
     CHECK(rmdir(root) == 0);
     printf("gaming-state-test: %d failure(s), %d assertion(s)\n", failures, checks);
     return failures ? 1 : 0;

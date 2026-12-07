@@ -1,0 +1,8 @@
+PFGS 1
+generation 1
+next_seq 3
+F game:v1:main:4:synthetic/beta.gba
+H 2 2 game:v1:main:7:synthetic/alpha.nes
+H 1 1 game:v1:main:4:synthetic/beta.gba
+X unknown
+crc32 b914f5b6

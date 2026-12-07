@@ -41,6 +41,15 @@ A save re-reads both slots, writes generation current+1 into the other slot via
 `pf_storage_atomic_write` / `storage.atomic_write`, and leaves the selected
 valid slot intact. Empty stores begin at generation 1 in slot A. Corrupt stores
 are not overwritten; callers must preserve evidence and recover explicitly.
+The save validator checks sorted favorites in place and tracks at most 100
+history-ID pointers into the bounded heap buffer; it does not construct an
+in-memory `pf_gaming_state` object.
+
+Only one writer per gaming root is supported. Each save re-derives the selected
+generation and target slot from disk, but concurrent saves are out of scope; no
+locking protocol is defined. If both slots are corrupt, load reports CORRUPT
+and save refuses without changing either file. Recovery/reset requires a future
+explicit user action and is not part of Q09a.
 
 ## Bounds
 
@@ -55,10 +64,12 @@ are not overwritten; callers must preserve evidence and recover explicitly.
 - `next_seq` is a u32. Recording when it equals UINT32_MAX returns OVERFLOW
   without mutation. Sequence zero is not assigned to a play.
 
-The C state uses fixed-capacity arrays owned by the caller; `init` initializes
-and `free` resets the object and allocates/releases no memory. Iterators return
-borrowed pointers valid until the next mutation or reset. Python uses stdlib
-only and raises `GamingStateError` with the same uppercase C status name.
+The C state uses fixed-capacity arrays owned by the caller and is approximately
+1.18 MB. Callers must allocate it statically or on the heap, never as an
+automatic local; `init` initializes and `free` resets it without internal
+allocation. Iterators return borrowed pointers valid until the next mutation or
+reset. Python uses stdlib only and raises `GamingStateError` with the same
+uppercase C status name.
 
 ## Statuses and safety
 
@@ -67,3 +78,10 @@ and OVERFLOW. All public calls validate before mutation. Atomic replacement
 uses the STORAGE.md durability primitive. Read-only roots are never redirected.
 Tests use only synthetic game IDs and ROM fixtures; this contract provides no
 physical device validation or permission to write ROMs, original SD, or NOR.
+
+## Not decided
+
+- Concurrent writers and cross-process locking; Q09a assumes a single writer.
+- Recovery or reset when both generations are corrupt; this requires an explicit
+  future user action and is outside Q09a.
+- Device-specific storage root and physical durability behavior (Q12).

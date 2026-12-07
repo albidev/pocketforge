@@ -1,5 +1,6 @@
 import ctypes
 import os
+import random
 import subprocess
 import tempfile
 import unittest
@@ -49,6 +50,22 @@ class GamingStateTests(unittest.TestCase):
             loaded, status = gs.load(temporary)
             self.assertEqual(status, gs.FALLBACK)
             self.assertEqual(loaded.favorites, [B, A])
+
+    def test_save_avoids_selected_slot_even_if_generation_parity_is_unusual(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = gs.GamingState()
+            state.set_favorite(A, True)
+            state.save(temporary)
+            (Path(temporary) / "gaming-state.a").rename(
+                Path(temporary) / "gaming-state.b"
+            )
+            state.set_favorite(B, True)
+            state.save(temporary)
+            slot_a, slot_b = (Path(temporary) / "gaming-state.a",
+                              Path(temporary) / "gaming-state.b")
+            self.assertTrue(slot_a.exists())
+            self.assertEqual(gs._parse(slot_a.read_bytes()).generation, 2)
+            self.assertEqual(gs._parse(slot_b.read_bytes()).generation, 1)
 
     def test_future_schema_blocks_save_and_is_untouched(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -129,6 +146,9 @@ class GamingStateTests(unittest.TestCase):
                 ctypes.POINTER(State), ctypes.c_char_p, ctypes.c_int
             ]
             api.pf_gs_save.argtypes = [ctypes.POINTER(State), ctypes.c_char_p]
+            api.pf_gs_load.argtypes = [ctypes.POINTER(State), ctypes.c_char_p]
+            api.pf_gs_status_name.argtypes = [ctypes.c_int]
+            api.pf_gs_status_name.restype = ctypes.c_char_p
             c_root = Path(temporary) / "c-root"
             py_root = Path(temporary) / "py-root"
             c_root.mkdir()
@@ -148,6 +168,103 @@ class GamingStateTests(unittest.TestCase):
             c_bytes = (c_root / "gaming-state.a").read_bytes()
             py_bytes = (py_root / "gaming-state.a").read_bytes()
             self.assertEqual(c_bytes, py_bytes)
+
+            fixture_dir = base / "tests" / "fixtures" / "gaming_state"
+            vector_count = 0
+            for row in (fixture_dir / "cases.txt").read_text().splitlines():
+                name, filename, want = row.split()
+                vector = (fixture_dir / filename).read_bytes()
+                try:
+                    gs._parse(vector)
+                    python_status = gs.OK
+                except gs.GamingStateError as error:
+                    python_status = error.status
+                for slot in ("gaming-state.a", "gaming-state.b"):
+                    (c_root / slot).unlink(missing_ok=True)
+                (c_root / "gaming-state.a").write_bytes(vector)
+                api.pf_gs_init(ctypes.byref(c_state))
+                c_status = api.pf_gs_status_name(
+                    api.pf_gs_load(ctypes.byref(c_state), os.fsencode(c_root))
+                ).decode("ascii")
+                with self.subTest(vector=name):
+                    self.assertEqual(python_status, want)
+                    self.assertEqual(c_status, want)
+                vector_count += 1
+            self.assertEqual(vector_count, 34)
+
+            rng = random.Random(0x51309)
+            valid_count = 0
+            ids = [f"game:v1:main:{index % 14}:random/{index}.rom"
+                   for index in range(24)]
+            for unused in range(500):
+                for slot in ("gaming-state.a", "gaming-state.b"):
+                    (c_root / slot).unlink(missing_ok=True)
+                    (py_root / slot).unlink(missing_ok=True)
+                api.pf_gs_init(ctypes.byref(c_state))
+                py_state = gs.GamingState()
+                for game_id in rng.sample(ids, rng.randrange(0, 7)):
+                    self.assertEqual(api.pf_gs_set_favorite(
+                        ctypes.byref(c_state), game_id.encode(), 1), 0)
+                    py_state.set_favorite(game_id, True)
+                for unused_play in range(rng.randrange(0, 10)):
+                    game_id = rng.choice(ids)
+                    self.assertEqual(api.pf_gs_record_play(
+                        ctypes.byref(c_state), game_id.encode(), 0), 0)
+                    py_state.record_play(game_id, "SUCCESS")
+                self.assertEqual(api.pf_gs_save(
+                    ctypes.byref(c_state), os.fsencode(c_root)), 0)
+                py_state.save(py_root)
+                self.assertEqual((c_root / "gaming-state.a").read_bytes(),
+                                 (py_root / "gaming-state.a").read_bytes())
+                valid_count += 1
+            self.assertEqual(valid_count, 500)
+
+            seed = gs._encode(gs.GamingState(
+                8, 3, [A], [gs.HistoryEntry(2, 2, B)]
+            ))
+            mutation_count = 0
+            for unused in range(500):
+                mutation = bytearray(seed)
+                index = rng.randrange(len(mutation))
+                replacement = rng.randrange(256)
+                while replacement == mutation[index]:
+                    replacement = rng.randrange(256)
+                mutation[index] = replacement
+                try:
+                    gs._parse(bytes(mutation))
+                    python_status = gs.OK
+                except gs.GamingStateError as error:
+                    python_status = error.status
+                for slot in ("gaming-state.a", "gaming-state.b"):
+                    (c_root / slot).unlink(missing_ok=True)
+                (c_root / "gaming-state.a").write_bytes(mutation)
+                api.pf_gs_init(ctypes.byref(c_state))
+                c_status = api.pf_gs_status_name(
+                    api.pf_gs_load(ctypes.byref(c_state), os.fsencode(c_root))
+                ).decode("ascii")
+                self.assertEqual(c_status, python_status)
+                mutation_count += 1
+            self.assertEqual(mutation_count, 500)
+            print(
+                "gaming-state parity: "
+                f"vectors={vector_count}, valid_states={valid_count}, "
+                f"mutations={mutation_count}"
+            )
+
+    def test_shared_case_statuses_python(self):
+        fixture_dir = Path(__file__).parent / "fixtures" / "gaming_state"
+        rows = (fixture_dir / "cases.txt").read_text().splitlines()
+        for row in rows:
+            name, filename, expected = row.split()
+            data = (fixture_dir / filename).read_bytes()
+            try:
+                gs._parse(data)
+                actual = gs.OK
+            except gs.GamingStateError as error:
+                actual = error.status
+            with self.subTest(case=name):
+                self.assertEqual(actual, expected)
+        self.assertEqual(len(rows), 34)
 
     def test_overflow_is_nonmutating(self):
         state = gs.GamingState(next_seq=0xffffffff)

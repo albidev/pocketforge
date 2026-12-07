@@ -109,7 +109,7 @@ class GamingState:
 
     def save(self, gaming_root):
         _validate_state(self)
-        current, status = _load_slots(gaming_root)
+        current, status, selected_slot = _load_slots(gaming_root)
         if status in (UNSUPPORTED, CORRUPT, IO, READ_ONLY):
             raise GamingStateError(status, "cannot safely replace existing gaming state")
         if status == EMPTY:
@@ -119,7 +119,7 @@ class GamingState:
             if current.generation == 0xffffffff:
                 raise GamingStateError(OVERFLOW, "generation exhausted")
             generation = current.generation + 1
-            slot = "gaming-state.b" if current.generation & 1 else "gaming-state.a"
+            slot = "gaming-state.b" if selected_slot == "gaming-state.a" else "gaming-state.a"
         data = _encode(self, generation)
         try:
             storage.atomic_write(gaming_root, slot, data)
@@ -232,13 +232,14 @@ def _parse(data):
 def _load_slots(root):
     if not isinstance(root, (str, os.PathLike)) or not os.fspath(root):
         raise GamingStateError(INVALID, "gaming root must be a non-empty path")
+    names = ("gaming-state.a", "gaming-state.b")
     values = []
     exists = []
     statuses = []
-    for name in ("gaming-state.a", "gaming-state.b"):
+    for name in names:
         path = Path(root) / name
         try:
-            info = os.lstat(path)
+            os.lstat(path)
             exists.append(True)
             if not os.path.isfile(path) or os.path.islink(path):
                 raise GamingStateError(CORRUPT, "slot is not a regular file")
@@ -256,21 +257,23 @@ def _load_slots(root):
             statuses.append(READ_ONLY if error.errno in (13, 30) else IO)
     if UNSUPPORTED in statuses:
         raise GamingStateError(UNSUPPORTED, "future schema present")
-    valid = [(item.generation, item) for item, status in zip(values, statuses)
+    valid = [(item.generation, index, item)
+             for index, (item, status) in enumerate(zip(values, statuses))
              if status == OK]
     if valid:
-        selected = max(valid, key=lambda pair: pair[0])[1]
-        if CORRUPT in statuses:
-            return selected, FALLBACK
-        return selected, OK
+        unused_generation, selected_index, selected = max(valid, key=lambda row: row[0])
+        status = FALLBACK if CORRUPT in statuses else OK
+        return selected, status, names[selected_index]
     if READ_ONLY in statuses:
         raise GamingStateError(READ_ONLY, "gaming state unavailable")
     if IO in statuses:
         raise GamingStateError(IO, "gaming state unavailable")
     if not any(exists):
-        return GamingState(), EMPTY
+        return GamingState(), EMPTY, None
     raise GamingStateError(CORRUPT, "no valid gaming-state slot")
 
 
 def load(gaming_root):
-    return _load_slots(gaming_root)
+    state, status, unused_slot = _load_slots(gaming_root)
+    return state, status
+

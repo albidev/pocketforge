@@ -122,61 +122,74 @@ static int parse_u32(const char *text, uint32_t *value)
     return 1;
 }
 
-static pf_gs_status parse_file(const unsigned char *bytes, size_t length,
-                               pf_gaming_state *out)
+static pf_gs_status parse_file(unsigned char *bytes, size_t length,
+                               pf_gaming_state *out, uint32_t *generation_out)
 {
-    char buffer[PF_GS_MAX_FILE_SIZE + 1u];
-    char *lines[PF_GS_MAX_FAVORITES + PF_GS_MAX_HISTORY + 5u];
+    const size_t max_lines = PF_GS_MAX_FAVORITES + PF_GS_MAX_HISTORY + 5u;
+    char **lines = NULL;
+    char *last_favorite = NULL;
+    /* At most 100 pointers into the heap-owned serialized bytes. */
+    char *history_ids[PF_GS_MAX_HISTORY];
+    pf_gaming_state *parsed = NULL;
     size_t line_count = 0;
     size_t start = 0;
+    size_t trailer_start;
     size_t crc_line;
     uint32_t schema;
     uint32_t generation;
     uint32_t next_seq;
+    uint32_t previous_seq = UINT32_MAX;
     uint32_t expected_crc = 0;
     uint32_t actual_crc;
-    pf_gaming_state parsed;
-    if (!bytes || !out || !length || length > PF_GS_MAX_FILE_SIZE ||
+    size_t favorite_count = 0;
+    size_t history_count = 0;
+    int histories_started = 0;
+    pf_gs_status status = PF_GS_CORRUPT;
+    if (!bytes || !length || length > PF_GS_MAX_FILE_SIZE ||
         bytes[length - 1u] != '\n' || memchr(bytes, '\0', length) ||
         memchr(bytes, '\r', length)) {
         return PF_GS_CORRUPT;
     }
-    memcpy(buffer, bytes, length);
-    buffer[length] = '\0';
+    trailer_start = length - 2u;
+    while (trailer_start > 0 && bytes[trailer_start] != '\n') {
+        trailer_start--;
+    }
+    trailer_start++;
+    actual_crc = crc32_bytes(bytes, trailer_start);
+    lines = malloc(max_lines * sizeof *lines);
+    if (!lines) {
+        return PF_GS_IO;
+    }
     for (size_t i = 0; i < length; i++) {
-        if (buffer[i] == '\n') {
-            buffer[i] = '\0';
-            if (line_count >= sizeof lines / sizeof lines[0]) {
-                return PF_GS_CORRUPT;
+        if (bytes[i] == '\n') {
+            bytes[i] = '\0';
+            if (line_count == max_lines) {
+                goto done;
             }
-            lines[line_count++] = buffer + start;
+            lines[line_count++] = (char *)bytes + start;
             start = i + 1u;
         }
     }
     if (start != length || line_count == 0 ||
-        strncmp(lines[0], "PFGS ", 5) != 0) {
-        return PF_GS_CORRUPT;
-    }
-    if (!parse_u32(lines[0] + 5, &schema)) {
-        return PF_GS_CORRUPT;
+        strncmp(lines[0], "PFGS ", 5) != 0 ||
+        !parse_u32(lines[0] + 5, &schema)) {
+        goto done;
     }
     if (schema > PF_GS_SCHEMA_VERSION) {
-        return PF_GS_UNSUPPORTED;
+        status = PF_GS_UNSUPPORTED;
+        goto done;
     }
-    if (line_count < 4u) {
-        return PF_GS_CORRUPT;
-    }
-    if (schema != PF_GS_SCHEMA_VERSION ||
+    if (line_count < 4u || schema != PF_GS_SCHEMA_VERSION ||
         strncmp(lines[1], "generation ", 11) != 0 ||
         !parse_u32(lines[1] + 11, &generation) || generation == 0 ||
         strncmp(lines[2], "next_seq ", 9) != 0 ||
         !parse_u32(lines[2] + 9, &next_seq)) {
-        return PF_GS_CORRUPT;
+        goto done;
     }
     crc_line = line_count - 1u;
     if (strncmp(lines[crc_line], "crc32 ", 6) != 0 ||
         strlen(lines[crc_line]) != 14u) {
-        return PF_GS_CORRUPT;
+        goto done;
     }
     for (size_t i = 6; i < 14; i++) {
         unsigned char c = (unsigned char)lines[crc_line][i];
@@ -186,31 +199,35 @@ static pf_gs_status parse_file(const unsigned char *bytes, size_t length,
         } else if (c >= 'a' && c <= 'f') {
             digit = (unsigned)(c - 'a' + 10);
         } else {
-            return PF_GS_CORRUPT;
+            goto done;
         }
         expected_crc = (expected_crc << 4) | digit;
     }
-    actual_crc = crc32_bytes(bytes, (size_t)(lines[crc_line] - buffer));
     if (actual_crc != expected_crc) {
-        return PF_GS_CORRUPT;
+        goto done;
     }
-    pf_gs_init(&parsed);
-    parsed.generation = generation;
-    parsed.next_seq = next_seq;
-    int histories_started = 0;
+    if (out) {
+        parsed = malloc(sizeof *parsed);
+        if (!parsed) {
+            status = PF_GS_IO;
+            goto done;
+        }
+        pf_gs_init(parsed);
+        parsed->generation = generation;
+        parsed->next_seq = next_seq;
+    }
     for (size_t i = 3; i < crc_line; i++) {
         char *line = lines[i];
         if (line[0] == 'F' && line[1] == ' ') {
-            if (histories_started || parsed.favorite_count == PF_GS_MAX_FAVORITES ||
-                !valid_id(line + 2)) {
-                return PF_GS_CORRUPT;
+            char *id = line + 2;
+            if (histories_started || favorite_count == PF_GS_MAX_FAVORITES ||
+                !valid_id(id) || (last_favorite && strcmp(last_favorite, id) >= 0)) {
+                goto done;
             }
-            pf_gs_favorite *entry = &parsed.favorites[parsed.favorite_count++];
-            strcpy(entry->game_id, line + 2);
-            if (parsed.favorite_count > 1u &&
-                strcmp(parsed.favorites[parsed.favorite_count - 2u].game_id,
-                       entry->game_id) >= 0) {
-                return PF_GS_CORRUPT;
+            last_favorite = id;
+            favorite_count++;
+            if (parsed) {
+                strcpy(parsed->favorites[parsed->favorite_count++].game_id, id);
             }
         } else if (line[0] == 'H' && line[1] == ' ') {
             char *first = line + 2;
@@ -219,40 +236,58 @@ static pf_gs_status parse_file(const unsigned char *bytes, size_t length,
             uint32_t count;
             uint32_t seq;
             histories_started = 1;
-            if (!space1) {
-                return PF_GS_CORRUPT;
+            if (!space1 || history_count == PF_GS_MAX_HISTORY) {
+                goto done;
             }
             *space1++ = '\0';
             space2 = strchr(space1, ' ');
-            if (!space2 || parsed.history_count == PF_GS_MAX_HISTORY) {
-                return PF_GS_CORRUPT;
+            if (!space2) {
+                goto done;
             }
             *space2++ = '\0';
             if (!parse_u32(first, &count) || !count ||
-                !parse_u32(space1, &seq) || seq >= next_seq ||
-                !valid_id(space2)) {
-                return PF_GS_CORRUPT;
+                !parse_u32(space1, &seq) || seq >= next_seq || !valid_id(space2)) {
+                goto done;
             }
-            pf_gs_history_entry *entry = &parsed.history[parsed.history_count++];
-            entry->play_count = count;
-            entry->last_seq = seq;
-            strcpy(entry->game_id, space2);
-            for (size_t j = 0; j + 1u < parsed.history_count; j++) {
-                if (parsed.history[j].last_seq <= seq ||
-                    !strcmp(parsed.history[j].game_id, entry->game_id)) {
-                    return PF_GS_CORRUPT;
+            if (seq >= previous_seq) {
+                goto done;
+            }
+            previous_seq = seq;
+            for (size_t j = 0; j < history_count; j++) {
+                if (!strcmp(history_ids[j], space2)) {
+                    goto done;
                 }
             }
+            history_ids[history_count] = space2;
+            if (parsed) {
+                pf_gs_history_entry *entry = &parsed->history[history_count];
+                entry->play_count = count;
+                entry->last_seq = seq;
+                strcpy(entry->game_id, space2);
+                parsed->history_count++;
+            }
+            history_count++;
         } else {
-            return PF_GS_CORRUPT;
+            goto done;
         }
     }
-    *out = parsed;
-    return PF_GS_OK;
+    if (generation_out) {
+        *generation_out = generation;
+    }
+    if (parsed) {
+        *out = *parsed;
+    }
+    status = PF_GS_OK;
+
+done:
+    free(parsed);
+    free(lines);
+    return status;
 }
 
 static pf_gs_status read_slot(const char *root, const char *name,
-                              pf_gaming_state *state, int *exists)
+                              pf_gaming_state *state, int *exists,
+                              uint32_t *generation)
 {
     char path[GS_PATH_MAX];
     struct stat info;
@@ -306,15 +341,15 @@ static pf_gs_status read_slot(const char *root, const char *name,
         used += (size_t)got;
     }
     close(fd);
-    pf_gs_status result = parse_file(bytes, used, state);
+    pf_gs_status result = parse_file(bytes, used, state, generation);
     free(bytes);
     return result;
 }
 
 pf_gs_status pf_gs_load(pf_gaming_state *state, const char *root)
 {
-    pf_gaming_state a;
-    pf_gaming_state b;
+    pf_gaming_state *a;
+    pf_gaming_state *b;
     int has_a = 0;
     int has_b = 0;
     pf_gs_status sa;
@@ -322,33 +357,41 @@ pf_gs_status pf_gs_load(pf_gaming_state *state, const char *root)
     if (!state || !root || !*root) {
         return PF_GS_INVALID;
     }
-    sa = read_slot(root, "gaming-state.a", &a, &has_a);
-    sb = read_slot(root, "gaming-state.b", &b, &has_b);
-    if (sa == PF_GS_UNSUPPORTED || sb == PF_GS_UNSUPPORTED) {
-        return PF_GS_UNSUPPORTED;
-    }
-    int valid_a = sa == PF_GS_OK;
-    int valid_b = sb == PF_GS_OK;
-    if (valid_a && valid_b) {
-        *state = a.generation > b.generation ? a : b;
-        return PF_GS_OK;
-    }
-    if (valid_a || valid_b) {
-        *state = valid_a ? a : b;
-        return sa == PF_GS_CORRUPT || sb == PF_GS_CORRUPT ?
-            PF_GS_FALLBACK : PF_GS_OK;
-    }
-    if (sa == PF_GS_READ_ONLY || sb == PF_GS_READ_ONLY) {
-        return PF_GS_READ_ONLY;
-    }
-    if (sa == PF_GS_IO || sb == PF_GS_IO) {
+    a = malloc(sizeof *a);
+    b = malloc(sizeof *b);
+    if (!a || !b) {
+        free(a);
+        free(b);
         return PF_GS_IO;
     }
-    if (!has_a && !has_b) {
+    sa = read_slot(root, "gaming-state.a", a, &has_a, NULL);
+    sb = read_slot(root, "gaming-state.b", b, &has_b, NULL);
+    if (sa == PF_GS_UNSUPPORTED || sb == PF_GS_UNSUPPORTED) {
+        sa = PF_GS_UNSUPPORTED;
+    } else if (sa == PF_GS_OK && sb == PF_GS_OK) {
+        *state = a->generation >= b->generation ? *a : *b;
+        sa = PF_GS_OK;
+    } else if (sa == PF_GS_OK || sb == PF_GS_OK) {
+        if (sa != PF_GS_OK) {
+            *state = *b;
+        } else {
+            *state = *a;
+        }
+        sa = sa == PF_GS_CORRUPT || sb == PF_GS_CORRUPT ?
+            PF_GS_FALLBACK : PF_GS_OK;
+    } else if (sa == PF_GS_READ_ONLY || sb == PF_GS_READ_ONLY) {
+        sa = PF_GS_READ_ONLY;
+    } else if (sa == PF_GS_IO || sb == PF_GS_IO) {
+        sa = PF_GS_IO;
+    } else if (!has_a && !has_b) {
         pf_gs_init(state);
-        return PF_GS_EMPTY;
+        sa = PF_GS_EMPTY;
+    } else {
+        sa = PF_GS_CORRUPT;
     }
-    return PF_GS_CORRUPT;
+    free(a);
+    free(b);
+    return sa;
 }
 
 int pf_gs_is_favorite(const pf_gaming_state *state, const char *game_id)
@@ -427,11 +470,13 @@ pf_gs_status pf_gs_record_play(pf_gaming_state *state, const char *game_id,
         strcpy(entry->game_id, game_id);
     }
     entry->last_seq = state->next_seq++;
-    for (size_t i = index; i > 0 &&
-         state->history[i - 1u].last_seq < entry->last_seq; i--) {
-        pf_gs_history_entry swap = state->history[i - 1u];
-        state->history[i - 1u] = state->history[i];
-        state->history[i] = swap;
+    size_t position = index;
+    uint32_t recorded_seq = entry->last_seq;
+    while (position > 0 && state->history[position - 1u].last_seq < recorded_seq) {
+        pf_gs_history_entry swap = state->history[position - 1u];
+        state->history[position - 1u] = state->history[position];
+        state->history[position] = swap;
+        position--;
     }
     return PF_GS_OK;
 }
@@ -484,9 +529,14 @@ static int append_text(char *buffer, size_t capacity, size_t *used,
 
 pf_gs_status pf_gs_save(const pf_gaming_state *state, const char *root)
 {
-    pf_gaming_state current;
-    pf_gs_status loaded;
+    int has_a = 0;
+    int has_b = 0;
+    int selected_slot;
+    uint32_t generation_a = 0;
+    uint32_t generation_b = 0;
     uint32_t generation;
+    pf_gs_status status_a;
+    pf_gs_status status_b;
     char *bytes;
     char slot[24];
     size_t used = 0;
@@ -516,20 +566,48 @@ pf_gs_status pf_gs_save(const pf_gaming_state *state, const char *root)
             }
         }
     }
-    loaded = pf_gs_load(&current, root);
-    if (loaded == PF_GS_UNSUPPORTED || loaded == PF_GS_CORRUPT ||
-        loaded == PF_GS_IO || loaded == PF_GS_READ_ONLY) {
-        return loaded;
+    status_a = read_slot(root, "gaming-state.a", NULL, &has_a, &generation_a);
+    status_b = read_slot(root, "gaming-state.b", NULL, &has_b, &generation_b);
+    if (status_a == PF_GS_UNSUPPORTED || status_b == PF_GS_UNSUPPORTED) {
+        return PF_GS_UNSUPPORTED;
     }
-    if (loaded == PF_GS_EMPTY) {
-        generation = 1u;
-        strcpy(slot, "gaming-state.a");
-    } else {
-        if (current.generation == UINT32_MAX) {
+    if (status_a == PF_GS_READ_ONLY || status_b == PF_GS_READ_ONLY) {
+        return PF_GS_READ_ONLY;
+    }
+    if (status_a == PF_GS_IO || status_b == PF_GS_IO) {
+        return PF_GS_IO;
+    }
+    if (status_a != PF_GS_OK && status_b != PF_GS_OK) {
+        if (status_a == PF_GS_EMPTY && status_b == PF_GS_EMPTY) {
+            generation = 1u;
+            strcpy(slot, "gaming-state.a");
+        } else {
+            return PF_GS_CORRUPT;
+        }
+    } else if (status_a == PF_GS_OK && status_b == PF_GS_OK) {
+        selected_slot = generation_a >= generation_b ? 0 : 1;
+        generation = generation_a >= generation_b ? generation_a : generation_b;
+        if (generation == UINT32_MAX) {
             return PF_GS_OVERFLOW;
         }
-        generation = current.generation + 1u;
-        strcpy(slot, current.generation % 2u ? "gaming-state.b" : "gaming-state.a");
+        generation++;
+        strcpy(slot, selected_slot == 0 ? "gaming-state.b" : "gaming-state.a");
+    } else if (status_a == PF_GS_OK) {
+        selected_slot = 0;
+        generation = generation_a;
+        if (generation == UINT32_MAX) {
+            return PF_GS_OVERFLOW;
+        }
+        generation++;
+        strcpy(slot, "gaming-state.b");
+    } else {
+        selected_slot = 1;
+        generation = generation_b;
+        if (generation == UINT32_MAX) {
+            return PF_GS_OVERFLOW;
+        }
+        generation++;
+        strcpy(slot, "gaming-state.a");
     }
     bytes = malloc(PF_GS_MAX_FILE_SIZE);
     if (!bytes) {
