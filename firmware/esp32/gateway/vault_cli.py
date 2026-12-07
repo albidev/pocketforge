@@ -1,0 +1,48 @@
+"""Provision a credential over local USB using a pre-established AES key."""
+import argparse
+import getpass
+import re
+
+def provision(exchange, reference, key, secret):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,15}", reference):
+        raise ValueError("invalid credential reference")
+    if len(key)!=32 or not any(key) or not 1<=len(secret)<=256:
+        raise ValueError("invalid key or credential length")
+    if exchange("HELLO 1")!="OK 1" or exchange("VAULT STATUS")!="VAULT PROTECTED":
+        raise RuntimeError("protected vault unavailable")
+    response=exchange("VAULT CHALLENGE")
+    if not re.fullmatch(r"CHALLENGE [0-9a-f]{64}",response):
+        raise RuntimeError("challenge rejected")
+    nonce=bytes.fromhex(response[10:])
+    aad=b"PF-VAULT-PUT-V1\0"+nonce+reference.encode("ascii").ljust(16,b"\0")
+    envelope=AESGCM(key).encrypt(nonce[:12],secret,aad)
+    def stage(command):
+        if exchange(command)!="OK VAULT":
+            raise RuntimeError("staging rejected; cancel or reconnect")
+    stage(f"VAULT BEGIN {reference} {len(envelope)}")
+    for offset in range(0,len(envelope),32):
+        stage(f"VAULT DATA {offset} {envelope[offset:offset+32].hex()}")
+    try:
+        result=exchange("VAULT SAVE")
+    except Exception:
+        raise RuntimeError("save outcome unknown; do not retry automatically") from None
+    if result!="OK VAULT":
+        raise RuntimeError("save not confirmed; do not retry automatically")
+
+def main():
+    import serial
+    from setup_cli import exchange
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("device")
+    parser.add_argument("reference")
+    args=parser.parse_args()
+    key=bytes.fromhex(getpass.getpass("Provisioned AES key (hex): "))
+    secret=getpass.getpass("Credential: ").encode("utf-8")
+    with serial.Serial(args.device,115200,timeout=5,write_timeout=5,exclusive=True) as port:
+        port.reset_input_buffer()
+        provision(lambda cmd:exchange(port,cmd),args.reference,key,secret)
+    print("Credential saved.")
+
+if __name__=="__main__":
+    main()
