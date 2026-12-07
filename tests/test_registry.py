@@ -235,6 +235,22 @@ class Discovery(ReaderParity, unittest.TestCase):
         link.symlink_to(self.apps, target_is_directory=True)
         self.assertEqual(self.cli("apps-index", link, "-o", self.output, status=2)["code"], "IO")
 
+    def test_manifest_size_boundary(self):
+        path = self.app("org.demo")
+        exact = path.read_bytes().ljust(65536, b" ")
+        for data, reason in ((exact, "NONE"), (exact + b"x", "FILE_TOO_LARGE")):
+            path.write_bytes(data)
+            self.build()
+            row, = self.cli("apps-list", self.output)["entries"]
+            self.assertEqual(row["reason"], reason)
+
+    def test_output_requires_explicit_leaf(self):
+        for suffix in ("/", "/."):
+            output = str(self.output) + suffix
+            self.assertEqual(self.cli("apps-index", self.apps, "-o", output, status=2)["code"],
+                             "OUTPUT_INVALID")
+            self.assertFalse(self.output.exists())
+
     def test_future_before_v1(self):
         self.output.write_bytes(b"PFA\x02")
         self.assertEqual(self.cli("apps-list", self.output, status=1)["code"], "VERSION")

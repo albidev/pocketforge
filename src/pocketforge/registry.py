@@ -131,8 +131,8 @@ def _outside_root(directory, root_info):
 
 
 def _output(root_info, output, data, protected):
-    if not os.fspath(output):
-        raise RegistryError("OUTPUT_INVALID", "empty output path")
+    if os.path.basename(output) in ("", ".", ".."):
+        raise RegistryError("OUTPUT_INVALID", "output requires a filename")
     path = Path(output)
     try:
         for ancestor in path.absolute().parents:

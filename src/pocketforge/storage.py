@@ -143,7 +143,7 @@ def atomic_write_at(parent_fd, name, data, protected):
     check_target()
     while True:
         temporary = TEMP_PREFIX + secrets.token_hex(8)
-        if temporary == name:
+        if temporary.casefold() == name.casefold():
             continue
         try:
             fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=parent_fd)
@@ -154,11 +154,9 @@ def atomic_write_at(parent_fd, name, data, protected):
         _sync_temp(fd, data)
         check_target()
         os.replace(temporary, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
-    finally:
-        try:
-            os.unlink(temporary, dir_fd=parent_fd)
-        except FileNotFoundError:
-            pass
+    except BaseException:
+        os.unlink(temporary, dir_fd=parent_fd)
+        raise
     os.fsync(parent_fd)
 
 
