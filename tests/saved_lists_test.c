@@ -259,7 +259,7 @@ static void test_bounds(void){
         *count=limit;
         for (unsigned i=0;i<2;i++){
             char *id=recent?store.history[i].game_id:store.favorites[i].game_id;
-            char original[PF_GS_MAX_GAME_ID+1u];
+            static char original[PF_GS_MAX_GAME_ID+1u];
             strcpy(original,id);
             memset(id,'z',sizeof original);
             pf_launcher_gaming_changed(&s);
@@ -399,7 +399,7 @@ static void test_refresh_guards(void){
 }
 
 int main(int argc,char **argv){
-    char path[1024];
+    static char path[1024];
     if (argc!=2){
         return 2;
     }
