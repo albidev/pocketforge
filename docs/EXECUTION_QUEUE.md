@@ -46,6 +46,24 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q20 — Review round 2 (2026-12-08, branch `q20-emulator-map`, REVIEW)
+
+- Both parsers return CORRUPT for a trailing header space and a NUL in a duplicate row.
+  The standalone C suite checks a populated GB/NES map after a corrupt header and a successful
+  GB plan after NO_ADAPTER. Early and late failures share the same full-output assertions.
+- All four review mutants passed the suite at `75e2629`. With the new tests, the trailing
+  space and delayed NUL mutants returned 0 and 7 where 1 was required. The C mutants left
+  a nonzero entry count and nonzero argv storage. All four failed runtime assertions on replay.
+- Host `make check` and ASan/UBSan each passed 677 emulator C checks and 46 launcher frame
+  hashes. The 11 emulator Python tests, full discovery (174 tests), portable link, host frame
+  gate, GCC 15 syntax check and desktop build passed.
+- At `75e2629` the maintainer passed `make test-sdk-mipsel` in the pinned image and reported
+  `check=0 san=0 desktop=0 gcc15=0 mips=0`. The round-2 Docker invocation exited 126 at the
+  daemon socket. The new C tests still need a mipsel/QEMU run. Physical launch and return,
+  Q21, Q24 and G07/W04 remain open.
+- The worktree index lock was denied. The local review commits are in
+  `build/q20-fix2/q20-emulator-map.bundle` on top of `75e2629`.
+
 ### Q20 — Review round 1 (2026-12-08, branch `q20-emulator-map`, REVIEW)
 
 - The new frame gate caught a 5,536-byte frame in `test_bounds` before the scratch buffer
