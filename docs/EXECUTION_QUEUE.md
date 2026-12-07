@@ -42,7 +42,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   `gaming_state.c` exceeds 4 KiB. Save revalidates the bounded serialized slots without
   materializing a state object; single writer per gaming root is assumed. Both-corrupt stores
   refuse save without rewriting; reset/recovery is a future explicit action.
-- C coverage: 3,067 assertions across named C test functions, including 35 shared status
+- C coverage: 3,093 assertions across named C test functions, including 35 shared status
   vectors; favorite/history/ID N/N+1 limits; sequence and generation overflow; slot target
   alternation and fallback; syscall-seam failures; read-only root; both-corrupt/future-schema
   byte+mtime preservation; argument invariance; unmatched-ID retention; whole-run synthetic
@@ -51,9 +51,9 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   states with identical save bytes, and 500 seeded single-byte mutations with identical
   statuses. Output: `gaming-state parity: vectors=35, valid_states=500, mutations=500`.
 - Gates: `make check PYTHON=<project venv>` passed; final Python tail `Ran 28 tests in
-  0.507s` / `OK`. `make test-sanitize` passed (gaming-state C: 3,067 assertions; final
+  0.507s` / `OK`. `make test-sanitize` passed (gaming-state C: 3,093 assertions; final
   `transport-test: 0 failures, 2588 assertions, 29 scenarios`). Pinned MIPS QEMU passed
-  (gaming-state C: 3,067 assertions; final `transport-test: 0 failures, 2588 assertions,
+  (gaming-state C: 3,093 assertions; final `transport-test: 0 failures, 2588 assertions,
   29 scenarios`). GCC 15 syntax-only checks on both C files and header self-containment passed.
 - Mutation suite ran from isolated `q09a-*` scratch CWDs with isolated Python bytecode caches;
   worktree status was checked clean after each. **28/28 killed**:

@@ -551,9 +551,16 @@ static void test_init_free_and_invalid_game_ids(void)
 {
     pf_gs_init(NULL);
     pf_gs_free(NULL);
+    pf_gs_init(&state);
+    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
+    CHECK(pf_gs_record_play(&state, beta, PF_GS_SUCCESS) == PF_GS_OK);
+    restored = state;
     CHECK(pf_gs_set_favorite(&state, "game:v1:Bad:0:x", 1) == PF_GS_INVALID);
+    assert_states_equal(&state, &restored);
     CHECK(pf_gs_set_favorite(&state, "game:v1:main:99:x", 1) == PF_GS_INVALID);
+    assert_states_equal(&state, &restored);
     CHECK(pf_gs_set_favorite(&state, "game:v1:main:0:", 1) == PF_GS_INVALID);
+    assert_states_equal(&state, &restored);
 }
 
 int main(int argc, char **argv)
