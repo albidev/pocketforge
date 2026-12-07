@@ -61,8 +61,8 @@ explicit user action and is not part of Q09a.
 - Largest serialized file is 1,179,264 bytes: 7-byte header, 22-byte
   generation line, 20-byte next-sequence line, 1000 × 1070-byte favorite lines,
   100 × 1092-byte history lines, and a 15-byte checksum line.
-- `next_seq` is a u32. Recording when it equals UINT32_MAX returns OVERFLOW
-  without mutation. Sequence zero is not assigned to a play.
+- `next_seq` is a positive u32; zero is reserved and never assigned to a play.
+  Recording when it equals UINT32_MAX returns OVERFLOW without mutation.
 
 The C state uses fixed-capacity arrays owned by the caller and is approximately
 1.18 MB. Callers must allocate it statically or on the heap, never as an

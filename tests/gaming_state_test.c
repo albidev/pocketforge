@@ -146,7 +146,7 @@ static void test_shared_cases(const char *fixtures)
         count++;
     }
     fclose(list);
-    CHECK(count == 34);
+    CHECK(count == 35);
 }
 
 static void test_restart_outcomes_and_rom(void)

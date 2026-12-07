@@ -183,7 +183,7 @@ static pf_gs_status parse_file(unsigned char *bytes, size_t length,
         strncmp(lines[1], "generation ", 11) != 0 ||
         !parse_u32(lines[1] + 11, &generation) || generation == 0 ||
         strncmp(lines[2], "next_seq ", 9) != 0 ||
-        !parse_u32(lines[2] + 9, &next_seq)) {
+        !parse_u32(lines[2] + 9, &next_seq) || next_seq == 0) {
         goto done;
     }
     crc_line = line_count - 1u;
@@ -368,6 +368,8 @@ pf_gs_status pf_gs_load(pf_gaming_state *state, const char *root)
     sb = read_slot(root, "gaming-state.b", b, &has_b, NULL);
     if (sa == PF_GS_UNSUPPORTED || sb == PF_GS_UNSUPPORTED) {
         sa = PF_GS_UNSUPPORTED;
+    } else if (sa == PF_GS_INVALID || sb == PF_GS_INVALID) {
+        sa = PF_GS_INVALID;
     } else if (sa == PF_GS_OK && sb == PF_GS_OK) {
         *state = a->generation >= b->generation ? *a : *b;
         sa = PF_GS_OK;
@@ -570,6 +572,9 @@ pf_gs_status pf_gs_save(const pf_gaming_state *state, const char *root)
     status_b = read_slot(root, "gaming-state.b", NULL, &has_b, &generation_b);
     if (status_a == PF_GS_UNSUPPORTED || status_b == PF_GS_UNSUPPORTED) {
         return PF_GS_UNSUPPORTED;
+    }
+    if (status_a == PF_GS_INVALID || status_b == PF_GS_INVALID) {
+        return PF_GS_INVALID;
     }
     if (status_a == PF_GS_READ_ONLY || status_b == PF_GS_READ_ONLY) {
         return PF_GS_READ_ONLY;

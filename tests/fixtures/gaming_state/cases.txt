@@ -29,6 +29,7 @@ system_id_out_of_range case-27.pfgs CORRUPT
 empty_path case-28.pfgs CORRUPT
 schema_zero case-29.pfgs CORRUPT
 schema_two case-30.pfgs UNSUPPORTED
-generation_zero case-31.pfgs CORRUPT
-over_max_size case-32.pfgs CORRUPT
-generation_max case-33.pfgs OK
+next_seq_zero case-31.pfgs CORRUPT
+generation_zero case-32.pfgs CORRUPT
+over_max_size case-33.pfgs CORRUPT
+generation_max case-34.pfgs OK

@@ -190,7 +190,7 @@ class GamingStateTests(unittest.TestCase):
                     self.assertEqual(python_status, want)
                     self.assertEqual(c_status, want)
                 vector_count += 1
-            self.assertEqual(vector_count, 34)
+            self.assertEqual(vector_count, 35)
 
             rng = random.Random(0x51309)
             valid_count = 0
@@ -264,7 +264,7 @@ class GamingStateTests(unittest.TestCase):
                 actual = error.status
             with self.subTest(case=name):
                 self.assertEqual(actual, expected)
-        self.assertEqual(len(rows), 34)
+        self.assertEqual(len(rows), 35)
 
     def test_overflow_is_nonmutating(self):
         state = gs.GamingState(next_seq=0xffffffff)

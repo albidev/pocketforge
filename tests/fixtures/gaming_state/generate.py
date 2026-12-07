@@ -117,6 +117,9 @@ def build_cases():
     case("schema_two", with_crc(encoded_body([
         "PFGS 2", "generation 1", "next_seq 1"
     ])), "UNSUPPORTED")
+    case("next_seq_zero", with_crc(encoded_body([
+        "PFGS 1", "generation 1", "next_seq 0"
+    ])))
     case("generation_zero", with_crc(encoded_body([
         "PFGS 1", "generation 0", "next_seq 1"
     ])))
