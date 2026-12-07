@@ -20,7 +20,7 @@ typedef enum {
 #define PF_LAUNCHER_QUERY_MAX 32u
 /* selected: home card (0 Gaming, 1 Applications, 2 Developer, 3 Connected).
  * opened: 0 home, 1 mode/platforms, 2 games, 3 platform search, 4 global results,
- * 5 global search. Zero-initialize, then set catalog to a validated pf_catalog.
+ * 5 global search, 6 game details. Zero-initialize, then set catalog to a validated pf_catalog.
  * matches is caller-owned storage for catalog record indices; set capacity in
  * entries. Missing/undersized storage disables search and leaves lists usable.
  * Out-of-range fields are normalized before use; selected > 3 is ignored. */

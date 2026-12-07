@@ -41,7 +41,13 @@ int main(void){
     CHECK(launcher.gaming_save_status==PF_GS_OK);
     CHECK(pf_gs_load(loaded,root)==PF_GS_OK);
     CHECK(pf_gs_is_favorite(loaded,id));
-
+    /* One dirty action saves exactly once: one generation, slot B not yet written. */
+    CHECK(loaded->generation==1u);
+    {
+        char first_b[256];
+        snprintf(first_b,sizeof first_b,"%s/gaming-state.b",root);
+        CHECK(access(first_b,F_OK)!=0);
+    }
     pf_launcher disabled={0};
     disabled.gaming_dirty=1;
     pf_desktop_save_gaming_if_dirty(&disabled,root);

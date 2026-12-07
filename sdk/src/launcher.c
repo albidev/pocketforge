@@ -22,6 +22,36 @@ const char *pf_launcher_action_name(pf_action action){
 }
 static void normalize(pf_launcher *s);
 static uint32_t visible_game_count(const pf_launcher *s);
+/* Catalog record behind the focused Games row; only records of the current platform
+ * qualify, so a stale match table can never select another platform's game. */
+static int details_record(const pf_launcher *s,uint32_t *record,pf_game *game){
+    uint32_t count=s->counts[s->platform];
+    uint32_t index;
+    if(!s->game_index||!count){
+        return 0;
+    }
+    if(s->matches&&s->match_capacity>=count){
+        if(s->game_index>s->match_count||s->game_index>count){
+            return 0;
+        }
+        index=s->matches[s->game_index-1u];
+    }else{
+        if(s->game_index>count){
+            return 0;
+        }
+        index=s->first[s->platform]+s->game_index-1u;
+    }
+    if(!pf_catalog_get(s->catalog,index,game)||game->system!=s->platform){
+        return 0;
+    }
+    *record=index;
+    return 1;
+}
+static int details_record_matches(const pf_launcher *s){
+    uint32_t record;
+    pf_game game;
+    return details_record(s,&record,&game);
+}
 pf_screen pf_launcher_screen(const pf_launcher *state){
     if(!state||state->selected>3)return PF_SCREEN_HOME;
     pf_launcher s=*state;
@@ -105,11 +135,7 @@ static void normalize(pf_launcher *s){
     /* Details first: a stale Details state falls back to Games, and the Games checks
      * below then apply to it in the same pass (normalize stays idempotent). */
     if(s->opened==6){
-        uint32_t count=s->counts[s->platform];
-        if(s->matches&&s->match_capacity>=count&&s->match_count<count){
-            count=s->match_count;
-        }
-        if(!s->game_index||s->game_index>count){
+        if(!details_record_matches(s)){
             s->opened=2;
         }
         if(s->details_focus>1u){
@@ -158,10 +184,8 @@ static void normalize(pf_launcher *s){
 static void rebuild_matches(pf_launcher *s);
 static uint32_t visible_game_count(const pf_launcher *s);
 static int details_game(const pf_launcher *s,pf_game *game,char *path,size_t size){
-    if(!s->game_index||!pf_catalog_get(s->catalog,
-       s->matches&&s->match_capacity>=s->counts[s->platform]
-           ?s->matches[s->game_index-1u]
-           :s->first[s->platform]+s->game_index-1u,game)){
+    uint32_t record;
+    if(!details_record(s,&record,game)){
         return 0;
     }
     return pf_catalog_string(s->catalog,game->path,path,size);
@@ -195,7 +219,11 @@ static const char *details_favorite_eval(const pf_launcher *s,char *id_out,
     if(s->gaming_action_status!=PF_GS_OK){
         return "FAVORITES UNAVAILABLE";
     }
-    if(!*favorite&&s->gaming->favorite_count>=PF_GS_MAX_FAVORITES){
+    /* Above capacity the store is invalid (Q09a), not merely full. */
+    if(s->gaming->favorite_count>PF_GS_MAX_FAVORITES){
+        return "FAVORITES UNAVAILABLE";
+    }
+    if(!*favorite&&s->gaming->favorite_count==PF_GS_MAX_FAVORITES){
         return "FAVORITES FULL";
     }
     *enabled=1;

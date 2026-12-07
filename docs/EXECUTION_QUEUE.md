@@ -61,8 +61,9 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   Added coverage (not TDD, behaviour already present): desktop read-only root -> `READ_ONLY`,
   no save when not dirty (both slots unchanged by inode and size).
 - Frames: 6 rows added (`details_gaming_off`, `details_favorite_off`, `details_favorite_on`,
-  `details_save_error`, `details_long_title`, `details_non_ascii`); all 40 existing rows
-  byte-identical. PNGs regenerated from the binary and hash-matched, reviewed visually.
+  `details_save_error`, `details_long_title`, `details_non_ascii`). After review round 1, 30
+  of the 40 base rows are byte-identical; 10 Games rows differ only in the footer
+  (`A DETAILS`). PNGs regenerated from the binary and hash-matched, reviewed visually.
 - Mutation: 23/23 killed by a failing CHECK/frame line (focus bounds, B parent, PLAY inert,
   polarity, dirty flag, full guard, status reset, save line, normalize order, app save).
 - Gates: `make check`, `make test-sanitize`, mipsel QEMU, `make desktop`, GCC 15 syntax-only,
@@ -89,6 +90,24 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
     so this is a navigation change, not a slice defect.
   Mutation round 1: 20 killed by a FAIL line, 1 by `-Werror`, 1 equivalent (dead
   `!s->catalog` check, removed). Fixture: `details-ids.pfc` (156 bytes, synthetic CR/LF paths).
+- Review round 2 (same reviewer, on `82e9b6f`): REQUEST_CHANGES, 1 major + 2 minor + 1 nit.
+  Fixed test-first (RED on `82e9b6f`, scratch `r2-red.txt`):
+  - major: a Details state whose platform was changed under a stale match table toggled the
+    other platform's game (RED `:2704`, `:2710`). `details_record` now accepts only a record
+    of the current platform; normalize, drawing and input all use it.
+  - minor: `favorite_count` above 1000 read `FAVORITES FULL`; it is an invalid store, so it
+    now reads `FAVORITES UNAVAILABLE` (RED `:2792`, `:2795`).
+  - minor: three surviving reviewer mutants now killed by new tests: first record on every
+    bufferless row (`:2742`), invalid focus clamped to FAVORITE (`:2766`), two saves per
+    dirty action (`desktop_gaming_test.c:45`, generation must be 1).
+  - nit: header `opened` list documents 6; frame totals above corrected. The shared `_`
+    glyph also changes list titles containing `_` (they drew a box before); among frozen
+    frames only `details_save_error` changed for it (reviewer pixel diff: the 10 Games
+    rows differ in the footer only).
+  Mutation round 2 (new and round-1 set re-run on the new code): 25 killed by a FAIL line,
+  2 by `-Werror`; two redundant guards removed as equivalent (record-range check implied
+  by the system check on contiguous groups, and a NULL-catalog check already done by
+  `pf_catalog_get`).
 
 ### Q09a — Favorites and history store (2026-12-07, PR #25 merged `18945be`, status DONE)
 - Added `docs/contracts/GAMING_STATE.md`, fixed-capacity C SDK state, stdlib Python mirror,

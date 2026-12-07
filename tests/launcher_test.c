@@ -2679,6 +2679,125 @@ static void test_details_stale_empty_catalog_agrees(void){
     pf_catalog_close(&catalog);
 }
 
+/* Round 2: a Details state whose platform no longer matches its record must not reach
+ * the store with another platform's game. */
+static void test_details_stale_platform_rejected(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    const unsigned platforms[]={4u,UINT32_MAX};
+    for(size_t i=0;i<sizeof platforms/sizeof platforms[0];i++){
+        pf_gs_init(gaming);
+        pf_launcher state;
+        open_first_game(&catalog,&state,matches,gaming);
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.platform==0u);
+        state.platform=platforms[i];
+        CHECK(pf_launcher_screen(&state)!=PF_SCREEN_DETAILS);
+        pf_launcher_input(&state,PF_ACCEPT);
+        if(pf_launcher_screen(&state)==PF_SCREEN_DETAILS){
+            pf_launcher_input(&state,PF_UP);
+            pf_launcher_input(&state,PF_ACCEPT);
+        }
+        CHECK(gaming->favorite_count==0u&&state.gaming_dirty==0);
+    }
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_bufferless_later_record(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(gaming!=NULL);
+    if(!gaming){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_gs_init(gaming);
+    pf_launcher state={0};
+    state.catalog=&catalog;
+    state.gaming=gaming;
+    pf_launcher_input(&state,PF_ACCEPT);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.matches==NULL);
+    pf_launcher_input(&state,PF_RIGHT);
+    pf_launcher_input(&state,PF_RIGHT);
+    uint32_t row=state.game_index;
+    CHECK(row>PF_LAUNCHER_PAGE_ROWS);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_focus==0);
+    pf_launcher_input(&state,PF_ACCEPT);
+    char want[PF_GS_MAX_GAME_ID+1u];
+    CHECK(catalog_game_id(&catalog,state.first[0]+row-1u,want,sizeof want));
+    CHECK(gaming->favorite_count==1u&&pf_gs_is_favorite(gaming,want));
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_focus_out_of_range(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_gs_init(gaming);
+    pf_launcher state;
+    open_first_game(&catalog,&state,matches,gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.details_focus==0);
+    state.details_focus=7u;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.details_focus==1u);
+    CHECK(gaming->favorite_count==0u&&state.gaming_dirty==0);
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_invalid_count_unavailable(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_gs_init(gaming);
+    gaming->favorite_count=PF_GS_MAX_FAVORITES+1u;
+    pf_launcher state;
+    open_first_game(&catalog,&state,matches,gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.details_focus==1u);
+    draw(&state);
+    CHECK(favorite_reason_is("FAVORITES UNAVAILABLE"));
+    pf_launcher_input(&state,PF_UP);
+    draw(&state);
+    CHECK(footer_is("ADD",0,"FAVORITES UNAVAILABLE"));
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
 static void test_games_footer_offers_details(void){
     pf_catalog catalog;
     open_catalog(&catalog,"browser.pfc");
@@ -2809,6 +2928,10 @@ int main(int argc,char **argv){
     test_details_crlf_ids_disabled();
     test_details_stale_empty_catalog_agrees();
     test_games_footer_offers_details();
+    test_details_stale_platform_rejected();
+    test_details_bufferless_later_record();
+    test_details_focus_out_of_range();
+    test_details_invalid_count_unavailable();
     test_frames(0);
     CHECK(checks_frames>=12);
     printf("launcher-search-coverage: query/filter cases=%lu keyboard/action cases=%lu "
