@@ -4,6 +4,7 @@
 #include "pf_catalog.h"
 #include "pf_input.h"
 #include "pf_theme.h"
+#include "pf_gaming_state.h"
 /* Visible screen derived from the state; stable values. */
 typedef enum {
     PF_SCREEN_HOME,
@@ -11,14 +12,15 @@ typedef enum {
     PF_SCREEN_PLATFORMS,
     PF_SCREEN_GAMES,
     PF_SCREEN_SEARCH,
-    PF_SCREEN_GLOBAL_RESULTS
+    PF_SCREEN_GLOBAL_RESULTS,
+    PF_SCREEN_DETAILS
 } pf_screen;
 /* Rows per page in the platform and game lists; LEFT/RIGHT move by one page. */
 #define PF_LAUNCHER_PAGE_ROWS PF_LIST_PAGE_ROWS
 #define PF_LAUNCHER_QUERY_MAX 32u
 /* selected: home card (0 Gaming, 1 Applications, 2 Developer, 3 Connected).
  * opened: 0 home, 1 mode/platforms, 2 games, 3 platform search, 4 global results,
- * 5 global search. Zero-initialize, then set catalog to a validated pf_catalog.
+ * 5 global search, 6 game details. Zero-initialize, then set catalog to a validated pf_catalog.
  * matches is caller-owned storage for catalog record indices; set capacity in
  * entries. Missing/undersized storage disables search and leaves lists usable.
  * Out-of-range fields are normalized before use; selected > 3 is ignored. */
@@ -42,13 +44,47 @@ typedef struct {
     unsigned remembered_col;
     int hide_other_languages;
     int global_scope; /* Search matches span the full catalog. */
-    int global_parent; /* Global-result game list returns to global results. */
+    int global_parent; /* Details opened from Global Results returns there. */
     /* Saved global query, separate from platform search. */
     char global_query[PF_LAUNCHER_QUERY_MAX+1u];
     uint32_t global_query_length; /* Saved global query length. */
     int global_hide_other_languages; /* Saved global language filter. */
+    pf_gaming_state *gaming; /* Caller-owned; NULL disables favorites. */
+    const char *rom_root_id; /* NULL selects the STORAGE contract default, "main". */
+    int gaming_dirty; /* App clears after attempting persistence. */
+    pf_gs_status gaming_save_status; /* App supplies last save result; zero is OK. */
+    unsigned details_focus; /* 0 Favorite, 1 Play. */
+    /* Last favorite result; A on a FAVORITE shown unavailable latches INVALID. */
+    pf_gs_status gaming_action_status;
+    uint32_t details_record; /* Catalog record Details was opened on. */
+    /* Identity of that record on entry: its Q07 ID, or "-:<system>:<root length>:<root>:<path>"
+     * when it has none. Details stays open, and acts, only while the record still has exactly
+     * this identity, whatever happens to the parent list. */
+    char details_id[PF_GS_MAX_GAME_ID+1u];
+    int details_id_ok; /* details_id is a Q07 ID, else the fallback key above. */
+    /* Parent row Details was opened from, and for Games the platform and platform filter on
+     * entry: B restores them, and returns to that row while it still holds the bound game. */
+    uint32_t details_row;
+    unsigned details_platform;
+    char details_query[PF_LAUNCHER_QUERY_MAX+1u];
+    uint32_t details_query_length;
+    int details_hide_other_languages;
+    /* Store attached on entry and whether it validated then; another store, or one invalid
+     * on entry, keeps FAVORITE unavailable for the visit. pf_launcher_gaming_changed()
+     * clears it, so a store replaced during Details must be reported before it is freed. */
+    const pf_gaming_state *details_store;
+    int details_store_ok;
+    /* Store as seen on entry or after Details' own toggle; a change made elsewhere during
+     * the visit keeps FAVORITE unavailable until re-entry. */
+    uint32_t details_favorites;
+    int details_favorite;
 } pf_launcher;
 void pf_launcher_input(pf_launcher *state, pf_action action);
+/* Report a gaming-store change made outside pf_launcher_input (load, repair, another
+ * writer, a replaced store), before the next input or draw and before freeing a replaced
+ * store. An open Details then keeps FAVORITE unavailable until it is re-entered; a
+ * change that restores the entry count and membership is detectable only this way. */
+void pf_launcher_gaming_changed(pf_launcher *state);
 void pf_launcher_draw(pf_surface *surface, const pf_launcher *state);
 pf_screen pf_launcher_screen(const pf_launcher *state);
 /* Lowercase stable names for traces and tests ("home", "games", "accept", ...). */

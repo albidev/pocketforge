@@ -60,6 +60,7 @@ static void test_glyphs(void){
     CHECK(pf_text_is_fallback(0xfffd)&&pf_text_is_fallback(0x661f),"non-font code points use the fallback box");
     CHECK(pf_text_glyph(' ')==NULL,"space has no glyph");
     CHECK(!pf_text_is_fallback('?')&&!pf_text_is_fallback('&')&&!pf_text_is_fallback('9'),"punctuation and digits have glyphs");
+    CHECK(!pf_text_is_fallback('_'),"underscore has a glyph (store status names, file names)");
     CHECK(pf_text_glyph('a')==pf_text_glyph('A'),"lowercase draws uppercase");
     CHECK(pf_text_cells("A\xc3\xa9Z")==3&&pf_text_cells("")==0&&pf_text_cells(NULL)==0,"cells count code points");
 }

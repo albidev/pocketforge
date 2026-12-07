@@ -24,7 +24,13 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Shared UI SDK extracted from the launcher (Q05, PR #13 merged): theme tokens, text, input actions, header/footer/list widgets; launcher pixels unchanged (13 frame hashes, 3,494-state old/new comparison). Host- and QEMU-tested.
 - Toolchain pinned and byte-repeatable across arm64/amd64 (Q11, PR #12 merged).
 - Q07 (PR #14) adds a normative storage-root/identity/atomic-write contract and C/Python primitives with root-qualified game IDs, one errno policy, and a C↔Python parity test; storage C tests passed on host, under ASan/UBSan, and in QEMU (245 assertions). Device mount mapping and physical durability remain unverified.
-- Q09a (in review on `q09a-gaming-state`): Q07-ID favorites and successful-play history store under caller-selected `data/gaming/`; two CRC-checked generations, bounded state, C/Python implementations and synthetic host tests. Q09b details/UI and G05/G06 acceptance remain open; no launch adapter or physical validation.
+- Q09a (DONE, PR #25 merged `18945be`) adds Q07-ID favorites and successful-play history
+  under caller-selected `data/gaming/`; two CRC-checked generations, bounded state, C/Python
+  implementations and synthetic host tests. Q09b adds the portable Details screen and opt-in
+  desktop favorites wiring on `q09b-game-details` (in review); see the queue log for exact
+  gates and frame evidence. The larger G05/G06 acceptance remains open: favorites/history list
+  views, device metadata reader, emulator adapter/Play, and physical validation are not
+  implemented.
 - Q10 runtime coordinator (PR #17 merged `f7d799c`): portable C11 fake-adapter lifecycle with injected clock, single foreground ownership, masked display/input/audio leases, deterministic cleanup and launcher-restored result semantics. Fixes from two independent review rounds are covered by 19 scenarios / 9,022 assertions / 300 seeded sequences (re-entry rejected from every callback and the clock; every callback return domain table-tested); random exploration observed 608 continuing polls and 300 relaunches, and lifecycle matrix coverage is 11/11 reachable state/event pairs. LLVM runtime.c coverage: 100% lines, 97.17% branches. `make check`, ASan/UBSan, and mipsel QEMU gates pass; 13 launcher frame hashes unchanged. No real process adapter or physical restoration is implemented or validated; W04/A04 remain open.
 - Q08b (DONE, PR #20; review rounds 1–2 fixed, formatting-only follow-up, symlinked-TMPDIR test fix): offline provider contract and host sidecar include full provenance registry references, ROM-path filename evidence, exact arcade/file-key matching, filesystem-identity output guards and dirfd-bound atomic replacement, surrogate-safe CLI JSON, empty path rejection, and retained provider checksums. `make check`, 135-test discovery and hash-seed determinism pass; 48/48 review/original mutants killed. Parent-retarget race test changed from RED (catalog overwritten on 736007d) to GREEN (JSON `OUTPUT_INVALID`, catalog byte-identical). G03 remains open; no device representation, licensed-DAT converters, G04 device filters, or physical validation.
 - Q13 host-only deploy transaction (PR #16 merged `15ad760`): `docs/contracts/DEPLOY.md`, stdlib `src/pocketforge/deploy.py`, explicit marked host-directory target and target ID, manifest SHA-256/size validation, dry-run, immutable generations, retained backup, journaled activation and rollback/recovery. `make check` passed including 41 deploy tests (after five independent review rounds: state-tree symlink escape, strict JSON and complete record schemas, payload namespace, case/Unicode-aliased names (canonical caseless matching), record sizes within read limits, overlap and protected mount roots compared by file-system identity (case/NFC aliases), exact verify that fails on unlistable directories, and recovery that never reports success without a verified generation; `plan_id` binds apply to the reviewed plan). Every apply and rollback seam interruption recovers to whole-old or whole-new state; unrelated synthetic saves remain byte-identical. Mutation checks: 21/22 (round 1, one equivalent), 22/22 (round 2), 16/16 (round 3), 7/7 (round 4) and 5/5 (round 5) reintroduced defects caught. Host software evidence only; no physical SD/NOR writes or hardware validation, and HC1600 mount mapping remains unconfirmed.
@@ -48,11 +54,22 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 | tests/ | Python and C tests (including `tests/runtime_test.c`); tests/fixtures/catalog holds synthetic PFC1 fixtures, tests/fixtures/launcher frame hashes |
 | tests/tools/launcher_snap.c, tests/e2e/launcher_cua.py | Launcher state renderer (PPM, e2e oracle) and cua-driver desktop e2e (local, macOS) |
 | docs/contracts/PFC1.md | Normative catalog wire contract and validation status |
-| docs/contracts/STORAGE.md, sdk/include/pf_storage.h, sdk/src/storage.c, src/pocketforge/storage.py | Q07 storage contract and portable/host primitives |
+| docs/contracts/STORAGE.md, sdk/include/pf_storage.h, sdk/src/storage_id.c, sdk/src/storage.c, src/pocketforge/storage.py | Q07 storage contract: pure C11 ID derivation (`storage_id.c`), POSIX file primitives (`storage.c`), host mirror |
 | boards/ | Board evidence and profiles |
 
 ## Known gaps
-PFC1 C reader tolerates title-order and duplicate-path violations by design (documented in PFC1.md; host validator rejects them). Launcher relies on contiguous groups, now guaranteed by open-time validation. G01 host gate passed on the real catalog (Q03); device read not done. UI font covers ASCII letters, digits and common punctuation; other characters render as a visible box (no Unicode font). Long titles are truncated with `...` (no marquee or details view yet). Desktop e2e runs only on macOS with cua-driver, not in CI. No real app lifecycle adapter, emulator adapter, HAL or connected services; Q10's fake coordinator is portable-state-machine evidence only and does not restore physical input/display/audio. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (docs/CI.md); not required in branch protection yet. Toolchain pinned by image digest and Debian snapshot with a verified lock and byte-repeatable cross builds (Q11, docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while device FPU presence (74Kc) is unverified. No physical deployment approval implied.
+PFC1 C reader tolerates title-order and duplicate-path violations by design (documented in PFC1.md;
+host validator rejects them). Launcher relies on contiguous groups, now guaranteed by open-time
+validation. G01 host gate passed on the real catalog (Q03); device read not done. UI font covers
+ASCII letters, digits and common punctuation; other characters render as a visible box (no Unicode
+font). Long list titles are truncated with `...` (no marquee); Details (Q09b) shows the full scale-3
+title only when it fits, otherwise the same ellipsis. Desktop e2e runs only on macOS with
+cua-driver, not in CI. No real app lifecycle adapter, emulator adapter, HAL or connected services;
+Q10's fake coordinator is portable-state-machine evidence only and does not restore physical
+input/display/audio. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (docs/CI.md); not
+required in branch protection yet. Toolchain pinned by image digest and Debian snapshot with a
+verified lock and byte-repeatable cross builds (Q11, docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while
+device FPU presence (74Kc) is unverified. No physical deployment approval implied.
 
 ## Next
 See EXECUTION_QUEUE.md. Host tasks can proceed without device. Update this document with evidence after each completed slice; do not erase unresolved risks.

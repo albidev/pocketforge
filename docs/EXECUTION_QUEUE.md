@@ -14,7 +14,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q08 | G03/G04 | DONE (Q08a search UI: PR #21; Q08b metadata contract: PR #20; G04 roadmap still open) | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
 | Q08c | G03/G04 | DONE (PR #23 merged `548c463`) | Q08a,Q08b | Catalog search, Y search and page navigation |
 | Q08d | G03 | DONE (PR #24) | Q08c | Right-aligned Platforms total and tools-row summaries |
-| Q09 | G05/G06 | Q09a REVIEW, Q09b PENDING | Q07,Q08 | Store (a), details (b); Play off |
+| Q09 | G05/G06 | a DONE (#25, `18945be`), b REVIEW | Q07,Q08 | Store, details; Play off |
 | Q10 | W04/A04 | DONE (PR #17 merged `f7d799c`) | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
 | Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
@@ -35,7 +35,217 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
-### Q09a — Favorites and history store (2026-12-07, branch q09a-gaming-state, status REVIEW)
+### Q09b — Game details and favorite toggle (2026-12-07, branch q09b-game-details, status REVIEW)
+
+- Details screen (`PF_SCREEN_DETAILS`, appended; `opened==6`): A on a game row opens it,
+  B returns to the same Games row and parent (global results stay reachable).
+- Rows: PLATFORM, FILE basename, LANGUAGE/REGION `UNKNOWN` + `NO DEVICE METADATA` (rank is not
+  evidence), CORE `NOT CONFIGURED`. Values right-aligned at x=604 with ellipsis.
+- FAVORITE toggles through the Q09a store with the Q07 game ID (`rom_root_id`, default `main`);
+  disabled reasons: `FAVORITES NOT CONFIGURED`, `ID NOT SUPPORTED`, `FAVORITES FULL`,
+  `FAVORITES UNAVAILABLE`. PLAY is always disabled: `NO EMULATOR ADAPTER YET`.
+- Save failures stay visible as `FAVORITES NOT SAVED (<STATUS>)`. The portable core never
+  touches files; `apps/graphics-demo/gaming_store.h` saves only after a dirty mutation.
+- Desktop: opt-in `--gaming-root DIR` and `--rom-root-id ID`; no default path, no discovery.
+- An over-long game ID is unreachable through the catalog alone: `PF_CATALOG_MAX_STRING` 1023
+  plus a 32-byte root gives exactly `PF_GS_MAX_GAME_ID` (1067). The test covers 1067 (OK) and
+  a 33-byte root (rejected, row disabled).
+- Implementation by delegated worker (gpt-6-luna) stopped at its iteration cap, uncommitted;
+  finished and verified by the lead. Lead fixes, each test-first (RED on the worker tree):
+  - favorite action error was sticky across entries (RED: `launcher_test.c:2374`, `:2376`);
+    reset on entry;
+  - `normalize` returned stale details to Games after the Games clamp, leaving no row
+    selected (RED: `launcher_test.c:2403`); details block moved before the clamp;
+  - `test_details_title_fits` was defined but never called (build broke under `-Werror`) and
+    sampled the wrong rows; now registered and measured at `PF_LIST_TITLE_Y`.
+  Added coverage (not TDD, behaviour already present): desktop read-only root -> `READ_ONLY`,
+  no save when not dirty (both slots unchanged by inode and size).
+- Frames: 6 rows added (`details_gaming_off`, `details_favorite_off`, `details_favorite_on`,
+  `details_save_error`, `details_long_title`, `details_non_ascii`). After review round 1, 30
+  of the 40 base rows are byte-identical; 10 Games rows differ only in the footer
+  (`A DETAILS`). PNGs regenerated from the binary and hash-matched, reviewed visually.
+- Mutation: 23/23 killed by a failing CHECK/frame line (focus bounds, B parent, PLAY inert,
+  polarity, dirty flag, full guard, status reset, save line, normalize order, app save).
+- Gates: `make check`, `make test-sanitize`, mipsel QEMU, `make desktop`, GCC 15 syntax-only.
+  (Corrected in round 4: the `-Wframe-larger-than=4096` run used `-fsyntax-only`, which never
+  computes frames; the real gate is now in `test-sdk-mipsel`.) Host and QEMU tested only; no
+  physical keys or device validation.
+- Open (G05/G06 not complete): favorites and recent list views, star markers in lists, device
+  metadata reader, emulator adapter and Play (G07), history recording after a real launch.
+- Review round 1 (Codex `gpt-6.2-sol`, high, on `1a979ee`): REQUEST_CHANGES, 3 major + 5 minor.
+  Fixed test-first (RED on `1a979ee`, `~/.hermes` scratch `r1-red.txt`):
+  - major: CR/LF Q07 IDs started enabled with the wrong reason (RED `:2597`, `:2599`,
+    `:2602`); major: a disabled FAVORITE row still mutated the store after the caller repaired
+    it (RED `:2488`). One `details_favorite_eval` now drives focus, row, footer and input.
+  - minor: stale Details on an empty catalog reported Games but drew Platforms (RED `:2625`,
+    `:2629`); the Details check now runs first in `normalize`, then the Games checks.
+  - minor: no `_` glyph, so `READ_ONLY` drew a box (RED `ui_test.c:63`); glyph added.
+  - minor: the Games footer still read `PLAY NEEDS AN EMULATOR ADAPTER` while A opens Details
+    (RED `:2647`); footer is now `A DETAILS`. 11 Games/save-error frame rows and one frozen
+    differential head hash re-frozen; the other 35 rows are byte-identical.
+  - minor: tests now assert exact reasons, the filtered-match ID, removal at capacity and a
+    save error surviving a clean action (the last two had no code defect).
+  - minor: UI_DESIGN/PROJECT_STATE no longer say Details does not exist.
+  - Not changed, for owner decision: the reviewer's major asks A on a global result to open
+    Details directly. Q08d (UI_DESIGN, merged) and the Q09b brief both specify the Games hop,
+    so this is a navigation change, not a slice defect. Owner decided on 2026-12-07 for the
+    direct route; implemented in review round 4.
+  Mutation round 1: 20 killed by a FAIL line, 1 by `-Werror`, 1 equivalent (dead
+  `!s->catalog` check, removed). Fixture: `details-ids.pfc` (156 bytes, synthetic CR/LF paths).
+- Review round 2 (same reviewer, on `82e9b6f`): REQUEST_CHANGES, 1 major + 2 minor + 1 nit.
+  Fixed test-first (RED on `82e9b6f`, scratch `r2-red.txt`):
+  - major: a Details state whose platform was changed under a stale match table toggled the
+    other platform's game (RED `:2704`, `:2710`). `details_record` now accepts only a record
+    of the current platform; normalize, drawing and input all use it.
+  - minor: `favorite_count` above 1000 read `FAVORITES FULL`; it is an invalid store, so it
+    now reads `FAVORITES UNAVAILABLE` (RED `:2792`, `:2795`).
+  - minor: three surviving reviewer mutants now killed by new tests: first record on every
+    bufferless row (`:2742`), invalid focus clamped to FAVORITE (`:2766`), two saves per
+    dirty action (`desktop_gaming_test.c:45`, generation must be 1).
+  - nit: header `opened` list documents 6; frame totals above corrected. The shared `_`
+    glyph also changes list titles containing `_` (they drew a box before); among frozen
+    frames only `details_save_error` changed for it (reviewer pixel diff: the 10 Games
+    rows differ in the footer only).
+  Mutation round 2 (new and round-1 set re-run on the new code): 25 killed by a FAIL line,
+  2 by `-Werror`; two redundant guards removed as equivalent (record-range check implied
+  by the system check on contiguous groups, and a NULL-catalog check already done by
+  `pf_catalog_get`).
+- Review round 3 (same reviewer, on `dc5508d`): REQUEST_CHANGES, 2 major + 2 minor, plus
+  5 surviving reviewer mutants. Fixed test-first (RED on `dc5508d`, scratch `r3-red.txt`):
+  - major: removing or shrinking the match buffer during a filtered Details visit toggled
+    the unfiltered first game (RED `:2839-2841`). Details now binds the record index and an
+    FNV-1a hash of its path on entry; A, drawing and normalize act only while the focused
+    row maps to that record and path. The only undetected case is another game at the same
+    index with the same 32-bit path hash.
+  - major: an over-capacity store repaired by the caller during the visit enabled FAVORITE
+    (RED `:2869-2877`). Entry latches `INVALID` for a count above 1000, as does A on a
+    store that turned invalid mid-visit; re-entry clears it.
+  - minor: stale Details recovery (RED `:2905`, `:2909`). The first action on a stale
+    Details only falls back, rebuilds the rows of the current platform and is consumed;
+    a refreshed catalog is indexed before the Details check, so B lands in Games on row 1;
+    Games opens Details only on a readable row of its platform and otherwise shows
+    `A DETAILS` disabled with `UNREADABLE ENTRY`.
+  - minor: the portable launcher linked the persistence code (`fsync`, `mkstemp`, `lstat`,
+    `realpath`). Split into `storage_id.c` + `gaming_state_core.c` (pure C11, linked by
+    the launcher) and `storage.c` + `gaming_state.c` (filesystem, linked by apps).
+    `make test-launcher-portable` (in `check`) links the launcher without them;
+    `test-sdk-mipsel` links the same set for MIPS. (Corrected in round 4: the symbol check
+    rejects write-side file calls; the catalog reader's read-only stdio is allowed.)
+  - surviving mutants: latched error masked at exact capacity and RIGHT toggling FAVORITE
+    are killed by `test_details_latched_error_at_capacity`; the three desktop ROM-root
+    mutants by `pf_desktop_parse_args`/`pf_desktop_open_gaming` (moved from `desktop.c`
+    into `gaming_store.h`) and `desktop_gaming_test.c`.
+  Mutation round 3 (round 1-3 sets re-run on the final code, `r3-mutants.txt`): 35 killed
+  by a FAIL line, 3 only by `-Werror`, 1 by ASan `heap-buffer-overflow` and two FAIL lines
+  (the `game_index` bound); 18 earlier mutants target code since rewritten. One survivor
+  kept on purpose:
+  ignoring the record index is equivalent while path hashes differ; it remains to make a
+  hash collision also need the same index. Removed as equivalent: the `indexed` guards on
+  the binding and the Details fallback, opened 6 in the Games bounce check, and the
+  `match_count` bound in `details_record`.
+- Review round 4 (same reviewer, on `8437c60`): REQUEST_CHANGES, 3 major + 4 minor, plus
+  4 surviving reviewer mutants. Fixed test-first (RED on `8437c60`: 24 launcher and 7
+  desktop failures, scratch `r4-red.txt`):
+  - major: the path hash collides (`costarring.zip` and `liquid.zip` are both `d8b4e1b0`)
+    and ignores the ROM root. Details now stores the entry's full Q07 ID and compares it
+    exactly; the path hash is gone.
+  - major: a refresh that took the row out of the filter left A active on the old slot.
+    Details no longer depends on the parent list at all: it validates only its own record
+    and ID, and B rebuilds the parent list before choosing a row.
+  - major: a FAVORITE shown FULL or UNAVAILABLE became actionable after a repair. Entry
+    snapshots the store's count and the game's membership; any change made elsewhere keeps
+    `FAVORITES UNAVAILABLE` until re-entry (Details' own toggle updates the snapshot).
+  - minor: B from an invalid Details focused the tools row. Back focuses the bound game's
+    row, else the first readable row, else the tools row.
+  - minor: the Games footer offered `A DETAILS` on a row A refused. Lists, footers and A
+    share one check (title and path read); same for Global Results.
+  - minor: `--gaming-root --rom-root-id` took the next option as a directory. Options take
+    `--name VALUE` or `--name=VALUE`; a missing, empty or `-`-prefixed separate value exits 2.
+  - minor: two claimed desktop kills lacked coverage; `test_options_reach_launcher` checks
+    the saved `game:v1:xtra:` ID, and the no-root save runs in a clean directory.
+  - owner decision (2026-12-07): A on a global result opens Details; B returns to Global
+    Results with the saved query, filter and result. Frames re-frozen:
+    `global_result_opened_details` 43b9731f (was `global_result_opened_game`),
+    `global_result_back_to_results` 57ee1da0 and `global_results_later_page` 34a1678b
+    (footer `A DETAILS` only), `details_after_aruq_result_up` 80a1a7e9 (was
+    `games_after_aruq_tools_focused`). The other 42 rows are unchanged.
+  - stack (found by the maintainer): the 1 KiB title/path/ID buffers pushed MIPS32 `-O2`
+    frames to 4632 bytes (`pf_launcher_draw`) and 4224 (`restore_parent`). Readability now
+    reads both strings into one buffer; maximum 3608 (`-O2`). `test-sdk-mipsel` compiles
+    launcher.c at `-O0`, `-O2` and `-Os` with `-Wframe-larger-than=4096 -Werror` (an injected
+    4200-byte local fails it with a 5240-byte frame).
+  Mutation round 4 (`r4-mutants.txt`): 46 mutants of the new code, all killed by a FAIL line
+  (two `-Werror`-only kills were rerun as compiling variants, both killed by a FAIL). Removed as
+  redundant: the row bounds in `row_game`, whose callers pass normalized rows.
+- Review round 5 (same reviewer, on `8d2fb55`): REQUEST_CHANGES, 2 major + 4 minor, plus
+  3 surviving reviewer mutants (one equivalent). Fixed test-first (RED on `8d2fb55`: 19
+  launcher failures, scratch `r5-red.txt`); the reviewer's probes replayed on the fix:
+  - major: FAVORITE became actionable after it was shown disabled: a store attached after
+    entry (NULL snapshot equal to an empty store), and a store changed and then restored to
+    the entry count and membership. Entry now records the store pointer and whether it
+    passed Q09a validation; another store keeps FAVORITE unavailable. A restored store is
+    indistinguishable without a revision, so callers report outside changes with the new
+    `pf_launcher_gaming_changed()`, which latches `FAVORITES UNAVAILABLE` until re-entry.
+    Residual, by contract: the reviewer's probe that corrupts and restores the store between
+    frames without that call still toggles on A (the store is identical to entry, and the
+    `const` draw cannot record what it showed); the only caller, the desktop app, changes
+    the store only through launcher input. A store revision counter would close it (Q09a).
+  - major: after a catalog refresh B focused the bound record's old row (another game).
+    B finds the bound identity in the rebuilt list, else the first readable row (so a ROM
+    root swap, which changes every ID, now lands on row 1, where round 4 kept the old row).
+  - minor: a store invalid on entry (`next_seq=0`) started on an enabled FAVORITE. Entry
+    runs the Q09a validator (`pf_gs_validate_state`, shared via the internal header).
+  - minor: unrepresentable IDs (invalid ROM root) compared equal as `""` across games.
+    Without a Q07 ID the identity key is `-:<system>:<path>`, which no Q07 ID can equal;
+    `details_id_ok` keeps FAVORITE off for it.
+  - minor: a stale Details with the catalog detached dispatched its first action to Home
+    or Mode. The stale check now runs right after the first normalize, before dispatch.
+  - minor: the portable gate allowed write-mode `fopen` anywhere. Only `catalog.o` may
+    import read-only stdio, its `fopen` must use `"rb"` (source check), every other object
+    imports no file call, and an `nm` failure fails the gate (each negative probe run).
+  - surviving mutants: title loss during Details and the title check on Global A are now
+    killed by `test_details_unreadable_title_row`; the save-call ROM-root fallback is
+    equivalent (the outer guard requires a gaming root), as the reviewer noted.
+  Mutation round 5 (`r5-mutants.txt`): 57 mutants (the round 4 set re-run, adapted where the
+  lines were rewritten, plus 16 new), all killed by a FAIL line; two `-Werror`-only kills
+  also have compiling variants killed by a FAIL. Removed as equivalent: the `opened==6` guard
+  in `pf_launcher_gaming_changed` (entering Details clears the status) and the ID check
+  before reading entry membership (eligibility stops at `ID NOT SUPPORTED` first).
+  MIPS GCC frames after the fix: `pf_launcher_draw` 3664 B at `-O2`, `restore_parent` 3248.
+- Review round 6 (same reviewer, on `deedba9`): REQUEST_CHANGES, 1 major + 4 minor + 1
+  suspected; the reviewer accepted the notification contract above for this slice. Fixed
+  test-first (RED on `deedba9`: 13 launcher failures, scratch `r6-red.txt`; the gate probes
+  below); the reviewer's `new_probes.c` replayed on the fix:
+  - major: B from Games used the caller's current platform and filter, so a platform
+    changed during Details returned to another list (next A opened `gba.zip`). Entry now
+    saves the Games platform, query and language filter; B restores them first.
+  - minor: with two rows sharing an ID (PFC1 allows duplicate paths) B focused the first
+    one, and scanning every row made B from the last of 10,437 results 2.3x slower. Entry
+    saves the row; B keeps it while it still holds the bound record and key, then scans.
+    Reviewer's bench, 3 runs each: base 15.6-15.8 ms, `deedba9` 36.5-37.3, fix 15.7-16.6.
+  - minor: the fallback key `-:<system>:<path>` ignored the ROM root, so `bad:root` to
+    `other:root` kept Details open. It is now `-:<system>:<root length>:<root>:<path>`
+    (unambiguous; cut only for a root over about 35 bytes beside a path near 1023 bytes).
+  - minor: `fopen (path,"wb")` (space or tab before the parenthesis) passed the source
+    check. `catalog.c` must now hold the token `fopen` exactly once, as `fopen(path,"rb")`;
+    negative probes (space, tab + `"r+b"`, a second `fopen`, a split call, `"wb"`, launcher
+    `fopen`, catalog `fputc`, core `fopen`, failing `nm`) each fail the gate.
+  - minor: the round-5 claim above that `test_details_unreadable_title_row` kills "ignore
+    title loss during Details" was wrong: its fixture also changed the path, so the ID
+    check alone closed Details. The test now changes only record 1's title; the mutant
+    fails it (`T01`).
+  - suspected: a replaced store freed during Details left a dangling entry pointer.
+    `pf_launcher_gaming_changed()` now clears it (and no longer latches a status, which
+    became redundant), and the header requires the call before freeing.
+  Mutation round 6 (`r6-mutants.txt`): 66 mutants (round 5 set re-run, six re-derived on
+  rewritten lines, plus 12 new), all killed by a FAIL line except the two `-Werror`-only
+  kills, whose compiling variants are killed by a FAIL. Removed as equivalent:
+  `global_scope=0` in the Games restore (both routes already set it) and the status latch
+  in the notification. Kept, equivalent: saving the Games platform from `s->platform`
+  rather than the game's system (Games rows always match). MIPS GCC frames: `pf_launcher_draw`
+  3720 B at `-O2`, `restore_parent` 3256.
+
+### Q09a — Favorites and history store (2026-12-07, PR #25 merged `18945be`, status DONE)
 - Added `docs/contracts/GAMING_STATE.md`, fixed-capacity C SDK state, stdlib Python mirror,
   generated synthetic vectors, and host/sanitizer/QEMU test wiring. Q09a excludes launcher
   UI, details, catalog migration UX, metadata sidecars, and launching.

@@ -1,4 +1,5 @@
 #include "pf_launcher.h"
+#include "gaming_state_internal.h"
 #include "pf_text.h"
 #include "pf_theme.h"
 #include "pf_widgets.h"
@@ -12,15 +13,77 @@ static const char *names[]={"GAMING","APPLICATIONS","DEVELOPER","CONNECTED"};
 static const char *desc[]={"RETRO COLLECTION","NATIVE APPS","TOOLS AND TERMINAL","AI AND IOT"};
 static const char *const systems[PF_CATALOG_SYSTEM_COUNT]={"ARCADE","ATARI","GAME GEAR","GAME BOY","GAME BOY ADVANCE","GAME BOY COLOR","MEGA DRIVE","NES","NEO GEO POCKET","PC ENGINE","PLAYSTATION","MASTER SYSTEM","SUPER NINTENDO","WONDERSWAN"};
 static const char *const screen_names[]={
-    "home","mode","platforms","games","search","global-results"
+    "home","mode","platforms","games","search","global-results","details"
 };
 const char *pf_launcher_screen_name(pf_screen screen){
-    return (unsigned)screen<6u?screen_names[screen]:"unknown";
+    return (unsigned)screen<7u?screen_names[screen]:"unknown";
 }
 const char *pf_launcher_action_name(pf_action action){
     return pf_action_name(action);
 }
 static void normalize(pf_launcher *s);
+static uint32_t visible_game_count(const pf_launcher *s);
+/* Identity key of a record: its Q07 ID (returns 1), else
+ * "-:<system>:<root length>:<root>:<path>", which no Q07 ID can equal and which keeps the
+ * root (returns 0). key holds PF_GS_MAX_GAME_ID + 1 bytes: a fallback key is cut only for
+ * a root longer than about 35 bytes beside a path near PF_CATALOG_MAX_STRING. */
+static int details_key(const pf_launcher *s,const pf_game *game,const char *path,
+                       char *key,size_t size){
+    const char *root=s->rom_root_id?s->rom_root_id:"main";
+    if(pf_storage_game_id(root,game->system,path,strlen(path),key,size)==PF_STORAGE_OK){
+        return 1;
+    }
+    snprintf(key,size,"-:%u:%u:%s:%s",(unsigned)game->system,(unsigned)strlen(root),root,
+             path);
+    return 0;
+}
+/* A record reads only when its title and path both decode; lists, footers, entry and
+ * Details share this check. One buffer of PF_CATALOG_MAX_STRING + 1 bytes ends up holding
+ * the path (keep_path) or the title, keeping 32-bit stack frames small. */
+static int readable_game(pf_catalog *catalog,uint32_t record,pf_game *game,char *text,
+                         int keep_path){
+    return pf_catalog_get(catalog,record,game)
+        &&pf_catalog_string(catalog,keep_path?game->title:game->path,text,
+                            PF_CATALOG_MAX_STRING+1u)
+        &&pf_catalog_string(catalog,keep_path?game->path:game->title,text,
+                            PF_CATALOG_MAX_STRING+1u);
+}
+/* Readable record behind a 1-based row of Global Results (global) or of the Games list;
+ * Games rows qualify only for records of the current platform. Callers pass a row of the
+ * normalized list (1..match_count, or 1..visible_game_count), which bounds every read. */
+static int row_game(const pf_launcher *s,int global,uint32_t row,uint32_t *record,
+                    pf_game *game,char *text,int keep_path){
+    if(global){
+        *record=s->matches[row-1u];
+    }else{
+        uint32_t count=s->counts[s->platform];
+        *record=s->matches&&s->match_capacity>=count?s->matches[row-1u]
+            :s->first[s->platform]+row-1u;
+    }
+    return readable_game(s->catalog,*record,game,text,keep_path)
+        &&(global||game->system==s->platform);
+}
+static int row_openable(const pf_launcher *s,int global,uint32_t row){
+    uint32_t record;
+    pf_game game;
+    char text[PF_CATALOG_MAX_STRING+1u];
+    return row_game(s,global,row,&record,&game,text,0);
+}
+/* Details acts only on the game it was opened on: details_record must still read, with
+ * exactly the Q07 ID (ROM root, system, path) bound on entry. path ends up holding it. */
+static int details_game(const pf_launcher *s,pf_game *game,char *path){
+    char key[PF_GS_MAX_GAME_ID+1u];
+    if(!readable_game(s->catalog,s->details_record,game,path,1)){
+        return 0;
+    }
+    details_key(s,game,path,key,sizeof key);
+    return !strcmp(key,s->details_id);
+}
+static int details_valid(const pf_launcher *s){
+    pf_game game;
+    char path[PF_CATALOG_MAX_STRING+1u];
+    return details_game(s,&game,path);
+}
 pf_screen pf_launcher_screen(const pf_launcher *state){
     if(!state||state->selected>3)return PF_SCREEN_HOME;
     pf_launcher s=*state;
@@ -29,6 +92,9 @@ pf_screen pf_launcher_screen(const pf_launcher *state){
     if(s.selected!=0||!s.catalog)return PF_SCREEN_MODE;
     if(s.opened==5){
         return s.global_scope?PF_SCREEN_SEARCH:PF_SCREEN_HOME;
+    }
+    if(s.opened==6){
+        return PF_SCREEN_DETAILS;
     }
     if(s.opened==4){
         return PF_SCREEN_GLOBAL_RESULTS;
@@ -44,7 +110,7 @@ pf_screen pf_launcher_screen(const pf_launcher *state){
 /* Brings any field combination back into range so input and drawing never index
  * past the platform tables or a platform's game range. */
 static void normalize(pf_launcher *s){
-    if(s->opened<0||s->opened>5){
+    if(s->opened<0||s->opened>6){
         s->opened=0;
     }
     if(s->platform>=PF_CATALOG_SYSTEM_COUNT){
@@ -55,6 +121,16 @@ static void normalize(pf_launcher *s){
     }
     s->global_scope=!!s->global_scope;
     s->global_parent=!!s->global_parent;
+    s->details_id[sizeof s->details_id-1u]='\0';
+    if(s->details_focus>1u){
+        s->details_focus=1u;
+    }
+    /* Details first: a stale Details falls back to its parent list, and the checks below
+     * then apply to that list in the same pass (normalize stays idempotent). */
+    if(s->opened==6&&!details_valid(s)){
+        s->opened=s->global_parent?4:2;
+        s->global_scope=s->global_parent;
+    }
     if(s->global_query_length>PF_LAUNCHER_QUERY_MAX){
         s->global_query_length=PF_LAUNCHER_QUERY_MAX;
     }
@@ -78,7 +154,7 @@ static void normalize(pf_launcher *s){
     if(s->opened!=4&&s->opened!=5){
         s->global_scope=0;
     }
-    if(s->opened!=2&&s->opened!=3){
+    if(s->opened!=6){
         s->global_parent=0;
     }
     if(s->query_length>PF_LAUNCHER_QUERY_MAX){
@@ -139,6 +215,49 @@ static void normalize(pf_launcher *s){
 }
 static void rebuild_matches(pf_launcher *s);
 static uint32_t visible_game_count(const pf_launcher *s);
+static const char favorites_unavailable[]="FAVORITES UNAVAILABLE";
+/* One eligibility rule for focus, drawing and input. Returns the disabled reason or NULL.
+ * id_out, when not NULL, holds PF_GS_MAX_GAME_ID + 1 bytes. */
+static const char *details_favorite_eval(const pf_launcher *s,char *id_out,
+                                         int *favorite,int *enabled){
+    *favorite=0;
+    *enabled=0;
+    if(!s->gaming){
+        return "FAVORITES NOT CONFIGURED";
+    }
+    /* Q07 IDs may contain CR/LF; the Q09a store cannot hold them (GAMING_STATE.md). */
+    /* Callers pass a normalized state, so Details is valid here. */
+    if(!s->details_id_ok||strpbrk(s->details_id,"\r\n")){
+        return "ID NOT SUPPORTED";
+    }
+    if(id_out){
+        memcpy(id_out,s->details_id,sizeof s->details_id);
+    }
+    *favorite=pf_gs_is_favorite(s->gaming,s->details_id)!=0;
+    if(s->gaming!=s->details_store||!s->details_store_ok
+       ||s->gaming_action_status!=PF_GS_OK){
+        return favorites_unavailable;
+    }
+    /* Above capacity the store is invalid (Q09a), not merely full. */
+    if(s->gaming->favorite_count>PF_GS_MAX_FAVORITES){
+        return favorites_unavailable;
+    }
+    /* Changed elsewhere during the visit: never enable more than entry showed. */
+    if(s->gaming->favorite_count!=s->details_favorites||*favorite!=s->details_favorite){
+        return favorites_unavailable;
+    }
+    if(!*favorite&&s->gaming->favorite_count==PF_GS_MAX_FAVORITES){
+        return "FAVORITES FULL";
+    }
+    *enabled=1;
+    return NULL;
+}
+static int details_favorite_enabled(const pf_launcher *s){
+    int favorite;
+    int enabled;
+    (void)details_favorite_eval(s,NULL,&favorite,&enabled);
+    return enabled;
+}
 static void index_catalog(pf_launcher *s){
     if(s->indexed)return;
     memset(s->first,0,sizeof s->first);
@@ -388,11 +507,111 @@ static void open_platform_search(pf_launcher *s){
     s->remembered_col=0;
     rebuild_matches(s);
 }
+static int details_favorite_enabled(const pf_launcher *s);
+/* Opens Details on a readable row of Games or Global Results, bound to the row's game and
+ * to the store as it is now. */
+static void open_details(pf_launcher *s,int global,uint32_t row){
+    uint32_t record;
+    pf_game game;
+    char path[PF_CATALOG_MAX_STRING+1u];
+    if(!row_game(s,global,row,&record,&game,path,1)){
+        return;
+    }
+    s->global_parent=global;
+    s->details_row=row;
+    s->details_platform=s->platform;
+    memcpy(s->details_query,s->query,sizeof s->details_query);
+    s->details_query_length=s->query_length;
+    s->details_hide_other_languages=s->hide_other_languages;
+    s->platform=game.system;
+    s->platform_index=game.system+1u;
+    s->details_record=record;
+    s->details_id_ok=details_key(s,&game,path,s->details_id,sizeof s->details_id);
+    s->details_store=s->gaming;
+    s->details_store_ok=s->gaming&&pf_gs_validate_state(s->gaming)==PF_GS_OK;
+    s->details_favorites=s->gaming?s->gaming->favorite_count:0u;
+    s->details_favorite=s->gaming&&pf_gs_is_favorite(s->gaming,s->details_id);
+    s->gaming_action_status=PF_GS_OK;
+    s->opened=6;
+    s->details_focus=details_favorite_enabled(s)?0u:1u;
+}
+/* Whether a parent row still holds the bound game: readable and with the bound key. */
+static int row_bound(const pf_launcher *s,int global,uint32_t row,uint32_t *record,
+                     pf_game *game,char *text,char *key){
+    return row_game(s,global,row,record,game,text,1)
+        &&(details_key(s,game,text,key,PF_GS_MAX_GAME_ID+1u),!strcmp(key,s->details_id));
+}
+/* Back from Details (B, or a stale Details): restore the parent's context on entry, rebuild
+ * the list and focus the row Details came from while it holds the bound record and key,
+ * else the first row with the bound key, else the first readable row, else the tools row. */
+static void restore_parent(pf_launcher *s){
+    if(s->opened==4){
+        s->global_scope=1;
+        load_global_query(s);
+    }else if(s->opened==2){
+        /* global_scope is already global_parent (0) on both routes here. */
+        s->platform=s->details_platform;
+        s->platform_index=s->details_platform+1u;
+        memcpy(s->query,s->details_query,sizeof s->query);
+        s->query[sizeof s->query-1u]='\0';
+        s->query_length=s->details_query_length;
+        s->hide_other_languages=s->details_hide_other_languages;
+    }
+    rebuild_matches(s);
+    normalize(s);
+    if(s->opened!=2&&s->opened!=4){
+        return;
+    }
+    const int global=s->opened==4;
+    const uint32_t rows=global?s->match_count:visible_game_count(s);
+    uint32_t pick=0;
+    pf_game game;
+    char text[PF_CATALOG_MAX_STRING+1u];
+    char key[PF_GS_MAX_GAME_ID+1u];
+    uint32_t record;
+    const uint32_t saved=s->details_row;
+    if(saved>=1u&&saved<=rows&&row_bound(s,global,saved,&record,&game,text,key)
+       &&record==s->details_record){
+        pick=saved;
+    }
+    for(uint32_t row=1;row<=rows&&!pick;row++){
+        if(row_bound(s,global,row,&record,&game,text,key)){
+            pick=row;
+        }
+    }
+    for(uint32_t row=1;row<=rows&&!pick;row++){
+        if(row_openable(s,global,row)){
+            pick=row;
+        }
+    }
+    if(global){
+        s->global_index=pick;
+    }else{
+        s->game_index=pick;
+    }
+}
+void pf_launcher_gaming_changed(pf_launcher *s){
+    /* Forgetting the entry store keeps FAVORITE unavailable until re-entry, and drops the
+     * only reference to a store the caller may free next. Entering Details sets it again. */
+    if(s){
+        s->details_store=NULL;
+    }
+}
 void pf_launcher_input(pf_launcher *s,pf_action a){
     if(!s||s->selected>3){
         return;
     }
+    const int was_details=s->opened==6;
     normalize(s);
+    if(was_details&&s->opened!=6){
+        /* A stale Details only falls back to its parent list and consumes the action, so
+         * it never acts on a row, or a screen, the user has not seen. */
+        if(s->selected==0&&s->catalog){
+            index_catalog(s);
+            restore_parent(s);
+        }
+        return;
+    }
     if(!s->opened){
         switch(a){
         case PF_UP: if(s->selected>=2)s->selected-=2;break;
@@ -488,15 +707,11 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
     }
     if(s->opened==2){
         uint32_t total=visible_game_count(s);
+        if(a==PF_ACCEPT&&s->game_index>0&&s->game_index<=total){
+            open_details(s,0,s->game_index);
+            return;
+        }
         if(a==PF_BACK){
-            if(s->global_parent){
-                s->opened=4;
-                s->global_parent=0;
-                s->global_scope=1;
-                load_global_query(s);
-                rebuild_matches(s);
-                return;
-            }
             s->opened=1;
             s->query[0]='\0';
             s->query_length=0;
@@ -535,6 +750,37 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
         }
         return;
     }
+    if(s->opened==6){
+        if(a==PF_BACK){
+            s->opened=s->global_parent?4:2;
+            s->global_parent=0;
+            restore_parent(s);
+            return;
+        }
+        if(a==PF_UP){
+            s->details_focus=0;
+        }else if(a==PF_DOWN){
+            s->details_focus=1;
+        }else if(a==PF_ACCEPT&&s->details_focus==0){
+            char id[PF_GS_MAX_GAME_ID+1u];
+            int favorite;
+            int enabled;
+            const char *reason=details_favorite_eval(s,id,&favorite,&enabled);
+            if(enabled){
+                pf_gs_status status=pf_gs_set_favorite(s->gaming,id,!favorite);
+                s->gaming_action_status=status;
+                if(status==PF_GS_OK){
+                    s->gaming_dirty=1;
+                    s->details_favorites=s->gaming->favorite_count;
+                    s->details_favorite=!favorite;
+                }
+            }else if(reason==favorites_unavailable){
+                /* Shown unavailable when pressed: stays so for the visit. */
+                s->gaming_action_status=PF_GS_INVALID;
+            }
+        }
+        return;
+    }
     if(s->opened==4){
         if(a==PF_BACK){
             s->opened=1;
@@ -566,23 +812,8 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
                 if(match_buffer_available(s)){
                     open_global_search(s);
                 }
-            }else if(match_buffer_available(s)){
-                pf_game game;
-                uint32_t record=s->matches[s->global_index-1];
-                if(pf_catalog_get(s->catalog,record,&game)
-                   &&game.system<PF_CATALOG_SYSTEM_COUNT){
-                    s->platform=game.system;
-                    s->platform_index=s->platform+1u;
-                    s->game_index=record-s->first[s->platform]+1u;
-                    s->global_parent=1;
-                    save_global_query(s);
-                    s->global_scope=0;
-                    s->query[0]='\0';
-                    s->query_length=0;
-                    s->hide_other_languages=0;
-                    s->opened=2;
-                    rebuild_matches(s);
-                }
+            }else{
+                open_details(s,1,s->global_index);
             }
         }
         return;
@@ -773,15 +1004,8 @@ static void draw_games(pf_surface *s,const pf_launcher *st){
         }
         int y=pf_list_row(s,slot,index==st->game_index);
         uint32_t record;
-        if(st->matches&&st->match_capacity>=total){
-            record=st->matches[index-1];
-        }else{
-            record=st->first[st->platform]+index-1;
-        }
         pf_game game;
-        int readable=pf_catalog_get(st->catalog,record,&game)
-            &&game.system==st->platform
-            &&pf_catalog_string(st->catalog,game.title,title,sizeof title);
+        int readable=row_game(st,0,index,&record,&game,title,0);
         pf_text_draw_fit(s,34,y+5,readable?title:"UNREADABLE ENTRY",2,
                          readable?PF_COLOR_TEXT:PF_COLOR_MUTED,TITLE_CELLS);
         pf_text_draw(s,34,y+23,systems[st->platform],1,PF_COLOR_MUTED);
@@ -803,9 +1027,11 @@ static void draw_games(pf_surface *s,const pf_launcher *st){
         pf_footer_launcher(s,"SEARCH",match_buffer_available(st),
                            match_buffer_available(st)?NULL:"SEARCH NEEDS A MATCH BUFFER");
     }else if(!count){
-        pf_footer_launcher(s,"PLAY",0,"NO MATCHING TITLES");
+        pf_footer_launcher(s,"DETAILS",0,"NO MATCHING TITLES");
+    }else if(!row_openable(st,0,st->game_index)){
+        pf_footer_launcher(s,"DETAILS",0,"UNREADABLE ENTRY");
     }else{
-        pf_footer_launcher(s,"PLAY",0,"PLAY NEEDS AN EMULATOR ADAPTER");
+        pf_footer_launcher(s,"DETAILS",1,NULL);
     }
 }
 static void draw_search_key(pf_surface *s,int x,int y,int width,const char *label,
@@ -856,10 +1082,9 @@ static void draw_global_results(pf_surface *s,const pf_launcher *st){
             continue;
         }
         int y=pf_list_row(s,slot,index==st->global_index);
-        uint32_t record=st->matches[index-1];
+        uint32_t record;
         pf_game game;
-        int readable=pf_catalog_get(st->catalog,record,&game)
-            &&pf_catalog_string(st->catalog,game.title,title,sizeof title);
+        int readable=row_game(st,1,index,&record,&game,title,0);
         pf_text_draw_fit(s,34,y+5,readable?title:"UNREADABLE ENTRY",2,
                          readable?PF_COLOR_TEXT:PF_COLOR_MUTED,TITLE_CELLS);
         unsigned platform=readable?game.system:0;
@@ -880,9 +1105,80 @@ static void draw_global_results(pf_surface *s,const pf_launcher *st){
     if(st->global_index==0){
         pf_footer_launcher(s,"SEARCH",match_buffer_available(st),
                            match_buffer_available(st)?NULL:"SEARCH NEEDS A MATCH BUFFER");
+    }else if(!row_openable(st,1,st->global_index)){
+        pf_footer_launcher(s,"DETAILS",0,"UNREADABLE ENTRY");
     }else{
-        pf_footer_launcher(s,"SELECT",1,NULL);
+        pf_footer_launcher(s,"DETAILS",1,NULL);
     }
+}
+static void draw_favorite_star(pf_surface *s,int x,int y,int filled){
+    const uint32_t color=filled?PF_COLOR_GAMING:PF_COLOR_MUTED;
+    pf_rect(s,x+6,y,5,4,color);
+    pf_rect(s,x+4,y+4,9,4,color);
+    pf_rect(s,x,y+7,17,4,color);
+    pf_rect(s,x+2,y+11,6,4,color);
+    pf_rect(s,x+9,y+11,6,4,color);
+    pf_rect(s,x+1,y+15,5,3,color);
+    pf_rect(s,x+11,y+15,5,3,color);
+    if(!filled){
+        pf_rect(s,x+5,y+7,7,4,PF_COLOR_FOCUS);
+    }
+}
+static void draw_detail_value(pf_surface *s,int y,const char *label,const char *value){
+    unsigned cells=pf_text_cells(value);
+    if(cells>30u){
+        cells=30u;
+    }
+    pf_text_draw(s,34,y,label,2,PF_COLOR_MUTED);
+    pf_text_draw_fit(s,604-(int)cells*12,y,value,2,PF_COLOR_TEXT,30);
+}
+static void draw_details(pf_surface *s,const pf_launcher *st){
+    pf_game game;
+    char path[PF_CATALOG_MAX_STRING+1u];
+    char title[PF_CATALOG_MAX_STRING+1u];
+    char *base;
+    int readable=details_game(st,&game,path)
+        &&pf_catalog_string(st->catalog,game.title,title,sizeof title);
+    if(!readable){
+        snprintf(title,sizeof title,"UNREADABLE ENTRY");
+        snprintf(path,sizeof path,"UNKNOWN");
+    }
+    base=strrchr(path,'/');
+    base=base?base+1:path;
+    pf_text_draw_fit(s,PF_MARGIN,PF_LIST_TITLE_Y,title,3,PF_COLOR_GAMING,32);
+    draw_detail_value(s,112,"PLATFORM",readable?systems[game.system]:"UNKNOWN");
+    draw_detail_value(s,151,"FILE",base);
+    draw_detail_value(s,190,"LANGUAGE","UNKNOWN");
+    pf_text_draw(s,34,210,"NO DEVICE METADATA",1,PF_COLOR_MUTED);
+    draw_detail_value(s,235,"REGION","UNKNOWN");
+    pf_text_draw(s,34,255,"NO DEVICE METADATA",1,PF_COLOR_MUTED);
+    draw_detail_value(s,280,"CORE","NOT CONFIGURED");
+    if(st->gaming_save_status!=PF_GS_OK){
+        char status[64];
+        snprintf(status,sizeof status,"FAVORITES NOT SAVED (%s)",
+                 pf_gs_status_name(st->gaming_save_status));
+        pf_text_draw_fit(s,34,306,status,1,PF_COLOR_MUTED,71);
+    }
+    int favorite=0;
+    int favorite_enabled=0;
+    const char *favorite_reason=details_favorite_eval(st,NULL,&favorite,&favorite_enabled);
+    int favorite_y=336;
+    pf_list_row(s,5,st->details_focus==0);
+    draw_favorite_star(s,38,favorite_y+10,favorite);
+    pf_text_draw(s,65,favorite_y+10,
+                 favorite?"REMOVE FROM FAVORITES":"ADD TO FAVORITES",2,
+                 favorite_enabled?PF_COLOR_TEXT:PF_COLOR_MUTED);
+    if(!favorite_enabled&&favorite_reason){
+        pf_text_draw_right(s,604,favorite_y+14,favorite_reason,1,PF_COLOR_MUTED);
+    }
+    pf_list_row(s,6,st->details_focus==1);
+    pf_text_draw(s,65,378,"PLAY",2,PF_COLOR_MUTED);
+    pf_text_draw_right(s,604,389,"NO EMULATOR ADAPTER YET",1,PF_COLOR_MUTED);
+    const char *action_label=st->details_focus==0
+        ?(favorite?"REMOVE":"ADD"):"PLAY";
+    const char *reason=st->details_focus==0?favorite_reason:"NO EMULATOR ADAPTER YET";
+    int enabled=st->details_focus==0?favorite_enabled:0;
+    pf_footer_launcher(s,action_label,enabled,reason);
 }
 static void draw_search(pf_surface *s,const pf_launcher *st){
     static const char keys[PF_SEARCH_KEY_COUNT+1]=
@@ -985,6 +1281,9 @@ void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
         break;
     case PF_SCREEN_GLOBAL_RESULTS:
         draw_global_results(s,&st);
+        break;
+    case PF_SCREEN_DETAILS:
+        draw_details(s,&st);
         break;
     case PF_SCREEN_MODE:
         pf_text_draw(s,24,120,names[st.selected],4,pf_mode_accent(st.selected));

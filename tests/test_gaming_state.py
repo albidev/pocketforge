@@ -49,7 +49,8 @@ def _c_api():
         library = Path(build) / "gaming_state.so"
         command = [os.environ.get("CC", "cc"), "-std=c11", "-fPIC"]
         command += ["-dynamiclib"] if os.uname().sysname == "Darwin" else ["-shared"]
-        command += ["-Isdk/include", "sdk/src/storage.c", "sdk/src/gaming_state.c"]
+        command += ["-Isdk/include", "sdk/src/storage.c", "sdk/src/storage_id.c",
+                    "sdk/src/gaming_state.c", "sdk/src/gaming_state_core.c"]
         command += ["-o", str(library)]
         subprocess.run(command, cwd=base, check=True, capture_output=True)
         api = ctypes.CDLL(str(library))

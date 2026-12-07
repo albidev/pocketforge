@@ -5,6 +5,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "pf_storage.h"
 #include "storage_hooks.h"
+#include "storage_internal.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -25,68 +26,12 @@ static pf_storage_status from_errno(int error){
     return error==EROFS||error==EACCES||error==EPERM?PF_STORAGE_READ_ONLY:PF_STORAGE_IO;
 }
 
-static int valid_utf8(const unsigned char *s,size_t n){
-    size_t i=0;
-    while(i<n){
-        unsigned c=s[i]; size_t len; uint32_t cp,min;
-        if(c<0x80){i++;continue;}
-        if(c>=0xc2&&c<=0xdf){len=2;cp=c&0x1f;min=0x80;}
-        else if(c>=0xe0&&c<=0xef){len=3;cp=c&0x0f;min=0x800;}
-        else if(c>=0xf0&&c<=0xf4){len=4;cp=c&0x07;min=0x10000;}
-        else return 0;
-        if(n-i<len)return 0;
-        for(size_t j=1;j<len;j++){
-            if((s[i+j]&0xc0)!=0x80)return 0;
-            cp=(cp<<6)|(s[i+j]&0x3f);
-        }
-        if(cp<min||cp>0x10ffff||(cp>=0xd800&&cp<=0xdfff))return 0;
-        i+=len;
-    }
-    return 1;
-}
-static int valid_relative(const char *path,size_t length){
-    size_t start=0;
-    if(!path||!length||length>PF_STORAGE_MAX_RELATIVE||path[0]=='/'||!valid_utf8((const unsigned char *)path,length))return 0;
-    for(size_t i=0;i<=length;i++){
-        if(i<length&&(path[i]=='\0'||path[i]=='\\'||path[i]==':'))return 0;
-        if(i==length||path[i]=='/'){
-            size_t segment=i-start;
-            if(!segment||(segment==1&&path[start]=='.')
-               ||(segment==2&&path[start]=='.'&&path[start+1]=='.'))return 0;
-            start=i+1;
-        }
-    }
-    return 1;
-}
-static int valid_root_id(const char *id){
-    size_t n;
-    if(!id)return 0;
-    n=strlen(id);
-    if(!n||n>PF_STORAGE_MAX_ROOT_ID)return 0;
-    for(size_t i=0;i<n;i++){
-        char c=id[i];
-        int alnum=(c>='a'&&c<='z')||(c>='0'&&c<='9');
-        if(!alnum&&(i==0||(c!='.'&&c!='_'&&c!='-')))return 0;
-    }
-    return 1;
-}
-pf_storage_status pf_storage_game_id(const char *rom_root_id,uint32_t system_id,const char *path,
-                                      size_t length,char *out,size_t capacity){
-    int n;
-    if(!out||!capacity)return PF_STORAGE_INVALID;
-    out[0]='\0';
-    if(!valid_root_id(rom_root_id)||system_id>=PF_STORAGE_SYSTEM_COUNT||!valid_relative(path,length))
-        return PF_STORAGE_INVALID;
-    n=snprintf(out,capacity,"game:v1:%s:%u:%.*s",rom_root_id,(unsigned)system_id,(int)length,path);
-    if(n<0||(size_t)n>=capacity){out[0]='\0';return PF_STORAGE_INVALID;}
-    return PF_STORAGE_OK;
-}
 pf_storage_status pf_storage_join(const char *root,const char *relative,size_t length,
                                   char *out,size_t capacity){
     char *canonical; size_t root_len; int n; struct stat st;
     if(!out||!capacity)return PF_STORAGE_INVALID;
     out[0]='\0';
-    if(!root||!*root||!valid_relative(relative,length))return PF_STORAGE_INVALID;
+    if(!root||!*root||!pf_storage_valid_relative(relative,length))return PF_STORAGE_INVALID;
     canonical=realpath(root,NULL);
     if(!canonical)return PF_STORAGE_IO;
     if(stat(canonical,&st)||!S_ISDIR(st.st_mode)){free(canonical);return PF_STORAGE_IO;}

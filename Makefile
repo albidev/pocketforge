@@ -24,8 +24,41 @@ test-probe: probe
 
 HOST_CC ?= cc
 UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
-GRAPHICS_SRC = $(UI_SRC) sdk/src/launcher.c sdk/src/catalog.c
+# In-memory ID and favorite routines; no filesystem calls (portable launcher core).
+GS_CORE_SRC = sdk/src/storage_id.c sdk/src/gaming_state_core.c
+# Persistence: atomic writes, slots, realpath/lstat. Apps link it; the launcher does not.
+GS_FS_SRC = sdk/src/storage.c sdk/src/gaming_state.c
+LAUNCHER_SRC = $(UI_SRC) sdk/src/launcher.c sdk/src/catalog.c $(GS_CORE_SRC)
+GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
+# The launcher links without the persistence sources. No portable object imports a file
+# call, except that catalog.o may import the read-only stdio of the catalog reader. nm cannot
+# see the mode, so catalog.c must hold the token fopen exactly once, as fopen(path,"rb").
+FILE_CALLS := fopen|freopen|fdopen|tmpfile|fread|fwrite|fseek|fseeko|ftell|ftello|fgetc
+FILE_CALLS := $(FILE_CALLS)|getc|fgets|fputc|putc|fputs|fprintf|vfprintf|fscanf|fflush
+FILE_CALLS := $(FILE_CALLS)|fclose|open|openat|read|write|close|lseek|stat|lstat|fstat
+FILE_CALLS := $(FILE_CALLS)|fsync|mkstemp|realpath|rename|mkdir|unlink|remove|ftruncate
+FILE_CALLS := $(FILE_CALLS)|opendir|readdir|closedir
+FILE_SYMBOLS = '(^|[ _])($(FILE_CALLS))(@|$$)'
+CATALOG_READ_SYMBOLS = '(^|[ _])(fopen|fread|fseek|ftell|fgetc|fclose)(@|$$)'
+.PHONY: test-launcher-portable
+test-launcher-portable:
+	mkdir -p build/launcher-portable-objs
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(LAUNCHER_SRC) tests/tools/launcher_snap.c \
+		-o build/launcher-portable
+	@for src in $(LAUNCHER_SRC); do \
+		obj=build/launcher-portable-objs/$$(basename $$src .c).o; \
+		$(HOST_CC) $(GRAPHICS_FLAGS) -c $$src -o $$obj || exit 1; \
+		nm -u $$obj > $$obj.syms || { echo "launcher-portable: nm failed: $$obj"; exit 1; }; \
+		allow='^$$'; \
+		if [ "$$src" = sdk/src/catalog.c ]; then allow=$(CATALOG_READ_SYMBOLS); fi; \
+		if grep -E $(FILE_SYMBOLS) $$obj.syms | grep -Ev "$$allow"; then \
+			echo "launcher-portable: $$src imports file calls"; exit 1; fi; \
+	done
+	@if [ "$$(grep -ow fopen sdk/src/catalog.c | wc -l)" -ne 1 ] \
+		|| [ "$$(grep -cF 'fopen(path,"rb")' sdk/src/catalog.c)" -ne 1 ]; then \
+		echo "launcher-portable: catalog.c needs exactly one fopen(path,\"rb\")"; exit 1; fi
+	@echo "launcher-portable: ok"
 .PHONY: desktop test-graphics
 desktop:
 	mkdir -p build
@@ -67,7 +100,7 @@ PYTHON ?= python3
 CATALOG_FIXTURES = tests/fixtures/catalog
 STORAGE_FIXTURES = tests/fixtures/storage
 GAMING_STATE_FIXTURES = tests/fixtures/gaming_state
-GAMING_STATE_SRC = sdk/src/storage.c sdk/src/gaming_state.c tests/gaming_state_test.c
+GAMING_STATE_SRC = $(GS_CORE_SRC) $(GS_FS_SRC) tests/gaming_state_test.c
 .PHONY: test-catalog test-catalog-c test-catalog-python test-storage test-storage-c
 .PHONY: test-storage-python test-gaming-state test-gaming-state-c test-gaming-state-python
 test-catalog: test-catalog-c test-catalog-python
@@ -82,7 +115,8 @@ test-catalog-python:
 test-storage: test-storage-c test-storage-python
 test-storage-c:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test
+	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/storage.c sdk/src/storage_id.c tests/storage_test.c \
+		-o build/storage-test
 	./build/storage-test $(STORAGE_FIXTURES)
 test-storage-python:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_storage*.py' -v
@@ -95,6 +129,13 @@ test-gaming-state-c:
 test-gaming-state-python:
 	PYTHONPATH=src $(PYTHON) $(GAMING_STATE_FIXTURES)/generate.py --check
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_gaming_state.py' -v
+
+.PHONY: test-desktop-gaming
+test-desktop-gaming:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/desktop_gaming_test.c \
+		-o build/desktop-gaming-test
+	./build/desktop-gaming-test
 
 # Q06 app-manifest contract: deterministic fixtures + stdlib validator tests.
 .PHONY: test-manifest
@@ -117,9 +158,16 @@ test-sdk-mipsel:
 	mkdir -p build
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(LAUNCHER_SRC) tests/tools/launcher_snap.c \
+		-o build/launcher-portable-mipsel
+	@# 32-bit stack frames of the launcher core, unoptimized and with inlining.
+	@for opt in -O0 -O2 -Os; do \
+		$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
+			-c sdk/src/launcher.c -o build/launcher-frame-mipsel.o || exit 1; done
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-mipsel
-	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/storage.c sdk/src/storage_id.c \
+		tests/storage_test.c -o build/storage-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-mipsel
@@ -140,10 +188,14 @@ test-sanitize: test-search-fixture
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-san
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c sdk/src/storage_id.c \
+		tests/storage_test.c -o build/storage-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-san
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) \
+		tests/desktop_gaming_test.c -o build/desktop-gaming-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/transport.c \
+		tests/transport_test.c -o build/transport-test-san
 	./build/graphics-test-san
 	./build/launcher-test-san tests/fixtures
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-san
@@ -151,6 +203,7 @@ test-sanitize: test-search-fixture
 	./build/catalog-test-san $(CATALOG_FIXTURES) build/catalog-case-san.pfc
 	./build/storage-test-san $(STORAGE_FIXTURES)
 	./build/gaming-state-test-san $(GAMING_STATE_FIXTURES)
+	./build/desktop-gaming-test-san
 	./build/runtime-test-san tests/fixtures
 	./build/transport-test-san tests/fixtures
 
@@ -177,7 +230,8 @@ test-metadata:
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
 CHECK_TARGETS = test-graphics test-launcher test-catalog test-storage test-gaming-state
-CHECK_TARGETS += test-runtime test-transport test-e2e-oracle test-ui-tokens
+CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
+CHECK_TARGETS += test-e2e-oracle test-ui-tokens
 CHECK_TARGETS += test-manifest test-deploy test-metadata
 check: $(CHECK_TARGETS)
 
