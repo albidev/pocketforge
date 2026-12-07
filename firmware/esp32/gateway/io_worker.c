@@ -2,6 +2,7 @@
 #include "network_status.h"
 #include "profile_client.h"
 #include "pairing.h"
+#include "service_client.h"
 #include <string.h>
 static void wipe(void *ptr,size_t n){volatile unsigned char *p=ptr;while(n--)*p++=0;}
 static void profiles_step(pf_client *c,pf_connected_menu *m){
@@ -28,6 +29,49 @@ static void profiles_step(pf_client *c,pf_connected_menu *m){
     m->profile_count=count;m->profile_active=active;m->profile_valid=1;
     if(m->profile_focus>=count)m->profile_focus=0;
 }
+static void services_step(pf_client *c,pf_connected_menu *m){
+    int op=m->service_request;m->service_request=0;
+    if(op==2||op==3||op==4){
+        int rc=-1;pf_service_profile p={0};
+        if(op==2&&m->service_valid&&m->service_focus<m->service_count){
+            rc=pf_service_client_get(c,m->service_focus,&p);
+            if(!rc){
+                memcpy(m->service_edit.id,p.id,sizeof p.id);
+                memcpy(m->service_edit.name,p.name,sizeof p.name);
+                memcpy(m->service_edit.host,p.host,sizeof p.host);
+                memcpy(m->service_edit.ip,p.ip,sizeof p.ip);
+                memcpy(m->service_edit.path,p.path,sizeof p.path);
+                memcpy(m->service_edit.credential_ref,p.credential_ref,sizeof p.credential_ref);
+                m->service_edit.port=p.port;
+            }
+        }else if(op==3&&m->service_edit.port<=65535){
+            memcpy(p.id,m->service_edit.id,sizeof p.id);
+            memcpy(p.name,m->service_edit.name,sizeof p.name);
+            memcpy(p.host,m->service_edit.host,sizeof p.host);
+            memcpy(p.ip,m->service_edit.ip,sizeof p.ip);
+            memcpy(p.path,m->service_edit.path,sizeof p.path);
+            memcpy(p.credential_ref,m->service_edit.credential_ref,sizeof p.credential_ref);
+            p.port=(uint16_t)m->service_edit.port;
+            rc=pf_service_client_save(c,&p);
+        }else if(op==4&&m->service_valid&&m->service_focus<m->service_count)
+            rc=pf_service_client_delete(c,m->service_ids[m->service_focus]);
+        m->service_result=rc?rc:1;
+        if(op!=2)m->service_valid=0;
+        return;
+    }
+    if(!op&&m->service_valid&&c->ready)return;
+    m->service_valid=0;
+    unsigned count=0;char ids[8][24]={{0}},names[8][40]={{0}};
+    if(pf_service_client_list(c,&count)<0)return;
+    for(unsigned i=0;i<count;i++){
+        pf_service_profile p;
+        if(pf_service_client_get(c,i,&p)<0)return;
+        memcpy(ids[i],p.id,sizeof p.id);memcpy(names[i],p.name,sizeof p.name);
+    }
+    memcpy(m->service_ids,ids,sizeof ids);memcpy(m->service_names,names,sizeof names);
+    m->service_count=count;m->service_valid=1;
+    if(m->service_focus>=count)m->service_focus=0;
+}
 static void *run(void *arg){
     pf_io_worker *w=arg;
     pthread_mutex_lock(&w->lock);
@@ -36,10 +80,11 @@ static void *run(void *arg){
         if(w->stopping)break;
         w->state=2;
         pthread_mutex_unlock(&w->lock);
-        if(!w->client->ready && !w->mailbox.wifi_save_requested && !w->mailbox.wifi_reboot_requested && w->mailbox.profile_request!=2 && w->mailbox.profile_request!=3 && (w->mailbox.page==1||w->mailbox.page==5||w->mailbox.page==6||w->mailbox.page==2))
+        if(!w->client->ready && !w->mailbox.wifi_save_requested && !w->mailbox.wifi_reboot_requested && w->mailbox.profile_request!=2 && w->mailbox.profile_request!=3 && w->mailbox.service_request!=3 && w->mailbox.service_request!=4 && (w->mailbox.page==3||w->mailbox.page==1||w->mailbox.page==5||w->mailbox.page==6||w->mailbox.page==2))
             pf_client_hello(w->client);
         int mutating=w->mailbox.wifi_save_requested||w->mailbox.wifi_reboot_requested;
         pf_wifi_adapter_step(&w->adapter,w->client,&w->mailbox);
+        if(w->mailbox.page==3){services_step(w->client,&w->mailbox);w->mailbox.wifi_ready=w->client->ready&&!w->client->opened;}
         if(w->mailbox.page==6)profiles_step(w->client,&w->mailbox);
         if(w->mailbox.wifi_editor==3||w->mailbox.page==5||w->mailbox.page==2){
             pf_network_status net;
