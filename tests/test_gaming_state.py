@@ -289,6 +289,42 @@ class GamingStateTests(unittest.TestCase):
                         (Path(root) / "gaming-state.a").write_bytes(b"bad")
                     self.assertEqual(py.revision, before_save)
 
+    def test_revision_parity_at_capacity(self):
+        api, State = _c_api()
+        favorites = [f"game:v1:main:7:f{i:04}.nes" for i in range(gs.MAX_FAVORITES)]
+        history = [gs.HistoryEntry(1, i, favorites[i]) for i in range(gs.MAX_HISTORY, 0, -1)]
+        seed = gs.GamingState(0, 0xfffffffe, favorites, history)
+        with tempfile.TemporaryDirectory() as root:
+            seed.save(root)
+            seed.save(root)
+            py, status = gs.load(root)
+            peer, peer_status = gs.load(root)
+            c, c_peer = State(), State()
+            ptr = ctypes.byref(c)
+            for store, expected in ((c, status), (c_peer, peer_status)):
+                code = api.pf_gs_load(ctypes.byref(store), os.fsencode(root))
+                self.assertEqual(_c_status(api, code), expected)
+                self.assertEqual(expected, gs.OK)
+                self.assertEqual(store.generation, py.generation)
+            self.assertNotEqual(c.revision, c_peer.revision)
+            self.assertNotEqual(py.revision, peer.revision)
+
+            # A is absent from both full lists. The first play evicts, the second overflows.
+            for operation, expected, changes in (("favorite", gs.INVALID, False),
+                                                 ("play", gs.OK, True),
+                                                 ("play", gs.OVERFLOW, False)):
+                with self.subTest(operation=operation, expected=expected):
+                    c_before, py_before = c.revision, py.revision
+                    if operation == "favorite":
+                        code = api.pf_gs_set_favorite(ptr, A.encode(), 1)
+                        status = _status(lambda: py.set_favorite(A, True))
+                    else:
+                        code = api.pf_gs_record_play(ptr, A.encode(), 0)
+                        status = _status(lambda: py.record_play(A, "SUCCESS"))
+                    self.assertEqual((_c_status(api, code), status), (expected, expected))
+                    self.assertEqual((c.revision != c_before, py.revision != py_before),
+                                     (changes, changes))
+
     def test_revision_wrap(self):
         maximum = (1 << 64) - 1
         with mock.patch.object(gs, "_revisions", iter((maximum, maximum + 1, maximum + 2))):
@@ -427,17 +463,21 @@ class GamingStateTests(unittest.TestCase):
 
     def test_overflow_is_nonmutating(self):
         state = gs.GamingState(next_seq=0xffffffff)
+        revision = state.revision
         before = (state.next_seq, list(state.favorites), list(state.history))
         with self.assertRaises(gs.GamingStateError) as caught:
             state.record_play(A, "SUCCESS")
         self.assertEqual(caught.exception.status, gs.OVERFLOW)
+        self.assertEqual(state.revision, revision)
         self.assertEqual((state.next_seq, state.favorites, state.history), before)
 
     def test_eviction_and_missing_ids_retained(self):
         state = gs.GamingState()
         for index in range(gs.MAX_HISTORY + 1):
             game_id = f"game:v1:main:7:synthetic/{index}.nes"
+            before = state.revision
             state.record_play(game_id, "SUCCESS")
+            self.assertNotEqual(state.revision, before)
         self.assertEqual(len(state.history), gs.MAX_HISTORY)
         self.assertEqual(state.history[-1].last_seq, 2)
         state.set_favorite(A, True)
@@ -455,9 +495,11 @@ class GamingStateTests(unittest.TestCase):
         for index in range(gs.MAX_FAVORITES):
             game_id = f"game:v1:main:7:synthetic/{index:04}.nes"
             state.set_favorite(game_id, True)
+        before = state.revision
         with self.assertRaises(gs.GamingStateError) as caught:
             state.set_favorite("game:v1:main:7:synthetic/extra.nes", True)
         self.assertEqual(caught.exception.status, gs.INVALID)
+        self.assertEqual(state.revision, before)
         self.assertEqual(len(state.favorites), gs.MAX_FAVORITES)
 
     def test_play_count_saturates_like_c(self):

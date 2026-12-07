@@ -66,11 +66,15 @@ static int compare_favorite(const void *left, const void *right)
     return strcmp(a->game_id, b->game_id);
 }
 
+#ifndef PF_GS_TEST_REVISION_SEED
+#define PF_GS_TEST_REVISION_SEED 0
+#endif
+
 /* A flag protects separate stores without requiring native 64-bit atomics on MIPS32. */
 uint64_t pf_gs_next_revision(void)
 {
     static atomic_flag lock = ATOMIC_FLAG_INIT;
-    static uint64_t last;
+    static uint64_t last = PF_GS_TEST_REVISION_SEED;
     while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire)) {
     }
     uint64_t revision = ++last;

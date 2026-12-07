@@ -708,7 +708,9 @@ static void test_favorite_and_id_bounds(void)
         CHECK(pf_gs_set_favorite(&state, game_id, 1) == PF_GS_OK);
     }
     CHECK(state.favorite_count == PF_GS_MAX_FAVORITES);
+    uint64_t before = state.revision;
     CHECK(pf_gs_set_favorite(&state, "game:v1:main:7:extra.nes", 1) == PF_GS_INVALID);
+    CHECK(state.revision == before);
     CHECK(state.favorite_count == PF_GS_MAX_FAVORITES);
     memset(root_id, 'a', 32);
     root_id[32] = '\0';
@@ -740,7 +742,9 @@ static void test_history_eviction_and_overflow(void)
     snprintf(relative, sizeof relative, "hist/extra.nes");
     CHECK(pf_storage_game_id("main", 7, relative, strlen(relative),
                              game_id, sizeof game_id) == PF_STORAGE_OK);
+    uint64_t before = state.revision;
     CHECK(pf_gs_record_play(&state, game_id, PF_GS_SUCCESS) == PF_GS_OK);
+    CHECK(state.revision != before);
     CHECK(state.history_count == PF_GS_MAX_HISTORY);
     CHECK(strcmp(state.history[PF_GS_MAX_HISTORY - 1u].game_id,
                  "game:v1:main:7:hist/001.nes") == 0);
@@ -1107,6 +1111,11 @@ static void test_revision(void)
     before = state.revision;
     CHECK(pf_gs_load(&state, root) == PF_GS_OK);
     CHECK(state.revision > before);
+    CHECK(pf_gs_save(&state, root) == PF_GS_OK);
+    CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
+    CHECK(pf_gs_load(&state, root) == PF_GS_OK);
+    CHECK(state.generation == restored.generation);
+    CHECK(state.revision != restored.revision);
     before = state.revision;
     write_slot("gaming-state.b", "bad slot\n");
     state.next_seq = 0;
@@ -1114,6 +1123,17 @@ static void test_revision(void)
     CHECK(state.revision > before);
     CHECK(state.next_seq == 2);
     clear_slots();
+}
+
+/* First allocations in the test binary, seeded two steps before zero. */
+static void test_revision_wrap(void)
+{
+    pf_gs_init(&state);
+    CHECK(state.revision == UINT64_MAX);
+    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
+    CHECK(state.revision == 0);
+    CHECK(pf_gs_set_favorite(&state, alpha, 0) == PF_GS_OK);
+    CHECK(state.revision == 1);
 }
 
 static void test_init_free_and_invalid_game_ids(void)
@@ -1162,6 +1182,7 @@ int main(int argc, char **argv)
         CHECK(fwrite(rom_bytes, 1, sizeof rom_bytes - 1u, rom) == sizeof rom_bytes - 1u);
         CHECK(fclose(rom) == 0);
     }
+    test_revision_wrap();
     test_shared_cases(argv[1]);
     test_restart_outcomes_and_rom();
     test_favorite_and_id_bounds();
