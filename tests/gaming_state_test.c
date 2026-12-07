@@ -409,22 +409,68 @@ static void test_read_apis_bound_counts(void)
     heap->history_count = 1000000u;
     CHECK(pf_gs_is_favorite(heap, beta) == 0);
     CHECK(pf_gs_is_favorite(heap, alpha) == 0);
-    CHECK(pf_gs_favorite_at(heap, 0) != NULL);
-    CHECK(pf_gs_favorite_at(heap, PF_GS_MAX_FAVORITES - 1u) != NULL);
+    /* A count above capacity reads as an empty list, never as a partial one. */
+    CHECK(pf_gs_favorite_at(heap, 0) == NULL);
+    CHECK(pf_gs_favorite_at(heap, PF_GS_MAX_FAVORITES - 1u) == NULL);
     CHECK(pf_gs_favorite_at(heap, PF_GS_MAX_FAVORITES) == NULL);
-    CHECK(pf_gs_history_at(heap, PF_GS_MAX_HISTORY - 1u) != NULL);
+    CHECK(pf_gs_history_at(heap, 0) == NULL);
+    CHECK(pf_gs_history_at(heap, PF_GS_MAX_HISTORY - 1u) == NULL);
     CHECK(pf_gs_history_at(heap, PF_GS_MAX_HISTORY) == NULL);
     pf_gs_unmatched unmatched = {7, 7};
     unmatched_calls = 0;
     CHECK(pf_gs_count_unmatched(heap, count_member, NULL, &unmatched) == PF_GS_INVALID);
     CHECK(unmatched_calls == 0);
     CHECK(unmatched.favorites_unmatched == 7 && unmatched.history_unmatched == 7);
+    /* One above capacity is already empty. */
+    heap->favorite_count = PF_GS_MAX_FAVORITES + 1u;
+    heap->history_count = PF_GS_MAX_HISTORY + 1u;
+    CHECK(pf_gs_favorite_at(heap, 0) == NULL);
+    CHECK(pf_gs_history_at(heap, 0) == NULL);
+    CHECK(pf_gs_is_favorite(heap, alpha) == 0);
     /* At exactly capacity the reads stay valid. */
+    heap->favorite_count = PF_GS_MAX_FAVORITES;
+    heap->history_count = PF_GS_MAX_HISTORY;
+    CHECK(pf_gs_favorite_at(heap, PF_GS_MAX_FAVORITES - 1u) != NULL);
+    CHECK(pf_gs_history_at(heap, PF_GS_MAX_HISTORY - 1u) != NULL);
     heap->favorite_count = 1u;
     heap->history_count = 1u;
     CHECK(pf_gs_is_favorite(heap, alpha) == 1);
+    CHECK(pf_gs_favorite_at(heap, 0) != NULL);
+    CHECK(pf_gs_favorite_at(heap, 1) == NULL);
+    CHECK(pf_gs_history_at(heap, 0) != NULL);
+    CHECK(pf_gs_history_at(heap, 1) == NULL);
     CHECK(pf_gs_count_unmatched(heap, count_member, NULL, &unmatched) == PF_GS_OK);
     CHECK(unmatched_calls == 2);
+    free(heap);
+}
+
+/* A callback that grows the counts mid-scan must not extend the scan past the
+ * counts validated on entry (context aliases the caller's state). */
+static int grow_counts_member(const char *game_id, void *context)
+{
+    pf_gaming_state *state = context;
+    (void)game_id;
+    unmatched_calls++;
+    state->favorite_count = PF_GS_MAX_FAVORITES + 1u;
+    state->history_count = PF_GS_MAX_HISTORY + 1u;
+    return 0;
+}
+
+static void test_count_unmatched_ignores_callback_mutation(void)
+{
+    pf_gaming_state *heap = malloc(sizeof *heap);
+    CHECK(heap != NULL);
+    if (!heap) {
+        return;
+    }
+    pf_gs_init(heap);
+    CHECK(pf_gs_set_favorite(heap, alpha, 1) == PF_GS_OK);
+    CHECK(pf_gs_record_play(heap, alpha, PF_GS_SUCCESS) == PF_GS_OK);
+    pf_gs_unmatched unmatched = {7, 7};
+    unmatched_calls = 0;
+    CHECK(pf_gs_count_unmatched(heap, grow_counts_member, heap, &unmatched) == PF_GS_OK);
+    CHECK(unmatched_calls == 2);
+    CHECK(unmatched.favorites_unmatched == 1 && unmatched.history_unmatched == 1);
     free(heap);
 }
 
@@ -1077,6 +1123,7 @@ int main(int argc, char **argv)
     test_read_permission_error_is_read_only();
     test_unterminated_ids_rejected();
     test_read_apis_bound_counts();
+    test_count_unmatched_ignores_callback_mutation();
     test_unavailable_root();
     test_invalid_state_never_mutated();
     test_generations_and_corruption();

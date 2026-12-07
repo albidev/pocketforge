@@ -99,9 +99,12 @@ the whole caller-owned state against the rules above and returns INVALID
 without changes if it does not hold; in C a game ID array without a NUL within
 its `PF_GS_MAX_GAME_ID + 1` bytes is INVALID and is never scanned past its end.
 `count_unmatched` applies the same check and returns INVALID before calling the
-catalog callback. In C the per-row reads (`is_favorite`, `favorite_at`,
-`history_at`) never index past the fixed arrays: a count above capacity reads as
-"not a favorite" / NULL, and ID compares are bounded by the array size.
+catalog callback; it then scans only the entries present at that check, so a
+callback that changes the state cannot extend the scan. The per-row reads never
+index past the fixed arrays: a favorites list above capacity makes `is_favorite`
+false in both languages, and in C a count above capacity makes `favorite_at` /
+`history_at` return NULL for every index (the list reads as empty), while ID
+compares are bounded by the array size.
 `save` takes the state read-only in both languages: the written generation is
 not copied back into the caller's state.
 

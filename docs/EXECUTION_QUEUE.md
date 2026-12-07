@@ -161,6 +161,17 @@ All 28 mutants were killed (mutant, site: killing test):
 - Evidence: the new tests fail on `8b9cc5c` (C count_unmatched checks; Python 9 failures +
   1 error), the reviewer's UBSan probe aborts on `8b9cc5c` and passes on the fix; 10 new
   mutants on the changed lines, 10 killed. C: 6,884 assertions; Python: 26 tests.
+- Independent review round 5 (gpt-6-luna, reasoning max, on `15aff4e`, every public
+  function audited against malformed heap state): REQUEST_CHANGES. (1) major: the
+  `count_unmatched` callback could grow the counts after validation and push the scan
+  past the arrays (UBSan index 1000) → C scans the counts validated on entry, Python
+  scans a snapshot (it looped forever before); (2) minor: Python `is_favorite` was true
+  on a favorites list above capacity where C is false → same cap in Python; (3) minor:
+  `favorite_at`/`history_at` returned rows of an over-capacity list → NULL for every
+  index, contract reworded. Tests were written first: RED on `15aff4e` with C 6 failures
+  plus the UBSan abort and Python 1 failure plus 1 hang. 10 mutants on the fix, 10 killed
+  (one survivor at exactly capacity + 1 led to an extra test). C: 6,900 assertions;
+  Python: 28 tests.
 - Open: Q07 itself accepts IDs with CR/LF (store-side rejection only). Q09b details/UI and
   G05/G06 parent acceptance remain open. No physical validation.
 

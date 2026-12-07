@@ -575,6 +575,28 @@ class GamingStateTests(unittest.TestCase):
                         ctypes.byref(c_state), os.fsencode(root))), gs.IO)
             self.assertFalse((Path(temporary) / "absent").exists())
 
+    def test_oversized_favorites_read_as_not_favorite_like_c(self):
+        state = gs.GamingState(0, 1, [A] * (gs.MAX_FAVORITES + 1), [])
+        self.assertFalse(state.is_favorite(A))
+        state.favorites = [A]
+        self.assertTrue(state.is_favorite(A))
+
+    def test_count_unmatched_ignores_callback_mutation(self):
+        state = gs.GamingState(0, 1, [], [])
+        state.set_favorite(A, True)
+        state.record_play(A, "SUCCESS")
+        calls = []
+
+        def grow(game_id):
+            calls.append(game_id)
+            if len(calls) == 1:  # grow once, so a live scan fails instead of hanging
+                state.favorites.append(B)
+                state.history.append(state.history[0])
+            return False
+
+        self.assertEqual(state.count_unmatched(grow), {"favorites": 1, "history": 1})
+        self.assertEqual(calls, [A, A])
+
     def test_root_stat_uses_the_shared_errno_table(self):
         expected = {errno.EACCES: gs.READ_ONLY, errno.EPERM: gs.READ_ONLY,
                     errno.EROFS: gs.READ_ONLY, errno.EIO: gs.IO, errno.ENOENT: gs.IO}

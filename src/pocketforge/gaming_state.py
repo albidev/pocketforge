@@ -72,7 +72,9 @@ class GamingState:
     history: list = field(default_factory=list)
 
     def is_favorite(self, game_id):
-        return _valid_id(game_id) and game_id in self.favorites
+        favorites = self.favorites
+        return (_valid_id(game_id) and isinstance(favorites, list)
+                and len(favorites) <= MAX_FAVORITES and game_id in favorites)
 
     def set_favorite(self, game_id, enabled):
         if not _valid_id(game_id) or not isinstance(enabled, bool):
@@ -111,9 +113,12 @@ class GamingState:
         if not callable(catalog_contains):
             raise GamingStateError(INVALID, "catalog membership callback required")
         _validate_state(self)
+        # The callback may change this state: scan the validated lists as they were.
+        favorites = tuple(self.favorites)
+        history = tuple(entry.game_id for entry in self.history)
         return {
-            "favorites": sum(not catalog_contains(item) for item in self.favorites),
-            "history": sum(not catalog_contains(item.game_id) for item in self.history),
+            "favorites": sum(not catalog_contains(item) for item in favorites),
+            "history": sum(not catalog_contains(item) for item in history),
         }
 
     def save(self, gaming_root):

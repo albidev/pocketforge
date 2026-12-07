@@ -582,15 +582,16 @@ pf_gs_status pf_gs_record_play(pf_gaming_state *state, const char *game_id,
 const pf_gs_favorite *pf_gs_favorite_at(const pf_gaming_state *state,
                                          size_t index)
 {
-    return state && index < state->favorite_count && index < PF_GS_MAX_FAVORITES ?
-        &state->favorites[index] : NULL;
+    /* A count above capacity reads as empty, like is_favorite. */
+    return state && state->favorite_count <= PF_GS_MAX_FAVORITES &&
+        index < state->favorite_count ? &state->favorites[index] : NULL;
 }
 
 const pf_gs_history_entry *pf_gs_history_at(const pf_gaming_state *state,
                                              size_t index)
 {
-    return state && index < state->history_count && index < PF_GS_MAX_HISTORY ?
-        &state->history[index] : NULL;
+    return state && state->history_count <= PF_GS_MAX_HISTORY &&
+        index < state->history_count ? &state->history[index] : NULL;
 }
 
 pf_gs_status pf_gs_count_unmatched(const pf_gaming_state *state,
@@ -601,12 +602,15 @@ pf_gs_status pf_gs_count_unmatched(const pf_gaming_state *state,
     if (!state || !contains || !out || validate_state(state) != PF_GS_OK) {
         return PF_GS_INVALID;
     }
-    for (size_t i = 0; i < state->favorite_count; i++) {
+    /* The callback may alias the state: scan only the counts validated above. */
+    const size_t favorite_count = state->favorite_count;
+    const size_t history_count = state->history_count;
+    for (size_t i = 0; i < favorite_count; i++) {
         if (!contains(state->favorites[i].game_id, context)) {
             result.favorites_unmatched++;
         }
     }
-    for (size_t i = 0; i < state->history_count; i++) {
+    for (size_t i = 0; i < history_count; i++) {
         if (!contains(state->history[i].game_id, context)) {
             result.history_unmatched++;
         }
