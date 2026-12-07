@@ -35,6 +35,12 @@ static char *empty_env[] = {NULL};
 static uint64_t now;
 static uint64_t tick;
 
+static uint64_t wall_ms(void) {
+    struct timespec time;
+    CHECK(clock_gettime(CLOCK_MONOTONIC, &time) == 0);
+    return (uint64_t)time.tv_sec * 1000 + (uint64_t)time.tv_nsec / 1000000;
+}
+
 static void delay(void) {
     struct timespec nap = {0, 1000000};
     nanosleep(&nap, NULL);
@@ -177,6 +183,13 @@ static void test_validation(void) {
         process.request.executable = bad_paths[i];
         rejected();
     }
+    char saved[PATH_MAX];
+    CHECK(getcwd(saved, sizeof saved));
+    CHECK(chdir(fixture) == 0);
+    setup("existing relative executable", args);
+    process.request.executable = "fake-child";
+    rejected();
+    CHECK(chdir(saved) == 0);
     const char *bad_dirs[] = {NULL, "", executable};
     for (unsigned i = 0; i < sizeof bad_dirs / sizeof bad_dirs[0]; i++) {
         setup("cwd", args);
@@ -189,6 +202,12 @@ static void test_validation(void) {
     CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
     restored(PF_RUNTIME_RESULT_FAILED);
     CHECK(process.exec_errno == ENOEXEC);
+    scenario = "relaunch after exec failure";
+    scenarios++;
+    process.request.executable = executable;
+    CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);
+    finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(process.exec_errno == 0 && process.wait_status == 0);
     CHECK(unlink(output) == 0);
     setup("missing executable", args);
     process.request.executable = output;
@@ -368,7 +387,8 @@ static int locked(void) {
 }
 
 static void wait_lock(int want) {
-    for (unsigned i = 0; i < 1000; i++) {
+    uint64_t began = wall_ms();
+    while (wall_ms() - began < 500) {
         if (locked() == want) {
             return;
         }
@@ -395,7 +415,8 @@ static void test_cancel(void) {
         wait_lock(1);
         CHECK(pf_runtime_step(&rt) == PF_RUNTIME_OK && rt.state == PF_RUNTIME_RUNNING);
         now = 100;
-        tick = i == 3 ? 0 : 10;
+        tick = i >= 2 ? 0 : 10;
+        uint64_t began = wall_ms();
         if (i == 0) {
             CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_TIMEOUT);
             restored(PF_RUNTIME_RESULT_TIMEOUT);
@@ -403,13 +424,19 @@ static void test_cancel(void) {
             CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
             restored(PF_RUNTIME_RESULT_CANCELLED);
         }
+        CHECK(wall_ms() - began < 750);
         CHECK(WIFSIGNALED(process.wait_status));
         CHECK(WTERMSIG(process.wait_status) == (i == 1 || i == 3 ? SIGKILL : SIGTERM));
-        if (i == 1 || i == 2) {
+        if (i == 1) {
             CHECK(now >= 100 + PF_PROCESS_GRACE_MS);
             CHECK(now <= 100 + PF_PROCESS_GRACE_MS + 20);
         }
         wait_lock(0);
+        if (i == 2) {
+            FILE *marker = fopen(output, "rb");
+            CHECK(marker && fgetc(marker) == 'T');
+            CHECK(fclose(marker) == 0);
+        }
         CHECK(unlink(output) == 0);
     }
     CHECK(pthread_sigmask(SIG_SETMASK, &previous, NULL) == 0);

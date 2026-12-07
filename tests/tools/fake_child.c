@@ -42,6 +42,16 @@ static int record(int argc, char **argv) {
     return fclose(out) == 0 ? 0 : 2;
 }
 
+static volatile sig_atomic_t term_marker;
+
+static void record_term(int sig) {
+    (void)sig;
+    char byte = 'T';
+    if (write(term_marker, &byte, 1) != 1) {
+        _exit(2);
+    }
+}
+
 static int sleeper(const char *mode, const char *ready) {
     int notify = -1;
     if (strcmp(mode, "grandchild") == 0 || strcmp(mode, "orphan") == 0) {
@@ -72,7 +82,16 @@ static int sleeper(const char *mode, const char *ready) {
     }
     int fd = open(ready, O_CREAT | O_WRONLY, 0600);
     struct flock lock = {.l_type = F_WRLCK, .l_whence = SEEK_SET};
-    if (fd < 0 || fcntl(fd, F_SETLK, &lock) < 0) {
+    if (fd < 0) {
+        return 2;
+    }
+    if (strcmp(mode, "grandchild") == 0) {
+        term_marker = fd;
+        if (signal(SIGTERM, record_term) == SIG_ERR) {
+            return 2;
+        }
+    }
+    if (fcntl(fd, F_SETLK, &lock) < 0) {
         return 2;
     }
     if (notify >= 0) {
