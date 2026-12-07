@@ -16,6 +16,21 @@ int pf_client_hello(pf_client *c) {
     if(expect(c,"HELLO 1\n","OK 1")<0) return -1;
     c->ready=1; return 0;
 }
+int pf_client_status(pf_client *c) {
+    char r[128];
+    if(!c->ready || request(c,"STATUS\n",r,sizeof r)<0) return -1;
+    if(!strcmp(r,"STATUS ONLINE")) return 1;
+    if(!strcmp(r,"STATUS OFFLINE")) { c->opened=0; return 0; }
+    return fail(c);
+}
+int pf_client_probe(pf_client *c) {
+    char r[128];
+    if(!c->ready || request(c,"PROBE\n",r,sizeof r)<0) return -1;
+    if(!strcmp(r,"PROBE TCP_OK")) return 1;
+    if(!strcmp(r,"ERR OFFLINE") || !strcmp(r,"ERR UNREACHABLE") ||
+       !strcmp(r,"ERR PROBE_DISABLED")) return 0;
+    return fail(c);
+}
 int pf_client_open(pf_client *c) {
     if(!c->ready || c->opened) return -1;
     if(expect(c,"OPEN\n","OK OPEN")<0) return -1;
