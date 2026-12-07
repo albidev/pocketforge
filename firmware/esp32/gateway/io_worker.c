@@ -42,7 +42,7 @@ static void services_step(pf_client *c,pf_connected_menu *m){
                 memcpy(m->service_edit.ip,p.ip,sizeof p.ip);
                 memcpy(m->service_edit.path,p.path,sizeof p.path);
                 memcpy(m->service_edit.credential_ref,p.credential_ref,sizeof p.credential_ref);
-                m->service_edit.port=p.port;
+                m->service_edit.port=p.port;m->service_mode=1;m->service_field=1;
             }
         }else if(op==3&&m->service_edit.port<=65535){
             memcpy(p.id,m->service_edit.id,sizeof p.id);
