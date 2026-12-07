@@ -47,12 +47,14 @@ def _directory(path, *, parent=None):
         os.close(fd)
 
 
-def _regular_info(directory, name, protected):
-    info = os.stat(name, dir_fd=directory, follow_symlinks=False)
-    protected.add(_identity(info))
-    if not stat.S_ISREG(info.st_mode):
-        raise OSError("expected a regular file")
-    return info
+def _read_regular(name, info, limit, *, directory=None):
+    if not stat.S_ISREG(info.st_mode) or not info.st_mode & 0o444:
+        raise OSError("expected a readable regular file")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as stream:
+        if not os.path.samestat(info, os.fstat(stream.fileno())):
+            raise OSError("input changed")
+        return stream.read(limit + 1)
 
 
 def _entry(root, name, protected):
@@ -60,20 +62,21 @@ def _entry(root, name, protected):
     row.update(directory=name, required=[], state="INVALID", reason="FILE_READ")
     try:
         with _directory(name, parent=root) as app:
-            info = _regular_info(app, "manifest.json", protected)
-            if not info.st_mode & 0o444:
+            inputs = {}
+            for leaf in ("manifest.json", ".disabled"):
+                try:
+                    info = os.stat(leaf, dir_fd=app, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                inputs[leaf] = info
+                protected.add(_identity(info))
+            if "manifest.json" not in inputs:
                 return row
-            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-            with os.fdopen(os.open("manifest.json", flags, dir_fd=app), "rb") as stream:
-                opened = os.fstat(stream.fileno())
-                if not os.path.samestat(info, opened):
-                    raise OSError("manifest changed")
-                data = stream.read(manifest.MAX_FILE_BYTES + 1)
-            try:
-                _regular_info(app, ".disabled", protected)
-                disabled = True
-            except FileNotFoundError:
-                disabled = False
+            disabled = ".disabled" in inputs
+            if disabled and not stat.S_ISREG(inputs[".disabled"].st_mode):
+                return row
+            data = _read_regular("manifest.json", inputs["manifest.json"], manifest.MAX_FILE_BYTES,
+                                 directory=app)
     except OSError:
         return row
 
@@ -111,6 +114,22 @@ def _encode(rows):
     return bytes(data)
 
 
+def _outside_root(directory, root_info):
+    current = os.dup(directory)
+    try:
+        while True:
+            info = os.fstat(current)
+            if os.path.samestat(info, root_info):
+                return False
+            parent = os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=current)
+            os.close(current)
+            current = parent
+            if os.path.samestat(info, os.fstat(current)):
+                return True
+    finally:
+        os.close(current)
+
+
 def _output(root_info, output, data, protected):
     if not os.fspath(output):
         raise RegistryError("OUTPUT_INVALID", "empty output path")
@@ -118,11 +137,8 @@ def _output(root_info, output, data, protected):
     try:
         parent = path.parent.resolve(strict=True)
         with _directory(parent) as fd:
-            if not os.path.samestat(os.fstat(fd), parent.stat()):
-                raise RegistryError("OUTPUT_INVALID", "output parent changed")
-            for ancestor in (parent, *parent.parents):
-                if os.path.samestat(ancestor.stat(), root_info):
-                    raise RegistryError("OUTPUT_INVALID", "output inside apps root")
+            if not _outside_root(fd, root_info):
+                raise RegistryError("OUTPUT_INVALID", "output inside apps root")
             storage.atomic_write_at(fd, path.name, data, protected)
     except storage.StorageError as exc:
         code = "OUTPUT_INVALID" if exc.status == storage.INVALID else "IO"
@@ -133,7 +149,7 @@ def build_index(root, output):
     if not os.fspath(root):
         raise RegistryError("IO", "empty apps root")
     protected = set()
-    with _directory(root) as fd:
+    with _directory(Path(root)) as fd:
         names = []
         with os.scandir(fd) as inputs:
             for entry in inputs:
@@ -160,7 +176,7 @@ def decode(data):
         _invalid("invalid registry envelope")
     if data[3] != 1:
         raise RegistryError("VERSION", "unsupported registry version")
-    if len(data) < HEADER.size or len(data) > MAX_BYTES:
+    if len(data) < HEADER.size:
         _invalid("invalid registry size")
     _, _, count = HEADER.unpack_from(data)
     if count > MAX_APPS or len(data) != HEADER.size + count * RECORD.size:
@@ -200,6 +216,6 @@ def decode(data):
 def list_index(path):
     if not os.fspath(path):
         raise RegistryError("IO", "empty index path")
-    with open(path, "rb") as stream:
-        entries = decode(stream.read(MAX_BYTES + 1))
+    info = os.stat(path, follow_symlinks=False)
+    entries = decode(_read_regular(path, info, MAX_BYTES))
     return {"count": len(entries), "entries": entries}

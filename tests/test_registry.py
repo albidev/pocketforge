@@ -134,6 +134,84 @@ class Discovery(unittest.TestCase):
         self.assertEqual(self.build(status=2)["code"], "LIMIT_EXCEEDED")
         self.assertEqual(self.output.read_bytes(), original)
 
+    def test_golden_compiler(self):
+        for directory, name, caps in (("b.two", "B", ["input"]),
+                                      ("a.one", "Démo🎮", ["network.client", "display"])):
+            self.app(directory, name=name, capabilities={"required": caps, "optional": []},
+                     version="1.2.3-beta.1+test", entrypoint="bin/é")
+        (self.apps / "b.two/.disabled").touch()
+        self.build()
+        golden = FIXTURE.parents[1] / "registry/golden.pfa"
+        self.assertEqual(self.output.read_bytes(), golden.read_bytes())
+
+    def test_index_requires_a_regular_file(self):
+        fifo = self.base / "pipe"
+        os.mkfifo(fifo)
+        # Fail promptly even if a regression tries to open the FIFO for a blocking read.
+        with mock.patch("builtins.open", side_effect=AssertionError("opened FIFO")):
+            self.assertEqual(self.cli("apps-list", fifo, status=2)["code"], "IO")
+
+    def test_retargeted_parent(self):
+        self.app("org.demo")
+        safe = self.base / "safe"
+        safe.mkdir()
+        alias = self.base / "alias"
+        alias.symlink_to(safe, target_is_directory=True)
+        replace = os.replace
+
+        def retarget(*args, **kwargs):
+            alias.unlink()
+            alias.symlink_to(self.apps / "org.demo", target_is_directory=True)
+            return replace(*args, **kwargs)
+
+        with mock.patch("os.replace", side_effect=retarget):
+            self.build(alias / "index")
+        self.assertFalse((alias / "index").exists())
+        self.assertTrue((safe / "index").is_file())
+
+    def test_alias_introduced_before_rename(self):
+        source = self.app("org.demo")
+        sync = os.fsync
+
+        def link_after_write(fd):
+            self.output.hardlink_to(source)
+            sync(fd)
+
+        with mock.patch("os.fsync", side_effect=link_after_write):
+            self.assertEqual(self.build(status=2)["code"], "OUTPUT_INVALID")
+        self.assertTrue(self.output.samefile(source))
+        self.assertEqual(list(self.base.glob(".pf-tmp-*")), [])
+
+    def test_manifest_corpus(self):
+        (self.apps / "org.pocketforge.demo").mkdir()
+        path = self.apps / "org.pocketforge.demo/manifest.json"
+        for case in json.loads((FIXTURE.parent / "cases.json").read_bytes()):
+            with self.subTest(case=case["name"]):
+                path.write_bytes((FIXTURE.parent / "malformed" / case["name"]).read_bytes())
+                self.build()
+                row, = self.cli("apps-list", self.output)["entries"]
+                code = case["code"]
+                if code == "CAPABILITY_UNKNOWN_OPTIONAL":
+                    self.assertEqual(row["state"], "OK")
+                else:
+                    self.assertEqual(row["reason"], code)
+        value = json.loads(FIXTURE.read_bytes())
+        value.update(min_runtime="9.0.0", capabilities={"required": ["bad"], "optional": []})
+        path.write_text(json.dumps(value))
+        self.build()
+        row, = self.cli("apps-list", self.output)["entries"]
+        self.assertEqual((row["state"], row["reason"]), ("INVALID", "CAPABILITY_UNKNOWN_REQUIRED"))
+
+    def test_marker_symlink_and_root_symlink(self):
+        source = self.app("org.demo")
+        source.with_name(".disabled").symlink_to(source)
+        self.build()
+        row, = self.cli("apps-list", self.output)["entries"]
+        self.assertEqual((row["state"], row["reason"]), ("INVALID", "FILE_READ"))
+        link = self.base / "alias"
+        link.symlink_to(self.apps, target_is_directory=True)
+        self.assertEqual(self.cli("apps-index", link, "-o", self.output, status=2)["code"], "IO")
+
     def test_future_before_v1(self):
         self.output.write_bytes(b"PFA\x02")
         self.assertEqual(self.cli("apps-list", self.output, status=1)["code"], "VERSION")
