@@ -7,8 +7,14 @@ function reject(reason) {
 function append(list, item) {
     return list ? list "," item : item
 }
-function legacy(version) {
-    return version == "GLIBC_2.0" || version == "GLIBC_2.2"
+function legacy(version,    parts, n, j, limit) {
+    if (version !~ /^GLIBC_[0-9]+([.][0-9]+)+$/) return 0
+    n = split(substr(version, 7), parts, /[.]/)
+    for (j = 1; j <= n; j++) {
+        limit = j <= 2 ? 2 : 0
+        if (parts[j] + 0 != limit) return parts[j] + 0 < limit
+    }
+    return 1
 }
 BEGIN {
     names = "api_version set_environment set_video_refresh set_audio_sample set_audio_sample_batch"
@@ -69,9 +75,9 @@ section == "symbols" && $1 ~ /^[0-9]+:$/ {
     symbol_rows++
     name = $8
     if ($7 == "UND") {
-        if (split(name, imported, "@") > 1) {
+        if (index(name, "@")) {
             imports = append(imports, name)
-            if (!legacy(imported[2])) reject("import " name)
+            if (!legacy(substr(name, index(name, "@") + 1))) reject("import " name)
         }
     } else if ($5 != "LOCAL" && $6 != "HIDDEN" && $6 != "INTERNAL") {
         if (!(name in required) || $4 != "FUNC" || $5 != "GLOBAL" || seen[name]++) {

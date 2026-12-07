@@ -92,6 +92,18 @@ class ElfGate(unittest.TestCase):
         self.check_report(report(), True, "exports=25")
         self.check_report(report(), True, "sin@GLIBC_2.2")
 
+    def test_version_ceiling(self):
+        for version in ("2.0", "2.1", "2.2", "2.2.0", "2.1.15", "1.20"):
+            with self.subTest(version=version):
+                tag = "GLIBC_" + version
+                self.check_report(report().replace("GLIBC_2.0", tag), True, "malloc@" + tag)
+        for tag in ("GLIBC_2.2.1", "GLIBC_2.20", "GLIBC_3.0", "GLIBC_2.x", "GLIBC_2.",
+                    "GLIBC_PRIVATE", "GLIBC_2.2beta", "GLIBC_2..0", "GLIBC_1.x", "GLIBC_2.0@junk"):
+            for prefix in ("malloc@", "Name: "):
+                with self.subTest(tag=tag, prefix=prefix):
+                    data = report().replace(prefix + "GLIBC_2.0", prefix + tag)
+                    self.check_report(data, False, tag)
+
     def test_export_count(self):
         data = report()
         required = "1: 00001234 24 FUNC GLOBAL DEFAULT 7 retro_api_version"
