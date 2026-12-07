@@ -25,11 +25,13 @@ test-probe: probe
 HOST_CC ?= cc
 UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
 GRAPHICS_SRC = $(UI_SRC) sdk/src/keyboard.c sdk/src/connected.c sdk/src/launcher.c sdk/src/catalog.c
+GATEWAY_DIR = firmware/esp32/gateway
+GATEWAY_SRC = $(addprefix $(GATEWAY_DIR)/,native_client.c serial_transport.c wifi_scan.c provision.c wifi_adapter.c io_worker.c)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 .PHONY: desktop test-graphics
 desktop:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $(GRAPHICS_SRC) apps/graphics-demo/desktop.c -o build/graphics-desktop $$(pkg-config --libs sdl2)
+	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) -pthread -I$(GATEWAY_DIR) $(GRAPHICS_SRC) $(GATEWAY_SRC) apps/graphics-demo/desktop.c -o build/graphics-desktop $$(pkg-config --libs sdl2)
 test-graphics:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test
