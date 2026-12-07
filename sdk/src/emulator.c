@@ -75,27 +75,36 @@ pf_emulator_status pf_emulator_parse(pf_emulator_map *map, const char *data, siz
     if (!map) {
         return PF_EMULATOR_INVALID;
     }
-    *map = (pf_emulator_map){0};
+    memset(map, 0, sizeof(*map));
     if (!data) {
         return PF_EMULATOR_INVALID;
     }
-    if (length < 7 || memcmp(data, "PFEM ", 5) || data[5] < '1' || data[5] > '9') {
+    size_t start = length >= 3 && memcmp(data, "\xef\xbb\xbf", 3) == 0 ? 3 : 0;
+    if (length - start < 7 || memcmp(data + start, "PFEM ", 5)) {
         return PF_EMULATOR_CORRUPT;
     }
-    size_t i = 6;
-    while (i < length && data[i] >= '0' && data[i] <= '9') {
-        i++;
-    }
-    if (i == length || data[i] != '\n') {
+    size_t digit = start + 5;
+    if (data[digit] < '1' || data[digit] > '9') {
         return PF_EMULATOR_CORRUPT;
     }
-    if (i != 6 || data[5] != '1') {
+    size_t end = digit + 1;
+    while (end < length && data[end] >= '0' && data[end] <= '9') {
+        end++;
+    }
+    size_t newline = end;
+    if (newline < length && data[newline] == '\r') {
+        newline++;
+    }
+    if (newline == length || data[newline] != '\n') {
+        return PF_EMULATOR_CORRUPT;
+    }
+    if (end != digit + 1 || data[digit] != '1') {
         return PF_EMULATOR_UNSUPPORTED;
     }
     if (length > PF_EMULATOR_MAX_FILE) {
         return PF_EMULATOR_LIMIT;
     }
-    if (data[length - 1] != '\n' || memchr(data, '\r', length) || memchr(data, 0, length) ||
+    if (start || data[length - 1] != '\n' || memchr(data, '\r', length) || memchr(data, 0, length) ||
         !pf_storage_valid_utf8((const unsigned char *)data, length)) {
         return PF_EMULATOR_CORRUPT;
     }
@@ -103,7 +112,7 @@ pf_emulator_status pf_emulator_parse(pf_emulator_map *map, const char *data, siz
     while (rows.length) {
         pf_emulator_status status = parse_row(map, take(&rows, '\n'));
         if (status != PF_EMULATOR_OK) {
-            *map = (pf_emulator_map){0};
+            memset(map, 0, sizeof(*map));
             return status;
         }
     }

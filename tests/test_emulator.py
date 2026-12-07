@@ -108,6 +108,9 @@ class EmulatorTests(unittest.TestCase):
                 self.parse(data, CORRUPT)
         for version in (b"2", b"10", b"9" * 4100):
             self.parse(b"PFEM " + version + b"\n\xff\0\r" + b"x" * 4097, UNSUPPORTED)
+        for bom in (b"", b"\xef\xbb\xbf"):
+            for ending in (b"\n", b"\r\n"):
+                self.parse(bom + b"PFEM 2" + ending + b"\0", UNSUPPORTED)
         self.parse(HEADER, OK)
 
     def test_malformed_fields_in_either_position(self):
@@ -184,6 +187,10 @@ class EmulatorTests(unittest.TestCase):
                 (b"", 1, {"status": "CORRUPT"}),
                 (b"PFEM 2\n" + b"x" * 4096, 2, {"status": "UNSUPPORTED"}),
                 (b"PFEM " + b"9" * 9000 + b"\n", 2, {"status": "UNSUPPORTED"}),
+                (b"PFEM " + b"9" * 4091 + b"\r\n", 2, {"status": "UNSUPPORTED"}),
+                (b"PFEM " + b"9" * 8187 + b"\r\n", 2, {"status": "UNSUPPORTED"}),
+                (b"\xef\xbb\xbfPFEM " + b"9" * 9000 + b"x\n", 1, {"status": "CORRUPT"}),
+                (b"PFEM " + b"9" * 9000, 1, {"status": "CORRUPT"}),
                 (None, 8, {"status": "IO"}),
             ):
                 if data is None:

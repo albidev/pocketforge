@@ -11,7 +11,8 @@ MAX_FILE = 4096
 MAX_ARGC = 16
 MAX_TOKEN = 255
 ARGV_BYTES = 4096
-_HEADER = re.compile(rb"PFEM [1-9][0-9]*\n")
+_VERSION = rb"(?:\xef\xbb\xbf)?PFEM ([1-9][0-9]*)\r?"
+_HEADER = re.compile(_VERSION + rb"\n")
 
 
 class Status(IntEnum):
@@ -58,10 +59,12 @@ def parse_map(data: bytes) -> dict[str, Entry]:
     header = _HEADER.match(data)
     if not header:
         raise EmulatorError(Status.CORRUPT)
-    if not data.startswith(b"PFEM 1\n"):
+    if header.end(1) - header.start(1) != 1 or data[header.start(1)] != ord("1"):
         raise EmulatorError(Status.UNSUPPORTED)
     if len(data) > MAX_FILE:
         raise EmulatorError(Status.LIMIT)
+    if header.end() != 7:
+        raise EmulatorError(Status.CORRUPT)
     if not data.endswith(b"\n") or b"\0" in data or b"\r" in data:
         raise EmulatorError(Status.CORRUPT)
     try:
@@ -126,14 +129,13 @@ def read_map(path: Path) -> dict[str, Entry]:
     try:
         with path.open("rb") as stream:
             prefix = stream.read(MAX_FILE + 1)
-            if len(prefix) > MAX_FILE and re.fullmatch(rb"PFEM [1-9][0-9]*", prefix):
-                while chunk := stream.read(MAX_FILE):
-                    digits = re.match(rb"[0-9]*", chunk).end()
-                    if digits < len(chunk):
-                        if chunk[digits] == ord("\n"):
-                            raise EmulatorError(Status.UNSUPPORTED)
-                        break
-                raise EmulatorError(Status.CORRUPT)
+            while len(prefix) > MAX_FILE and re.fullmatch(_VERSION, prefix):
+                # The long decimal is certainly newer than v1. Keep only its pending CR.
+                pending = b"\r" if prefix.endswith(b"\r") else b""
+                chunk = stream.read(MAX_FILE)
+                if not chunk:
+                    raise EmulatorError(Status.CORRUPT)
+                prefix = b"PFEM 99" + pending + chunk
             return parse_map(prefix)
     except OSError:
         raise EmulatorError(Status.IO) from None
