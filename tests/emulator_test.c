@@ -71,6 +71,21 @@ static void test_bad_rows(void)
     }
 }
 
+static void test_late_row_failure(void)
+{
+    const char rows[] = "PFEM 1\ngb\te\t\t{rom}\nnes\temu\tc\t{core}\t{rom}\nsnes\te\t\tbad\n";
+    CHECK(pf_emulator_parse(&map, rows, sizeof(rows) - 1) == PF_EMULATOR_CORRUPT);
+    for (size_t i = 0; i < PF_CATALOG_SYSTEM_COUNT; i++) {
+        const pf_emulator_entry *entry = &map.entries[i];
+        CHECK(entry->count == 0);
+        CHECK(entry->executable.data == NULL && entry->executable.length == 0);
+        CHECK(entry->core.data == NULL && entry->core.length == 0);
+        for (size_t j = 0; j < PF_EMULATOR_MAX_ARGC - 1; j++) {
+            CHECK(entry->args[j].data == NULL && entry->args[j].length == 0);
+        }
+    }
+}
+
 static void test_arguments(void)
 {
     const pf_emulator_entry *entry = NULL;
@@ -156,6 +171,13 @@ static void test_bounds(void)
     CHECK(plan.argv[3] + 3 == plan.storage + sizeof(plan.storage));
     CHECK(pf_emulator_build(&map, 7, span("/ee"), max_path, relative, &plan) == PF_EMULATOR_LIMIT);
     CHECK(plan.argc == 0 && !plan.argv[0] && !plan.cwd[0]);
+    for (size_t i = 0; i < PF_EMULATOR_MAX_ARGC + 1; i++) {
+        CHECK(plan.argv[i] == NULL);
+    }
+    static const char empty_storage[sizeof(plan.storage)] = {0};
+    static const char empty_cwd[sizeof(plan.cwd)] = {0};
+    CHECK(memcmp(plan.storage, empty_storage, sizeof(plan.storage)) == 0);
+    CHECK(memcmp(plan.cwd, empty_cwd, sizeof(plan.cwd)) == 0);
 
     /* Four rows of 1022 bytes plus the header, then extend the last row to fill the file. */
     used = 7;
@@ -207,6 +229,7 @@ int main(int argc, char **argv)
     CHECK(fclose(file) == 0);
     test_example();
     test_bad_rows();
+    test_late_row_failure();
     test_arguments();
     test_bounds();
     test_error_precedence();
