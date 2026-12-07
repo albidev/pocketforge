@@ -64,7 +64,26 @@ void app_main(void) {
         unsigned char byte;
         if (usb_serial_jtag_read_bytes(&byte, 1, pdMS_TO_TICKS(100)) != 1) continue;
         bool online = ml && atomic_load(&wifi_ready) && microlink_is_connected(ml);
+        /* AUTH is a local, explicit request; never print the login URL automatically. */
+        bool auth = byte == '\n' && !parser.discard && parser.len == 4 &&
+                    memcmp(parser.line, "AUTH", 4) == 0;
         const char *reply = pf_gateway_feed(&parser, byte, online);
+        char url[MICROLINK_AUTH_URL_MAX] = {0};
+        char auth_reply[MICROLINK_AUTH_URL_MAX + 6];
+        if (auth) {
+            reply = "ERR AUTH_UNAVAILABLE\n";
+            if (ml && microlink_get_state(ml) == ML_STATE_NEEDS_LOGIN &&
+                microlink_get_auth_url(ml, url, sizeof(url)) == ESP_OK &&
+                memchr(url, 0, sizeof(url)) && strncmp(url, "https://", 8) == 0 &&
+                strpbrk(url, "\r\n") == NULL) {
+                size_t n = strlen(url);
+                memcpy(auth_reply, "AUTH ", 5);
+                memcpy(auth_reply + 5, url, n);
+                auth_reply[5+n] = '\n';
+                auth_reply[6+n] = 0;
+                reply = auth_reply;
+            }
+        }
         if (reply) usb_serial_jtag_write_bytes(reply, strlen(reply), pdMS_TO_TICKS(100));
     }
 }
