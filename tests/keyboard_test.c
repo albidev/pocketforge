@@ -2,6 +2,10 @@
 #include <assert.h>
 #include <string.h>
 int main(void){
+    for(unsigned ch='a';ch<='z';ch++)
+        assert(memcmp(pf_keyboard_glyph((unsigned char)ch),pf_keyboard_glyph((unsigned char)(ch-'a'+'A')),7)!=0);
+    for(unsigned ch=33;ch<=126;ch++)
+        assert(pf_keyboard_glyph((unsigned char)ch)!=0);
     pf_keyboard k;
     pf_keyboard_init(&k,63,1);
     for(unsigned i=0;i<63;i++)assert(pf_keyboard_insert(&k,'a'));
