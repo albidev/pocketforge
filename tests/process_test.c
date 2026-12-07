@@ -280,7 +280,7 @@ static void test_validation(void) {
     }
 }
 
-enum fork_action { KEEP, REMOVE, DISABLE, DIRECTORY, REMOVE_CWD, STOP };
+enum fork_action { KEEP, REMOVE, DISABLE, DIRECTORY, REMOVE_CWD, STOP, QUEUE_SIGNAL };
 static enum fork_action action;
 static int fork_error;
 
@@ -298,6 +298,9 @@ static void change_file(void) {
 }
 
 static void stop_before_group(void) {
+    if (action == QUEUE_SIGNAL) {
+        raise(SIGUSR1);
+    }
     if (action == STOP) {
         raise(SIGSTOP);
     }
@@ -341,6 +344,34 @@ static void test_start_races(void) {
             CHECK(unlink(output) == 0);
         }
     }
+}
+
+static void inherited_handler(int signal_number) {
+    (void)signal_number;
+    _exit(121);
+}
+
+static void test_signal_inheritance(void) {
+    char *args[] = {"/alias", "signal-state", NULL};
+    struct sigaction old;
+    struct sigaction policy = {.sa_handler = inherited_handler};
+    sigemptyset(&policy.sa_mask);
+    CHECK(sigaction(SIGUSR1, &policy, &old) == 0);
+    setup("queued pre-exec signal", args);
+    action = QUEUE_SIGNAL;
+    CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
+    action = KEEP;
+    CHECK(process.error_stage == PF_PROCESS_HANDSHAKE && process.exec_errno == ECHILD);
+    restored(PF_RUNTIME_RESULT_FAILED);
+    CHECK(WIFSIGNALED(process.wait_status) && WTERMSIG(process.wait_status) == SIGUSR1);
+    policy.sa_handler = SIG_IGN;
+    CHECK(sigaction(SIGUSR1, &policy, NULL) == 0);
+    setup("reset ignored signal", args);
+    finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    sigset_t current;
+    CHECK(pthread_sigmask(SIG_BLOCK, NULL, &current) == 0);
+    CHECK(sigismember(&current, SIGUSR1) == 0);
+    CHECK(sigaction(SIGUSR1, &old, NULL) == 0);
 }
 
 static void test_child_ownership(void) {
@@ -553,6 +584,9 @@ static int blocking_interrupted;
 
 int pf_test_execve(const char *path, char *const argv[], char *const envp[]) {
     /* Runs only in the forked child; its private copy starts at zero on every launch. */
+    if (!strcmp(argv[1], "die-before-exec")) {
+        _exit(127);
+    }
     static int interrupted;
     if (!interrupted) {
         interrupted = 1;
@@ -577,6 +611,18 @@ pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
         return -1;
     }
     return waitpid(pid, status, options);
+}
+
+static void test_pre_exec_exit(void) {
+    char *args[] = {"/alias", "die-before-exec", NULL};
+    setup("exit at exec boundary", args);
+    pf_process_request req = process.request;
+    pf_test_process_init(&rt, &process, &req, clock_ms, &now, 0);
+    CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);
+    CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
+    restored(PF_RUNTIME_RESULT_FAILED);
+    CHECK(process.exec_errno == ECHILD && process.error_stage == PF_PROCESS_HANDSHAKE);
+    CHECK(WIFEXITED(process.wait_status) && WEXITSTATUS(process.wait_status) == 127);
 }
 
 static void test_deferred_reap(void) {
@@ -631,11 +677,13 @@ int main(int argc, char **argv) {
     test_transport();
     test_validation();
     test_start_races();
+    test_signal_inheritance();
     test_child_ownership();
     test_bounds();
     test_cancel();
     test_grace_edge();
     test_fast_cancel();
+    test_pre_exec_exit();
     test_deferred_reap();
     CHECK(rmdir(work) == 0);
     printf("process-test: %u scenarios passed\n", scenarios);

@@ -10,7 +10,10 @@
 #include <limits.h>
 #include <pthread.h>
 #ifdef __linux__
+#include <stdio.h>
 #include <sys/syscall.h>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
 #endif
 #include <signal.h>
 #include <poll.h>
@@ -185,8 +188,13 @@ static void child_exec(const pf_process_request *r, int report, long fd_limit) {
     }
     struct sigaction action = {.sa_handler = SIG_DFL};
     sigemptyset(&action.sa_mask);
-    if (setpgid(0, 0) < 0 || sigaction(SIGTERM, &action, NULL) < 0
-        || sigprocmask(SIG_SETMASK, &action.sa_mask, NULL) < 0) {
+    for (int sig = 1; sig < NSIG; sig++) {
+        if (sig != SIGKILL && sig != SIGSTOP && sigaction(sig, &action, NULL) < 0
+            && errno != EINVAL) {
+            child_error(report, PF_PROCESS_SETUP);
+        }
+    }
+    if (setpgid(0, 0) < 0 || sigprocmask(SIG_SETMASK, &action.sa_mask, NULL) < 0) {
         child_error(report, PF_PROCESS_SETUP);
     }
     int result;
@@ -221,7 +229,53 @@ static void child_exec(const pf_process_request *r, int report, long fd_limit) {
     child_error(report, PF_PROCESS_EXEC);
 }
 
-static int exec_result(int fd, pf_process_stage *stage) {
+/* EOF also occurs on _exit or signal death. The owned PID remains inspectable until reap. */
+static int image_executed(pid_t pid, int *executed) {
+#ifdef __APPLE__
+    int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+    struct kinfo_proc info;
+    size_t size = sizeof info;
+    if (sysctl(mib, 4, &info, &size, NULL, 0) < 0) {
+        return errno;
+    }
+    if (size != sizeof info) {
+        return EIO;
+    }
+    *executed = (info.kp_proc.p_flag & P_EXEC) != 0;
+    return 0;
+#elif defined(__linux__)
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%ld/stat", (long)pid);
+    FILE *stat_file = fopen(path, "r");
+    if (!stat_file) {
+        return errno;
+    }
+    char stat_text[512];
+    size_t count = fread(stat_text, 1, sizeof stat_text - 1, stat_file);
+    int error = ferror(stat_file) ? errno : 0;
+    fclose(stat_file);
+    if (error) {
+        return error;
+    }
+    stat_text[count] = 0;
+    const char *end = strrchr(stat_text, ')');
+    unsigned flags;
+    if (!end || sscanf(end + 1, " %*c %*d %*d %*d %*d %*d %u", &flags) != 1) {
+        return EIO;
+    }
+    /* Linux /proc/<pid>/stat field 9, PF_FORKNOEXEC from linux/sched.h. */
+    *executed = (flags & 0x40u) == 0;
+    return 0;
+#else
+    (void)pid;
+    (void)executed;
+    return ENOTSUP;
+#endif
+}
+
+static void pause_ms(void);
+
+static int exec_result(int fd, pid_t pid, pf_process_stage *stage) {
     struct pollfd pipe_fd = {.fd = fd, .events = POLLIN};
     uint64_t began = monotonic_ms();
     for (;;) {
@@ -234,8 +288,27 @@ static int exec_result(int fd, pf_process_stage *stage) {
             struct launch_error error;
             ssize_t n = read(fd, &error, sizeof error);
             if (n == 0) {
-                *stage = PF_PROCESS_NONE;
-                return 0;
+                siginfo_t info = {0};
+                if (waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT | WNOHANG) < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    return errno;
+                }
+                int executed = 0;
+                int observation = image_executed(pid, &executed);
+                if (observation) {
+                    return observation;
+                }
+                if (executed) {
+                    *stage = PF_PROCESS_NONE;
+                    return 0;
+                }
+                if (info.si_pid == pid) {
+                    return ECHILD;
+                }
+                pause_ms();
+                continue;
             }
             if (n > 0) {
                 if (n != sizeof error) {
@@ -279,21 +352,29 @@ static pf_runtime_adapter_status start(void *context) {
     if (result < 0) {
         p->exec_errno = errno;
     } else {
-        pid_t child = fork();
-        if (child == 0) {
-            close(channel[0]);
-            child_exec(&p->request, channel[1], fd_limit);
-        }
-        if (child < 0) {
-            p->exec_errno = errno;
-        } else {
-            p->pid = child;
+        sigset_t all;
+        sigset_t previous;
+        sigfillset(&all);
+        p->exec_errno = pthread_sigmask(SIG_BLOCK, &all, &previous);
+        if (!p->exec_errno) {
+            pid_t child = fork();
+            if (child == 0) {
+                close(channel[0]);
+                child_exec(&p->request, channel[1], fd_limit);
+            }
+            int fork_errno = errno;
+            pthread_sigmask(SIG_SETMASK, &previous, NULL);
+            if (child < 0) {
+                p->exec_errno = fork_errno;
+            } else {
+                p->pid = child;
+            }
         }
     }
     close(channel[1]);
     if (p->pid) {
         p->error_stage = PF_PROCESS_HANDSHAKE;
-        p->exec_errno = exec_result(channel[0], &p->error_stage);
+        p->exec_errno = exec_result(channel[0], p->pid, &p->error_stage);
         p->group_possible = !p->exec_errno || p->error_stage == PF_PROCESS_HANDSHAKE;
     }
     close(channel[0]);

@@ -31,8 +31,10 @@ host no-ops. The frontend observes the Q10 restoration result.
 
 ## Start and polling
 
-After fork, the child creates a process group with its own PID, restores the default SIGTERM
-action, clears its signal mask, enters the requested cwd and opens `/dev/null` on stdin.
+The launching thread blocks all blockable signals across fork and restores its previous mask.
+The child resets every catchable disposition to SIG_DFL, creates its own process group, clears
+its mask, enters the requested cwd and opens `/dev/null` on stdin. No ignored disposition is
+preserved.
 Stdout and stderr retain their caller settings. Exec inherits only descriptors 0 through 2.
 The adapter performs no PATH search, quoting, expansion, shell
 fallback or emulator-map lookup.
@@ -73,7 +75,13 @@ specific launch status. Q10 reports ERR_ADAPTER for each failure.
 | Unrecognized executable format | EXEC | ENOEXEC |
 | Local resources or child setup failed | SETUP | OS errno |
 | Status pipe failed or timed out | HANDSHAKE | OS errno or ETIMEDOUT |
+| Death before exec | HANDSHAKE | ECHILD |
 | Successful exec | NONE | 0 |
+
+On EOF the parent confirms exec using the owned PID's kernel flags (Darwin P_EXEC, Linux
+procfs PF_FORKNOEXEC). It requires access to this observation, including for a waitable zombie.
+An unavailable observation fails the handshake. Other host kernels require an observation
+backend before launch can succeed.
 
 An exec permission error is classified as EISDIR if the path resolves to a directory when
 checked. Path observations describe the instant of lookup.

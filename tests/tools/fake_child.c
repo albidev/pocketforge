@@ -119,6 +119,12 @@ int main(int argc, char **argv) {
     if (argc >= 3 && strcmp(argv[1], "exit") == 0) {
         return atoi(argv[2]);
     }
+    if (argc == 2 && strcmp(argv[1], "signal-state") == 0) {
+        struct sigaction action;
+        sigset_t mask;
+        return sigaction(SIGUSR1, NULL, &action) || action.sa_handler != SIG_DFL
+               || sigprocmask(SIG_BLOCK, NULL, &mask) || sigismember(&mask, SIGUSR1);
+    }
     if (argc == 2 && strcmp(argv[1], "abort") == 0) {
         struct rlimit limit = {0, 0};
         if (setrlimit(RLIMIT_CORE, &limit)) {
