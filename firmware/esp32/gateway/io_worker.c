@@ -1,6 +1,7 @@
 #include "io_worker.h"
 #include "network_status.h"
 #include "profile_client.h"
+#include "pairing.h"
 #include <string.h>
 static void wipe(void *ptr,size_t n){volatile unsigned char *p=ptr;while(n--)*p++=0;}
 static void profiles_step(pf_client *c,pf_connected_menu *m){
@@ -35,12 +36,12 @@ static void *run(void *arg){
         if(w->stopping)break;
         w->state=2;
         pthread_mutex_unlock(&w->lock);
-        if(!w->client->ready && !w->mailbox.wifi_save_requested && !w->mailbox.wifi_reboot_requested && w->mailbox.profile_request!=2 && w->mailbox.profile_request!=3 && (w->mailbox.page==1||w->mailbox.page==5||w->mailbox.page==6))
+        if(!w->client->ready && !w->mailbox.wifi_save_requested && !w->mailbox.wifi_reboot_requested && w->mailbox.profile_request!=2 && w->mailbox.profile_request!=3 && (w->mailbox.page==1||w->mailbox.page==5||w->mailbox.page==6||w->mailbox.page==2))
             pf_client_hello(w->client);
         int mutating=w->mailbox.wifi_save_requested||w->mailbox.wifi_reboot_requested;
         pf_wifi_adapter_step(&w->adapter,w->client,&w->mailbox);
         if(w->mailbox.page==6)profiles_step(w->client,&w->mailbox);
-        if(w->mailbox.wifi_editor==3||w->mailbox.page==5){
+        if(w->mailbox.wifi_editor==3||w->mailbox.page==5||w->mailbox.page==2){
             pf_network_status net;
             w->mailbox.wifi_net_valid=0;
             if(!mutating&&w->client->ready&&pf_network_status_get(w->client,&net)==0){
@@ -50,6 +51,17 @@ static void *run(void *arg){
                 w->mailbox.wifi_tailnet=net.tailnet;
             }
             w->mailbox.wifi_ready=w->client->ready&&!w->client->opened;
+        }
+        if(w->mailbox.page==2){
+            if(w->mailbox.pairing_request){
+                w->mailbox.pairing_request=0;
+                int rc=pf_pairing_url(w->client,w->mailbox.pairing_url);
+                w->mailbox.pairing_result=rc==0?1:rc;
+            }
+            if(!w->client->ready||(w->mailbox.wifi_net_valid&&w->mailbox.wifi_tailnet)){
+                wipe(w->mailbox.pairing_url,sizeof w->mailbox.pairing_url);
+                w->mailbox.pairing_result=0;
+            }
         }
         pthread_mutex_lock(&w->lock);
         w->state=3;
