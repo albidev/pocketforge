@@ -170,6 +170,30 @@ class Discovery(ReaderParity, unittest.TestCase):
         self.assertEqual(self.build(base / "40/index")["count"], 0)
         self.assertEqual(self.build(base / "41/index", status=2)["code"], "IO")
 
+    def test_search_only_ancestor(self):
+        outer = self.base / "outer"
+        parent = outer / "writable"
+        parent.mkdir(parents=True)
+        self.addCleanup(outer.chmod, 0o700)
+        outer.chmod(0o111)
+        (parent / "plain").write_bytes(b"ok")
+        if getattr(os, "O_SEARCH", 0) or getattr(os, "O_PATH", 0):
+            self.assertEqual(self.build(parent / "index")["count"], 0)
+
+        # The fallback requires read access. Model its denial even for privileged test users.
+        real_open = os.open
+
+        def deny_read(path, flags, *args, **kwargs):
+            if path == "outer":
+                raise PermissionError("ancestor read denied")
+            return real_open(path, flags, *args, **kwargs)
+
+        with mock.patch.object(os, "O_SEARCH", 0, create=True), \
+                mock.patch.object(os, "O_PATH", 0, create=True), \
+                mock.patch.object(os, "open", side_effect=deny_read):
+            self.assertEqual(self.build(parent / "other", status=2)["code"], "IO")
+        self.assertFalse((parent / "other").exists())
+
     def test_atomic_failure(self):
         self.output.write_bytes(b"old")
         with mock.patch("os.replace", side_effect=OSError("interrupted")):

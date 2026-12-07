@@ -46,8 +46,12 @@ The output parent must exist outside the input root. Walk the parent path one co
 time, including each symlink target and each `..`. Compare every visited directory's device
 and inode against the apps root and observed inputs. Reject a protected identity before
 continuing the walk. Follow at most 40 parent symlinks per output path (`IO` on overflow).
-The output leaf must be a Q07-safe
-basename and either absent or a regular non-symlink file. Check its device/inode against all
+Check the opened parent's physical ancestry as well. Traversal uses search-only descriptors
+when Python exposes `O_SEARCH` or `O_PATH`. Otherwise every visited directory, including
+physical ancestors, needs read and search permission. An access denial returns `IO`. The final
+parent needs read access for its sync-capable descriptor and write/search access for replacement.
+The output leaf must be a Q07-safe basename and either absent or a regular non-symlink file. Check its
+device/inode against all
 observed manifest and marker identities before writing and again before replacement. These
 checks cover case aliases on case-insensitive filesystems, normalization aliases and hard links.
 

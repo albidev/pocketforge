@@ -140,7 +140,8 @@ def _output_parent(path, forbidden):
     # Keep '..' and expand each link relative to its containing directory.
     path = path.absolute()
     parts = deque(path.parts[1:])
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    access = getattr(os, "O_SEARCH", 0) or getattr(os, "O_PATH", 0) or os.O_RDONLY
+    flags = access | os.O_DIRECTORY | os.O_NOFOLLOW
     fd = os.open(path.anchor, flags)
     links = 0
     try:
@@ -161,7 +162,8 @@ def _output_parent(path, forbidden):
             fd = child
             _check_output_identity(os.fstat(fd), forbidden)
         _check_parent_ancestry(fd, flags, forbidden)
-        yield fd
+        with _directory(".", parent=fd) as publish_fd:
+            yield publish_fd
     finally:
         os.close(fd)
 
