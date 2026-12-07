@@ -1,7 +1,7 @@
 #include "protocol.h"
 #include "wifi_profiles.h"
 #include "service_profiles.h"
-#include "vault_nvs.h"
+#include "vault_dispatch.h"
 #include "driver/usb_serial_jtag.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -491,13 +491,8 @@ void app_main(void) {
         }
         if(byte=='\n'&&!strncmp(cmd,"SERVICE ",8))
             reply=service_command(cmd,scan_reply,sizeof scan_reply,stream||scan_pending);
-        if(byte=='\n'&&!strcmp(cmd,"VAULT STATUS")){
-            const pf_vault_backend *v=pf_vault_nvs_backend();
-            reply=v->protected_storage(v->ctx)==1?"VAULT PROTECTED\n":"VAULT UNAVAILABLE\n";
-        }else if(byte=='\n'&&!strncmp(cmd,"VAULT ",6)){
-            /* No provisioning commands until authenticated key bootstrap exists. */
-            reply="ERR VAULT_DISABLED\n";
-        }
+        if(byte=='\n'&&!strncmp(cmd,"VAULT ",6))
+            reply=pf_vault_dispatch(cmd,(uint32_t)(now*portTICK_PERIOD_MS),atomic_load(&wifi_ready),stream||scan_pending,scan_reply,sizeof scan_reply);
         if (do_probe) reply = probe(online);
         char url[MICROLINK_AUTH_URL_MAX] = {0};
         char auth_reply[MICROLINK_AUTH_URL_MAX + 6];
