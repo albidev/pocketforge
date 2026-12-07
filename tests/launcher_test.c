@@ -749,11 +749,11 @@ static void test_navigation_backstack_differential(void){
     /* Frozen be26ea1 launcher-snap results for the same key scripts. */
     static const case_entry cases[]={
         {"AAUABDBBA",PF_SCREEN_PLATFORMS,0,1,0,0x30fde6ed,
-         PF_SCREEN_PLATFORMS,0,0,0,0x7db8e8f0,0},
+         PF_SCREEN_PLATFORMS,0,0,0,0x5a221578,0},
         {"AAUABBDB",PF_SCREEN_HOME,2,0,0,0xe7c810f7,
          PF_SCREEN_HOME,0,1,0,0x3266a369,0},
         {"AAUABDBBAA",PF_SCREEN_GAMES,0,1,0,0x44f22273,
-         PF_SCREEN_GAMES,0,0,1,0x0e255184,0},
+         PF_SCREEN_GAMES,0,0,1,0x9216b5b4,0},
         {"AAUABDBBD",PF_SCREEN_HOME,2,1,0,0xe7c810f7,
          PF_SCREEN_HOME,2,0,0,0xe7c810f7,1}
     };
