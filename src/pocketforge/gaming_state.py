@@ -276,4 +276,3 @@ def _load_slots(root):
 def load(gaming_root):
     state, status, unused_slot = _load_slots(gaming_root)
     return state, status
-
