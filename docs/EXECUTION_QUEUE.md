@@ -20,7 +20,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
 | Q13 | D05/W07 | DONE (PR #16 merged `15ad760`) | Q07 | Host-only staging/deploy transaction dry-run, manifest, backup, verification and rollback tests |
 | Q14 | G07/G08/W06 | BLOCKED | Q10,Q12,Q13 + approval | Physical emulator handoff and save regression |
-| Q15 | A03/A05/A06 | READY | Q06,Q07,Q10,Q13 | App registry, package lifecycle and reference apps |
+| Q15 | A03/A05/A06 | REVIEW (Q15a, branch q15a-app-registry) | Q06,Q07,Q10,Q13 | App lifecycle |
 | Q16 | W08/C04 | DONE (PR #19, merge 3ab666e) | Q06,Q07 | Mock transport and trust contracts, no live credentials |
 | Q17 | C01/C02/C03 | BLOCKED | Q12 + approval | Physical transport capability validation |
 | Q18 | C05–C09/A07 | WAITING | Q10,Q16,Q17 | Optional connected services, gaming isolation |
@@ -45,6 +45,25 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q15a — Compiled app registry (2026-12-08, q15a-app-registry, REVIEW)
+
+- Q06 manifest discovery under an explicit Q07 package root, deterministic PFA1, atomic
+  publication, six entry states and a C11 buffer reader.
+  See [APP_REGISTRY](contracts/APP_REGISTRY.md).
+- Host `make check` and ASan/UBSan exited 0. Registry coverage includes 20 Python tests,
+  12,082 C assertions, all 6 states and 4,000 seeded mutations (26 accepted by both readers).
+  All 46 launcher frame hashes passed. Full Python discovery passed 183 tests.
+- GCC 15 syntax passed for all three changed C files. Host GCC frame checks passed at
+  -O0/-O2/-Os. Mipsel execution and frame checks await Docker access (socket denied, exit 126).
+- Regression tests cover alias checks on both sides of temporary-file creation,
+  symlink retargeting, malformed rows in both positions and future envelopes before v1 checks.
+- Mutation run: 26/26 source changes killed by assertions and the registry gate. An initial
+  targeted run missed the privileged mode-000 case and a singleton marked duplicate. Both
+  focused tests now kill their mutants. Scratch copies remained outside the source tree.
+- Open: QEMU, review and physical validation. A03 launcher integration, A05 packages and
+  A06 reference apps remain pending. The sandbox denied the worktree Git index lock.
+  Local checkpoint commits are available in the handoff bundle.
 
 ### Q09b — Game details and favorite toggle (2026-12-07, PR #26 merged `8f7c1d9`, status DONE)
 

@@ -4,7 +4,10 @@ Status: Q06 draft, host validation implemented. This contract defines a declarat
 
 ## Ownership and boundary
 
-The Python host tooling parses and validates source JSON using only the standard library. The portable C core does **not** parse JSON: a future build/package step is expected to validate on the host and deliver a compiled representation to the device. That compiled representation and its loader are not defined here. This keeps JSON allocation and parser dependencies out of the C11 core while allowing deterministic authoring and synthetic validation. No runtime support is implied by host acceptance.
+The Python host tooling parses and validates source JSON using only the standard library.
+The portable C core reads the compiled PFA1 listing defined in [APP_REGISTRY](APP_REGISTRY.md).
+Q06 validation establishes manifest syntax and declared compatibility. Launch and authorization
+require separate runtime policy.
 
 ## Encoding, envelope and fields
 
