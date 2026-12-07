@@ -615,21 +615,23 @@ class GamingStateTests(unittest.TestCase):
         valid = _crc_file(f"PFGS 1\ngeneration 6\nnext_seq 1\nF {A}\n".encode())
         real_open = open
 
-        def failing_open(file, *args, **kwargs):
-            if os.fspath(file).endswith("gaming-state.b"):
-                raise OSError(errno.EIO, "injected read error")
-            return real_open(file, *args, **kwargs)
+        for error, blocked in ((errno.EIO, gs.IO), (errno.EACCES, gs.READ_ONLY)):
 
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / "gaming-state.a").write_bytes(valid)
-            (root / "gaming-state.b").write_bytes(valid)
-            before = {p.name: _identity(p) for p in root.iterdir()}
-            with mock.patch("builtins.open", failing_open):
-                state, status = gs.load(root)
-                self.assertEqual((status, state.favorites), (gs.FALLBACK, [A]))
-                self.assertEqual(_status(lambda: state.save(root)), gs.IO)
-            self.assertEqual({p.name: _identity(p) for p in root.iterdir()}, before)
+            def failing_open(file, *args, error=error, **kwargs):
+                if os.fspath(file).endswith("gaming-state.b"):
+                    raise OSError(error, "injected read error")
+                return real_open(file, *args, **kwargs)
+
+            with self.subTest(errno=error), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                (root / "gaming-state.a").write_bytes(valid)
+                (root / "gaming-state.b").write_bytes(valid)
+                before = {p.name: _identity(p) for p in root.iterdir()}
+                with mock.patch("builtins.open", failing_open):
+                    state, status = gs.load(root)
+                    self.assertEqual((status, state.favorites), (gs.FALLBACK, [A]))
+                    self.assertEqual(_status(lambda: state.save(root)), blocked)
+                self.assertEqual({p.name: _identity(p) for p in root.iterdir()}, before)
 
 
 if __name__ == "__main__":

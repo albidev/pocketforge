@@ -47,6 +47,8 @@ load and blocks save, so a future file is never replaced.
 The reader validates both slots fully and selects the highest valid generation;
 on equal generations slot A wins. If the other slot is corrupt or unreadable
 (it may hold a newer generation) load returns the valid slot with FALLBACK.
+Slot read errors use the STORAGE.md errno table at every stage (stat, open and
+read): EACCES, EPERM or EROFS is READ_ONLY, anything else is IO.
 Reads never write files. A missing or non-directory gaming root is unavailable
 storage (STORAGE.md section 5): load and save return IO (READ_ONLY on a
 permission error), never EMPTY, and leave the caller's state untouched.
@@ -94,8 +96,10 @@ uppercase C status name.
 
 Every mutating call (`set_favorite`, `record_play`) and `save` first validates
 the whole caller-owned state against the rules above and returns INVALID
-without changes if it does not hold. `save` takes the state read-only in both
-languages: the written generation is not copied back into the caller's state.
+without changes if it does not hold; in C a game ID array without a NUL within
+its `PF_GS_MAX_GAME_ID + 1` bytes is INVALID and is never scanned past its end.
+`save` takes the state read-only in both languages: the written generation is
+not copied back into the caller's state.
 
 ## Statuses and safety
 

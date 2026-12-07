@@ -131,6 +131,20 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   C16/C17/P16, 7 new on these fixes): 35 killed; 5 equivalent survivors, each masked by an
   earlier check (C02 header check, P04/P08 state validator, P14 bounded read, N1 ENOTDIR).
   C: 6,830 assertions; Python: 25 tests.
+- Independent review round 3 (Codex gpt-6.1-sol on `25f11c7`): the run was cut off by the
+  provider's content filter before a verdict; findings were recovered from the reviewer's
+  probes and re-run by the maintainer. Its probes confirmed the round-2 fixes (slot matrix
+  100 pairs x 2 languages, missing/file/unreadable root, differential 5,638 inputs, API
+  contract all PASS) and found: (1) C `valid_id` scanned caller-owned ID arrays with
+  string calls, so an array without a NUL read past the state (ASan heap-buffer-overflow
+  from `pf_gs_set_favorite`) → the scan is bounded to `PF_GS_MAX_GAME_ID + 1` bytes first
+  and such IDs are INVALID; (2) a permission error from `read()` was IO in C but READ_ONLY
+  in Python → C applies the STORAGE.md errno table at the read stage too.
+- Evidence: the new tests fail on `25f11c7` (C 1 failure, ASan abort in `valid_id`). On the
+  fix the reviewer's probes pass, including `EACCES read: C FALLBACK READ_ONLY Python
+  FALLBACK READ_ONLY` and the unterminated-ID program (`status=INVALID`, sanitizer clean).
+  42 mutants: 36 killed, 1 non-compiling (rewritten and killed), 5 equivalent as before.
+  C: 6,845 assertions; Python: 25 tests.
 - Open: Q07 itself accepts IDs with CR/LF (store-side rejection only). Q09b details/UI and
   G05/G06 parent acceptance remain open. No physical validation.
 

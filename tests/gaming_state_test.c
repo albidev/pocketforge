@@ -302,15 +302,76 @@ static void test_exact_max_file_size(void)
 }
 
 static int fail_next_read;
+static int fail_errno = EIO;
 
 static ssize_t failing_read(int fd, void *data, size_t length)
 {
     if (fail_next_read) {
         fail_next_read = 0;
-        errno = EIO;
+        errno = fail_errno;
         return -1;
     }
     return read(fd, data, length);
+}
+
+static void test_read_permission_error_is_read_only(void)
+{
+    char body[256];
+    clear_slots();
+    snprintf(body, sizeof body, "PFGS 1\ngeneration 6\nnext_seq 1\nF %s\n", alpha);
+    write_slot("gaming-state.a", body);
+    snprintf(body, sizeof body, "PFGS 1\ngeneration 9\nnext_seq 1\nF %s\n", beta);
+    write_slot("gaming-state.b", body);
+    pf_gs_set_read_fn(failing_read);
+    fail_errno = EACCES;
+    fail_next_read = 1;
+    CHECK(pf_gs_load(&state, root) == PF_GS_FALLBACK);
+    fail_next_read = 1;
+    CHECK(pf_gs_save(&state, root) == PF_GS_READ_ONLY);
+    fail_errno = EIO;
+    pf_gs_set_read_fn(NULL);
+    CHECK(slot_generation("gaming-state.a") == 6);
+    CHECK(slot_generation("gaming-state.b") == 9);
+    clear_slots();
+}
+
+static void test_unterminated_ids_rejected(void)
+{
+    /* Heap-allocated so a sanitizer sees any read past the last ID array. */
+    pf_gaming_state *heap = malloc(sizeof *heap);
+    CHECK(heap != NULL);
+    if (!heap) {
+        return;
+    }
+    pf_gs_init(heap);
+    heap->next_seq = PF_GS_MAX_HISTORY + 1u;
+    heap->history_count = PF_GS_MAX_HISTORY;
+    for (uint32_t i = 0; i < PF_GS_MAX_HISTORY; i++) {
+        heap->history[i].play_count = 1;
+        heap->history[i].last_seq = PF_GS_MAX_HISTORY - i;
+        snprintf(heap->history[i].game_id, sizeof heap->history[i].game_id,
+                 "game:v1:main:7:synthetic/h%u.nes", (unsigned)i);
+    }
+    pf_gs_history_entry *last = &heap->history[PF_GS_MAX_HISTORY - 1u];
+    memset(last->game_id, 'x', sizeof last->game_id);
+    memcpy(last->game_id, "game:v1:main:7:", 15);
+    CHECK(pf_gs_set_favorite(heap, alpha, 1) == PF_GS_INVALID);
+    CHECK(pf_gs_record_play(heap, alpha, PF_GS_SUCCESS) == PF_GS_INVALID);
+    CHECK(pf_gs_save(heap, root) == PF_GS_INVALID);
+    CHECK(heap->favorite_count == 0);
+    /* Same for the favorites array. */
+    pf_gs_init(heap);
+    heap->favorite_count = PF_GS_MAX_FAVORITES;
+    for (uint32_t i = 0; i < PF_GS_MAX_FAVORITES; i++) {
+        snprintf(heap->favorites[i].game_id, sizeof heap->favorites[i].game_id,
+                 "game:v1:main:7:synthetic/f%04u.nes", (unsigned)i);
+    }
+    pf_gs_favorite *tail = &heap->favorites[PF_GS_MAX_FAVORITES - 1u];
+    memset(tail->game_id, 'z', sizeof tail->game_id);
+    memcpy(tail->game_id, "game:v1:main:7:", 15);
+    CHECK(pf_gs_set_favorite(heap, alpha, 0) == PF_GS_INVALID);
+    CHECK(pf_gs_save(heap, root) == PF_GS_INVALID);
+    free(heap);
 }
 
 static void test_read_error_beside_valid_slot(void)
@@ -949,6 +1010,8 @@ int main(int argc, char **argv)
     test_slot_selection_edges();
     test_long_future_header();
     test_read_error_beside_valid_slot();
+    test_read_permission_error_is_read_only();
+    test_unterminated_ids_rejected();
     test_unavailable_root();
     test_invalid_state_never_mutated();
     test_generations_and_corruption();

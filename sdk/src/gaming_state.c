@@ -38,8 +38,12 @@ static int valid_id(const char *id)
     unsigned long number;
     size_t root_length;
     size_t path_length;
+    /* Caller-owned arrays may lack a terminator: bound the scan before any string call. */
+    if (!id || !memchr(id, '\0', PF_GS_MAX_GAME_ID + 1u)) {
+        return 0;
+    }
     /* Q07 IDs may contain CR/LF, but one store line cannot carry them. */
-    if (!id || strncmp(id, "game:v1:", 8) != 0 || strpbrk(id, "\r\n")) {
+    if (strncmp(id, "game:v1:", 8) != 0 || strpbrk(id, "\r\n")) {
         return 0;
     }
     root = id + 8;
@@ -409,9 +413,12 @@ static pf_gs_status read_slot(const char *root, const char *name,
             continue;
         }
         if (got < 0) {
+            /* Same errno table as open: a permission error while reading is READ_ONLY. */
+            int error = errno;
             close(fd);
             free(bytes);
-            return PF_GS_IO;
+            return error == EACCES || error == EPERM || error == EROFS ?
+                PF_GS_READ_ONLY : PF_GS_IO;
         }
         if (!got) {
             break;
