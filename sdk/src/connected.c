@@ -1,6 +1,7 @@
 #include "pf_connected.h"
 #include "pf_widgets.h"
 #include "pf_text.h"
+#include <stdio.h>
 static const char *label(pf_conn_state state){
     switch(state){case PF_CONN_UP:return "AVAILABLE";case PF_CONN_DOWN:return "UNAVAILABLE";default:return "UNKNOWN";}
 }
@@ -26,6 +27,18 @@ static const char *sections[]={"WI-FI NETWORKS","TAILSCALE","REMOTE SERVICES","S
 void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
     if(m->page>5)m->page=0;
     if(m->focus>4)m->focus=0;
+    if(m->page==1){
+        unsigned count=m->wifi_count>PF_CONNECTED_AP_MAX?PF_CONNECTED_AP_MAX:m->wifi_count;
+        if(m->wifi_focus>count)m->wifi_focus=0;
+        if(a==PF_BACK){m->page=0;m->wifi_scan_requested=0;m->wifi_selected=0;return;}
+        if(a==PF_UP&&m->wifi_focus)m->wifi_focus--;
+        if(a==PF_DOWN&&m->wifi_focus<count)m->wifi_focus++;
+        if(a==PF_ACCEPT&&m->wifi_ready&&!m->wifi_busy){
+            if(!m->wifi_focus)m->wifi_scan_requested=1;
+            else m->wifi_selected=(int)m->wifi_focus;
+        }
+        return;
+    }
     if(m->page){if(a==PF_BACK)m->page=0;return;}
     if(a==PF_UP&&m->focus)m->focus--;
     if(a==PF_DOWN&&m->focus<4)m->focus++;
@@ -34,7 +47,33 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
 void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_connected *state){
     if(m->page==5){pf_connected_draw(s,state);return;}
     pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
-    if(m->page>=1&&m->page<=4){
+    if(m->page==1){
+        unsigned count=m->wifi_count>PF_CONNECTED_AP_MAX?PF_CONNECTED_AP_MAX:m->wifi_count;
+        unsigned focus=m->wifi_focus<=count?m->wifi_focus:0;
+        unsigned start=pf_list_page_start(focus);
+        pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"WI-FI NETWORKS",3,PF_COLOR_CONNECTED);
+        for(unsigned slot=0;slot<PF_LIST_PAGE_ROWS&&start+slot<=count;slot++){
+            unsigned i=start+slot;
+            int y=pf_list_row(s,slot,i==focus);
+            if(!i){pf_text_draw(s,PF_MARGIN+12,y+12,m->wifi_busy?"SCANNING...":"SCAN NETWORKS",2,PF_COLOR_CONNECTED);continue;}
+            const pf_connected_ap *ap=&m->aps[i-1];
+            char ssid[33],signal[24];
+            for(unsigned k=0;k<32;k++){
+                unsigned char ch=(unsigned char)ap->ssid[k];
+                ssid[k]=ch>=32&&ch<=126?(char)ch:ch?'?':0;
+            }
+            ssid[32]=0;
+            snprintf(signal,sizeof signal,"%d DBM",ap->rssi);
+            pf_text_draw_fit(s,PF_MARGIN+12,y+5,ssid[0]?ssid:"HIDDEN NETWORK",2,PF_COLOR_TEXT,32);
+            pf_text_draw(s,PF_MARGIN+12,y+23,ap->auth?"SECURED":"OPEN",1,PF_COLOR_MUTED);
+            pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,signal,2,PF_COLOR_MUTED);
+        }
+        pf_list_hint(s,focus,count+1,0);
+        pf_footer(s,focus?"SELECT":"SCAN",m->wifi_ready&&!m->wifi_busy,PF_COLOR_CONNECTED,
+                  m->wifi_ready?m->wifi_busy?"SCAN IN PROGRESS":0:"ADAPTER REQUIRED");
+        return;
+    }
+    if(m->page>=2&&m->page<=4){
         pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,sections[m->page-1],3,PF_COLOR_CONNECTED);
         pf_text_draw(s,PF_MARGIN,PF_LIST_Y,"CONFIGURATION ADAPTER REQUIRED",2,PF_COLOR_MUTED);
         pf_footer(s,"SELECT",0,PF_COLOR_CONNECTED,"NOT CONNECTED");
