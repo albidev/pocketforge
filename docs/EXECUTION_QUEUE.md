@@ -20,7 +20,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
 | Q13 | D05/W07 | DONE (PR #16 merged `15ad760`) | Q07 | Host-only staging/deploy transaction dry-run, manifest, backup, verification and rollback tests |
 | Q14 | G07/G08/W06 | BLOCKED | Q10,Q12,Q13 + approval | Physical emulator handoff and save regression |
-| Q15 | A03/A05/A06 | REVIEW (Q15a, branch q15a-app-registry) | Q06,Q07,Q10,Q13 | App lifecycle |
+| Q15 | A03/A05/A06 | REVIEW (Q15a fix 1, q15a-app-registry) | Q06,Q07,Q10,Q13 | App lifecycle |
 | Q16 | W08/C04 | DONE (PR #19, merge 3ab666e) | Q06,Q07 | Mock transport and trust contracts, no live credentials |
 | Q17 | C01/C02/C03 | BLOCKED | Q12 + approval | Physical transport capability validation |
 | Q18 | C05–C09/A07 | WAITING | Q10,Q16,Q17 | Optional connected services, gaming isolation |
@@ -45,6 +45,25 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q15a — Review fixes, round 1 (2026-12-08, q15a-app-registry, REVIEW)
+
+- Output traversal checks each directory and symlink hop against protected identities, preserves
+  `..`, and pins the destination parent. Search-only traversal and the read-access fallback
+  have separate tests. Both publication contracts describe the caller's coordination duties.
+- Reader parity checks every mask bit, exact numeric statuses and both fields of a reused view.
+  Tests pin directory markers, raw basename bytes, invalid reason 18 in both row positions and
+  both public Q06 future-version vectors. All 27 Q06 fixture verdicts/codes match `0e28adc`.
+- Pinned writes report Q07 statuses. Tests cover eight syscall stages with four errno values
+  each, a non-directory descriptor, exclusive-create failure and secondary unlink errors.
+  All seven legacy atomic-write tests passed.
+- Host `make check`, ASan/UBSan and GCC 15 syntax exited 0. Registry tests passed 28 Python
+  tests and 12,082 C assertions. Both readers agreed on 4,000 mutations (26 accepted).
+  Full Python discovery passed 197 tests and all 46 launcher frame hashes matched.
+- All 16 scratch source mutants failed assertions, including the six review survivors.
+  Mipsel QEMU remains open (Docker socket denied, exit 126). No physical validation.
+  Checkpoints use the local handoff bundle because the worktree index lock was denied.
+  Independent review, launcher integration, package lifecycle and reference apps remain open.
 
 ### Q15a — Compiled app registry (2026-12-08, q15a-app-registry, REVIEW)
 
