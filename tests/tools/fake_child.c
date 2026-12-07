@@ -43,16 +43,32 @@ static int record(int argc, char **argv) {
 }
 
 static int sleeper(const char *mode, const char *ready) {
-    if (strcmp(mode, "grandchild") == 0) {
+    int notify = -1;
+    if (strcmp(mode, "grandchild") == 0 || strcmp(mode, "orphan") == 0) {
+        int ready_pipe[2];
+        if (pipe(ready_pipe) < 0) {
+            return 2;
+        }
         pid_t child = fork();
         if (child < 0) {
             return 2;
         }
         if (child > 0) {
+            close(ready_pipe[1]);
+            char byte;
+            if (read(ready_pipe[0], &byte, 1) != 1) {
+                return 2;
+            }
+            close(ready_pipe[0]);
+            if (strcmp(mode, "orphan") == 0) {
+                return 0;
+            }
             for (;;) {
                 pause();
             }
         }
+        close(ready_pipe[0]);
+        notify = ready_pipe[1];
         alarm(5);
     }
     if (strcmp(mode, "sleep") != 0 && signal(SIGTERM, SIG_IGN) == SIG_ERR) {
@@ -62,6 +78,12 @@ static int sleeper(const char *mode, const char *ready) {
     struct flock lock = {.l_type = F_WRLCK, .l_whence = SEEK_SET};
     if (fd < 0 || fcntl(fd, F_SETLK, &lock) < 0) {
         return 2;
+    }
+    if (notify >= 0) {
+        if (write(notify, "r", 1) != 1) {
+            return 2;
+        }
+        close(notify);
     }
     for (;;) {
         pause();
@@ -93,7 +115,7 @@ int main(int argc, char **argv) {
         return fcntl(atoi(argv[2]), F_GETFD) == -1 && errno == EBADF ? 0 : 2;
     }
     if (argc == 3 && (!strcmp(argv[1], "sleep") || !strcmp(argv[1], "ignore")
-                      || !strcmp(argv[1], "grandchild"))) {
+                      || !strcmp(argv[1], "grandchild") || !strcmp(argv[1], "orphan"))) {
         return sleeper(argv[1], argv[2]);
     }
     return 2;

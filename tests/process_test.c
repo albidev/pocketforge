@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <limits.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -218,6 +219,101 @@ static void test_validation(void) {
     }
 }
 
+enum fork_action { KEEP, REMOVE, DISABLE, DIRECTORY, STOP };
+static enum fork_action action;
+static int fork_error;
+
+static void change_file(void) {
+    if (action == REMOVE || action == DIRECTORY) {
+        fork_error = unlink(output);
+    } else if (action == DISABLE) {
+        fork_error = chmod(output, 0600);
+    }
+    if (!fork_error && action == DIRECTORY) {
+        fork_error = mkdir(output, 0700);
+    }
+}
+
+static void stop_before_group(void) {
+    if (action == STOP) {
+        raise(SIGSTOP);
+    }
+}
+
+static void test_start_races(void) {
+    struct {
+        enum fork_action action;
+        int error;
+    } races[] = {{REMOVE, ENOENT}, {DISABLE, EACCES}, {DIRECTORY, EACCES}, {STOP, ETIMEDOUT}};
+    CHECK(pthread_atfork(change_file, NULL, stop_before_group) == 0);
+    for (unsigned i = 0; i < sizeof races / sizeof races[0]; i++) {
+        char *args[] = {"alias", "exit", "0", NULL};
+        int fd = open(output, O_WRONLY | O_CREAT | O_EXCL, 0700);
+        CHECK(fd >= 0);
+        CHECK(close(fd) == 0);
+        setup("post-prepare failure", args);
+        process.request.executable = output;
+        action = races[i].action;
+        CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
+        action = KEEP;
+        CHECK(!fork_error);
+        CHECK(process.exec_errno == races[i].error);
+        restored(PF_RUNTIME_RESULT_FAILED);
+        if (races[i].action == DIRECTORY) {
+            CHECK(rmdir(output) == 0);
+        } else if (races[i].action != REMOVE) {
+            CHECK(unlink(output) == 0);
+        }
+    }
+}
+
+static void test_child_ownership(void) {
+    char *args[] = {"alias", "exit", "0", NULL};
+    struct sigaction old;
+    struct sigaction policy = {.sa_handler = SIG_IGN};
+    sigemptyset(&policy.sa_mask);
+    CHECK(sigaction(SIGCHLD, &policy, &old) == 0);
+    setup("ignored SIGCHLD", args);
+    rejected();
+    policy.sa_handler = SIG_DFL;
+    policy.sa_flags = SA_NOCLDWAIT;
+    CHECK(sigaction(SIGCHLD, &policy, NULL) == 0);
+    setup("automatic reaping", args);
+    rejected();
+    CHECK(sigaction(SIGCHLD, &old, NULL) == 0);
+
+    pid_t other = fork();
+    CHECK(other >= 0);
+    if (!other) {
+        _exit(43);
+    }
+    siginfo_t info;
+    CHECK(waitid(P_PID, (id_t)other, &info, WEXITED | WNOWAIT) == 0);
+    setup("unrelated child", args);
+    start();
+    for (unsigned i = 0; i < 2000 && rt.state == PF_RUNTIME_RUNNING; i++) {
+        CHECK(pf_runtime_step(&rt) == PF_RUNTIME_OK);
+        delay();
+    }
+    int status;
+    CHECK(waitpid(other, &status, 0) == other);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 43);
+    restored(PF_RUNTIME_RESULT_EXITED);
+
+    for (int i = 0; i < 2; i++) {
+        int saved = dup(STDIN_FILENO);
+        CHECK(saved >= 0);
+        CHECK(close(STDIN_FILENO) == 0);
+        if (i == 0) {
+            CHECK(open(executable, O_RDONLY) == STDIN_FILENO);
+        }
+        setup("redirect stdin", args);
+        finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+        CHECK(dup2(saved, STDIN_FILENO) == STDIN_FILENO);
+        CHECK(close(saved) == 0);
+    }
+}
+
 static void test_bounds(void) {
     char bytes[PF_PROCESS_STRING_MAX + 1];
     char *vector[PF_PROCESS_VECTOR_MAX + 1];
@@ -282,6 +378,15 @@ static void wait_lock(int want) {
 }
 
 static void test_cancel(void) {
+    struct sigaction old;
+    struct sigaction ignore = {.sa_handler = SIG_IGN};
+    sigemptyset(&ignore.sa_mask);
+    CHECK(sigaction(SIGTERM, &ignore, &old) == 0);
+    sigset_t blocked;
+    sigset_t previous;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGTERM);
+    CHECK(pthread_sigmask(SIG_BLOCK, &blocked, &previous) == 0);
     char *modes[] = {"sleep", "ignore", "grandchild", "ignore"};
     for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++) {
         char *args[] = {"alias", modes[i], output, NULL};
@@ -307,6 +412,14 @@ static void test_cancel(void) {
         wait_lock(0);
         CHECK(unlink(output) == 0);
     }
+    CHECK(pthread_sigmask(SIG_SETMASK, &previous, NULL) == 0);
+    CHECK(sigaction(SIGTERM, &old, NULL) == 0);
+    char *args[] = {"alias", "orphan", output, NULL};
+    setup("descendant after exit", args);
+    finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(access(output, F_OK) == 0);
+    wait_lock(0);
+    CHECK(unlink(output) == 0);
 }
 
 int main(int argc, char **argv) {
@@ -322,6 +435,8 @@ int main(int argc, char **argv) {
     test_exits();
     test_transport();
     test_validation();
+    test_start_races();
+    test_child_ownership();
     test_bounds();
     test_cancel();
     CHECK(rmdir(work) == 0);
