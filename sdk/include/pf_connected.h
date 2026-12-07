@@ -16,6 +16,7 @@ typedef struct {
     char selected_ssid[33];
     unsigned wifi_editor;
     int wifi_save_requested;
+    int wifi_save_result; /* 0 pending, 1 saved, -1 rejected, -2 unknown */
 } pf_connected_menu;
 void pf_connected_menu_input(pf_connected_menu *menu, pf_action action);
 void pf_connected_menu_draw(pf_surface *surface, const pf_connected_menu *menu, const pf_connected *state);
