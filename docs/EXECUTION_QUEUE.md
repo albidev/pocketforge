@@ -14,7 +14,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q08 | G03/G04 | DONE (Q08a search UI: PR #21; Q08b metadata contract: PR #20; G04 roadmap still open) | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
 | Q08c | G03/G04 | DONE (PR #23 merged `548c463`) | Q08a,Q08b | Catalog search, Y search and page navigation |
 | Q08d | G03 | DONE (PR #24) | Q08c | Right-aligned Platforms total and tools-row summaries |
-| Q09 | G05/G06 | a DONE (#25, `18945be`), b REVIEW | Q07,Q08 | Store, details; Play off |
+| Q09 | G05/G06 | DONE (a #25 `18945be`, b #26 `8f7c1d9`) | Q07,Q08 | Store, details; Play off |
 | Q10 | W04/A04 | DONE (PR #17 merged `f7d799c`) | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
 | Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
@@ -35,7 +35,7 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
-### Q09b — Game details and favorite toggle (2026-12-07, branch q09b-game-details, status REVIEW)
+### Q09b — Game details and favorite toggle (2026-12-07, PR #26 merged `8f7c1d9`, status DONE)
 
 - Details screen (`PF_SCREEN_DETAILS`, appended; `opened==6`): A on a game row opens it,
   B returns to the same Games row and parent (global results stay reachable).
