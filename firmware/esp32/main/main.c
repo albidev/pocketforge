@@ -82,6 +82,23 @@ static bool save_settings(const pf_settings *next) {
     return e == ESP_OK;
 }
 
+static bool delete_profile(unsigned index){
+    if(index>=profiles.count||profiles.active==(int)index||
+       !strcmp(profiles.entries[index].ssid,settings.ssid))return false;
+    nvs_handle_t h;
+    if(nvs_open("pf_gateway",NVS_READWRITE,&h)!=ESP_OK)return false;
+    pf_config_v2 next=persisted;
+    next.profiles=profiles;
+    if(pf_wifi_profiles_remove(&next.profiles,index)<0){nvs_close(h);return false;}
+    esp_err_t e=nvs_set_blob(h,"config_v2",&next,sizeof next);
+    if(e==ESP_OK)e=nvs_commit(h);
+    nvs_close(h);
+    if(e==ESP_OK){persisted=next;profiles=next.profiles;}
+    volatile unsigned char *v=(volatile unsigned char*)&next;
+    for(size_t i=0;i<sizeof next;i++)v[i]=0;
+    return e==ESP_OK;
+}
+
 static microlink_t *ml;
 static microlink_tcp_socket_t *stream;
 static TickType_t stream_last;
@@ -311,6 +328,40 @@ void app_main(void) {
             snprintf(scan_reply,sizeof scan_reply,"NET %u %u %u\n",
                      (unsigned)association,(unsigned)ip_ready,(unsigned)(ip_ready&&online));
             reply=scan_reply;
+        }
+        if(byte=='\n' && !strcmp(cmd,"PROFILE LIST")){
+            snprintf(scan_reply,sizeof scan_reply,"PROFILES %u %d\n",profiles.count,profiles.active);
+            reply=scan_reply;
+        }else if(byte=='\n' && !strncmp(cmd,"PROFILE ",8)){
+            const char *arg=NULL;
+            int op=0;
+            if(!strncmp(cmd,"PROFILE GET ",12)){arg=cmd+12;op=1;}
+            else if(!strncmp(cmd,"PROFILE SELECT ",15)){arg=cmd+15;op=2;}
+            else if(!strncmp(cmd,"PROFILE DELETE ",15)){arg=cmd+15;op=3;}
+            reply="ERR PROFILE\n";
+            if(arg&&arg[0]>='0'&&arg[0]<='7'&&!arg[1]){
+                unsigned i=(unsigned)(arg[0]-'0');
+                if(i<profiles.count){
+                    if(op==1){
+                        int n=snprintf(scan_reply,sizeof scan_reply,"PROFILE %u ",i);
+                        static const char hex[]="0123456789abcdef";
+                        for(size_t k=0;profiles.entries[i].ssid[k];k++){
+                            unsigned char ch=(unsigned char)profiles.entries[i].ssid[k];
+                            scan_reply[n++]=hex[ch>>4];scan_reply[n++]=hex[ch&15];
+                        }
+                        scan_reply[n++]='\n';scan_reply[n]=0;reply=scan_reply;
+                    }else if(stream||scan_pending)reply="ERR BUSY\n";
+                    else if(storage_ready&&op==2){
+                        pf_settings next=settings;
+                        if(reboot_allowed)next=persisted.active;
+                        memcpy(next.ssid,profiles.entries[i].ssid,sizeof next.ssid);
+                        memcpy(next.password,profiles.entries[i].password,sizeof next.password);
+                        if(save_settings(&next)){pending=next;reboot_allowed=true;reply="OK REBOOT_REQUIRED\n";}
+                        volatile unsigned char *v=(volatile unsigned char*)&next;
+                        for(size_t k=0;k<sizeof next;k++)v[k]=0;
+                    }else if(storage_ready&&op==3&&delete_profile(i))reply="OK PROFILE\n";
+                }
+            }
         }
         if (do_probe) reply = probe(online);
         char url[MICROLINK_AUTH_URL_MAX] = {0};
