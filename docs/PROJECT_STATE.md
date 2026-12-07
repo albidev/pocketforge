@@ -3,6 +3,9 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q25 (REVIEW, `q25-pf000-core`) adds a host-tested no-content Libretro diagnostic. Independent
+  MIPS ELF inspection found 25 exports and no DT_NEEDED or version needs. Pinned GCC/QEMU and
+  stock file-list/export inspection remain open. No physical validation. See [PF-000](NATIVE.md).
 - Host firmware inspection and manifest verification exercised on local stock data; original SD image preserved privately.
 - Target profile: HiChip HC1600 family, MIPS32r2 LE, stock kernel reported 4.4.186; board string hc1600a@dbE3100v20. See boards/hichip-hc1600/profile.json. XB-6 is card label, not confirmed PCB.
 - Static firmware ELF hard-float o32; C hello-world ran in QEMU. Physical ABI, RAM, framebuffer format/stride, input and USB roles unverified.
