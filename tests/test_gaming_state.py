@@ -83,6 +83,16 @@ def _crc_file(body):
     return body + f"crc32 {zlib.crc32(body):08x}\n".encode("ascii")
 
 
+def _identity(path):
+    """Inode plus bytes: an atomic replace changes the inode even within one mtime tick."""
+    info = path.stat()
+    try:
+        content = path.read_bytes()
+    except PermissionError:
+        content = None
+    return info.st_ino, info.st_size, content
+
+
 def _max_id(index):
     return f"game:v1:{'a' * 32}:13:{index:04d}" + "x" * 1019
 
@@ -486,7 +496,7 @@ class GamingStateTests(unittest.TestCase):
                     (root / "gaming-state.b").write_bytes(slot_b)
                     if name == "unreadable":
                         (root / "gaming-state.b").chmod(0)
-                    before = {p.name: p.stat().st_mtime_ns for p in root.iterdir()}
+                    before = {p.name: _identity(p) for p in root.iterdir()}
                     if language == "python":
                         try:
                             state, load_status = gs.load(root)
@@ -503,7 +513,7 @@ class GamingStateTests(unittest.TestCase):
                                     if c_state.favorite_count else None)
                         save_status = _c_status(api, api.pf_gs_save(
                             ctypes.byref(c_state), os.fsencode(root)))
-                    after = {p.name: p.stat().st_mtime_ns for p in root.iterdir()}
+                    after = {p.name: _identity(p) for p in root.iterdir()}
                     (root / "gaming-state.b").chmod(0o600)
                     want_load, want_favorite, want_save, written = expected[name]
                     self.assertEqual((load_status, favorite, save_status),
