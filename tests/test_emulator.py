@@ -67,6 +67,14 @@ class EmulatorTests(unittest.TestCase):
         self.assertEqual(self.c.pf_emulator_parse(c.byref(parsed), data, len(data)), expected)
         status, mirror = python_result(emulator.parse_map, data)
         self.assertEqual(status, expected)
+        if expected == OK:
+            for key, entry in zip(SYSTEM_IDS, parsed.entries):
+                self.assertEqual(bool(entry.count), key in mirror)
+                if entry.count:
+                    fields = (entry.executable, entry.core, *entry.args[:entry.count])
+                    strings = tuple(field.data[:field.length].decode() for field in fields)
+                    other = mirror[key]
+                    self.assertEqual(strings, (other.executable, other.core, *other.args))
         return parsed, mirror
 
     def plan(self, data, expected=OK, key="nes", root="/e", rom_root="/r", rel="g"):
@@ -97,6 +105,10 @@ class EmulatorTests(unittest.TestCase):
         data = HEADER + row(core=b"lib", args=(b"{core}", b"{core}", b"{rom}", b"{other}"))
         self.assertEqual(self.plan(data, root="/", rom_root="/"),
                          ("/e", "/lib", "/lib", "/g", "{other}"))
+        data = HEADER + row(args=(b"{rom}", b"{rom}suffix", b"{ROM}", b"{unknown}"))
+        self.assertEqual(self.plan(data, rel="{core}"), ("/e/e", "/r/{core}", "{rom}suffix",
+                                                        "{ROM}", "{unknown}"))
+        self.plan(HEADER, NO_ADAPTER, root="relative", rel="..")
         self.plan(HEADER, NO_ADAPTER)
         self.plan(HEADER, UNKNOWN, key="unknown")
 
@@ -171,7 +183,7 @@ class EmulatorTests(unittest.TestCase):
 
     def test_lexical_inputs(self):
         data = HEADER + row()
-        for text in ("", "/", "a//b", "a/../b", "a/./b", "a/", "a:b", "a\\b",
+        for text in ("", "/", "/x", ".", "..", "a//b", "a/../b", "a/./b", "a/", "a:b", "a\\b",
                      "a\0b", "\udcff"):
             self.plan(data, INVALID, rel=text)
         for root in ("", "relative", "//", "/trailing/", "/a/..", "/a:b", "/bad\0x", "/\udcff"):
@@ -188,6 +200,7 @@ class EmulatorTests(unittest.TestCase):
                 (b"PFEM 2\n" + b"x" * 4096, 2, {"status": "UNSUPPORTED"}),
                 (b"PFEM " + b"9" * 9000 + b"\n", 2, {"status": "UNSUPPORTED"}),
                 (b"PFEM " + b"9" * 4091 + b"\r\n", 2, {"status": "UNSUPPORTED"}),
+                (b"PFEM " + b"9" * 4091 + b"\r2\n", 1, {"status": "CORRUPT"}),
                 (b"PFEM " + b"9" * 8187 + b"\r\n", 2, {"status": "UNSUPPORTED"}),
                 (b"\xef\xbb\xbfPFEM " + b"9" * 9000 + b"x\n", 1, {"status": "CORRUPT"}),
                 (b"PFEM " + b"9" * 9000, 1, {"status": "CORRUPT"}),

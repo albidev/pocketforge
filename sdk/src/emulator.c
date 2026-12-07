@@ -104,7 +104,8 @@ pf_emulator_status pf_emulator_parse(pf_emulator_map *map, const char *data, siz
     if (length > PF_EMULATOR_MAX_FILE) {
         return PF_EMULATOR_LIMIT;
     }
-    if (start || data[length - 1] != '\n' || memchr(data, '\r', length) || memchr(data, 0, length) ||
+    if (start || data[length - 1] != '\n' || memchr(data, '\r', length) ||
+        memchr(data, 0, length) ||
         !pf_storage_valid_utf8((const unsigned char *)data, length)) {
         return PF_EMULATOR_CORRUPT;
     }
