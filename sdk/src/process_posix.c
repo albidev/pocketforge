@@ -100,36 +100,45 @@ static int valid_vector(char *const *items, int env) {
     return 1;
 }
 
-static int valid_directory(const char *path) {
+static int path_error(const char *path, int directory) {
     struct stat st;
     int result;
     RETRY_EINTR(result, stat(path, &st));
-    return result == 0 && S_ISDIR(st.st_mode);
-}
-
-static int valid_executable(const char *path) {
-    struct stat st;
-    int result;
-    RETRY_EINTR(result, stat(path, &st));
-    if (result < 0 || !S_ISREG(st.st_mode)) {
-        return 0;
+    if (result < 0) {
+        return errno;
+    }
+    if (directory && !S_ISDIR(st.st_mode)) {
+        return ENOTDIR;
+    }
+    if (!directory && !S_ISREG(st.st_mode)) {
+        return S_ISDIR(st.st_mode) ? EISDIR : EACCES;
     }
     RETRY_EINTR(result, access(path, X_OK));
-    return result == 0;
+    return result < 0 ? errno : 0;
 }
 
 static pf_runtime_adapter_status prepare(void *context) {
     pf_process *p = context;
     const pf_process_request *r = &p->request;
+    p->error_stage = PF_PROCESS_NONE;
     p->exec_errno = 0;
     p->wait_status = -1;
     p->cleanup_errno = 0;
     struct sigaction action;
-    if (!r->executable || r->executable[0] != '/' || !valid_executable(r->executable)
-        || !r->cwd || !valid_directory(r->cwd)
+    if (!r->executable || r->executable[0] != '/' || !r->cwd
         || !valid_vector(r->argv, 0) || !valid_vector(r->envp, 1)
         || sigaction(SIGCHLD, NULL, &action) < 0 || action.sa_handler == SIG_IGN
         || (action.sa_flags & SA_NOCLDWAIT)) {
+        return PF_RUNTIME_ADAPTER_FAILED;
+    }
+    p->exec_errno = path_error(r->executable, 0);
+    if (p->exec_errno) {
+        p->error_stage = PF_PROCESS_CHECK_EXEC;
+        return PF_RUNTIME_ADAPTER_FAILED;
+    }
+    p->exec_errno = path_error(r->cwd, 1);
+    if (p->exec_errno) {
+        p->error_stage = PF_PROCESS_CHECK_CWD;
         return PF_RUNTIME_ADAPTER_FAILED;
     }
     return PF_RUNTIME_ADAPTER_OK;
@@ -143,8 +152,13 @@ static uint64_t monotonic_ms(void) {
 
 /* Only async-signal-safe operations between fork and exec. The single errno write is
  * atomic (smaller than PIPE_BUF). Successful exec closes report before user code runs. */
-static void child_error(int report) {
-    int error = errno;
+struct launch_error {
+    pf_process_stage stage;
+    int number;
+};
+
+static void child_error(int report, pf_process_stage stage) {
+    struct launch_error error = {stage, errno};
     while (write(report, &error, sizeof error) < 0 && errno == EINTR) {
     }
     _exit(127);
@@ -156,7 +170,7 @@ static void child_exec(const pf_process_request *r, int report, long fd_limit) {
         int copy;
         RETRY_EINTR(copy, dup2(report, 3));
         if (copy < 0 || fcntl(3, F_SETFD, FD_CLOEXEC) < 0) {
-            child_error(report);
+            child_error(report, PF_PROCESS_SETUP);
         }
         close(report);
         report = 3;
@@ -173,32 +187,41 @@ static void child_exec(const pf_process_request *r, int report, long fd_limit) {
     sigemptyset(&action.sa_mask);
     if (setpgid(0, 0) < 0 || sigaction(SIGTERM, &action, NULL) < 0
         || sigprocmask(SIG_SETMASK, &action.sa_mask, NULL) < 0) {
-        child_error(report);
+        child_error(report, PF_PROCESS_SETUP);
     }
     int result;
     RETRY_EINTR(result, chdir(r->cwd));
     if (result < 0) {
-        child_error(report);
+        child_error(report, PF_PROCESS_CHDIR);
     }
     int input;
     RETRY_EINTR(input, open("/dev/null", O_RDONLY | O_CLOEXEC));
     if (input < 0) {
-        child_error(report);
+        child_error(report, PF_PROCESS_SETUP);
     }
     if (input != STDIN_FILENO) {
         RETRY_EINTR(result, dup2(input, STDIN_FILENO));
         if (result < 0) {
-            child_error(report);
+            child_error(report, PF_PROCESS_SETUP);
         }
         close(input);
     } else if (fcntl(input, F_SETFD, 0) < 0) {
-        child_error(report);
+        child_error(report, PF_PROCESS_SETUP);
     }
     RETRY_EINTR(result, execve(r->executable, r->argv, r->envp));
-    child_error(report);
+    int error = errno;
+    if (error == EACCES) {
+        struct stat st;
+        RETRY_EINTR(result, stat(r->executable, &st));
+        if (result == 0 && S_ISDIR(st.st_mode)) {
+            error = EISDIR;
+        }
+    }
+    errno = error;
+    child_error(report, PF_PROCESS_EXEC);
 }
 
-static int exec_result(int fd, int *child_failed) {
+static int exec_result(int fd, pf_process_stage *stage) {
     struct pollfd pipe_fd = {.fd = fd, .events = POLLIN};
     uint64_t began = monotonic_ms();
     for (;;) {
@@ -208,17 +231,18 @@ static int exec_result(int fd, int *child_failed) {
         }
         int ready = poll(&pipe_fd, 1, (int)(1000 - elapsed));
         if (ready > 0) {
-            int error;
+            struct launch_error error;
             ssize_t n = read(fd, &error, sizeof error);
             if (n == 0) {
+                *stage = PF_PROCESS_NONE;
                 return 0;
             }
             if (n > 0) {
                 if (n != sizeof error) {
                     return EIO;
                 }
-                *child_failed = 1;
-                return error;
+                *stage = error.stage;
+                return error.number;
             }
         }
         if (ready == 0) {
@@ -232,6 +256,7 @@ static int exec_result(int fd, int *child_failed) {
 
 static pf_runtime_adapter_status start(void *context) {
     pf_process *p = context;
+    p->error_stage = PF_PROCESS_SETUP;
     p->reaper = reserve_waiter(&p->exec_errno);
     if (!p->reaper) {
         return PF_RUNTIME_ADAPTER_FAILED;
@@ -267,9 +292,9 @@ static pf_runtime_adapter_status start(void *context) {
     }
     close(channel[1]);
     if (p->pid) {
-        int child_failed = 0;
-        p->exec_errno = exec_result(channel[0], &child_failed);
-        p->group_possible = !child_failed;
+        p->error_stage = PF_PROCESS_HANDSHAKE;
+        p->exec_errno = exec_result(channel[0], &p->error_stage);
+        p->group_possible = !p->exec_errno || p->error_stage == PF_PROCESS_HANDSHAKE;
     }
     close(channel[0]);
     return p->exec_errno ? PF_RUNTIME_ADAPTER_FAILED : PF_RUNTIME_ADAPTER_OK;

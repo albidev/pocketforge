@@ -16,9 +16,20 @@ typedef struct {
     char *const *envp;
 } pf_process_request;
 
+typedef enum {
+    PF_PROCESS_NONE,
+    PF_PROCESS_CHECK_EXEC,
+    PF_PROCESS_CHECK_CWD,
+    PF_PROCESS_SETUP,
+    PF_PROCESS_CHDIR,
+    PF_PROCESS_EXEC,
+    PF_PROCESS_HANDSHAKE
+} pf_process_stage;
+
 typedef struct {
+    pf_process_stage error_stage;
     pf_process_request request;
-    int exec_errno; /* setup/exec errno, zero if no start error was reported */
+    int exec_errno; /* errno for the recorded stage */
     int wait_status; /* waitpid encoding, -1 if unavailable */
     int cleanup_errno; /* zero after synchronous successful cleanup */
     pid_t pid; /* owned direct child, zero when released */

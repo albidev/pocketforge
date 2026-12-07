@@ -194,10 +194,14 @@ static void test_transport(void) {
     CHECK(close(fd) == 0);
 }
 
-static void rejected(void) {
+static void rejected_errno(int error) {
     CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
     restored(PF_RUNTIME_RESULT_FAILED);
-    CHECK(process.exec_errno == 0);
+    CHECK(process.exec_errno == error);
+}
+
+static void rejected(void) {
+    rejected_errno(0);
 }
 
 static void test_validation(void) {
@@ -211,7 +215,8 @@ static void test_validation(void) {
     for (unsigned i = 0; i < sizeof bad_paths / sizeof bad_paths[0]; i++) {
         setup("executable", args);
         process.request.executable = bad_paths[i];
-        rejected();
+        rejected_errno(i == 3 ? EISDIR : i == 4 ? EACCES : 0);
+        CHECK(process.error_stage == (i >= 3 ? PF_PROCESS_CHECK_EXEC : PF_PROCESS_NONE));
     }
     char saved[PATH_MAX];
     CHECK(getcwd(saved, sizeof saved));
@@ -224,27 +229,31 @@ static void test_validation(void) {
     for (unsigned i = 0; i < sizeof bad_dirs / sizeof bad_dirs[0]; i++) {
         setup("cwd", args);
         process.request.cwd = bad_dirs[i];
-        rejected();
+        rejected_errno(i == 1 ? ENOENT : i == 2 ? ENOTDIR : 0);
+        CHECK(process.error_stage == (i ? PF_PROCESS_CHECK_CWD : PF_PROCESS_NONE));
     }
     setup("exec format", args);
     CHECK(chmod(output, 0700) == 0);
     process.request.executable = output;
     CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
     restored(PF_RUNTIME_RESULT_FAILED);
-    CHECK(process.exec_errno == ENOEXEC);
+    CHECK(process.exec_errno == ENOEXEC && process.error_stage == PF_PROCESS_EXEC);
     scenario = "relaunch after exec failure";
     scenarios++;
     process.request.executable = executable;
     CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);
     finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
     CHECK(process.exec_errno == 0 && process.wait_status == 0);
+    CHECK(process.error_stage == PF_PROCESS_NONE);
     CHECK(unlink(output) == 0);
     setup("missing executable", args);
     process.request.executable = output;
-    rejected();
+    rejected_errno(ENOENT);
+    CHECK(process.error_stage == PF_PROCESS_CHECK_EXEC);
     setup("missing cwd", args);
     process.request.cwd = output;
-    rejected();
+    rejected_errno(ENOENT);
+    CHECK(process.error_stage == PF_PROCESS_CHECK_CWD);
     setup("null argv", NULL);
     rejected();
     setup("no argv zero", empty_env);
@@ -271,12 +280,14 @@ static void test_validation(void) {
     }
 }
 
-enum fork_action { KEEP, REMOVE, DISABLE, DIRECTORY, STOP };
+enum fork_action { KEEP, REMOVE, DISABLE, DIRECTORY, REMOVE_CWD, STOP };
 static enum fork_action action;
 static int fork_error;
 
 static void change_file(void) {
-    if (action == REMOVE || action == DIRECTORY) {
+    if (action == REMOVE_CWD) {
+        fork_error = rmdir(output);
+    } else if (action == REMOVE || action == DIRECTORY) {
         fork_error = unlink(output);
     } else if (action == DISABLE) {
         fork_error = chmod(output, 0600);
@@ -296,7 +307,8 @@ static void test_start_races(void) {
     struct {
         enum fork_action action;
         int error;
-    } races[] = {{REMOVE, ENOENT}, {DISABLE, EACCES}, {DIRECTORY, EACCES}, {STOP, ETIMEDOUT}};
+    } races[] = {{REMOVE, ENOENT}, {DISABLE, EACCES}, {DIRECTORY, EISDIR},
+                 {REMOVE_CWD, ENOENT}, {STOP, ETIMEDOUT}};
     CHECK(pthread_atfork(change_file, NULL, stop_before_group) == 0);
     for (unsigned i = 0; i < sizeof races / sizeof races[0]; i++) {
         char *args[] = {"/alias", "exit", "0", NULL};
@@ -305,15 +317,27 @@ static void test_start_races(void) {
         CHECK(close(fd) == 0);
         setup("post-prepare failure", args);
         process.request.executable = output;
+        if (races[i].action == REMOVE_CWD) {
+            CHECK(unlink(output) == 0 && mkdir(output, 0700) == 0);
+            process.request.executable = executable;
+            process.request.cwd = output;
+        }
         action = races[i].action;
         CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
         action = KEEP;
         CHECK(!fork_error);
         CHECK(process.exec_errno == races[i].error);
+        pf_process_stage stage = PF_PROCESS_EXEC;
+        if (races[i].action == REMOVE_CWD) {
+            stage = PF_PROCESS_CHDIR;
+        } else if (races[i].action == STOP) {
+            stage = PF_PROCESS_HANDSHAKE;
+        }
+        CHECK(process.error_stage == stage);
         restored(PF_RUNTIME_RESULT_FAILED);
         if (races[i].action == DIRECTORY) {
             CHECK(rmdir(output) == 0);
-        } else if (races[i].action != REMOVE) {
+        } else if (races[i].action != REMOVE && races[i].action != REMOVE_CWD) {
             CHECK(unlink(output) == 0);
         }
     }
