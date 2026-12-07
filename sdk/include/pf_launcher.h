@@ -10,23 +10,26 @@ typedef enum {
     PF_SCREEN_MODE,
     PF_SCREEN_PLATFORMS,
     PF_SCREEN_GAMES,
-    PF_SCREEN_SEARCH
+    PF_SCREEN_SEARCH,
+    PF_SCREEN_GLOBAL_RESULTS
 } pf_screen;
 /* Rows per page in the platform and game lists; LEFT/RIGHT move by one page. */
 #define PF_LAUNCHER_PAGE_ROWS PF_LIST_PAGE_ROWS
 #define PF_LAUNCHER_QUERY_MAX 32u
 /* selected: home card (0 Gaming, 1 Applications, 2 Developer, 3 Connected).
- * opened: 0 home, 1 mode or platform list, 2 game list, 3 virtual-keyboard search.
- * Zero-initialize, then set catalog to a validated pf_catalog (or NULL).
+ * opened: 0 home, 1 mode/platforms, 2 games, 3 platform search, 4 global results,
+ * 5 global search. Zero-initialize, then set catalog to a validated pf_catalog.
  * matches is caller-owned storage for catalog record indices; set capacity in
- * entries. A missing/undersized buffer leaves Games unfiltered and disables search.
+ * entries. Missing/undersized storage disables search and leaves lists usable.
  * Out-of-range fields are normalized before use; selected > 3 is ignored. */
 typedef struct {
     unsigned selected;
     int opened;
     pf_catalog *catalog;
-    uint32_t game_index;
+    uint32_t game_index; /* Games list index; zero is its tools row. */
+    uint32_t global_index; /* Global-results index; zero is its tools row. */
     unsigned platform;
+    unsigned platform_index; /* Platforms row index; zero is its tools row. */
     uint32_t first[PF_CATALOG_SYSTEM_COUNT];
     uint32_t counts[PF_CATALOG_SYSTEM_COUNT];
     int indexed;
@@ -38,6 +41,12 @@ typedef struct {
     uint32_t search_index;
     unsigned remembered_col;
     int hide_other_languages;
+    int global_scope; /* Search matches span the full catalog. */
+    int global_parent; /* Global-result game list returns to global results. */
+    /* Saved global query, separate from platform search. */
+    char global_query[PF_LAUNCHER_QUERY_MAX+1u];
+    uint32_t global_query_length; /* Saved global query length. */
+    int global_hide_other_languages; /* Saved global language filter. */
 } pf_launcher;
 void pf_launcher_input(pf_launcher *state, pf_action action);
 void pf_launcher_draw(pf_surface *surface, const pf_launcher *state);

@@ -2,7 +2,8 @@
  * the resulting state and frame hash. Host review and e2e oracle tool; it uses
  * only the portable core (no SDL).
  * Usage: launcher-snap CATALOG|- ACTIONS|- OUT.ppm
- *   ACTIONS: U D L R A B (up down left right accept back). */
+ *   ACTIONS: U D L R A B Y Q W (up/down/left/right/accept/back/search/
+ *   page-prev/page-next). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,8 +27,12 @@ int main(int argc,char **argv){
     }
     if(strcmp(argv[2],"-"))
         for(const char *p=argv[2];*p;p++){
-            const char *map="UDLRAB", *hit=strchr(map,*p);
+            const char *map="UDLRABYQWV", *hit=strchr(map,*p);
             if(!hit||!*p){fprintf(stderr,"bad action '%c'\n",*p);pf_catalog_close(&catalog);return 2;}
+            if(*p=='V'){
+                state.match_capacity=15;
+                continue;
+            }
             pf_launcher_input(&state,(pf_action)(hit-map));
         }
     pf_launcher_draw(&surface,&state);

@@ -3,7 +3,9 @@
 #include <stdint.h>
 #include <stdio.h>
 
-static const char *const action_names[PF_ACTION_COUNT]={"up","down","left","right","accept","back"};
+static const char *const action_names[PF_ACTION_COUNT]={
+    "up","down","left","right","accept","back","search","page-prev","page-next"
+};
 const char *pf_action_name(pf_action action){
     return (unsigned)action<PF_ACTION_COUNT?action_names[action]:"unknown";
 }
@@ -60,14 +62,38 @@ int pf_list_row(pf_surface *s,unsigned slot,int focused){
 }
 void pf_list_hint(pf_surface *s,uint32_t index,uint32_t count,const char *empty_label){
     char page[48];
-    pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"LEFT RIGHT PAGE   B BACK",1,PF_COLOR_MUTED);
+    pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,
+                 "L1 R1 PAGE  Y SEARCH  B BACK",1,PF_COLOR_MUTED);
     if(!count){
-        if(empty_label)pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN,PF_LIST_HINT_Y,empty_label,1,PF_COLOR_MUTED);
+        if(empty_label){
+            pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN,PF_LIST_HINT_Y,empty_label,1,
+                               PF_COLOR_MUTED);
+        }
         return;
     }
     snprintf(page,sizeof page,"PAGE %lu OF %lu",(unsigned long)(index/PF_LIST_PAGE_ROWS+1),
              (unsigned long)(count/PF_LIST_PAGE_ROWS+(count%PF_LIST_PAGE_ROWS!=0)));
     pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN,PF_LIST_HINT_Y,page,1,PF_COLOR_MUTED);
+}
+void pf_list_page_indicator(pf_surface *s,uint32_t index,uint32_t count){
+    if(!count){
+        return;
+    }
+    uint32_t pages=count/PF_LIST_PAGE_ROWS+(count%PF_LIST_PAGE_ROWS!=0);
+    if(pages<2){
+        return;
+    }
+    const int top=PF_LIST_Y;
+    const int height=PF_LIST_PITCH*PF_LIST_PAGE_ROWS-PF_LIST_PITCH+PF_LIST_ROW_H;
+    int thumb=height/(int)pages;
+    if(thumb<12){
+        thumb=12;
+    }
+    int travel=height-thumb;
+    uint32_t page=index/PF_LIST_PAGE_ROWS;
+    int y=top+(int)((uint64_t)travel*page/(pages-1));
+    pf_round_rect(s,608,top,4,height,2,PF_COLOR_BORDER);
+    pf_round_rect(s,606,y,8,thumb,4,PF_COLOR_GAMING);
 }
 uint32_t pf_list_page_start(uint32_t index){
     return index/PF_LIST_PAGE_ROWS*PF_LIST_PAGE_ROWS;

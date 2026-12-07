@@ -12,6 +12,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q06 | W01/A01 | DONE (PR #15 merged) | none | Draft versioned app manifest and capability schema with synthetic validation tests |
 | Q07 | W03 | DONE (PR #14 merged) | Q01 | Define storage roots and stable identity; atomic persistence tests |
 | Q08 | G03/G04 | DONE (Q08a search UI: PR #21; Q08b metadata contract: PR #20; G04 roadmap still open) | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
+| Q08c | G03/G04 | REVIEW | Q08a,Q08b | Catalog search, Y search and page navigation |
 | Q09 | G05/G06 | WAITING | Q07,Q08 | Favorites, history contract and game details; Play disabled until adapter |
 | Q10 | W04/A04 | DONE (PR #17 merged `f7d799c`) | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
 | Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
@@ -32,6 +33,130 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q08c — Global search, Y shortcut and page navigation (2026-12-06, branch q08c-global-search, status REVIEW)
+- Design: Platforms adds the first `SEARCH ALL GAMES` row but opens focused on the
+  first real platform. A/Y opens a catalog-wide Q08a keyboard. DONE/B opens ordered
+  global results with platform subtitles; result A enters its unfiltered platform
+  Games list at the correct page. B returns to the same global result/query/filter;
+  B from results clears global search and returns to Platforms focused on its tool row.
+  Y uses global scope on Platforms/results and platform scope on Games; Home, Mode,
+  and either keyboard ignore it. Play remains disabled.
+- State/input: old action values remain unchanged; appended `PF_SEARCH`,
+  `PF_PAGE_PREV`, `PF_PAGE_NEXT`. New `opened` 4/5 levels require global scope and a
+  catalog; invalid combinations normalize to existing fallbacks. Global matching uses
+  caller-owned catalog-sized indices, catalog order, ASCII substring matching, and
+  the language filter; undersized/missing buffers disable A with a reason.
+- Paging/UI: LEFT/RIGHT remain; L1/R1 page on Platforms, Games, Global Results,
+  clamp at edges, and keep row slot where possible. Right-edge track/thumb use theme
+  tokens at x=608/606; 592x38 rows stay unchanged. Row titles end by x=598 (47 cells
+  from x=34), leaving an 8-pixel gap before the thumb. Hints are
+  `L1 R1 PAGE  Y SEARCH  B BACK`; page count remains visible.
+- Tests: independent record-ID reference checks across golden, browser, and
+  search-many catalogs (21 query/filter sets); global result first/page-boundary/last
+  navigation, preserve/clear back stack, Y contexts, page clamps, missing/small
+  buffer, 31/32/33 query lengths, and indicator first/middle/last positions. Six
+  screens receive valid/invalid normalization probes. 12,000 random action steps
+  include the appended actions; required state/event matrix is 54/54 pairs.
+- Frames: 40 hashes pass. Home `3266a369`, connected-focus `6325e52b`, Applications
+  `f988f4af`, and no-catalog Mode `75b6191f` are unchanged. Intentional changes:
+  `platforms_empty_catalog` 1f65d423->2197f6b4; `platforms_golden`
+  f7b824d7->7db8e8f0; `platforms_golden_page2` 18107741->f7558b29;
+  `platforms_browser_empty_platform` 1b497c21->a773f136 (tool row, page slots,
+  page indicator and hints). Games: `games_golden_gba` ff22bfcb->a3dc4a30;
+  `games_browser_arcade_page3` a9fd02d4->77d64ec3;
+  `games_browser_gba_long_title` c125b957->7967c0a0;
+  `games_browser_gba_last_page` 3368edff->90b59330;
+  `games_browser_ps1_single` 79fdf860->bcddfa0b;
+  `games_tools_focused` 44c5c50e->c2ee3495;
+  `games_filtered_query` a78da8c8->819392f3;
+  `games_filtered_later_page` 7845a660->412b8e30;
+  `games_no_matches` 0f300cbd->a096ae52 (L1/R1/Y hints, indicator, and clean
+  single no-match message). Q08a keyboard frames changed only for the updated
+  Y no-op footer hint: `search_empty` dc1c0f54->b892e8c7;
+  `search_query` 58fecebc->39e533cf;
+  `search_query_full_disabled` 43193114->726c1c17;
+  `search_action_key` 6e72f1ac->dc2c74ef;
+  `search_space_full_disabled` cb51063c->c3ca6e3f;
+  `search_language_hidden` 7402a100->9ef0bc4b. New frame hashes:
+  `platforms_tools_focused` 15835c7c; `global_search_empty` 93c11607;
+  `platforms_tools_capacity_disabled` 26816d37; `platforms_tool_row_after_page_prev`
+  4c880448; `global_search_after_aruqa` 67cafb47;
+  `games_after_aruq_tools_focused` cefa6a77;
+  `global_search_query_golden` de86a70f; `global_search_query_browser` 61a509df;
+  `global_results_page1` 52412695; `global_results_later_page` 560d583b;
+  `global_no_matches` 9e7c24ea; `global_result_opened_game` 6661e823;
+  `global_result_back_to_results` 696786e0; `games_after_r1` 30afad4b;
+  `games_after_l1` 6661e823; `y_from_platforms` 93c11607;
+  `y_from_games` b892e8c7. Native-size PNGs are scratch-only under `q08c-png/`.
+- Mutation check: 16/16 original scratch-copy single-point mutants were killed:
+  `global_catalog_order_scope`/`global_capacity` -> `global_search_empty`;
+  `global_casefold` -> `global_search_query_golden`;
+  `language_rank_filter` -> `test_global_matching`;
+  `result_local_offset` -> `global_result_opened_game`;
+  `global_done_focus`/`global_return_query` -> `test_global_navigation`;
+  `global_missing_guard` -> `test_global_buffer_and_shortcuts`;
+  `platform_y_scope`/`initial_platform_focus` -> `y_from_platforms`/
+  `test_platform_navigation`; `game_y_noop` -> `y_from_games`;
+  `page_prev_wrap` -> `test_platform_navigation`; `page_next_wrap` ->
+  `test_filtered_paging`; `indicator_one_page`/`indicator_thumb_position` ->
+  `games_golden_gba`/`platforms_golden_page2`; `no_match_page_overprint` ->
+  `global_no_matches`. No survivors or NOANCHOR mutants.
+- Independent review round 1 (Codex gpt-6.1-sol on `f8795a2`, REQUEST_CHANGES):
+  (1) Platforms checked its platform-sized buffer instead of catalog capacity;
+  catalog-sized checks now disable the tool row and A safely; Y mirrors A and is a
+  no-op while the buffer is short (`test_global_capacity_platform_row`).
+  (2) Platform search from a global-result Games list overwrote the saved global
+  query/filter; global query/filter now have separate fields and normalize safely,
+  while Games searches independently (`test_global_query_survives_platform_search`,
+  `test_new_global_fields_normalization`). (3) Paging to Platforms index 0 kept a
+  stale platform; all navigation now canonicalizes the tool row to platform 0
+  (`test_platform_page_prev_tool_row`). (4) LEFT/RIGHT shared the new shoulder
+  paging behavior; Platforms LEFT/RIGHT now retain the base `pf_list_move` semantics,
+  with 12,000 seeded reference-model actions plus `test_platform_left_right_compatibility`.
+  The added tests fail on the reviewed source: `test_global_capacity_platform_row`
+  lines 1163/1165; query preservation lines 1195/1204/1205; tools-row canonicalization
+  lines 1227/1229; base LEFT regression lines 302/395. Fixed-tree output:
+  `launcher-base-navigation: 12000 actions, 0 mismatches`;
+  `launcher-test: 0 failure(s), 40 frame hash(es)`; `state_event_pairs=54/54`
+  and `sequence_steps=12000`.
+- The reviewer's five survivors are now caught in scratch copies of the fixed tree:
+  `indicator_no_minimum` and `indicator_narrow_minimum` by
+  `test_global_subtitle_and_indicator_minimum` (12-pixel thumb assertion);
+  `global_subtitle_arcade` by the same test's subtitle pixel check;
+  `search_r1_types_key` and `search_y_clears_query` by
+  `test_global_search_shortcut_noops_keep_query`. Reintroduced mutations were tested
+  separately; none were applied to the worktree.
+- Maintainer verification of round 1: the reviewer probe, `ADL`/`ARUQA` snapshots and
+  all five mutants were re-run independently (RED on `f8795a2`, GREEN/KILLED after).
+  It also found that the tools row of a Games list opened from a global result
+  launched global search while labelled as platform search; it now opens platform
+  search like Y, and B returns to the saved global results
+  (`test_global_query_survives_platform_search`, second leg). Y on Games is a no-op
+  when the platform buffer is short, matching A.
+- Independent review round 2 (Codex gpt-6.1-sol on `22ad2a1`, REQUEST_CHANGES with minors
+  only): all round-1 findings and the maintainer fix verified FIXED. (1) Result Games
+  skipped clamping focus to the filtered count; (2) normalization kept `global_scope` on
+  Games opened from a result. Focus now clamps to the visible count and global scope is
+  cleared outside levels 4/5 (`test_result_games_normalization`, RED on `22ad2a1`). The
+  reviewer's normalization matrix (55,296 cases per catalog) went from 864 scope and 576
+  focus violations to 0. The surviving mutant `results_y_no_reload` removes a reload that
+  is redundant on reachable paths. The desktop key-switch nit is kept to match the
+  existing one-line `case ...:action=...;break;` style of that switch.
+- Frame updates for review round 1: `global_result_opened_game`
+  e9423f13->6661e823 (the unfiltered platform Games screen now matches the ordinary
+  first-game rendering); added `platforms_tools_capacity_disabled` 26816d37,
+  `platforms_tool_row_after_page_prev` 4c880448 and `global_search_after_aruqa`
+  67cafb47; added `games_after_aruq_tools_focused` cefa6a77 after ARUQ opens
+  global search and a result's Games tools row is focused. Untouched Home/Mode hashes
+  remain 3266a369, 6325e52b, f988f4af and 75b6191f. PNGs remain scratch-only under
+  `scratch/q08c-png-r1/`.
+- Checks run: `make check PYTHON=.venv/bin/python`, `make test-sanitize`, pinned
+  `test-sdk-mipsel`, `make desktop`, GCC 15 syntax-only, public-header self-containment,
+  and Python unittest discovery passed. Exact final output is summarized in the
+  handoff; hardware validation was not run.
+- Open: HC1600 physical button codes are UNVERIFIED; no physical validation or
+  emulator adapter. Details/Play remain Q09+; G04 remains open.
 
 ### Q08a — Search and language filter (2026-12-06, PR #21, status DONE)
 - Design: Games gains a reachable tools row and a D-pad ASCII substring-search screen with a language visibility toggle. Matching composes with the filter, retains catalog order and unknown-rank titles, and never modifies catalog data. Home, Platforms, and Mode frames are unchanged for equivalent logical states; identical action scripts can end in different selections because Search adds a back-stack level (see `AAUABDBBA` and `AAUABBDB`).
