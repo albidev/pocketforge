@@ -120,6 +120,16 @@ static pf_gs_status expected_status(const char *name)
     return PF_GS_CORRUPT;
 }
 
+static int unmatched_calls;
+
+static int count_member(const char *game_id, void *context)
+{
+    (void)game_id;
+    (void)context;
+    unmatched_calls++;
+    return 1;
+}
+
 static void test_shared_cases(const char *fixtures)
 {
     char list_path[2048];
@@ -323,11 +333,15 @@ static void test_read_permission_error_is_read_only(void)
     snprintf(body, sizeof body, "PFGS 1\ngeneration 9\nnext_seq 1\nF %s\n", beta);
     write_slot("gaming-state.b", body);
     pf_gs_set_read_fn(failing_read);
-    fail_errno = EACCES;
-    fail_next_read = 1;
-    CHECK(pf_gs_load(&state, root) == PF_GS_FALLBACK);
-    fail_next_read = 1;
-    CHECK(pf_gs_save(&state, root) == PF_GS_READ_ONLY);
+    /* One errno table for every stage (stat, open, read): each entry is READ_ONLY. */
+    const int read_only_errors[] = {EACCES, EPERM, EROFS};
+    for (size_t i = 0; i < sizeof read_only_errors / sizeof read_only_errors[0]; i++) {
+        fail_errno = read_only_errors[i];
+        fail_next_read = 1;
+        CHECK(pf_gs_load(&state, root) == PF_GS_FALLBACK);
+        fail_next_read = 1;
+        CHECK(pf_gs_save(&state, root) == PF_GS_READ_ONLY);
+    }
     fail_errno = EIO;
     pf_gs_set_read_fn(NULL);
     CHECK(slot_generation("gaming-state.a") == 6);
@@ -371,6 +385,46 @@ static void test_unterminated_ids_rejected(void)
     memcpy(tail->game_id, "game:v1:main:7:", 15);
     CHECK(pf_gs_set_favorite(heap, alpha, 0) == PF_GS_INVALID);
     CHECK(pf_gs_save(heap, root) == PF_GS_INVALID);
+    pf_gs_unmatched unmatched = {7, 7};
+    unmatched_calls = 0;
+    CHECK(pf_gs_count_unmatched(heap, count_member, NULL, &unmatched) == PF_GS_INVALID);
+    CHECK(unmatched_calls == 0);
+    CHECK(unmatched.favorites_unmatched == 7 && unmatched.history_unmatched == 7);
+    CHECK(pf_gs_is_favorite(heap, alpha) == 0);
+    free(heap);
+}
+
+/* Counts above capacity must not make any read API index past the fixed arrays. */
+static void test_read_apis_bound_counts(void)
+{
+    pf_gaming_state *heap = malloc(sizeof *heap);
+    CHECK(heap != NULL);
+    if (!heap) {
+        return;
+    }
+    pf_gs_init(heap);
+    CHECK(pf_gs_set_favorite(heap, alpha, 1) == PF_GS_OK);
+    CHECK(pf_gs_record_play(heap, alpha, PF_GS_SUCCESS) == PF_GS_OK);
+    heap->favorite_count = 1000000u;
+    heap->history_count = 1000000u;
+    CHECK(pf_gs_is_favorite(heap, beta) == 0);
+    CHECK(pf_gs_is_favorite(heap, alpha) == 0);
+    CHECK(pf_gs_favorite_at(heap, 0) != NULL);
+    CHECK(pf_gs_favorite_at(heap, PF_GS_MAX_FAVORITES - 1u) != NULL);
+    CHECK(pf_gs_favorite_at(heap, PF_GS_MAX_FAVORITES) == NULL);
+    CHECK(pf_gs_history_at(heap, PF_GS_MAX_HISTORY - 1u) != NULL);
+    CHECK(pf_gs_history_at(heap, PF_GS_MAX_HISTORY) == NULL);
+    pf_gs_unmatched unmatched = {7, 7};
+    unmatched_calls = 0;
+    CHECK(pf_gs_count_unmatched(heap, count_member, NULL, &unmatched) == PF_GS_INVALID);
+    CHECK(unmatched_calls == 0);
+    CHECK(unmatched.favorites_unmatched == 7 && unmatched.history_unmatched == 7);
+    /* At exactly capacity the reads stay valid. */
+    heap->favorite_count = 1u;
+    heap->history_count = 1u;
+    CHECK(pf_gs_is_favorite(heap, alpha) == 1);
+    CHECK(pf_gs_count_unmatched(heap, count_member, NULL, &unmatched) == PF_GS_OK);
+    CHECK(unmatched_calls == 2);
     free(heap);
 }
 
@@ -486,6 +540,16 @@ static void test_invalid_state_never_mutated(void)
     CHECK(pf_gs_record_play(&state, beta, PF_GS_SUCCESS) == PF_GS_INVALID);
     assert_states_equal(&state, &restored);
     CHECK(pf_gs_save(&state, root) == PF_GS_INVALID);
+    /* Duplicate favorites are not strictly ordered: rejected, never re-sorted. */
+    pf_gs_init(&state);
+    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
+    state.favorites[1] = state.favorites[0];
+    state.favorite_count = 2;
+    restored = state;
+    CHECK(pf_gs_set_favorite(&state, beta, 1) == PF_GS_INVALID);
+    assert_states_equal(&state, &restored);
+    CHECK(pf_gs_set_favorite(&state, alpha, 0) == PF_GS_INVALID);
+    assert_states_equal(&state, &restored);
     clear_slots();
 }
 
@@ -1012,6 +1076,7 @@ int main(int argc, char **argv)
     test_read_error_beside_valid_slot();
     test_read_permission_error_is_read_only();
     test_unterminated_ids_rejected();
+    test_read_apis_bound_counts();
     test_unavailable_root();
     test_invalid_state_never_mutated();
     test_generations_and_corruption();

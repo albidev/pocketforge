@@ -321,12 +321,18 @@ done:
     return status;
 }
 
+/* STORAGE.md errno table, shared by every stat, open and read stage. */
+static pf_gs_status errno_status(int error)
+{
+    return error == EACCES || error == EPERM || error == EROFS ? PF_GS_READ_ONLY : PF_GS_IO;
+}
+
 /* STORAGE.md section 5: a missing or non-directory root is unavailable storage. */
 static pf_gs_status root_status(const char *root)
 {
     struct stat info;
     if (stat(root, &info) != 0) {
-        return errno == EACCES || errno == EPERM ? PF_GS_READ_ONLY : PF_GS_IO;
+        return errno_status(errno);
     }
     return S_ISDIR(info.st_mode) ? PF_GS_OK : PF_GS_IO;
 }
@@ -390,8 +396,7 @@ static pf_gs_status read_slot(const char *root, const char *name,
             *exists = 0;
             return PF_GS_EMPTY;
         }
-        return errno == EACCES || errno == EPERM || errno == EROFS ?
-            PF_GS_READ_ONLY : PF_GS_IO;
+        return errno_status(errno);
     }
     *exists = 1;
     if (!S_ISREG(info.st_mode)) {
@@ -404,8 +409,7 @@ static pf_gs_status read_slot(const char *root, const char *name,
     fd = open(path, O_RDONLY);
     if (fd < 0) {
         free(bytes);
-        return errno == EACCES || errno == EPERM || errno == EROFS ?
-            PF_GS_READ_ONLY : PF_GS_IO;
+        return errno_status(errno);
     }
     while (used <= PF_GS_MAX_FILE_SIZE) {
         ssize_t got = slot_read(fd, bytes + used, PF_GS_MAX_FILE_SIZE + 1u - used);
@@ -417,8 +421,7 @@ static pf_gs_status read_slot(const char *root, const char *name,
             int error = errno;
             close(fd);
             free(bytes);
-            return error == EACCES || error == EPERM || error == EROFS ?
-                PF_GS_READ_ONLY : PF_GS_IO;
+            return errno_status(error);
         }
         if (!got) {
             break;
@@ -488,11 +491,12 @@ pf_gs_status pf_gs_load(pf_gaming_state *state, const char *root)
 
 int pf_gs_is_favorite(const pf_gaming_state *state, const char *game_id)
 {
-    if (!state || !valid_id(game_id)) {
+    /* Cheap bounds only: this runs per visible row. Compares stay inside each array. */
+    if (!state || !valid_id(game_id) || state->favorite_count > PF_GS_MAX_FAVORITES) {
         return 0;
     }
     for (size_t i = 0; i < state->favorite_count; i++) {
-        if (!strcmp(state->favorites[i].game_id, game_id)) {
+        if (!strncmp(state->favorites[i].game_id, game_id, PF_GS_MAX_GAME_ID + 1u)) {
             return 1;
         }
     }
@@ -578,13 +582,15 @@ pf_gs_status pf_gs_record_play(pf_gaming_state *state, const char *game_id,
 const pf_gs_favorite *pf_gs_favorite_at(const pf_gaming_state *state,
                                          size_t index)
 {
-    return state && index < state->favorite_count ? &state->favorites[index] : NULL;
+    return state && index < state->favorite_count && index < PF_GS_MAX_FAVORITES ?
+        &state->favorites[index] : NULL;
 }
 
 const pf_gs_history_entry *pf_gs_history_at(const pf_gaming_state *state,
                                              size_t index)
 {
-    return state && index < state->history_count ? &state->history[index] : NULL;
+    return state && index < state->history_count && index < PF_GS_MAX_HISTORY ?
+        &state->history[index] : NULL;
 }
 
 pf_gs_status pf_gs_count_unmatched(const pf_gaming_state *state,
@@ -592,7 +598,7 @@ pf_gs_status pf_gs_count_unmatched(const pf_gaming_state *state,
                                    void *context, pf_gs_unmatched *out)
 {
     pf_gs_unmatched result = {0, 0};
-    if (!state || !contains || !out) {
+    if (!state || !contains || !out || validate_state(state) != PF_GS_OK) {
         return PF_GS_INVALID;
     }
     for (size_t i = 0; i < state->favorite_count; i++) {

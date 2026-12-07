@@ -110,6 +110,7 @@ class GamingState:
     def count_unmatched(self, catalog_contains):
         if not callable(catalog_contains):
             raise GamingStateError(INVALID, "catalog membership callback required")
+        _validate_state(self)
         return {
             "favorites": sum(not catalog_contains(item) for item in self.favorites),
             "history": sum(not catalog_contains(item.game_id) for item in self.history),
@@ -267,7 +268,7 @@ def _load_slots(root):
         if not stat.S_ISDIR(os.stat(root).st_mode):
             raise GamingStateError(IO, "gaming root is not a directory")
     except OSError as error:
-        status = READ_ONLY if error.errno in (errno.EACCES, errno.EPERM) else IO
+        status = READ_ONLY if error.errno in _READ_ONLY_ERRNOS else IO
         raise GamingStateError(status, "gaming root unavailable") from None
     names = ("gaming-state.a", "gaming-state.b")
     values = []

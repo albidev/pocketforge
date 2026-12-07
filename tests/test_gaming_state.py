@@ -575,6 +575,21 @@ class GamingStateTests(unittest.TestCase):
                         ctypes.byref(c_state), os.fsencode(root))), gs.IO)
             self.assertFalse((Path(temporary) / "absent").exists())
 
+    def test_root_stat_uses_the_shared_errno_table(self):
+        expected = {errno.EACCES: gs.READ_ONLY, errno.EPERM: gs.READ_ONLY,
+                    errno.EROFS: gs.READ_ONLY, errno.EIO: gs.IO, errno.ENOENT: gs.IO}
+        for error, status in expected.items():
+            def failing_stat(path, *args, error=error, **kwargs):
+                raise OSError(error, os.strerror(error))
+
+            with self.subTest(errno=errno.errorcode[error]), \
+                    tempfile.TemporaryDirectory() as temporary, \
+                    mock.patch.object(gs.os, "stat", failing_stat):
+                state = gs.GamingState(0, 1, [A], [])
+                self.assertEqual(_status(lambda: gs.load(temporary)), status)
+                self.assertEqual(_status(lambda: state.save(temporary)), status)
+                self.assertEqual(list(Path(temporary).iterdir()), [])
+
     def test_invalid_existing_state_is_never_mutated(self):
         cases = [
             gs.GamingState(0, 2, [1], []),
@@ -585,6 +600,7 @@ class GamingStateTests(unittest.TestCase):
             gs.GamingState(0, 2, [], [gs.HistoryEntry(0, 1, A)]),
             gs.GamingState(0, 1, [], [gs.HistoryEntry(1, 1, A)]),
             gs.GamingState(0, 2, [], ["not an entry"]),
+            gs.GamingState(0, 2, [A, A], []),
         ]
         for state in cases:
             snapshot = copy.deepcopy(state)
@@ -593,6 +609,11 @@ class GamingStateTests(unittest.TestCase):
                 self.assertEqual(state, snapshot)
                 self.assertEqual(_status(lambda: state.record_play(A, "SUCCESS")), gs.INVALID)
                 self.assertEqual(state, snapshot)
+                calls = []
+                self.assertEqual(
+                    _status(lambda: state.count_unmatched(lambda game: calls.append(game))),
+                    gs.INVALID)
+                self.assertEqual(calls, [])
                 with tempfile.TemporaryDirectory() as temporary:
                     self.assertEqual(_status(lambda: state.save(temporary)), gs.INVALID)
                     self.assertEqual(list(Path(temporary).iterdir()), [])

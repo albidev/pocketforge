@@ -145,6 +145,21 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   FALLBACK READ_ONLY` and the unterminated-ID program (`status=INVALID`, sanitizer clean).
   42 mutants: 36 killed, 1 non-compiling (rewritten and killed), 5 equivalent as before.
   C: 6,845 assertions; Python: 25 tests.
+- Independent review round 4: Codex gpt-6.2-sol (logic-only brief) was again cut off by the
+  provider's content filter before a verdict. A second reviewer (gpt-6-luna via the agent's
+  delegation lane, full scope including sanitizers) returned REQUEST_CHANGES: (1) major:
+  `pf_gs_is_favorite` and `pf_gs_count_unmatched` walked caller counts above the fixed
+  capacities (UBSan index 1000 out of bounds) → `is_favorite` treats such a count as "not
+  a favorite" with bounded compares, `favorite_at`/`history_at` also check capacity, and
+  `count_unmatched` validates the whole state (INVALID before any callback, in both
+  languages); (2) minor: the root `stat` stage mapped EROFS to IO → C uses one
+  `errno_status()` helper for stat, open and read, Python uses `_READ_ONLY_ERRNOS` for the
+  root too; (3) minor: new queue lines over 100 characters → not changed, the 100-column
+  rule covers C/Python and this file's tables were never wrapped (130 longer lines on
+  main). Its survivor (duplicate caller favorites accepted) now has a test.
+- Evidence: the new tests fail on `8b9cc5c` (C count_unmatched checks; Python 9 failures +
+  1 error), the reviewer's UBSan probe aborts on `8b9cc5c` and passes on the fix; 10 new
+  mutants on the changed lines, 10 killed. C: 6,884 assertions; Python: 26 tests.
 - Open: Q07 itself accepts IDs with CR/LF (store-side rejection only). Q09b details/UI and
   G05/G06 parent acceptance remain open. No physical validation.
 
