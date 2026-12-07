@@ -95,6 +95,92 @@ static void test_arguments(void)
     CHECK(pf_emulator_build(&map, 7, root, root, bad, &plan) == PF_EMULATOR_INVALID);
 }
 
+static void test_bounds(void)
+{
+    char bytes[4097];
+    char path[1024];
+    memset(path, 'r', sizeof(path));
+    pf_emulator_span max_path = {path, 1023};
+    pf_emulator_span long_path = {path, sizeof(path)};
+    pf_emulator_span root = span("/");
+    CHECK(pf_emulator_parse(&map, fixture, strlen(fixture)) == PF_EMULATOR_OK);
+    CHECK(pf_emulator_build(&map, 3, root, root, max_path, &plan) == PF_EMULATOR_OK);
+    CHECK(pf_emulator_build(&map, 3, root, root, long_path, &plan) == PF_EMULATOR_INVALID);
+    path[0] = '/';
+    CHECK(pf_emulator_build(&map, 3, max_path, max_path, span("g"), &plan) == PF_EMULATOR_OK);
+    CHECK(pf_emulator_build(&map, 3, long_path, root, span("g"), &plan) == PF_EMULATOR_INVALID);
+    CHECK(pf_emulator_build(&map, 3, root, long_path, span("g"), &plan) == PF_EMULATOR_INVALID);
+    path[1] = 0;
+    CHECK(pf_emulator_build(&map, 3, max_path, root, span("g"), &plan) == PF_EMULATOR_INVALID);
+
+    size_t used = 7;
+    memcpy(bytes, "PFEM 1\n", used);
+    for (unsigned i = 0; i < PF_CATALOG_SYSTEM_COUNT; i++) {
+        int n = snprintf(bytes + used, sizeof(bytes) - used, "%s\te\t\t{rom}\n",
+                         pf_catalog_system_key(i));
+        CHECK(n > 0);
+        used += (size_t)n;
+    }
+    CHECK(pf_emulator_parse(&map, bytes, used) == PF_EMULATOR_OK);
+    memcpy(bytes + used, "gb\te\t\t{rom}\n", 12);
+    CHECK(pf_emulator_parse(&map, bytes, used + 12) == PF_EMULATOR_DUPLICATE);
+
+    const char prefix[] = "PFEM 1\nnes\te\t\t{rom}";
+    used = sizeof(prefix) - 1;
+    memcpy(bytes, prefix, used);
+    for (int i = 0; i < 14; i++) {
+        memcpy(bytes + used, "\tx", 2);
+        used += 2;
+    }
+    bytes[used] = '\n';
+    CHECK(pf_emulator_parse(&map, bytes, used + 1) == PF_EMULATOR_OK);
+    CHECK(build(7, "g") == PF_EMULATOR_OK && plan.argc == 16 && !plan.argv[16]);
+    memcpy(bytes + used, "\tx\n", 3);
+    CHECK(pf_emulator_parse(&map, bytes, used + 3) == PF_EMULATOR_LIMIT);
+    used = sizeof(prefix) - 1;
+    bytes[used++] = '\t';
+    memset(bytes + used, 'x', 255);
+    used += 255;
+    bytes[used] = '\n';
+    CHECK(pf_emulator_parse(&map, bytes, used + 1) == PF_EMULATOR_OK);
+    memcpy(bytes + used, "x\n", 2);
+    CHECK(pf_emulator_parse(&map, bytes, used + 2) == PF_EMULATOR_LIMIT);
+
+    const char *repeated = "PFEM 1\nnes\te\t\t{rom}\t{rom}\txx\n";
+    CHECK(pf_emulator_parse(&map, repeated, strlen(repeated)) == PF_EMULATOR_OK);
+    memset(path, 'r', sizeof(path));
+    path[0] = '/';
+    pf_emulator_span relative = {path + 1, 1019};
+    CHECK(pf_emulator_build(&map, 7, span("/e"), max_path, relative, &plan) == PF_EMULATOR_OK);
+    CHECK(strlen(plan.argv[1]) == 2043 && strlen(plan.argv[2]) == 2043);
+    CHECK(plan.argv[3] + 3 == plan.storage + sizeof(plan.storage));
+    CHECK(pf_emulator_build(&map, 7, span("/ee"), max_path, relative, &plan) == PF_EMULATOR_LIMIT);
+    CHECK(plan.argc == 0 && !plan.argv[0] && !plan.cwd[0]);
+
+    /* Four rows of 1022 bytes plus the header, then extend the last row to fill the file. */
+    used = 7;
+    for (unsigned i = 0; i < 4; i++) {
+        size_t end = used + 1022;
+        const char *name = pf_catalog_system_key(i);
+        memcpy(bytes + used, name, strlen(name));
+        used += strlen(name);
+        bytes[used++] = '\t';
+        size_t padding = end - used - 8;
+        memset(bytes + used, 'e', padding);
+        used += padding;
+        memcpy(bytes + used, "\t\t{rom}\n", 8);
+        used += 8;
+    }
+    CHECK(used == 4095);
+    /* Last row needs another token, so reclaim its last three executable bytes. */
+    memcpy(bytes + used - 11, "\t\t{rom}\txxx\n", 12);
+    CHECK(pf_emulator_parse(&map, bytes, 4096) == PF_EMULATOR_OK);
+    memcpy(bytes + 4095, "x\n", 2);
+    CHECK(pf_emulator_parse(&map, bytes, 4097) == PF_EMULATOR_LIMIT);
+    memcpy(bytes, "PFEM 2\n", 7);
+    CHECK(pf_emulator_parse(&map, bytes, 4097) == PF_EMULATOR_UNSUPPORTED);
+}
+
 int main(int argc, char **argv)
 {
     char path[1024];
@@ -109,6 +195,7 @@ int main(int argc, char **argv)
     test_example();
     test_bad_rows();
     test_arguments();
+    test_bounds();
     printf("emulator: %u checks passed\n", checks);
     return 0;
 }
