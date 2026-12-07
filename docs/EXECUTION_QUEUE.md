@@ -13,8 +13,8 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q07 | W03 | DONE (PR #14 merged) | Q01 | Define storage roots and stable identity; atomic persistence tests |
 | Q08 | G03/G04 | DONE (Q08a search UI: PR #21; Q08b metadata contract: PR #20; G04 roadmap still open) | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
 | Q08c | G03/G04 | DONE (PR #23 merged `548c463`) | Q08a,Q08b | Catalog search, Y search and page navigation |
-| Q08d | G03 | DONE (PR #24 merged `ca234b4`) | Q08c | Right-aligned Platforms total count and tools-row summaries |
-| Q09 | G05/G06 | Q09a IN REVIEW / Q09b PENDING | Q07,Q08 | Q09a favorites/history store; Q09b game details; Play disabled until adapter |
+| Q08d | G03 | DONE (PR #24) | Q08c | Right-aligned Platforms total and tools-row summaries |
+| Q09 | G05/G06 | Q09a REVIEW, Q09b PENDING | Q07,Q08 | Store (a), details (b); Play off |
 | Q10 | W04/A04 | DONE (PR #17 merged `f7d799c`) | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
 | Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
@@ -59,36 +59,36 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - Mutation suite ran from isolated `q09a-*` scratch CWDs with isolated Python bytecode caches;
   worktree status was checked clean after each. **28/28 killed**:
 
-| Mutant | File:line | Result | Killing test |
-|---|---|---|---|
-| Skip CRC validation | `gaming_state.py:207` | KILLED | `test_shared_case_statuses_python` |
-| Skip C CRC validation | `gaming_state.c:206` | KILLED | `test_shared_cases` |
-| Accept duplicate favorite | `gaming_state.py:141` | KILLED | `test_shared_case_statuses_python` |
-| Accept duplicate favorite in C | `gaming_state.c:224` | KILLED | `test_shared_cases` |
-| Record failed play | `gaming_state.py:87` | KILLED | `test_roundtrip_success_and_non_success` |
-| Record cancelled play | `gaming_state.py:87` | KILLED | `test_roundtrip_success_and_non_success` |
-| Record failed play in C | `gaming_state.c:450` | KILLED | `test_restart_outcomes_and_rom` |
-| Record cancelled play in C | `gaming_state.c:450` | KILLED | `test_restart_outcomes_and_rom` |
-| Overwrite selected slot | `gaming_state.py:122` | KILLED | `test_save_avoids_selected_slot_even_if_generation_parity_is_unusual` |
-| Overwrite selected C slot | `gaming_state.c:599` | KILLED | `test_generations_and_corruption` |
-| Drop unmatched report | `gaming_state.py:106` | KILLED | `test_eviction_and_missing_ids_retained` |
-| Discard unmatched Python IDs | `gaming_state.py:103` | KILLED | `test_eviction_and_missing_ids_retained` |
-| Favorite bound +1 | `gaming_state.py:77` | KILLED | `test_favorite_capacity_is_exact` |
-| Favorite bound +1 in C | `gaming_state.c:426` | KILLED | `test_favorite_and_id_bounds` |
-| History bound +1 | `gaming_state.py:99` | KILLED | `test_eviction_and_missing_ids_retained` |
-| History bound +1 in C | `gaming_state.c:461` | KILLED | `test_history_eviction_and_overflow` |
-| Accept CR | `gaming_state.py:180` | KILLED | `test_shared_case_statuses_python` |
-| Accept CR in C | `gaming_state.c:150` | KILLED | `test_shared_cases` |
-| Accept schema 2 | `gaming_state.py:190` | KILLED | `test_shared_case_statuses_python` |
-| Accept schema 2 in C | `gaming_state.c:178` | KILLED | `test_shared_cases` |
-| Ignore sequence overflow | `gaming_state.py:89` | KILLED | `test_overflow_is_nonmutating` |
-| Ignore sequence overflow in C | `gaming_state.c:453` | KILLED | `test_history_eviction_and_overflow` |
-| Evict newest history item | `gaming_state.py:100` | KILLED | `test_eviction_and_missing_ids_retained` |
-| Evict newest history item in C | `gaming_state.c:462` | KILLED | `test_history_eviction_and_overflow` |
-| Accept leading-zero generation | `gaming_state.py:196` | KILLED | `test_shared_case_statuses_python` |
-| Ignore unknown Python tag | `gaming_state.py:224` | KILLED | `test_shared_case_statuses_python` |
-| Ignore C unmatched counts | `gaming_state.c:508` | KILLED | `test_unmatched_and_argument_validation` |
-| Discard unmatched C IDs | `gaming_state.c:503` | KILLED | `test_unmatched_and_argument_validation` |
+All 28 mutants were killed (mutant, site: killing test):
+- Skip CRC validation, `gaming_state.py:207`: `test_shared_case_statuses_python`
+- Skip C CRC validation, `gaming_state.c:206`: `test_shared_cases`
+- Accept duplicate favorite, `gaming_state.py:141`: `test_shared_case_statuses_python`
+- Accept duplicate favorite in C, `gaming_state.c:224`: `test_shared_cases`
+- Record failed play, `gaming_state.py:87`: `test_roundtrip_success_and_non_success`
+- Record cancelled play, `gaming_state.py:87`: `test_roundtrip_success_and_non_success`
+- Record failed play in C, `gaming_state.c:450`: `test_restart_outcomes_and_rom`
+- Record cancelled play in C, `gaming_state.c:450`: `test_restart_outcomes_and_rom`
+- Overwrite selected slot, `gaming_state.py:122`:
+  `test_save_avoids_selected_slot_even_if_generation_parity_is_unusual`
+- Overwrite selected C slot, `gaming_state.c:599`: `test_generations_and_corruption`
+- Drop unmatched report, `gaming_state.py:106`: `test_eviction_and_missing_ids_retained`
+- Discard unmatched Python IDs, `gaming_state.py:103`: `test_eviction_and_missing_ids_retained`
+- Favorite bound +1, `gaming_state.py:77`: `test_favorite_capacity_is_exact`
+- Favorite bound +1 in C, `gaming_state.c:426`: `test_favorite_and_id_bounds`
+- History bound +1, `gaming_state.py:99`: `test_eviction_and_missing_ids_retained`
+- History bound +1 in C, `gaming_state.c:461`: `test_history_eviction_and_overflow`
+- Accept CR, `gaming_state.py:180`: `test_shared_case_statuses_python`
+- Accept CR in C, `gaming_state.c:150`: `test_shared_cases`
+- Accept schema 2, `gaming_state.py:190`: `test_shared_case_statuses_python`
+- Accept schema 2 in C, `gaming_state.c:178`: `test_shared_cases`
+- Ignore sequence overflow, `gaming_state.py:89`: `test_overflow_is_nonmutating`
+- Ignore sequence overflow in C, `gaming_state.c:453`: `test_history_eviction_and_overflow`
+- Evict newest history item, `gaming_state.py:100`: `test_eviction_and_missing_ids_retained`
+- Evict newest history item in C, `gaming_state.c:462`: `test_history_eviction_and_overflow`
+- Accept leading-zero generation, `gaming_state.py:196`: `test_shared_case_statuses_python`
+- Ignore unknown Python tag, `gaming_state.py:224`: `test_shared_case_statuses_python`
+- Ignore C unmatched counts, `gaming_state.c:508`: `test_unmatched_and_argument_validation`
+- Discard unmatched C IDs, `gaming_state.c:503`: `test_unmatched_and_argument_validation`
 
 - Independent review round 1 (Codex gpt-6.1-sol on `7380b04`, PR #25): both runs were cut
   off by the provider's content filter before a verdict; findings were recovered from the
@@ -154,16 +154,15 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   `count_unmatched` validates the whole state (INVALID before any callback, in both
   languages); (2) minor: the root `stat` stage mapped EROFS to IO → C uses one
   `errno_status()` helper for stat, open and read, Python uses `_READ_ONLY_ERRNOS` for the
-  root too; (3) minor: new queue lines over 100 characters → not changed, the 100-column
-  rule covers C/Python and this file's tables were never wrapped (130 longer lines on
-  main). Its survivor (duplicate caller favorites accepted) now has a test.
+  root too; (3) minor: queue lines added by this PR exceeded 100 characters → the two
+  table rows are shortened, the mutation table is a wrapped list, and a stray empty Q08c
+  heading from the main merge is removed. Its survivor (duplicate caller favorites
+  accepted) now has a test.
 - Evidence: the new tests fail on `8b9cc5c` (C count_unmatched checks; Python 9 failures +
   1 error), the reviewer's UBSan probe aborts on `8b9cc5c` and passes on the fix; 10 new
   mutants on the changed lines, 10 killed. C: 6,884 assertions; Python: 26 tests.
 - Open: Q07 itself accepts IDs with CR/LF (store-side rejection only). Q09b details/UI and
   G05/G06 parent acceptance remain open. No physical validation.
-
-### Q08c — Global search, Y shortcut and page navigation (2026-12-06, branch q08c-global-search, status REVIEW)
 
 ### Q08d — Right-aligned counts and summaries (2026-12-07, q08d-right-align, PR #24, DONE)
 - Owner request after trying Q08c: the Platforms total ROM count and `ALL PLATFORMS` align
