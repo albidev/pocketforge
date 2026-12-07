@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -231,3 +232,16 @@ class EmulatorTests(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(cli.main(["emulator-check", str(path)]), code)
                 self.assertEqual(json.loads(out.getvalue()), summary)
+
+    def test_cli_input_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "malformed.pfem"
+            path.write_bytes(HEADER + row(args=(b"{rom}", b"bad\xfftoken")))
+            for target, code, status in ((Path(directory), 8, "IO"), (path, 1, "CORRUPT")):
+                with self.subTest(target=target):
+                    result = subprocess.run(
+                        [sys.executable, "-m", "pocketforge.cli", "emulator-check", str(target)],
+                        cwd=REPO / "src", capture_output=True, check=False,
+                    )
+                    self.assertEqual((result.returncode, json.loads(result.stdout)),
+                                     (code, {"status": status}))
