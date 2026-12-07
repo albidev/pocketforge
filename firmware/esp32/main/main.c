@@ -1,4 +1,5 @@
 #include "protocol.h"
+#include "wifi_profiles.h"
 #include "driver/usb_serial_jtag.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -19,6 +20,18 @@
 
 typedef struct { char ssid[33]; char password[64]; char ip[16]; uint16_t port; } pf_settings;
 static pf_settings settings;
+static pf_wifi_profiles profiles;
+typedef struct { pf_settings active; pf_wifi_profiles profiles; } pf_config_v2;
+static pf_config_v2 persisted;
+static bool valid_profiles(const pf_wifi_profiles *p){
+    if(p->count>PF_WIFI_PROFILE_MAX||p->active<0||(unsigned)p->active>=p->count)return false;
+    for(unsigned i=0;i<p->count;i++){
+        if(!memchr(p->entries[i].ssid,0,sizeof p->entries[i].ssid)||
+           !memchr(p->entries[i].password,0,sizeof p->entries[i].password)||
+           !p->entries[i].ssid[0]||strlen(p->entries[i].password)<8)return false;
+    }
+    return true;
+}
 static bool storage_ready;
 static atomic_bool wifi_ready;
 static atomic_bool scan_done;
@@ -30,7 +43,17 @@ static uint16_t scan_count;
 static bool load_settings(void) {
     nvs_handle_t h;
     if (nvs_open("pf_gateway", NVS_READONLY, &h) != ESP_OK) return false;
-    size_t n = sizeof(settings);
+    size_t n=sizeof persisted;
+    esp_err_t v2=nvs_get_blob(h,"config_v2",&persisted,&n);
+    if(v2==ESP_OK&&n==sizeof persisted&&valid_profiles(&persisted.profiles)&&
+       memchr(persisted.active.ssid,0,sizeof persisted.active.ssid)&&
+       memchr(persisted.active.password,0,sizeof persisted.active.password)&&
+       memchr(persisted.active.ip,0,sizeof persisted.active.ip)&&
+       !strcmp(persisted.active.ssid,persisted.profiles.entries[persisted.profiles.active].ssid)&&
+       !strcmp(persisted.active.password,persisted.profiles.entries[persisted.profiles.active].password)){
+        settings=persisted.active;profiles=persisted.profiles;nvs_close(h);return true;
+    }
+    n = sizeof(settings);
     esp_err_t e = nvs_get_blob(h, "config_v1", &settings, &n);
     nvs_close(h);
     if (e != ESP_OK || n != sizeof(settings) ||
@@ -39,15 +62,23 @@ static bool load_settings(void) {
         !memchr(settings.ip,0,sizeof settings.ip)) {
         memset(&settings,0,sizeof settings); return false;
     }
+    int i=pf_wifi_profiles_put(&profiles,settings.ssid,settings.password);
+    if(i>=0)pf_wifi_profiles_select(&profiles,(unsigned)i);
     return true;
 }
 
 static bool save_settings(const pf_settings *next) {
     nvs_handle_t h;
     if (!storage_ready || nvs_open("pf_gateway", NVS_READWRITE, &h) != ESP_OK) return false;
-    esp_err_t e = nvs_set_blob(h,"config_v1",next,sizeof *next);
+    persisted.active=*next;
+    persisted.profiles=profiles;
+    int i=pf_wifi_profiles_put(&persisted.profiles,next->ssid,next->password);
+    if(i<0){nvs_close(h);return false;}
+    pf_wifi_profiles_select(&persisted.profiles,(unsigned)i);
+    esp_err_t e = nvs_set_blob(h,"config_v2",&persisted,sizeof persisted);
     if (e == ESP_OK) e = nvs_commit(h);
     nvs_close(h);
+    if(e==ESP_OK)profiles=persisted.profiles;
     return e == ESP_OK;
 }
 
@@ -161,6 +192,7 @@ void app_main(void) {
     ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&cfg));
     pf_gateway_parser parser = {0};
     storage_ready = nvs_flash_init() == ESP_OK;
+    pf_wifi_profiles_init(&profiles);
     if (storage_ready) load_settings();
     bool radio_ready = storage_ready && network_init() == ESP_OK;
     bool enabled = radio_ready && configure_station() == ESP_OK;
