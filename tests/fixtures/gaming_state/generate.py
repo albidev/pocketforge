@@ -124,6 +124,27 @@ def build_cases():
         "PFGS 1", "generation 0", "next_seq 1"
     ])))
     case("generation_max", _encode(GamingState(0xffffffff, 1)), "OK")
+    case("only_lf", b"\n")
+    case("schema_over_u32", with_crc(encoded_body([
+        "PFGS 4294967296", "generation 1", "next_seq 1"
+    ])), "UNSUPPORTED")
+    case("schema_eleven_digits", with_crc(encoded_body([
+        "PFGS 10000000000", "generation 1", "next_seq 1"
+    ])), "UNSUPPORTED")
+    case("schema_leading_zero", b"PFGS 02\n")
+    case("schema_signed", b"PFGS +2\n")
+    case("generation_eleven_digits", with_crc(encoded_body([
+        "PFGS 1", "generation 10000000000", "next_seq 1"
+    ])))
+    case("last_seq_zero", with_crc(encoded_body([
+        "PFGS 1", "generation 1", "next_seq 2", f"H 1 0 {A}"
+    ])))
+    case("future_schema_max", b"PFGS 4294967295\n", "UNSUPPORTED")
+    case("future_non_utf8", b"PFGS 2\n\xff\n", "UNSUPPORTED")
+    case("future_many_lines", b"PFGS 2\n" + b"x\n" * 1106, "UNSUPPORTED")
+    case("play_count_saturated", _encode(GamingState(
+        1, 3, [], [HistoryEntry(0xffffffff, 2, A)]
+    )), "OK")
 
 
 def main():

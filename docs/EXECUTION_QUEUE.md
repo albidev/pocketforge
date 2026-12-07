@@ -90,8 +90,30 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 | Ignore C unmatched counts | `gaming_state.c:508` | KILLED | `test_unmatched_and_argument_validation` |
 | Discard unmatched C IDs | `gaming_state.c:503` | KILLED | `test_unmatched_and_argument_validation` |
 
-- Open: independent review remains pending. Q09b details/UI and G05/G06 parent acceptance
-  remain open. No physical validation.
+- Independent review round 1 (Codex gpt-6.1-sol on `7380b04`, PR #25): both runs were cut
+  off by the provider's content filter before a verdict; findings were recovered from the
+  reviewer's own probes and re-run by the maintainer. Verified findings and fixes:
+  (1) Python saved over an unreadable slot next to a valid one (C refused) → an unreadable
+  slot is now FALLBACK on load and blocks save with READ_ONLY/IO in both; (2) C read past
+  the buffer on a file holding only `"\n"` (UBSan `gaming_state.c:154`) → files under two
+  bytes are CORRUPT before any scan; (3) game IDs with CR/LF are valid Q07 IDs but break the
+  line format (C accepted LF and CR, Python CR), so a save could not be reloaded → rejected
+  as INVALID by set/record/save; (4) a saturated `play_count` reset to 1 in C → saturates
+  in both; (5) C refused to save a file of exactly 1,179,264 bytes → save buffer holds the
+  bound plus the terminator; (6) schema classification diverged (`PFGS 4294967296`, 5,000
+  digits, future header on a non-UTF-8 or over-size file) and long digit runs raised
+  `ValueError` in Python → the first line is classified first, any canonical decimal > 1
+  at any width is UNSUPPORTED, numeric fields are capped at 10 digits; (7) `last_seq` 0 and
+  `next_seq` 0 were accepted, and Python saved `1.0`/`True` counters or `enabled=1` →
+  rejected; (8) five reviewer mutants survived (C09, C12, P09, P10, P12).
+- Evidence: the new tests fail on `7380b04` (C crashes on `only_lf`; without it 1,396
+  failures; Python 27 failures + 2 errors). On the fix the reviewer's probes report slot
+  matrix 49/49 C=Python, differential 7,101 inputs with 0 status disagreements, `one-lf`
+  CORRUPT under ASan/UBSan. 27/27 maintainer-run mutants killed, including the five
+  survivors, each with a named killing test. C: 6,733 assertions, 45 shared vectors;
+  Python: 20 tests; `gaming-state parity: vectors=45, valid_states=500, mutations=500`.
+- Open: Q07 itself accepts IDs with CR/LF (store-side rejection only). Q09b details/UI and
+  G05/G06 parent acceptance remain open. No physical validation.
 
 ### Q08c — Global search, Y shortcut and page navigation (2026-12-06, branch q08c-global-search, status REVIEW)
 

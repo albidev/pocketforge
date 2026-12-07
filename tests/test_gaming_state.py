@@ -4,6 +4,7 @@ import random
 import subprocess
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from pocketforge import gaming_state as gs
@@ -11,6 +12,79 @@ from pocketforge import gaming_state as gs
 
 A = "game:v1:main:7:synthetic/alpha.nes"
 B = "game:v1:main:4:synthetic/beta.gba"
+_C_API = []
+
+
+class _Favorite(ctypes.Structure):
+    _fields_ = [("game_id", ctypes.c_char * (gs.MAX_GAME_ID + 1))]
+
+
+class _History(ctypes.Structure):
+    _fields_ = [
+        ("play_count", ctypes.c_uint32),
+        ("last_seq", ctypes.c_uint32),
+        ("game_id", ctypes.c_char * (gs.MAX_GAME_ID + 1)),
+    ]
+
+
+class _State(ctypes.Structure):
+    _fields_ = [
+        ("generation", ctypes.c_uint32),
+        ("next_seq", ctypes.c_uint32),
+        ("favorite_count", ctypes.c_size_t),
+        ("history_count", ctypes.c_size_t),
+        ("favorites", _Favorite * gs.MAX_FAVORITES),
+        ("history", _History * gs.MAX_HISTORY),
+    ]
+
+
+def _c_api():
+    """Build the C store once as a shared library for parity checks."""
+    if not _C_API:
+        base = Path(__file__).resolve().parents[1]
+        build = tempfile.mkdtemp(prefix="pf-gs-ctypes-")
+        library = Path(build) / "gaming_state.so"
+        command = [os.environ.get("CC", "cc"), "-std=c11", "-fPIC"]
+        command += ["-dynamiclib"] if os.uname().sysname == "Darwin" else ["-shared"]
+        command += ["-Isdk/include", "sdk/src/storage.c", "sdk/src/gaming_state.c"]
+        command += ["-o", str(library)]
+        subprocess.run(command, cwd=base, check=True, capture_output=True)
+        api = ctypes.CDLL(str(library))
+        library.unlink()
+        os.rmdir(build)
+        api.pf_gs_init.argtypes = [ctypes.POINTER(_State)]
+        api.pf_gs_set_favorite.argtypes = [
+            ctypes.POINTER(_State), ctypes.c_char_p, ctypes.c_int
+        ]
+        api.pf_gs_record_play.argtypes = [
+            ctypes.POINTER(_State), ctypes.c_char_p, ctypes.c_int
+        ]
+        api.pf_gs_save.argtypes = [ctypes.POINTER(_State), ctypes.c_char_p]
+        api.pf_gs_load.argtypes = [ctypes.POINTER(_State), ctypes.c_char_p]
+        api.pf_gs_status_name.argtypes = [ctypes.c_int]
+        api.pf_gs_status_name.restype = ctypes.c_char_p
+        _C_API.append(api)
+    return _C_API[0], _State
+
+
+def _c_status(api, value):
+    return api.pf_gs_status_name(value).decode("ascii")
+
+
+def _status(call):
+    try:
+        call()
+    except gs.GamingStateError as error:
+        return error.status
+    return gs.OK
+
+
+def _crc_file(body):
+    return body + f"crc32 {zlib.crc32(body):08x}\n".encode("ascii")
+
+
+def _max_id(index):
+    return f"game:v1:{'a' * 32}:13:{index:04d}" + "x" * 1019
 
 
 class GamingStateTests(unittest.TestCase):
@@ -109,46 +183,9 @@ class GamingStateTests(unittest.TestCase):
             gs._parse(unknown)
 
     def test_ctypes_serialization_matches_python(self):
-        class Favorite(ctypes.Structure):
-            _fields_ = [("game_id", ctypes.c_char * (gs.MAX_GAME_ID + 1))]
-
-        class History(ctypes.Structure):
-            _fields_ = [
-                ("play_count", ctypes.c_uint32),
-                ("last_seq", ctypes.c_uint32),
-                ("game_id", ctypes.c_char * (gs.MAX_GAME_ID + 1)),
-            ]
-
-        class State(ctypes.Structure):
-            _fields_ = [
-                ("generation", ctypes.c_uint32),
-                ("next_seq", ctypes.c_uint32),
-                ("favorite_count", ctypes.c_size_t),
-                ("history_count", ctypes.c_size_t),
-                ("favorites", Favorite * gs.MAX_FAVORITES),
-                ("history", History * gs.MAX_HISTORY),
-            ]
-
+        api, State = _c_api()
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(__file__).resolve().parents[1]
-            library = Path(temporary) / "gaming_state.so"
-            command = [os.environ.get("CC", "cc"), "-std=c11", "-fPIC"]
-            command += ["-dynamiclib"] if os.uname().sysname == "Darwin" else ["-shared"]
-            command += ["-Isdk/include", "sdk/src/storage.c", "sdk/src/gaming_state.c"]
-            command += ["-o", str(library)]
-            subprocess.run(command, cwd=base, check=True, capture_output=True)
-            api = ctypes.CDLL(str(library))
-            api.pf_gs_init.argtypes = [ctypes.POINTER(State)]
-            api.pf_gs_set_favorite.argtypes = [
-                ctypes.POINTER(State), ctypes.c_char_p, ctypes.c_int
-            ]
-            api.pf_gs_record_play.argtypes = [
-                ctypes.POINTER(State), ctypes.c_char_p, ctypes.c_int
-            ]
-            api.pf_gs_save.argtypes = [ctypes.POINTER(State), ctypes.c_char_p]
-            api.pf_gs_load.argtypes = [ctypes.POINTER(State), ctypes.c_char_p]
-            api.pf_gs_status_name.argtypes = [ctypes.c_int]
-            api.pf_gs_status_name.restype = ctypes.c_char_p
             c_root = Path(temporary) / "c-root"
             py_root = Path(temporary) / "py-root"
             c_root.mkdir()
@@ -190,7 +227,7 @@ class GamingStateTests(unittest.TestCase):
                     self.assertEqual(python_status, want)
                     self.assertEqual(c_status, want)
                 vector_count += 1
-            self.assertEqual(vector_count, 34)
+            self.assertEqual(vector_count, 45)
 
             rng = random.Random(0x51309)
             valid_count = 0
@@ -264,7 +301,7 @@ class GamingStateTests(unittest.TestCase):
                 actual = error.status
             with self.subTest(case=name):
                 self.assertEqual(actual, expected)
-        self.assertEqual(len(rows), 34)
+        self.assertEqual(len(rows), 45)
 
     def test_oversize_file_python(self):
         with self.assertRaises(gs.GamingStateError) as caught:
@@ -305,6 +342,174 @@ class GamingStateTests(unittest.TestCase):
             state.set_favorite("game:v1:main:7:synthetic/extra.nes", True)
         self.assertEqual(caught.exception.status, gs.INVALID)
         self.assertEqual(len(state.favorites), gs.MAX_FAVORITES)
+
+    def test_play_count_saturates_like_c(self):
+        api, State = _c_api()
+        state = gs.GamingState(1, 3, [], [gs.HistoryEntry(0xffffffff, 2, A)])
+        state.record_play(A, "SUCCESS")
+        self.assertEqual(state.history, [gs.HistoryEntry(0xffffffff, 3, A)])
+        c_state = State()
+        api.pf_gs_init(ctypes.byref(c_state))
+        self.assertEqual(api.pf_gs_record_play(ctypes.byref(c_state), A.encode(), 0), 0)
+        c_state.history[0].play_count = 0xffffffff
+        self.assertEqual(api.pf_gs_record_play(ctypes.byref(c_state), A.encode(), 0), 0)
+        self.assertEqual(c_state.history[0].play_count, 0xffffffff)
+
+    def test_record_rejects_invalid_next_seq(self):
+        for value in (0, -1, 2 ** 32, True, 1.0):
+            state = gs.GamingState(next_seq=value)
+            with self.subTest(next_seq=value):
+                self.assertEqual(_status(lambda: state.record_play(A, "SUCCESS")),
+                                 gs.INVALID)
+                self.assertEqual(state.history, [])
+                self.assertEqual(state.next_seq, value)
+
+    def test_enabled_must_be_bool(self):
+        state = gs.GamingState()
+        for value in (1, 0, None, "yes"):
+            with self.subTest(enabled=value):
+                self.assertEqual(_status(lambda: state.set_favorite(A, value)), gs.INVALID)
+                self.assertEqual(state.favorites, [])
+
+    def test_save_rejects_unencodable_state(self):
+        bad_states = [
+            gs.GamingState(0, 2, [], [gs.HistoryEntry(1.0, 1, A)]),
+            gs.GamingState(0, 2, [], [gs.HistoryEntry(True, 1, A)]),
+            gs.GamingState(0, 2, [], [gs.HistoryEntry(1, 0, A)]),
+            gs.GamingState(0, 2, [], [(1, 1, A)]),
+            gs.GamingState(0, 2, ["game:v1:main:7:a" + chr(13) + "b.nes"], []),
+        ]
+        for state in bad_states:
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as temporary:
+                self.assertEqual(_status(lambda: state.save(temporary)), gs.INVALID)
+                self.assertEqual(list(Path(temporary).iterdir()), [])
+
+    def test_line_breaking_ids_rejected_in_both(self):
+        api, State = _c_api()
+        for char in ("\n", "\r", "\0"):
+            game_id = "game:v1:main:7:a" + char + "b.nes"
+            state = gs.GamingState()
+            with self.subTest(char=repr(char)):
+                self.assertEqual(_status(lambda: state.set_favorite(game_id, True)), gs.INVALID)
+                self.assertEqual(_status(lambda: state.record_play(game_id, "SUCCESS")),
+                                 gs.INVALID)
+                if char != "\0":
+                    c_state = State()
+                    api.pf_gs_init(ctypes.byref(c_state))
+                    self.assertEqual(_c_status(api, api.pf_gs_set_favorite(
+                        ctypes.byref(c_state), game_id.encode(), 1)), gs.INVALID)
+
+    def test_number_fields_reject_long_digit_runs(self):
+        for line in ("generation " + "9" * 5000, "next_seq " + "9" * 5000):
+            lines = ["PFGS 1", "generation 1", "next_seq 1"]
+            lines[1 if line.startswith("generation") else 2] = line
+            data = _crc_file(("\n".join(lines) + "\n").encode())
+            self.assertEqual(_status(lambda: gs._parse(data)), gs.CORRUPT)
+        self.assertEqual(_status(lambda: gs._parse(b"PFGS " + b"9" * 5000 + b"\n")),
+                         gs.UNSUPPORTED)
+        history = _crc_file(f"PFGS 1\ngeneration 1\nnext_seq 2\nH {'9' * 5000} 1 {A}\n"
+                            .encode())
+        self.assertEqual(_status(lambda: gs._parse(history)), gs.CORRUPT)
+
+    def test_future_header_wins_over_size_bound(self):
+        data = b"PFGS 2\n" + b"x" * gs.MAX_FILE_SIZE
+        self.assertEqual(_status(lambda: gs._parse(data)), gs.UNSUPPORTED)
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "gaming-state.a"
+            path.write_bytes(data)
+            self.assertEqual(_status(lambda: gs.GamingState().save(temporary)),
+                             gs.UNSUPPORTED)
+            self.assertEqual(path.read_bytes(), data)
+
+    def test_exact_max_file_size_matches_c(self):
+        api, State = _c_api()
+        favorites = [_max_id(index) for index in range(gs.MAX_FAVORITES)]
+        history = [gs.HistoryEntry(0xffffffff, 0xfffffffe - index, _max_id(1000 + index))
+                   for index in range(gs.MAX_HISTORY)]
+        state = gs.GamingState(0, 0xffffffff, favorites, history)
+        seed = _crc_file(b"PFGS 1\ngeneration 4294967294\nnext_seq 1\n")
+        with tempfile.TemporaryDirectory() as temporary:
+            py_root, c_root = Path(temporary) / "py", Path(temporary) / "c"
+            for directory in (py_root, c_root):
+                directory.mkdir()
+                (directory / "gaming-state.a").write_bytes(seed)
+            state.save(py_root)
+            c_state = State()
+            api.pf_gs_init(ctypes.byref(c_state))
+            c_state.next_seq = 0xffffffff
+            for index, game_id in enumerate(favorites):
+                c_state.favorites[index].game_id = game_id.encode()
+            c_state.favorite_count = len(favorites)
+            for index, entry in enumerate(history):
+                c_state.history[index].play_count = entry.play_count
+                c_state.history[index].last_seq = entry.last_seq
+                c_state.history[index].game_id = entry.game_id.encode()
+            c_state.history_count = len(history)
+            self.assertEqual(_c_status(api, api.pf_gs_save(
+                ctypes.byref(c_state), os.fsencode(c_root))), gs.OK)
+            py_bytes = (py_root / "gaming-state.b").read_bytes()
+            self.assertEqual(len(py_bytes), gs.MAX_FILE_SIZE)
+            self.assertEqual((c_root / "gaming-state.b").read_bytes(), py_bytes)
+            loaded, status = gs.load(py_root)
+            self.assertEqual((status, loaded.generation), (gs.OK, 0xffffffff))
+            # One byte past the bound (a valid prefix plus LF) is rejected by both readers.
+            over_root = Path(temporary) / "over"
+            over_root.mkdir()
+            (over_root / "gaming-state.a").write_bytes(py_bytes + b"\n")
+            self.assertEqual(_status(lambda: gs.load(over_root)), gs.CORRUPT)
+            api.pf_gs_init(ctypes.byref(c_state))
+            self.assertEqual(_c_status(api, api.pf_gs_load(
+                ctypes.byref(c_state), os.fsencode(over_root))), gs.CORRUPT)
+
+    def test_slot_selection_edges_match_c(self):
+        api, State = _c_api()
+
+        def slot(favorite, generation=6):
+            return _crc_file(f"PFGS 1\ngeneration {generation}\nnext_seq 1\nF {favorite}\n"
+                             .encode())
+
+        unreadable = hasattr(os, "geteuid") and os.geteuid() != 0
+        layouts = [("equal", slot(A), slot(B)), ("future", slot(A), b"PFGS 2\n")]
+        if unreadable:
+            layouts.append(("unreadable", slot(A), slot(B, 9)))
+        expected = {
+            "equal": (gs.OK, A, gs.OK, "gaming-state.b"),
+            "future": (gs.UNSUPPORTED, None, gs.UNSUPPORTED, None),
+            "unreadable": (gs.FALLBACK, A, gs.READ_ONLY, None),
+        }
+        for name, slot_a, slot_b in layouts:
+            for language in ("python", "c"):
+                with self.subTest(layout=name, language=language), \
+                        tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    (root / "gaming-state.a").write_bytes(slot_a)
+                    (root / "gaming-state.b").write_bytes(slot_b)
+                    if name == "unreadable":
+                        (root / "gaming-state.b").chmod(0)
+                    before = {p.name: p.stat().st_mtime_ns for p in root.iterdir()}
+                    if language == "python":
+                        try:
+                            state, load_status = gs.load(root)
+                            favorite = state.favorites[0]
+                        except gs.GamingStateError as error:
+                            state, load_status, favorite = gs.GamingState(), error.status, None
+                        save_status = _status(lambda: state.save(root))
+                    else:
+                        c_state = State()
+                        api.pf_gs_init(ctypes.byref(c_state))
+                        load_status = _c_status(api, api.pf_gs_load(
+                            ctypes.byref(c_state), os.fsencode(root)))
+                        favorite = (c_state.favorites[0].game_id.decode()
+                                    if c_state.favorite_count else None)
+                        save_status = _c_status(api, api.pf_gs_save(
+                            ctypes.byref(c_state), os.fsencode(root)))
+                    after = {p.name: p.stat().st_mtime_ns for p in root.iterdir()}
+                    (root / "gaming-state.b").chmod(0o600)
+                    want_load, want_favorite, want_save, written = expected[name]
+                    self.assertEqual((load_status, favorite, save_status),
+                                     (want_load, want_favorite, want_save))
+                    changed = [key for key in after if before.get(key) != after[key]]
+                    self.assertEqual(changed, [written] if written else [])
 
 
 if __name__ == "__main__":

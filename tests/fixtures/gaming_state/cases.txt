@@ -32,3 +32,14 @@ schema_two case-30.pfgs UNSUPPORTED
 next_seq_zero case-31.pfgs CORRUPT
 generation_zero case-32.pfgs CORRUPT
 generation_max case-33.pfgs OK
+only_lf case-34.pfgs CORRUPT
+schema_over_u32 case-35.pfgs UNSUPPORTED
+schema_eleven_digits case-36.pfgs UNSUPPORTED
+schema_leading_zero case-37.pfgs CORRUPT
+schema_signed case-38.pfgs CORRUPT
+generation_eleven_digits case-39.pfgs CORRUPT
+last_seq_zero case-40.pfgs CORRUPT
+future_schema_max case-41.pfgs UNSUPPORTED
+future_non_utf8 case-42.pfgs UNSUPPORTED
+future_many_lines case-43.pfgs UNSUPPORTED
+play_count_saturated case-44.pfgs OK

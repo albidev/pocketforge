@@ -10,6 +10,8 @@
 #include <unistd.h>
 
 #define GS_PATH_MAX 4096u
+/* Room for a maximum-size file plus the snprintf terminator. */
+#define GS_SAVE_CAPACITY (PF_GS_MAX_FILE_SIZE + 1u)
 
 static uint32_t crc32_bytes(const unsigned char *data, size_t length)
 {
@@ -35,7 +37,8 @@ static int valid_id(const char *id)
     unsigned long number;
     size_t root_length;
     size_t path_length;
-    if (!id || strncmp(id, "game:v1:", 8) != 0) {
+    /* Q07 IDs may contain CR/LF, but one store line cannot carry them. */
+    if (!id || strncmp(id, "game:v1:", 8) != 0 || strpbrk(id, "\r\n")) {
         return 0;
     }
     root = id + 8;
@@ -122,6 +125,23 @@ static int parse_u32(const char *text, uint32_t *value)
     return 1;
 }
 
+/* The header decides the schema before any v1 rule: future files may differ entirely. */
+/* Any canonical decimal above 1, at any width, is a future schema and is never replaced. */
+static pf_gs_status header_status(const unsigned char *bytes, size_t length)
+{
+    const unsigned char *end = memchr(bytes, '\n', length);
+    size_t header_length = end ? (size_t)(end - bytes) : 0u;
+    if (header_length < 6u || memcmp(bytes, "PFGS ", 5) != 0 || bytes[5] == '0') {
+        return PF_GS_CORRUPT;
+    }
+    for (size_t i = 5u; i < header_length; i++) {
+        if (bytes[i] < '0' || bytes[i] > '9') {
+            return PF_GS_CORRUPT;
+        }
+    }
+    return header_length == 6u && bytes[5] == '1' ? PF_GS_OK : PF_GS_UNSUPPORTED;
+}
+
 static pf_gs_status parse_file(unsigned char *bytes, size_t length,
                                pf_gaming_state *out, uint32_t *generation_out)
 {
@@ -145,7 +165,15 @@ static pf_gs_status parse_file(unsigned char *bytes, size_t length,
     size_t history_count = 0;
     int histories_started = 0;
     pf_gs_status status = PF_GS_CORRUPT;
-    if (!bytes || !length || length > PF_GS_MAX_FILE_SIZE ||
+    if (!bytes || length < 2u) {
+        return PF_GS_CORRUPT;
+    }
+    status = header_status(bytes, length);
+    if (status != PF_GS_OK) {
+        return status;
+    }
+    status = PF_GS_CORRUPT;
+    if (length > PF_GS_MAX_FILE_SIZE ||
         bytes[length - 1u] != '\n' || memchr(bytes, '\0', length) ||
         memchr(bytes, '\r', length)) {
         return PF_GS_CORRUPT;
@@ -246,7 +274,8 @@ static pf_gs_status parse_file(unsigned char *bytes, size_t length,
             }
             *space2++ = '\0';
             if (!parse_u32(first, &count) || !count ||
-                !parse_u32(space1, &seq) || seq >= next_seq || !valid_id(space2)) {
+                !parse_u32(space1, &seq) || !seq || seq >= next_seq ||
+                !valid_id(space2)) {
                 goto done;
             }
             if (seq >= previous_seq) {
@@ -311,8 +340,7 @@ static pf_gs_status read_slot(const char *root, const char *name,
             PF_GS_READ_ONLY : PF_GS_IO;
     }
     *exists = 1;
-    if (!S_ISREG(info.st_mode) || info.st_size < 0 ||
-        (uint64_t)info.st_size > PF_GS_MAX_FILE_SIZE) {
+    if (!S_ISREG(info.st_mode)) {
         return PF_GS_CORRUPT;
     }
     bytes = malloc(PF_GS_MAX_FILE_SIZE + 1u);
@@ -379,7 +407,8 @@ pf_gs_status pf_gs_load(pf_gaming_state *state, const char *root)
         } else {
             *state = *a;
         }
-        sa = sa == PF_GS_CORRUPT || sb == PF_GS_CORRUPT ?
+        /* The unusable slot (corrupt, unreadable) may hold a newer generation. */
+        sa = (sa != PF_GS_OK && sa != PF_GS_EMPTY) || (sb != PF_GS_OK && sb != PF_GS_EMPTY) ?
             PF_GS_FALLBACK : PF_GS_OK;
     } else if (sa == PF_GS_READ_ONLY || sb == PF_GS_READ_ONLY) {
         sa = PF_GS_READ_ONLY;
@@ -444,7 +473,8 @@ pf_gs_status pf_gs_record_play(pf_gaming_state *state, const char *game_id,
 {
     size_t index;
     if (!state || !valid_id(game_id) || outcome < PF_GS_SUCCESS ||
-        outcome > PF_GS_CANCELLED || state->history_count > PF_GS_MAX_HISTORY) {
+        outcome > PF_GS_CANCELLED || state->history_count > PF_GS_MAX_HISTORY ||
+        !state->next_seq) {
         return PF_GS_INVALID;
     }
     if (outcome != PF_GS_SUCCESS) {
@@ -464,8 +494,10 @@ pf_gs_status pf_gs_record_play(pf_gaming_state *state, const char *game_id,
         state->history_count++;
     }
     pf_gs_history_entry *entry = &state->history[index];
-    if (entry->play_count != UINT32_MAX && !strcmp(entry->game_id, game_id)) {
-        entry->play_count++;
+    if (!strcmp(entry->game_id, game_id)) {
+        if (entry->play_count != UINT32_MAX) {
+            entry->play_count++;
+        }
     } else {
         memset(entry, 0, sizeof *entry);
         entry->play_count = 1u;
@@ -557,7 +589,7 @@ pf_gs_status pf_gs_save(const pf_gaming_state *state, const char *root)
     }
     for (size_t i = 0; i < state->history_count; i++) {
         const pf_gs_history_entry *entry = &state->history[i];
-        if (!valid_id(entry->game_id) || !entry->play_count ||
+        if (!valid_id(entry->game_id) || !entry->play_count || !entry->last_seq ||
             entry->last_seq >= state->next_seq ||
             (i && state->history[i - 1u].last_seq <= entry->last_seq)) {
             return PF_GS_INVALID;
@@ -614,11 +646,11 @@ pf_gs_status pf_gs_save(const pf_gaming_state *state, const char *root)
         generation++;
         strcpy(slot, "gaming-state.a");
     }
-    bytes = malloc(PF_GS_MAX_FILE_SIZE);
+    bytes = malloc(GS_SAVE_CAPACITY);
     if (!bytes) {
         return PF_GS_IO;
     }
-    int n = snprintf(bytes, PF_GS_MAX_FILE_SIZE, "PFGS 1\ngeneration %u\nnext_seq %u\n",
+    int n = snprintf(bytes, GS_SAVE_CAPACITY, "PFGS 1\ngeneration %u\nnext_seq %u\n",
                      generation, state->next_seq);
     if (n < 0) {
         free(bytes);
@@ -628,7 +660,7 @@ pf_gs_status pf_gs_save(const pf_gaming_state *state, const char *root)
     for (size_t i = 0; i < state->favorite_count; i++) {
         char line[PF_GS_MAX_GAME_ID + 4u];
         n = snprintf(line, sizeof line, "F %s\n", state->favorites[i].game_id);
-        if (n < 0 || !append_text(bytes, PF_GS_MAX_FILE_SIZE, &used, line)) {
+        if (n < 0 || !append_text(bytes, GS_SAVE_CAPACITY, &used, line)) {
             free(bytes);
             return PF_GS_INVALID;
         }
@@ -638,14 +670,14 @@ pf_gs_status pf_gs_save(const pf_gaming_state *state, const char *root)
         n = snprintf(line, sizeof line, "H %u %u %s\n",
                      state->history[i].play_count, state->history[i].last_seq,
                      state->history[i].game_id);
-        if (n < 0 || !append_text(bytes, PF_GS_MAX_FILE_SIZE, &used, line)) {
+        if (n < 0 || !append_text(bytes, GS_SAVE_CAPACITY, &used, line)) {
             free(bytes);
             return PF_GS_INVALID;
         }
     }
     crc = crc32_bytes((const unsigned char *)bytes, used);
-    n = snprintf(bytes + used, PF_GS_MAX_FILE_SIZE - used, "crc32 %08x\n", crc);
-    if (n < 0 || (size_t)n >= PF_GS_MAX_FILE_SIZE - used) {
+    n = snprintf(bytes + used, GS_SAVE_CAPACITY - used, "crc32 %08x\n", crc);
+    if (n < 0 || (size_t)n >= GS_SAVE_CAPACITY - used) {
         free(bytes);
         return PF_GS_INVALID;
     }

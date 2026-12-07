@@ -146,7 +146,7 @@ static void test_shared_cases(const char *fixtures)
         count++;
     }
     fclose(list);
-    CHECK(count == 34);
+    CHECK(count == 45);
 }
 
 /* The over-size vector is built at run time so the repo does not carry a 1.2 MB file. */
@@ -165,6 +165,190 @@ static void test_oversize_file(void)
     CHECK(fclose(big) == 0);
     pf_gs_init(&state);
     CHECK(pf_gs_load(&state, root) == PF_GS_CORRUPT);
+    /* A future header still wins over the v1 size bound: never overwrite it. */
+    big = fopen(path, "wb");
+    CHECK(big != NULL);
+    if (!big) {
+        return;
+    }
+    fputs("PFGS 2\n", big);
+    for (uint32_t i = 0; i <= PF_GS_MAX_FILE_SIZE; i++) {
+        fputc('x', big);
+    }
+    CHECK(fclose(big) == 0);
+    CHECK(pf_gs_load(&state, root) == PF_GS_UNSUPPORTED);
+    CHECK(pf_gs_save(&state, root) == PF_GS_UNSUPPORTED);
+    clear_slots();
+}
+
+static uint32_t slot_generation(const char *slot);
+
+static uint32_t test_crc32(const char *text)
+{
+    uint32_t crc = 0xffffffffu;
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+        crc ^= *p;
+        for (unsigned bit = 0; bit < 8; bit++) {
+            crc = (crc >> 1) ^ (0xedb88320u & (uint32_t)-(int32_t)(crc & 1u));
+        }
+    }
+    return crc ^ 0xffffffffu;
+}
+
+/* Writes "<body>crc32 <hex>\n" into slot; body must end with LF. */
+static void write_slot(const char *slot, const char *body)
+{
+    snprintf(path, sizeof path, "%s/%s", root, slot);
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL);
+    if (file) {
+        fputs(body, file);
+        fprintf(file, "crc32 %08x\n", (unsigned)test_crc32(body));
+        CHECK(fclose(file) == 0);
+    }
+}
+
+static void test_play_count_saturates(void)
+{
+    pf_gs_init(&state);
+    CHECK(pf_gs_record_play(&state, alpha, PF_GS_SUCCESS) == PF_GS_OK);
+    state.history[0].play_count = UINT32_MAX;
+    CHECK(pf_gs_record_play(&state, alpha, PF_GS_SUCCESS) == PF_GS_OK);
+    CHECK(state.history_count == 1);
+    CHECK(state.history[0].play_count == UINT32_MAX);
+    CHECK(state.history[0].last_seq == 2);
+    CHECK(state.next_seq == 3);
+    /* next_seq 0 is reserved: recording must not assign it. */
+    pf_gs_init(&state);
+    state.next_seq = 0;
+    restored = state;
+    CHECK(pf_gs_record_play(&state, alpha, PF_GS_SUCCESS) == PF_GS_INVALID);
+    assert_states_equal(&state, &restored);
+    CHECK(pf_gs_record_play(&state, alpha, PF_GS_FAILED) == PF_GS_INVALID);
+    assert_states_equal(&state, &restored);
+}
+
+static void test_line_breaking_ids_rejected(void)
+{
+    static const char *bad[] = {
+        "game:v1:main:7:a\nb.nes", "game:v1:main:7:a\rb.nes", "game:v1:main:7:ab.nes\n"
+    };
+    pf_gs_init(&state);
+    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
+    restored = state;
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK(pf_gs_set_favorite(&state, bad[i], 1) == PF_GS_INVALID);
+        assert_states_equal(&state, &restored);
+        CHECK(pf_gs_record_play(&state, bad[i], PF_GS_SUCCESS) == PF_GS_INVALID);
+        assert_states_equal(&state, &restored);
+        CHECK(pf_gs_is_favorite(&state, bad[i]) == 0);
+    }
+    strcpy(state.favorites[0].game_id, bad[0]);
+    CHECK(pf_gs_save(&state, root) == PF_GS_INVALID);
+    /* last_seq 0 is reserved: a state carrying it is never written. */
+    pf_gs_init(&state);
+    CHECK(pf_gs_record_play(&state, alpha, PF_GS_SUCCESS) == PF_GS_OK);
+    state.history[0].last_seq = 0;
+    CHECK(pf_gs_save(&state, root) == PF_GS_INVALID);
+    snprintf(path, sizeof path, "%s/gaming-state.a", root);
+    CHECK(access(path, F_OK) != 0);
+    clear_slots();
+}
+
+static void max_game_id(char *out, size_t index)
+{
+    char relative[PF_STORAGE_MAX_RELATIVE + 1u];
+    char root_id[PF_STORAGE_MAX_ROOT_ID + 1u];
+    memset(root_id, 'a', PF_STORAGE_MAX_ROOT_ID);
+    root_id[PF_STORAGE_MAX_ROOT_ID] = '\0';
+    memset(relative, 'x', PF_STORAGE_MAX_RELATIVE);
+    relative[PF_STORAGE_MAX_RELATIVE] = '\0';
+    char digits[8];
+    snprintf(digits, sizeof digits, "%04u", (unsigned)index);
+    memcpy(relative, digits, 4);
+    CHECK(pf_storage_game_id(root_id, 13, relative, PF_STORAGE_MAX_RELATIVE,
+                             out, PF_GS_MAX_GAME_ID + 1u) == PF_STORAGE_OK);
+    CHECK(strlen(out) == PF_GS_MAX_GAME_ID);
+}
+
+/* Every field at its widest: the saved file is exactly PF_GS_MAX_FILE_SIZE bytes. */
+static void test_exact_max_file_size(void)
+{
+    struct stat info;
+    clear_slots();
+    pf_gs_init(&state);
+    for (size_t i = 0; i < PF_GS_MAX_FAVORITES; i++) {
+        max_game_id(state.favorites[i].game_id, i);
+    }
+    state.favorite_count = PF_GS_MAX_FAVORITES;
+    for (size_t i = 0; i < PF_GS_MAX_HISTORY; i++) {
+        max_game_id(state.history[i].game_id, PF_GS_MAX_FAVORITES + i);
+        state.history[i].play_count = UINT32_MAX;
+        state.history[i].last_seq = UINT32_MAX - 1u - (uint32_t)i;
+    }
+    state.history_count = PF_GS_MAX_HISTORY;
+    state.next_seq = UINT32_MAX;
+    write_slot("gaming-state.a", "PFGS 1\ngeneration 4294967294\nnext_seq 1\n");
+    CHECK(pf_gs_save(&state, root) == PF_GS_OK);
+    snprintf(path, sizeof path, "%s/gaming-state.b", root);
+    CHECK(stat(path, &info) == 0);
+    CHECK((uint64_t)info.st_size == PF_GS_MAX_FILE_SIZE);
+    CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
+    CHECK(restored.generation == UINT32_MAX);
+    state.generation = UINT32_MAX;
+    assert_states_equal(&state, &restored);
+    clear_slots();
+}
+
+static void test_slot_selection_edges(void)
+{
+    struct stat before;
+    struct stat after;
+    char body_a[256];
+    char body_b[256];
+    snprintf(body_a, sizeof body_a, "PFGS 1\ngeneration 6\nnext_seq 1\nF %s\n", alpha);
+    snprintf(body_b, sizeof body_b, "PFGS 1\ngeneration 6\nnext_seq 1\nF %s\n", beta);
+    /* Equal generations: A is selected and the new generation goes to B. */
+    clear_slots();
+    write_slot("gaming-state.a", body_a);
+    write_slot("gaming-state.b", body_b);
+    CHECK(pf_gs_load(&state, root) == PF_GS_OK);
+    CHECK(state.favorite_count == 1 && !strcmp(state.favorites[0].game_id, alpha));
+    CHECK(pf_gs_save(&state, root) == PF_GS_OK);
+    CHECK(slot_generation("gaming-state.a") == 6);
+    CHECK(slot_generation("gaming-state.b") == 7);
+    /* A future slot next to a valid one blocks load and save; nothing is rewritten. */
+    clear_slots();
+    write_slot("gaming-state.a", body_a);
+    snprintf(path, sizeof path, "%s/gaming-state.b", root);
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL);
+    if (file) {
+        fputs("PFGS 2\n", file);
+        CHECK(fclose(file) == 0);
+    }
+    CHECK(stat(path, &before) == 0);
+    CHECK(pf_gs_load(&state, root) == PF_GS_UNSUPPORTED);
+    CHECK(pf_gs_save(&state, root) == PF_GS_UNSUPPORTED);
+    CHECK(stat(path, &after) == 0);
+    CHECK(before.st_size == after.st_size && same_mtime(&before, &after));
+    CHECK(slot_generation("gaming-state.a") == 6);
+    /* An unreadable slot may hold the newest data: FALLBACK on load, save refuses. */
+    if (geteuid() != 0) {
+        clear_slots();
+        write_slot("gaming-state.a", body_a);
+        write_slot("gaming-state.b", body_b);
+        snprintf(path, sizeof path, "%s/gaming-state.b", root);
+        CHECK(chmod(path, 0) == 0);
+        CHECK(stat(path, &before) == 0);
+        CHECK(pf_gs_load(&state, root) == PF_GS_FALLBACK);
+        CHECK(!strcmp(state.favorites[0].game_id, alpha));
+        CHECK(pf_gs_save(&state, root) == PF_GS_READ_ONLY);
+        CHECK(stat(path, &after) == 0);
+        CHECK(same_mtime(&before, &after));
+        CHECK(slot_generation("gaming-state.a") == 6);
+        CHECK(chmod(path, 0600) == 0);
+    }
     clear_slots();
 }
 
@@ -617,6 +801,10 @@ int main(int argc, char **argv)
     test_favorite_and_id_bounds();
     test_history_eviction_and_overflow();
     test_oversize_file();
+    test_play_count_saturates();
+    test_line_breaking_ids_rejected();
+    test_exact_max_file_size();
+    test_slot_selection_edges();
     test_generations_and_corruption();
     test_unmatched_and_argument_validation();
     test_storage_faults_and_read_only();

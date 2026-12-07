@@ -23,24 +23,36 @@ serialization is deterministic, LF-only, and has exactly one final LF:
 ```
 PFGS 1
 generation <positive-u32>
-next_seq <u32>
+next_seq <positive-u32>
 F <game-id>                         # bytewise sorted, unique
-H <play-count> <last-seq> <game-id> # last_seq descending
+H <play-count> <last-seq> <game-id> # last_seq positive, descending
 crc32 <8 lowercase hex digits>
 ```
 
 The CRC is IEEE CRC-32 (zlib-compatible) over every byte before the trailer.
-Numbers are canonical decimal without leading zeroes. Unknown tags, wrong order,
-duplicates, non-canonical numbers, CR, NUL, extra spaces, overflow, malformed
-IDs, bad checksums and truncation reject the complete slot. A schema newer than
-1 is UNSUPPORTED and blocks save. The reader validates both slots fully and
-selects the highest valid generation. A corrupt newest slot falls back to the
-older valid slot and reports FALLBACK. Reads never write files.
+Numbers are canonical decimal without leading zeroes, at most 10 digits.
+Unknown tags, wrong order, duplicates, non-canonical numbers, CR, NUL, extra
+spaces, overflow, malformed IDs, bad checksums and truncation reject the
+complete slot. Game IDs containing CR, LF or NUL are valid Q07 identities but
+cannot be stored on one line, so set/record/save reject them as INVALID.
+
+The first line is classified before any v1 rule, including the size bound and
+UTF-8: `PFGS 1` continues as v1; `PFGS <n>` with any canonical decimal n > 1,
+at any width, is UNSUPPORTED; anything else is CORRUPT. UNSUPPORTED in either
+slot fails load and blocks save, so a future file is never replaced.
+
+The reader validates both slots fully and selects the highest valid generation;
+on equal generations slot A wins. If the other slot is corrupt or unreadable
+(it may hold a newer generation) load returns the valid slot with FALLBACK.
+Reads never write files.
 
 A save re-reads both slots, writes generation current+1 into the other slot via
 `pf_storage_atomic_write` / `storage.atomic_write`, and leaves the selected
 valid slot intact. Empty stores begin at generation 1 in slot A. Corrupt stores
 are not overwritten; callers must preserve evidence and recover explicitly.
+A corrupt slot next to a valid one is replaced by the next generation. An
+unreadable slot is never replaced: save returns READ_ONLY (or IO) and writes
+nothing.
 The save validator checks sorted favorites in place and tracks at most 100
 history-ID pointers into the bounded heap buffer; it does not construct an
 in-memory `pf_gaming_state` object.
@@ -61,8 +73,12 @@ explicit user action and is not part of Q09a.
 - Largest serialized file is 1,179,264 bytes: 7-byte header, 22-byte
   generation line, 20-byte next-sequence line, 1000 × 1070-byte favorite lines,
   100 × 1092-byte history lines, and a 15-byte checksum line.
-- `next_seq` is a positive u32; zero is reserved and never assigned to a play.
-  Recording when it equals UINT32_MAX returns OVERFLOW without mutation.
+- `next_seq` and every `last_seq` are positive u32; zero is reserved and never
+  assigned to a play. Recording when `next_seq` equals UINT32_MAX returns
+  OVERFLOW without mutation; recording with `next_seq` 0 returns INVALID.
+- `play_count` saturates at UINT32_MAX: a further success still refreshes
+  `last_seq`. A file of exactly 1,179,264 bytes loads and saves; one more byte
+  is CORRUPT.
 
 The C state uses fixed-capacity arrays owned by the caller and is approximately
 1.18 MB. Callers must allocate it statically or on the heap, never as an
