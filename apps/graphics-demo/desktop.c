@@ -17,10 +17,10 @@ static void trace(FILE *f,unsigned long seq,const char *action,const pf_launcher
     fflush(f);
 }
 int main(int argc,char **argv) {
-    pf_serial serial={.fd=-1};
-    pf_client client={pf_serial_exchange,&serial,0,0};
+    pf_serial_reconnect link={.serial={.fd=-1,.failed=1},.timeout_ms=1000};
+    pf_client client={pf_serial_reconnect_exchange,&link,0,0};
     pf_io_worker worker;
-    int worker_ready=0, serial_ready=0, pending=0;
+    int worker_ready=0, pending=0;
     unsigned long generation=0, submitted=0;
     Uint32 next_poll=0;
     pf_connected_menu snapshot={0};
@@ -45,8 +45,8 @@ int main(int argc,char **argv) {
     if (!texture) goto done;
     pf_launcher state={0};
     /* Explicit lab opt-in; handshake runs on the worker. */
-    if(device&&*device&&pf_serial_open(&serial,device,1000)==0){
-        serial_ready=1;
+    if(device&&*device){
+        link.path=device;
         if(pf_io_worker_init(&worker,&client)==0)worker_ready=1;
     }
     if(argc>1){
@@ -133,7 +133,7 @@ int main(int argc,char **argv) {
     rc=0;
 done:
     if(worker_ready)pf_io_worker_destroy(&worker);
-    if(serial_ready)pf_serial_close(&serial);
+    pf_serial_close(&link.serial);
     if (trace_file) fclose(trace_file);
     free(matches);
     pf_catalog_close(&catalog);
