@@ -163,6 +163,11 @@ a temporary file and again before replacement. A descriptor for a regular file r
 `invalid`. OS failures use section 5's errno mapping, including an invalidated descriptor
 (`EBADF` → `io`). After exclusive creation succeeds, cleanup on failure is best effort.
 If unlink also fails, the primary error is reported and the temporary file may remain.
+Directory-relative replacement pins the parent object. Another process can move the pinned parent
+after the caller validates its ancestry, including into a protected tree. A hard link inserted
+after the final check can be replaced, removing that name while preserving the input inode's
+bytes. Callers must coordinate directory moves and destination-name changes from validation
+through replacement when these guarantees depend on tree location or link identity.
 See the [app registry contract](APP_REGISTRY.md) for directory traversal and listing semantics.
 
 ## 5. Missing, read-only, and ownership behavior

@@ -59,9 +59,12 @@ checks cover case aliases on case-insensitive filesystems, normalization aliases
 in the pinned parent directory, followed by same-directory replacement and directory sync.
 The caller owns the directory descriptor. Temporary files have mode 0600. A pre-rename error
 preserves the prior output. A directory sync error may leave the new output visible. A parent
-symlink retarget cannot redirect the replacement. Callers control their host directories during
-discovery and publication. There is no package-tree snapshot or locking against an independent
-package installer moving directories or modifying manifest contents in place.
+symlink retarget cannot redirect the replacement. A concurrent rename can move the pinned parent
+under the apps root after ancestry validation. A hard link to an input can appear between the
+final check and replacement. Replacement then removes that directory entry while leaving the
+input inode's bytes intact. Coordinate package installers, directory renames and output writers
+from discovery through publication when tree changes are possible. Discovery reads individual
+files without a package-tree snapshot.
 
 Both commands write ASCII-escaped JSON to stdout. Index success returns `count` and `bytes`.
 `pf apps-list <index>` reads a regular non-symlink index, validates the whole buffer, and returns
