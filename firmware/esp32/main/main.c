@@ -1,5 +1,6 @@
 #include "protocol.h"
 #include "wifi_profiles.h"
+#include "service_profiles.h"
 #include "driver/usb_serial_jtag.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -33,6 +34,8 @@ static bool valid_profiles(const pf_wifi_profiles *p){
     return true;
 }
 static bool storage_ready;
+static pf_service_profiles services;
+static bool services_valid;
 static atomic_bool wifi_ready;
 static atomic_bool scan_done;
 static bool scan_pending;
@@ -97,6 +100,23 @@ static bool delete_profile(unsigned index){
     volatile unsigned char *v=(volatile unsigned char*)&next;
     for(size_t i=0;i<sizeof next;i++)v[i]=0;
     return e==ESP_OK;
+}
+
+static bool load_services(void){
+    nvs_handle_t h;
+    if(nvs_open("pf_gateway",NVS_READONLY,&h)!=ESP_OK)return false;
+    size_t n=sizeof services;
+    esp_err_t e=nvs_get_blob(h,"services_v1",&services,&n);
+    nvs_close(h);
+    if(e==ESP_ERR_NVS_NOT_FOUND){memset(&services,0,sizeof services);return true;}
+    if(e!=ESP_OK||n!=sizeof services||services.count>PF_SERVICE_MAX)goto invalid;
+    for(unsigned i=0;i<services.count;i++){
+        if(pf_service_validate(&services.entries[i])<0)goto invalid;
+        for(unsigned j=0;j<i;j++)if(!strcmp(services.entries[i].id,services.entries[j].id))goto invalid;
+    }
+    return true;
+invalid:
+    memset(&services,0,sizeof services);return false;
 }
 
 static microlink_t *ml;
@@ -210,7 +230,7 @@ void app_main(void) {
     pf_gateway_parser parser = {0};
     storage_ready = nvs_flash_init() == ESP_OK;
     pf_wifi_profiles_init(&profiles);
-    if (storage_ready) load_settings();
+    if (storage_ready) {load_settings();services_valid=load_services();}
     bool radio_ready = storage_ready && network_init() == ESP_OK;
     bool enabled = radio_ready && configure_station() == ESP_OK;
     pf_settings pending = settings;
@@ -362,6 +382,10 @@ void app_main(void) {
                     }else if(storage_ready&&op==3&&delete_profile(i))reply="OK PROFILE\n";
                 }
             }
+        }
+        if(byte=='\n'&&!strcmp(cmd,"SERVICE LIST")){
+            if(!services_valid)reply="ERR SERVICE_STORAGE\n";
+            else {snprintf(scan_reply,sizeof scan_reply,"SERVICES %u\n",services.count);reply=scan_reply;}
         }
         if (do_probe) reply = probe(online);
         char url[MICROLINK_AUTH_URL_MAX] = {0};
