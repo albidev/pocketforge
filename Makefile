@@ -171,6 +171,15 @@ test-sdk-mipsel:
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-mipsel
+	@for opt in -O0 -O2 -Os; do \
+		$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
+			-c sdk/src/process_posix.c -o build/process-frame-mipsel.o || exit 1; done
+	mkdir -p build/process-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) tests/tools/fake_child.c \
+		-o build/process-mipsel/fake-child
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) -pthread $(PROCESS_SRC) -o build/process-test-mipsel
+	@if $(QEMU) build/process-test-mipsel build/process-mipsel --probe-exec; then \
+		$(QEMU) build/process-test-mipsel build/process-mipsel; else test $$? -eq 77; fi
 	$(QEMU) build/graphics-test-mipsel
 	$(QEMU) build/launcher-test-mipsel tests/fixtures
 	$(QEMU) build/catalog-test-mipsel $(CATALOG_FIXTURES) build/catalog-case-mipsel.pfc

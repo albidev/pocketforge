@@ -425,10 +425,19 @@ static void test_cancel(void) {
 int main(int argc, char **argv) {
     scenario = "fixtures";
     alarm(15);
-    CHECK(argc == 2);
+    CHECK(argc == 2 || (argc == 3 && !strcmp(argv[2], "--probe-exec")));
     CHECK(realpath(argv[1], fixture) != NULL);
     CHECK(snprintf(executable, sizeof executable, "%s/fake-child", fixture)
           < (int)sizeof executable);
+    if (argc == 3) {
+        execl(executable, executable, "--exec-probe", (char *)NULL);
+        if (errno == ENOEXEC) {
+            puts("process-test: skipped (QEMU host rejected nested mipsel execve with ENOEXEC)");
+            return 77;
+        }
+        perror("exec probe");
+        return 1;
+    }
     CHECK(snprintf(work, sizeof work, "%s/run-XXXXXX", fixture) < (int)sizeof work);
     CHECK(mkdtemp(work));
     CHECK(snprintf(output, sizeof output, "%s/result", work) < (int)sizeof output);

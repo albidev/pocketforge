@@ -55,13 +55,9 @@ static int sleeper(const char *mode, const char *ready) {
         }
         if (child > 0) {
             close(ready_pipe[1]);
-            char byte;
-            if (read(ready_pipe[0], &byte, 1) != 1) {
-                return 2;
-            }
-            close(ready_pipe[0]);
             if (strcmp(mode, "orphan") == 0) {
-                return 0;
+                char byte;
+                return read(ready_pipe[0], &byte, 1) == 1 ? 0 : 2;
             }
             for (;;) {
                 pause();
@@ -80,7 +76,7 @@ static int sleeper(const char *mode, const char *ready) {
         return 2;
     }
     if (notify >= 0) {
-        if (write(notify, "r", 1) != 1) {
+        if (strcmp(mode, "orphan") == 0 && write(notify, "r", 1) != 1) {
             return 2;
         }
         close(notify);
@@ -91,6 +87,9 @@ static int sleeper(const char *mode, const char *ready) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--exec-probe")) {
+        return 0;
+    }
     struct stat input;
     struct stat null_device;
     if (getpgrp() != getpid() || fstat(STDIN_FILENO, &input) || stat("/dev/null", &null_device)
