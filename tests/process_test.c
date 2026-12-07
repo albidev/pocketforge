@@ -43,6 +43,8 @@ void pf_test_process_init(pf_runtime *runtime, pf_process *p, const pf_process_r
                           pf_runtime_clock clock, void *ctx, uint64_t timeout_ms);
 
 static int virtual_time;
+static unsigned clock_calls;
+static unsigned fail_clock_at;
 static uint64_t wall;
 static int deny_groups;
 static uint64_t escalation;
@@ -608,6 +610,10 @@ static int wait_interrupts;
 static int blocking_interrupted;
 
 int pf_test_clock_gettime(clockid_t clock_id, struct timespec *sample) {
+    if (fail_clock_at && ++clock_calls == fail_clock_at) {
+        errno = EFAULT;
+        return -1;
+    }
     if (!virtual_time) {
         return clock_gettime(clock_id, sample);
     }
@@ -713,6 +719,10 @@ int pf_test_execve(const char *path, char *const argv[], char *const envp[]) {
 }
 
 pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
+    if (options == WNOHANG && fail_clock_at && clock_calls < fail_clock_at) {
+        errno = EINTR;
+        return -1;
+    }
     if (options == WNOHANG && deny_groups && wall - escalation < 260) {
         errno = EINTR;
         return -1;
@@ -752,6 +762,35 @@ static void test_retry_budget(void) {
     CHECK(unlink(output) == 0);
 }
 #endif
+
+static void test_clock_failures(void) {
+    for (unsigned sample = 1; sample <= 2; sample++) {
+        char *args[] = {"/alias", "exit", "0", NULL};
+        setup_adapter("handshake clock failure", args, 1);
+        clock_calls = 0;
+        fail_clock_at = sample;
+        CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
+        fail_clock_at = 0;
+        CHECK(process.exec_errno == EFAULT && process.error_stage == PF_PROCESS_HANDSHAKE);
+        restored(PF_RUNTIME_RESULT_FAILED);
+    }
+    for (unsigned sample = 1; sample <= 4; sample++) {
+        char *args[] = {"/alias", "ignore", output, NULL};
+        setup_adapter("termination clock failure", args, 1);
+        start();
+        wait_lock(1);
+        virtual_time = 1;
+        clock_calls = 0;
+        /* Begin/sample grace, then begin cleanup. */
+        fail_clock_at = sample <= 2 ? sample : PF_PROCESS_GRACE_MS + sample;
+        CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
+        virtual_time = 0;
+        fail_clock_at = 0;
+        CHECK(process.cleanup_errno == EFAULT);
+        CHECK(rt.state == PF_RUNTIME_IDLE && process.pid == 0);
+        CHECK(unlink(output) == 0);
+    }
+}
 
 static void test_pipe_records(void) {
     char *args[] = {"/alias", "exit", "0", NULL};
@@ -903,6 +942,7 @@ int main(int argc, char **argv) {
     test_cancel();
     test_grace_edge();
     test_fast_cancel();
+    test_clock_failures();
     test_pipe_records();
     test_pre_exec_exit();
 #ifdef __APPLE__

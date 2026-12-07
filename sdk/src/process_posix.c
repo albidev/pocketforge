@@ -147,10 +147,36 @@ static pf_runtime_adapter_status prepare(void *context) {
     return PF_RUNTIME_ADAPTER_OK;
 }
 
-static uint64_t monotonic_ms(void) {
+struct interval {
+    uint64_t began;
+    int error;
+};
+
+static int monotonic_ms(uint64_t *value) {
     struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) {
+        return errno;
+    }
+    *value = (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+    return 0;
+}
+
+static struct interval begin_interval(void) {
+    struct interval wall = {0};
+    wall.error = monotonic_ms(&wall.began);
+    return wall;
+}
+
+static int remaining_ms(struct interval *wall, unsigned budget) {
+    uint64_t now;
+    if (!wall->error) {
+        wall->error = monotonic_ms(&now);
+        if (!wall->error) {
+            uint64_t elapsed = now - wall->began;
+            return elapsed < budget ? (int)(budget - elapsed) : 0;
+        }
+    }
+    return 0;
 }
 
 /* Only async-signal-safe operations between fork and exec. */
@@ -285,13 +311,13 @@ static int exec_result(int fd, pid_t pid, pf_process_stage *stage) {
     struct pollfd pipe_fd = {.fd = fd, .events = POLLIN};
     struct launch_error error;
     size_t received = 0;
-    uint64_t began = monotonic_ms();
+    struct interval wall = begin_interval();
     for (;;) {
-        uint64_t elapsed = monotonic_ms() - began;
-        if (elapsed >= PF_PROCESS_START_MS) {
-            return ETIMEDOUT;
+        int left = remaining_ms(&wall, PF_PROCESS_START_MS);
+        if (!left) {
+            return wall.error ? wall.error : ETIMEDOUT;
         }
-        int ready = poll(&pipe_fd, 1, (int)(PF_PROCESS_START_MS - elapsed));
+        int ready = poll(&pipe_fd, 1, left);
         if (ready > 0) {
             ssize_t n = read(fd, (char *)&error + received, sizeof error - received);
             if (n == 0) {
@@ -400,7 +426,7 @@ static void pause_ms(void) {
 #ifdef __APPLE__
 /* Darwin can return EPERM for an exiting group before it publishes the leader's wait
  * status. Keep the PID reserved and distinguish that interval from a live denial. */
-static int group_exited(pf_process *p, uint64_t wall, const uint64_t *grace) {
+static int group_exited(pf_process *p, struct interval *wall, const uint64_t *grace) {
     pid_t leader = p->pid;
     do {
         siginfo_t info = {0};
@@ -411,7 +437,7 @@ static int group_exited(pf_process *p, uint64_t wall, const uint64_t *grace) {
         } else if (errno != EINTR) {
             return 0;
         }
-        if (monotonic_ms() - wall >= PF_PROCESS_GRACE_MS
+        if (!remaining_ms(wall, PF_PROCESS_GRACE_MS)
             || (grace && p->clock(p->clock_context) - *grace >= PF_PROCESS_GRACE_MS)) {
             break;
         }
@@ -421,13 +447,13 @@ static int group_exited(pf_process *p, uint64_t wall, const uint64_t *grace) {
 }
 #endif
 
-static void signal_group(pf_process *p, int sig, uint64_t wall, const uint64_t *grace) {
+static void signal_group(pf_process *p, int sig, struct interval *wall, const uint64_t *grace) {
     (void)wall;
     (void)grace;
     if (kill(-p->pid, sig) < 0 && errno != ESRCH) {
         int error = errno;
 #ifdef __APPLE__
-        if (error == EPERM && group_exited(p, wall, grace)) {
+        if (error == EPERM && (!wall || group_exited(p, wall, grace))) {
             return;
         }
 #endif
@@ -438,11 +464,14 @@ static void signal_group(pf_process *p, int sig, uint64_t wall, const uint64_t *
 static void cancel(void *context) {
     pf_process *p = context;
     uint64_t start_ms = p->clock(p->clock_context);
-    uint64_t wall = monotonic_ms();
-    signal_group(p, SIGTERM, wall, &start_ms);
+    struct interval wall = begin_interval();
+    signal_group(p, SIGTERM, &wall, &start_ms);
     while (p->clock(p->clock_context) - start_ms < PF_PROCESS_GRACE_MS
-           && monotonic_ms() - wall < PF_PROCESS_GRACE_MS) {
+           && remaining_ms(&wall, PF_PROCESS_GRACE_MS)) {
         pause_ms();
+    }
+    if (wall.error) {
+        p->cleanup_errno = wall.error;
     }
     /* cleanup escalates before reaping, including when the leader already exited. */
 }
@@ -480,7 +509,7 @@ static pf_runtime_adapter_status poll_child(void *context) {
     if (!info.si_pid) {
         return PF_RUNTIME_ADAPTER_RUNNING;
     }
-    signal_group(p, SIGKILL, monotonic_ms(), NULL);
+    signal_group(p, SIGKILL, NULL, NULL);
     int done = reap(p);
     if (done == 0) {
         return PF_RUNTIME_ADAPTER_RUNNING;
@@ -498,20 +527,23 @@ static pf_runtime_adapter_status poll_child(void *context) {
 static pf_runtime_adapter_status cleanup(void *context) {
     pf_process *p = context;
     if (p->pid) {
-        uint64_t wall = monotonic_ms();
+        struct interval wall = begin_interval();
         if (p->exec_errno) {
             /* The handshake can expire before the child has called setpgid. */
             kill(p->pid, SIGKILL);
         }
         if (p->group_possible) {
-            signal_group(p, SIGKILL, wall, NULL);
+            signal_group(p, SIGKILL, &wall, NULL);
         }
         while (reap(p) == 0) {
-            if (monotonic_ms() - wall >= PF_PROCESS_REAP_MS) {
+            if (!remaining_ms(&wall, PF_PROCESS_REAP_MS)) {
                 p->cleanup_errno = ETIMEDOUT;
                 break;
             }
             pause_ms();
+        }
+        if (wall.error) {
+            p->cleanup_errno = wall.error;
         }
     }
     if (p->reaper) {

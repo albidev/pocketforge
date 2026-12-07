@@ -110,7 +110,9 @@ Before fork the adapter reserves a detached waiter for this case. If the synchro
 expires, cleanup reports ETIMEDOUT and transfers that exact PID to the waiter. The waiter
 retries interrupted waits and reaps when the kernel makes the child waitable. It retains no
 caller-owned storage. On ordinary paths cleanup returns with the direct child already reaped.
-These budgets limit waiting by the adapter. Host scheduling determines actual return latency.
+A host clock error aborts the affected wait with its errno in the handshake or cleanup
+diagnostic. Cleanup still signals the child and attempts to reap, using the reserved waiter
+when synchronous reaping is unavailable. These budgets limit waiting by the adapter. Host scheduling determines actual return latency.
 The OS or the descendants' parents reap descendant statuses.
 
 ## Evidence and open gates
