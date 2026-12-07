@@ -10,7 +10,20 @@ static int exchange(void *ctx,const char *cmd,char *r,size_t cap){
     const char *v=i==m->fail?"ERR CONFIG":i==4&&!m->fail?"OK REBOOT_REQUIRED":"OK CONFIG";
     size_t n=strlen(v);assert(n<cap);memcpy(r,v,n);return (int)n;
 }
+static int reboot_exchange(void *ctx,const char *cmd,char *r,size_t cap){
+    assert(!strcmp(cmd,"REBOOT\n"));
+    const char *v=ctx;if(!v)return -1;
+    size_t n=strlen(v);assert(n<cap);memcpy(r,v,n);return (int)n;
+}
 int main(void){
+    pf_client reboot={reboot_exchange,"OK REBOOTING",1,0};
+    assert(pf_provision_reboot(&reboot)==0&&!reboot.ready);
+    reboot.ready=1;reboot.ctx="ERR BUSY";
+    assert(pf_provision_reboot(&reboot)==-1&&reboot.ready);
+    reboot.ctx="ERR REBOOT_NOT_REQUIRED";
+    assert(pf_provision_reboot(&reboot)==-1&&reboot.ready);
+    reboot.ctx=NULL;
+    assert(pf_provision_reboot(&reboot)==-2&&!reboot.ready);
     mock m={0};pf_client c={exchange,&m,1,0};
     assert(pf_provision_wifi(&c,"Home","short")==-1&&m.step==0);
     assert(!pf_provision_wifi(&c,"Home","Example123")&&m.step==4);
