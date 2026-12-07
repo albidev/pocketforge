@@ -38,7 +38,7 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
             }
         }else if(m->wifi_editor==2){
             if(a==PF_BACK){pf_keyboard_clear(&m->password);m->wifi_editor=0;}
-            else if(a==PF_ACCEPT&&m->wifi_ready&&!m->wifi_busy){m->wifi_save_requested=1;m->wifi_editor=3;}
+            else if(a==PF_ACCEPT&&m->wifi_ready&&!m->wifi_busy){m->wifi_save_result=0;m->wifi_save_requested=1;m->wifi_editor=3;}
         }else if(m->wifi_editor==3&&a==PF_BACK&&!m->wifi_save_requested){
             pf_keyboard_clear(&m->password);m->wifi_editor=0;
         }
@@ -77,7 +77,7 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
         if(m->wifi_editor==1){pf_keyboard_draw(s,&m->password);return;}
         pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"CONFIRM WI-FI",3,PF_COLOR_CONNECTED);
         pf_text_draw_fit(s,PF_MARGIN,PF_LIST_Y,m->selected_ssid,2,PF_COLOR_TEXT,32);
-        pf_text_draw(s,PF_MARGIN,pf_list_row_y(1),m->wifi_editor==2?"SAVE FOR NEXT BOOT":"SAVE REQUESTED",2,PF_COLOR_MUTED);
+        pf_text_draw(s,PF_MARGIN,pf_list_row_y(1),m->wifi_editor==2?"SAVE FOR NEXT BOOT":m->wifi_save_result==1?"SAVED - REBOOT REQUIRED":m->wifi_save_result==-1?"SAVE REJECTED":m->wifi_save_result==-2?"SAVE OUTCOME UNKNOWN":"SAVE REQUESTED",2,PF_COLOR_MUTED);
         pf_footer(s,"SAVE",m->wifi_editor==2&&m->wifi_ready&&!m->wifi_busy,PF_COLOR_CONNECTED,0);
         return;
     }
