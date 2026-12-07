@@ -46,6 +46,25 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q21 — Process adapter review fixes (2026-12-08, `q21-process-adapter`, REVIEW)
+
+- Exec inherits descriptors 0 through 2 and requires an absolute argv[0]. The parent confirms
+  the new image before reporting running. Launch diagnostics retain status, stage and errno.
+  Fork blocks signals until the child installs default dispositions. Short pipe operations,
+  pre-exec death and host clock failures have explicit outcomes in the process contract.
+- Signal retries share the 50 ms TERM and 250 ms cleanup budgets. The fixture acknowledges
+  group TERM. Injected time tests the budget edges. Only an exec syscall ENOEXEC skips QEMU.
+- On macOS, `make check`, parallel check and ASan/UBSan each passed 88 process scenarios,
+  46 frame hashes and 11/11 reachable Q10 state/event pairs (9,022 assertions). Each host check
+  passed 157 Python cases. GCC 15 syntax, desktop build and portable launcher link exited 0.
+- Twenty consecutive runs passed (1,760 scenarios). A concurrent run with parallel check passed
+  88 more. The sandbox denied the nice adjustment, so reduced-priority coverage remains open.
+- All 19 compiled scratch mutations failed assertions, including all nine reviewer mutations.
+  Removing the child's pipe-reader close failed the closed-stdout check at the exec boundary.
+  Discarding a read error failed the handshake test. Frozen frame hashes were preserved.
+- Docker socket access was denied (126). Linux CI, MIPS/QEMU, physical restoration and emulator
+  handoff remain open for this revision. No change to G07/W04 completion status.
+
 ### Q21 — Host POSIX process adapter (2026-12-08, `q21-process-adapter`, REVIEW)
 
 - Q10 can run an explicitly selected host executable with bounded argv/envp, cwd and a child
