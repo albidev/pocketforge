@@ -3,6 +3,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_wifi.h"
+#include "esp_system.h"
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "nvs_flash.h"
@@ -166,6 +167,7 @@ void app_main(void) {
     pf_settings pending = settings;
     TickType_t last = xTaskGetTickCount() - pdMS_TO_TICKS(10000);
     bool attempted = false;
+    bool reboot_allowed = false;
     for (;;) {
         TickType_t now = xTaskGetTickCount();
         if (scan_pending && atomic_exchange(&scan_done,false)) {
@@ -264,8 +266,10 @@ void app_main(void) {
                 reply="OK CONFIG\n";
             } else if (strcmp(cmd,"CFG SAVE")==0) {
                 reply="ERR CONFIG\n";
-                if(strlen(pending.ssid)>0 && strlen(pending.password)>=8 && save_settings(&pending))
+                if(strlen(pending.ssid)>0 && strlen(pending.password)>=8 && save_settings(&pending)) {
+                    reboot_allowed=true;
                     reply="OK REBOOT_REQUIRED\n";
+                }
             }
         }
         if (do_probe) reply = probe(online);
@@ -283,6 +287,18 @@ void app_main(void) {
                 auth_reply[5+n] = '\n';
                 auth_reply[6+n] = 0;
                 reply = auth_reply;
+            }
+        }
+        if (byte=='\n' && strcmp(cmd,"REBOOT")==0) {
+            if (!reboot_allowed) reply="ERR REBOOT_NOT_REQUIRED\n";
+            else if (stream || scan_pending) reply="ERR BUSY\n";
+            else {
+                const char ack[]="OK REBOOTING\n";
+                if (usb_serial_jtag_write_bytes(ack,sizeof ack-1,pdMS_TO_TICKS(100))==sizeof ack-1) {
+                    vTaskDelay(pdMS_TO_TICKS(250));
+                    esp_restart();
+                }
+                reply=NULL;
             }
         }
         if (reply) usb_serial_jtag_write_bytes(reply, strlen(reply), pdMS_TO_TICKS(100));
