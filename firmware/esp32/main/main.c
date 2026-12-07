@@ -73,16 +73,21 @@ static bool load_settings(void) {
 static bool save_settings(const pf_settings *next) {
     nvs_handle_t h;
     if (!storage_ready || nvs_open("pf_gateway", NVS_READWRITE, &h) != ESP_OK) return false;
-    persisted.active=*next;
-    persisted.profiles=profiles;
-    int i=pf_wifi_profiles_put(&persisted.profiles,next->ssid,next->password);
-    if(i<0){nvs_close(h);return false;}
-    pf_wifi_profiles_select(&persisted.profiles,(unsigned)i);
-    esp_err_t e = nvs_set_blob(h,"config_v2",&persisted,sizeof persisted);
-    if (e == ESP_OK) e = nvs_commit(h);
+    pf_config_v2 candidate={0};
+    candidate.active=*next;
+    candidate.profiles=profiles;
+    int i=pf_wifi_profiles_put(&candidate.profiles,next->ssid,next->password);
+    esp_err_t e=ESP_ERR_INVALID_ARG;
+    if(i>=0){
+        pf_wifi_profiles_select(&candidate.profiles,(unsigned)i);
+        e=nvs_set_blob(h,"config_v2",&candidate,sizeof candidate);
+        if(e==ESP_OK)e=nvs_commit(h);
+    }
     nvs_close(h);
-    if(e==ESP_OK)profiles=persisted.profiles;
-    return e == ESP_OK;
+    if(e==ESP_OK){persisted=candidate;profiles=candidate.profiles;}
+    volatile unsigned char *v=(volatile unsigned char*)&candidate;
+    for(size_t k=0;k<sizeof candidate;k++)v[k]=0;
+    return e==ESP_OK;
 }
 
 static bool delete_profile(unsigned index){
@@ -428,7 +433,7 @@ void app_main(void) {
                     if(port>=1 && port<=65535){pending.port=(uint16_t)port;reply="OK CONFIG\n";}
                 }
             } else if (strcmp(cmd,"CFG CANCEL")==0) {
-                pending=settings;
+                pending=reboot_allowed?persisted.active:settings;
                 reply="OK CONFIG\n";
             } else if (strcmp(cmd,"CFG CLEAR ENDPOINT")==0) {
                 memset(pending.ip,0,sizeof pending.ip);pending.port=0;
