@@ -70,10 +70,26 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
     if(m->page){if(a==PF_BACK)m->page=0;return;}
     if(a==PF_UP&&m->focus)m->focus--;
     if(a==PF_DOWN&&m->focus<4)m->focus++;
-    if(a==PF_ACCEPT)m->page=m->focus+1;
+    if(a==PF_ACCEPT){m->page=m->focus+1;if(m->page==5){m->wifi_net_valid=0;m->wifi_ready=0;}}
 }
 void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_connected *state){
-    if(m->page==5){pf_connected_draw(s,state);return;}
+    if(m->page==5){
+        pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
+        pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"NETWORK DIAGNOSTICS",3,PF_COLOR_CONNECTED);
+        const char *names[]={"ESP32 GATEWAY","WI-FI ASSOCIATION","IP ACQUISITION","TAILNET","TCP ENDPOINT","HERMES"};
+        pf_conn_state values[]={m->wifi_ready?PF_CONN_UP:PF_CONN_UNKNOWN,
+            m->wifi_net_valid?(m->wifi_associated?PF_CONN_UP:PF_CONN_DOWN):PF_CONN_UNKNOWN,
+            m->wifi_net_valid?(m->wifi_ip_ready?PF_CONN_UP:PF_CONN_DOWN):PF_CONN_UNKNOWN,
+            m->wifi_net_valid?(m->wifi_tailnet?PF_CONN_UP:PF_CONN_DOWN):PF_CONN_UNKNOWN,
+            PF_CONN_UNKNOWN,PF_CONN_UNKNOWN};
+        for(unsigned i=0;i<6;i++){
+            int y=pf_list_row(s,i,0);
+            pf_text_draw(s,PF_MARGIN+12,y+12,names[i],2,PF_COLOR_TEXT);
+            pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,label(values[i]),2,values[i]==PF_CONN_UP?PF_COLOR_CONNECTED:PF_COLOR_MUTED);
+        }
+        pf_footer(s,"REFRESH",0,PF_COLOR_CONNECTED,"LIVE STATUS");
+        return;
+    }
     pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
     if(m->page==1&&m->wifi_editor){
         if(m->wifi_editor==1){pf_keyboard_draw(s,&m->password);return;}
