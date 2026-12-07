@@ -143,6 +143,16 @@ test-manifest:
 	$(PYTHON) tests/fixtures/manifest/generate.py --check
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_manifest.py' -v
 
+REGISTRY_SRC = sdk/src/registry.c sdk/src/storage_id.c tests/registry_test.c
+REGISTRY_FIXTURES = tests/fixtures/registry
+.PHONY: test-registry
+test-registry:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(REGISTRY_SRC) -o build/registry-test
+	./build/registry-test $(REGISTRY_FIXTURES)
+	$(PYTHON) $(REGISTRY_FIXTURES)/generate.py --check
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_registry*.py' -v
+
 # Q13 host-only deploy transaction: generated synthetic fixtures + dry-run/apply/recovery tests.
 .PHONY: test-deploy
 test-deploy:
@@ -171,6 +181,11 @@ test-sdk-mipsel:
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-mipsel
+	@for opt in -O0 -O2 -Os; do \
+		$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
+			-c sdk/src/registry.c -o build/registry-frame-mipsel.o || exit 1; done
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(REGISTRY_SRC) -o build/registry-test-mipsel
+	$(QEMU) build/registry-test-mipsel $(REGISTRY_FIXTURES)
 	$(QEMU) build/graphics-test-mipsel
 	$(QEMU) build/launcher-test-mipsel tests/fixtures
 	$(QEMU) build/catalog-test-mipsel $(CATALOG_FIXTURES) build/catalog-case-mipsel.pfc
@@ -196,6 +211,8 @@ test-sanitize: test-search-fixture
 		tests/desktop_gaming_test.c -o build/desktop-gaming-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/transport.c \
 		tests/transport_test.c -o build/transport-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(REGISTRY_SRC) -o build/registry-test-san
+	./build/registry-test-san $(REGISTRY_FIXTURES)
 	./build/graphics-test-san
 	./build/launcher-test-san tests/fixtures
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-san
@@ -232,7 +249,7 @@ test-metadata:
 CHECK_TARGETS = test-graphics test-launcher test-catalog test-storage test-gaming-state
 CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
 CHECK_TARGETS += test-e2e-oracle test-ui-tokens
-CHECK_TARGETS += test-manifest test-deploy test-metadata
+CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
 check: $(CHECK_TARGETS)
 
 # Toolchain identity and clean-build repeatability; run inside the toolchain image
