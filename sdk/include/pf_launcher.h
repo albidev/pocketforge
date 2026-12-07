@@ -25,6 +25,7 @@ typedef enum {
  * Out-of-range fields are normalized before use; selected > 3 is ignored. */
 typedef struct {
     pf_connected connected;
+    pf_connected_menu connected_menu;
     unsigned selected;
     int opened;
     pf_catalog *catalog;
