@@ -25,17 +25,48 @@ $1 == "Type:" && $2 == "DYN" && /Shared object file/ { dyn = 1 }
 $1 == "Machine:" && $2 == "MIPS" && $3 == "R3000" { mips = 1 }
 # EF_MIPS_ARCH_32 | EF_MIPS_ABI_O32 | EF_MIPS_PIC, optionally NOREORDER and CPIC.
 $1 == "Flags:" && $2 ~ /^0x5000100[2367],$/ { flags = 1 }
-/^Dynamic section at offset / { dynamic = 1 }
-$2 == "(NEEDED)" {
-    lib = $NF
-    gsub(/^\[|\]$/, "", lib)
-    if (lib != "libc.so.6" && lib != "libm.so.6") reject("DT_NEEDED " lib)
-    needed = append(needed, lib)
+/^Dynamic section at offset / {
+    if (dynamic || $(NF-1) !~ /^[1-9][0-9]*$/) reject("dynamic section header")
+    dynamic = $(NF-1)
+    section = "dynamic"
+    next
 }
-$2 == "(VERNEED)" { needs = 1 }
-/^Symbol table '.dynsym'/ { in_symbols = 1 }
-/^[[:space:]]*$/ { in_symbols = 0 }
-in_symbols && $1 ~ /^[0-9]+:$/ {
+/^Symbol table '.dynsym'/ {
+    if (sym_count || $(NF-1) !~ /^[1-9][0-9]*$/) reject("symbol table header")
+    sym_count = $(NF-1)
+    section = "symbols"
+    next
+}
+/^Version needs section / {
+    if (need_count || $(NF-1) !~ /^[1-9][0-9]*$/) reject("version needs header")
+    need_count = $(NF-1)
+    section = "needs"
+    next
+}
+/^[[:space:]]*$/ || /^Hex dump of section / { section = "" }
+section == "dynamic" && $1 ~ /^0x[[:xdigit:]]+$/ {
+    dynamic_rows++
+    if (terminated || NF < 3 || $2 !~ /^\(.+\)$/) reject("dynamic entry")
+    if ($2 == "(NULL)") {
+        terminated = 1
+        if ($1 !~ /^0x0+$/ || $3 !~ /^0x0+$/) reject("dynamic terminator")
+    } else if ($2 == "(NEEDED)") {
+        lib = $NF
+        gsub(/^\[|\]$/, "", lib)
+        if (lib != "libc.so.6" && lib != "libm.so.6") reject("DT_NEEDED " lib)
+        needed = append(needed, lib)
+    } else if ($2 == "(VERNEED)") {
+        needs++
+    } else if ($2 == "(VERNEEDNUM)") {
+        if (need_num || $3 !~ /^[1-9][0-9]*$/) reject("version needs VERNEEDNUM")
+        need_num = $3
+    }
+}
+section == "symbols" && $1 ~ /^[0-9]+:$/ {
+    if ($1 + 0 != symbol_rows || NF < 7) reject("symbol table row " $1)
+    if (!symbol_rows && ($2 !~ /^0+$/ || $3 != 0 || $4 != "NOTYPE" || $5 != "LOCAL" ||
+                         $6 != "DEFAULT" || $7 != "UND" || NF != 7)) reject("symbol zero")
+    symbol_rows++
     name = $8
     if ($7 == "UND") {
         if (split(name, imported, "@") > 1) {
@@ -48,21 +79,20 @@ in_symbols && $1 ~ /^[0-9]+:$/ {
         }
     }
 }
-/^Version needs section / {
-    in_symbols = 0
-    in_needs = 1
-}
-/^Hex dump of section / { in_needs = 0 }
-in_needs {
-    for (i = 1; i < NF; i++) {
-        if ($i == "Cnt:") expected_versions += $(i + 1)
-        if ($i == "Name:") {
-            version = $(i + 1)
-            versions = append(versions, version)
-            version_count++
-            if (!legacy(version)) reject("version need " version)
-        }
+section == "needs" && $2 == "Version:" {
+    if (remaining || $3 != 1 || $4 != "File:" || $6 != "Cnt:" || $7 !~ /^[1-9][0-9]*$/) {
+        reject("version needs file record")
     }
+    remaining = $7
+    need_files++
+}
+section == "needs" && $2 == "Name:" {
+    if (remaining < 1 || $4 != "Flags:" || $(NF-1) != "Version:" || $NF !~ /^[0-9]+$/) {
+        reject("version needs name record")
+    }
+    remaining--
+    versions = append(versions, $3)
+    if (!legacy($3)) reject("version need " $3)
 }
 /^Hex dump of section '.MIPS.abiflags':/ {
     # The first four words as bytes: v0, ISA 32r1, GPR32, CPR1-32, no CPR2,
@@ -80,8 +110,10 @@ END {
     if (!mips) reject("EM_MIPS")
     if (!flags) reject("e_flags: require MIPS32 o32 PIC")
     if (!abi) reject(".MIPS.abiflags: require MIPS32r1 hard-float double FP32")
-    if (!dynamic) reject("missing dynamic section")
-    if (needs && (!version_count || version_count != expected_versions)) reject("version needs")
+    if (!dynamic || dynamic_rows != dynamic || !terminated) reject("incomplete dynamic section")
+    if (!sym_count || symbol_rows != sym_count) reject("incomplete symbol table")
+    if (needs != (need_files > 0) || need_num != need_files || need_count != need_files ||
+        remaining) reject("incomplete version needs")
     for (i = 1; i <= count; i++) {
         name = "retro_" symbols[i]
         if (!seen[name]) reject("missing export " name)

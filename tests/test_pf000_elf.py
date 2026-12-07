@@ -1,10 +1,12 @@
 """Feed synthetic GNU readelf records through the same filter as the cross gate."""
 from pathlib import Path
+import re
 import subprocess
 import unittest
 
 
 CHECKER = Path(__file__).resolve().parents[1] / "toolchain" / "pf000-abi.awk"
+CAPTURE = Path(__file__).parent / "fixtures" / "pf000" / "mipsel.readelf"
 NAMES = """
 api_version set_environment set_video_refresh set_audio_sample set_audio_sample_batch
 set_input_poll set_input_state init deinit get_system_info get_system_av_info
@@ -23,7 +25,10 @@ def report():
         "0x00000001 (NEEDED) Shared library: [libc.so.6]",
         "0x00000001 (NEEDED) Shared library: [libm.so.6]",
         "0x6ffffffe (VERNEED) 0x1234",
-        "Symbol table '.dynsym' contains 28 entries:", *symbols,
+        "0x6fffffff (VERNEEDNUM) 2",
+        "0x00000000 (NULL) 0x0",
+        "Symbol table '.dynsym' contains 28 entries:",
+        "0: 00000000 0 NOTYPE LOCAL DEFAULT UND", *symbols,
         "26: 00000000 0 FUNC GLOBAL DEFAULT UND malloc@GLIBC_2.0 (2)",
         "27: 00000000 0 FUNC GLOBAL DEFAULT UND sin@GLIBC_2.2 (3)",
         "Version needs section '.gnu.version_r' contains 2 entries:",
@@ -43,6 +48,45 @@ class ElfGate(unittest.TestCase):
                                 capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0 if ok else 1, result.stdout + result.stderr)
         self.assertIn(reason, result.stdout + result.stderr)
+
+    def test_captured_tables(self):
+        data = CAPTURE.read_text()
+        self.check_report(data, True, "exports=25 DT_NEEDED=none")
+        for pattern, reason in [
+            (r"^.*\(NULL\).*$", "dynamic"),
+            (r"^.*\(STRTAB\).*$", "dynamic"),
+            (r"^ +0:.*$", "symbol"),
+            (r"^ +1:.*$", "symbol"),
+        ]:
+            with self.subTest(pattern=pattern):
+                truncated, removed = re.subn(pattern + r"\n", "", data, flags=re.MULTILINE)
+                self.assertEqual(removed, 1)
+                self.check_report(truncated, False, reason)
+        for old, new, reason in [
+            ("(NULL)", "(DEBUG)", "dynamic"),
+            ("    0: 00000000", "    1: 00000000", "symbol"),
+            ("14 entries:", "13 entries:", "dynamic"),
+            ("26 entries:", "27 entries:", "symbol"),
+        ]:
+            with self.subTest(new=new):
+                self.check_report(data.replace(old, new), False, reason)
+
+    def test_version_records(self):
+        data = report()
+        first = "000000: Version: 1 File: libc.so.6 Cnt: 1"
+        second = "0x0020: Version: 1 File: libm.so.6 Cnt: 1"
+        first_name = "0x0010: Name: GLIBC_2.0 Flags: none Version: 2\n"
+        for malformed in (
+            data.replace("(VERNEEDNUM) 2", "(VERNEEDNUM) 3"),
+            data.replace("contains 2 entries:", "contains 1 entry:"),
+            data.replace(first + "\n", "").replace(first_name, ""),
+            data.replace(second, ""),
+            data.replace(first, first[:-1] + "2").replace(second, second[:-1] + "0"),
+            data.replace("(VERNEEDNUM)", "(DEBUG)"),
+            data.replace("(VERNEED)", "(DEBUG)"),
+        ):
+            with self.subTest(malformed=malformed):
+                self.check_report(malformed, False, "version needs")
 
     def test_allowed(self):
         self.check_report(report(), True, "exports=25")
