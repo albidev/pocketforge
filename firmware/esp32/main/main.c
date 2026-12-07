@@ -150,6 +150,27 @@ static const char *service_command(const char *cmd,char *out,size_t cap,bool bus
         const pf_service_profile *p=&services.entries[a[0]-'0'];
         snprintf(out,cap,"SERVICE %s\n",p->id);return out;
     }
+    if(!strncmp(cmd,"SERVICE READ ",13)){
+        unsigned index,offset;char field[8],extra;
+        if(sscanf(cmd+13,"%u %7s %u %c",&index,field,&offset,&extra)!=3||index>=services.count)return "ERR SERVICE\n";
+        const pf_service_profile *p=&services.entries[index];
+        const char *value=NULL;char port[6];
+        if(!strcmp(field,"ID"))value=p->id;
+        else if(!strcmp(field,"NAME"))value=p->name;
+        else if(!strcmp(field,"HOST"))value=p->host;
+        else if(!strcmp(field,"IP"))value=p->ip;
+        else if(!strcmp(field,"PATH"))value=p->path;
+        else if(!strcmp(field,"REF"))value=p->credential_ref;
+        else if(!strcmp(field,"PORT")){snprintf(port,sizeof port,"%u",(unsigned)p->port);value=port;}
+        if(!value)return "ERR SERVICE\n";
+        size_t len=strlen(value);
+        if(offset>len||cap<80)return "ERR SERVICE\n";
+        size_t count=len-offset;if(count>32)count=32;
+        int n=snprintf(out,cap,"FIELD %u ",(unsigned)len);
+        static const char hex[]="0123456789abcdef";
+        for(size_t i=0;i<count;i++){unsigned char v=(unsigned char)value[offset+i];out[n++]=hex[v>>4];out[n++]=hex[v&15];}
+        out[n++]='\n';out[n]=0;return out;
+    }
     if(busy)return "ERR BUSY\n";
     if(!strcmp(cmd,"SERVICE CANCEL")){service_edit=false;memset(&service_pending,0,sizeof service_pending);return "OK SERVICE\n";}
     if(!strncmp(cmd,"SERVICE BEGIN ",14)){
@@ -169,6 +190,15 @@ static const char *service_command(const char *cmd,char *out,size_t cap,bool bus
         if(pf_service_put(&service_next,&service_pending)<0)return "ERR SERVICE\n";
         if(!commit_services())return "ERR SERVICE_STORAGE\n";
         service_edit=false;memset(&service_pending,0,sizeof service_pending);return "OK SERVICE\n";
+    }
+    if(!strncmp(cmd,"SERVICE APPEND ",15)){
+        const char *a=cmd+15;char *dst=NULL;size_t capacity=0;
+        if(!strncmp(a,"HOST ",5)){dst=service_pending.host;capacity=sizeof service_pending.host;a+=5;}
+        else if(!strncmp(a,"PATH ",5)){dst=service_pending.path;capacity=sizeof service_pending.path;a+=5;}
+        if(!dst)return "ERR SERVICE\n";
+        size_t used=strlen(dst),n=strlen(a);
+        if(!n||n>32||used+n>=capacity)return "ERR SERVICE\n";
+        memcpy(dst+used,a,n+1);return "OK SERVICE\n";
     }
     if(!strncmp(cmd,"SERVICE SET ",12)){
         const char *a=cmd+12;bool ok=false;
