@@ -13,7 +13,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q07 | W03 | DONE (PR #14 merged) | Q01 | Define storage roots and stable identity; atomic persistence tests |
 | Q08 | G03/G04 | DONE (Q08a search UI: PR #21; Q08b metadata contract: PR #20; G04 roadmap still open) | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
 | Q08c | G03/G04 | REVIEW | Q08a,Q08b | Catalog search, Y search and page navigation |
-| Q09 | G05/G06 | WAITING | Q07,Q08 | Favorites, history contract and game details; Play disabled until adapter |
+| Q09 | G05/G06 | Q09a IN REVIEW / Q09b PENDING | Q07,Q08 | Q09a favorites/history store; Q09b game details; Play disabled until adapter |
 | Q10 | W04/A04 | DONE (PR #17 merged `f7d799c`) | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
 | Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
@@ -33,6 +33,38 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q09a — Favorites and history store (2026-12-07, branch q09a-gaming-state, status REVIEW)
+- Added `docs/contracts/GAMING_STATE.md`, fixed-capacity C SDK state, stdlib Python mirror,
+  generated synthetic vectors, and host/sanitizer/QEMU test wiring. Q09a does not include
+  launcher UI, game details, catalog migration UX, metadata sidecars, or launching.
+- Store format uses two CRC-validated generation slots under the caller-supplied gaming
+  root. Favorites are bytewise sorted; successful plays alone update sequence-based history;
+  missing IDs are retained and can be counted against catalog membership.
+- Tests: C currently reports 29 assertions; Python has eight tests, including a ctypes-built
+  shared library byte comparison for one state. Covers restart, FAILED/CANCELLED, save-slot
+  fallback, future schema refusal, malformed Python lines, overflow, history eviction,
+  favorite/history bounds, unmatched retention and synthetic ROM-byte preservation. The full
+  requested malformed corpus, all-status/random ctypes parity, C N/N+1 matrix, fault seam,
+  and 12-mutant execution remain open.
+- Checks: `make check` with the project venv passed; the final Python tail was
+  `Ran 28 tests in 0.897s` / `OK`. `make test-sanitize` passed
+  (`transport-test: 0 failures, 2588 assertions, 29 scenarios`). Pinned MIPS QEMU passed
+  (`transport-test: 0 failures, 2588 assertions, 29 scenarios`; gaming-state C: 29 assertions).
+  GCC 15 syntax-only checks for both new C files and header self-containment passed.
+- Mutation table: not run. Proposed checks/tests: drop CRC →
+  `test_corrupt_checks_and_noncanonical_lines`; accept duplicate favorites → same;
+  record FAILED/CANCELLED → `test_roundtrip_success_and_non_success`; overwrite selected slot →
+  `test_alternating_slots_and_fallback`; discard unmatched →
+  `test_eviction_and_missing_ids_retained`; favorite/history off-by-one →
+  `test_favorite_capacity_is_exact` / `test_eviction_and_missing_ids_retained`; accept CR,
+  leading zero, unknown tag → `test_corrupt_checks_and_noncanonical_lines`; accept schema 2 →
+  `test_future_schema_blocks_save_and_is_untouched`; ignore sequence overflow →
+  `test_overflow_is_nonmutating`; evict newest → `test_eviction_and_missing_ids_retained`.
+  These are test-to-mutant mappings, not mutation-kill evidence.
+- Open: round-trip and fallback are host/QEMU tested, but Q09a is not complete pending the
+  parity/fault/mutation/bounds coverage above. Q09b details/UI remains pending; no physical
+  validation.
 
 ### Q08c — Global search, Y shortcut and page navigation (2026-12-06, branch q08c-global-search, status REVIEW)
 - Design: Platforms adds the first `SEARCH ALL GAMES` row but opens focused on the

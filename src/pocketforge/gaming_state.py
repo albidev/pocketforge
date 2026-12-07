@@ -1,0 +1,276 @@
+"""Favorites and successful-play history store (contract: GAMING_STATE.md)."""
+import os
+import re
+import zlib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import storage
+
+MAX_FAVORITES = 1000
+MAX_HISTORY = 100
+MAX_GAME_ID = 1067
+MAX_FILE_SIZE = 1179264
+SCHEMA_VERSION = 1
+OK, EMPTY, FALLBACK, CORRUPT, UNSUPPORTED = (
+    "OK", "EMPTY", "FALLBACK", "CORRUPT", "UNSUPPORTED"
+)
+IO, READ_ONLY, INVALID, OVERFLOW = "IO", "READ_ONLY", "INVALID", "OVERFLOW"
+_STATUSES = {OK, EMPTY, FALLBACK, CORRUPT, UNSUPPORTED, IO, READ_ONLY, INVALID, OVERFLOW}
+
+
+class GamingStateError(Exception):
+    """Store error with a C-compatible ``status`` name."""
+
+    def __init__(self, status, message):
+        if status not in _STATUSES:
+            raise ValueError("unknown gaming-state status")
+        super().__init__(message)
+        self.status = status
+
+
+def _valid_id(game_id):
+    if not isinstance(game_id, str):
+        return False
+    try:
+        if len(game_id.encode("utf-8", "strict")) > MAX_GAME_ID:
+            return False
+        match = re.fullmatch(
+            r"game:v1:([a-z0-9][a-z0-9._-]{0,31}):([0-9]+):(.+)", game_id
+        )
+        if not match or (len(match.group(2)) > 1 and match.group(2)[0] == "0"):
+            return False
+        return storage.game_id(
+            match.group(1), int(match.group(2)), match.group(3)
+        ) == game_id
+    except (storage.StorageError, ValueError, UnicodeError):
+        return False
+
+
+def _u32(value, label):
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xffffffff:
+        raise GamingStateError(INVALID, f"invalid {label}")
+    return value
+
+
+@dataclass
+class HistoryEntry:
+    play_count: int
+    last_seq: int
+    game_id: str
+
+
+@dataclass
+class GamingState:
+    generation: int = 0
+    next_seq: int = 1
+    favorites: list = field(default_factory=list)
+    history: list = field(default_factory=list)
+
+    def is_favorite(self, game_id):
+        return _valid_id(game_id) and game_id in self.favorites
+
+    def set_favorite(self, game_id, enabled):
+        if not _valid_id(game_id) or not isinstance(enabled, bool):
+            raise GamingStateError(INVALID, "invalid favorite arguments")
+        if enabled and game_id not in self.favorites:
+            if len(self.favorites) >= MAX_FAVORITES:
+                raise GamingStateError(INVALID, "favorite limit reached")
+            self.favorites.append(game_id)
+            self.favorites.sort(key=lambda value: value.encode("utf-8"))
+        elif not enabled and game_id in self.favorites:
+            self.favorites.remove(game_id)
+
+    def record_play(self, game_id, outcome):
+        if not _valid_id(game_id) or outcome not in ("SUCCESS", "FAILED", "CANCELLED"):
+            raise GamingStateError(INVALID, "invalid play arguments")
+        if outcome != "SUCCESS":
+            return
+        if self.next_seq == 0xffffffff:
+            raise GamingStateError(OVERFLOW, "play sequence exhausted")
+        existing = next((entry for entry in self.history if entry.game_id == game_id), None)
+        if existing:
+            existing.play_count = min(existing.play_count + 1, 0xffffffff)
+            existing.last_seq = self.next_seq
+        else:
+            self.history.append(HistoryEntry(1, self.next_seq, game_id))
+        self.next_seq += 1
+        self.history.sort(key=lambda entry: entry.last_seq, reverse=True)
+        if len(self.history) > MAX_HISTORY:
+            self.history.pop()
+
+    def count_unmatched(self, catalog_contains):
+        if not callable(catalog_contains):
+            raise GamingStateError(INVALID, "catalog membership callback required")
+        return {
+            "favorites": sum(not catalog_contains(item) for item in self.favorites),
+            "history": sum(not catalog_contains(item.game_id) for item in self.history),
+        }
+
+    def save(self, gaming_root):
+        _validate_state(self)
+        current, status = _load_slots(gaming_root)
+        if status in (UNSUPPORTED, CORRUPT, IO, READ_ONLY):
+            raise GamingStateError(status, "cannot safely replace existing gaming state")
+        if status == EMPTY:
+            generation = 1
+            slot = "gaming-state.a"
+        else:
+            if current.generation == 0xffffffff:
+                raise GamingStateError(OVERFLOW, "generation exhausted")
+            generation = current.generation + 1
+            slot = "gaming-state.b" if current.generation & 1 else "gaming-state.a"
+        data = _encode(self, generation)
+        try:
+            storage.atomic_write(gaming_root, slot, data)
+        except storage.StorageError as error:
+            status = READ_ONLY if error.status == storage.READ_ONLY else (
+                INVALID if error.status == storage.INVALID else IO
+            )
+            raise GamingStateError(status, str(error)) from None
+        self.generation = generation
+
+
+def _validate_state(state):
+    if not isinstance(state, GamingState):
+        raise GamingStateError(INVALID, "state must be GamingState")
+    _u32(state.generation, "generation")
+    _u32(state.next_seq, "next_seq")
+    if not state.next_seq or len(state.favorites) > MAX_FAVORITES:
+        raise GamingStateError(INVALID, "invalid favorite state")
+    if len(set(state.favorites)) != len(state.favorites):
+        raise GamingStateError(INVALID, "duplicate favorites")
+    if any(not _valid_id(item) for item in state.favorites):
+        raise GamingStateError(INVALID, "invalid favorite game ID")
+    if state.favorites != sorted(state.favorites, key=lambda value: value.encode("utf-8")):
+        raise GamingStateError(INVALID, "favorites are not bytewise sorted")
+    if len(state.history) > MAX_HISTORY:
+        raise GamingStateError(INVALID, "history limit exceeded")
+    ids = set()
+    sequences = set()
+    previous = 0xffffffff
+    for entry in state.history:
+        if (not _valid_id(entry.game_id) or not 1 <= entry.play_count <= 0xffffffff or
+                not 0 <= entry.last_seq < state.next_seq or entry.last_seq >= previous or
+                entry.game_id in ids or entry.last_seq in sequences):
+            raise GamingStateError(INVALID, "invalid history entry")
+        ids.add(entry.game_id)
+        sequences.add(entry.last_seq)
+        previous = entry.last_seq
+
+
+def _encode(state, generation=None):
+    _validate_state(state)
+    generation = state.generation if generation is None else generation
+    lines = [f"PFGS {SCHEMA_VERSION}\n", f"generation {generation}\n",
+             f"next_seq {state.next_seq}\n"]
+    lines.extend(f"F {game_id}\n" for game_id in state.favorites)
+    lines.extend(f"H {entry.play_count} {entry.last_seq} {entry.game_id}\n"
+                 for entry in state.history)
+    body = "".join(lines).encode("utf-8")
+    encoded = body + f"crc32 {zlib.crc32(body):08x}\n".encode("ascii")
+    if len(encoded) > MAX_FILE_SIZE:
+        raise GamingStateError(INVALID, "encoded store exceeds size limit")
+    return encoded
+
+
+def _parse(data):
+    if not isinstance(data, bytes) or not data or len(data) > MAX_FILE_SIZE:
+        raise GamingStateError(CORRUPT, "invalid file length")
+    if not data.endswith(b"\n") or b"\r" in data or b"\0" in data:
+        raise GamingStateError(CORRUPT, "invalid line endings")
+    try:
+        lines = [line.decode("utf-8", "strict") for line in data[:-1].split(b"\n")]
+    except UnicodeDecodeError:
+        raise GamingStateError(CORRUPT, "store is not valid UTF-8") from None
+    schema_match = re.fullmatch(r"PFGS (0|[1-9][0-9]*)", lines[0])
+    if not schema_match:
+        raise GamingStateError(CORRUPT, "invalid header")
+    schema = int(schema_match.group(1))
+    if schema > SCHEMA_VERSION:
+        raise GamingStateError(UNSUPPORTED, "future schema version")
+    if schema != SCHEMA_VERSION:
+        raise GamingStateError(CORRUPT, "unsupported schema")
+    if len(lines) < 4:
+        raise GamingStateError(CORRUPT, "truncated store")
+    generation_match = re.fullmatch(r"generation (0|[1-9][0-9]*)", lines[1])
+    next_match = re.fullmatch(r"next_seq (0|[1-9][0-9]*)", lines[2])
+    if not generation_match or not next_match:
+        raise GamingStateError(CORRUPT, "invalid counters")
+    generation, next_seq = int(generation_match.group(1)), int(next_match.group(1))
+    if not 1 <= generation <= 0xffffffff or next_seq > 0xffffffff:
+        raise GamingStateError(CORRUPT, "counter out of range")
+    trailer = re.fullmatch(r"crc32 ([0-9a-f]{8})", lines[-1])
+    if not trailer:
+        raise GamingStateError(CORRUPT, "invalid checksum line")
+    body = "".join(line + "\n" for line in lines[:-1]).encode("utf-8")
+    if zlib.crc32(body) != int(trailer.group(1), 16):
+        raise GamingStateError(CORRUPT, "checksum mismatch")
+    state = GamingState(generation, next_seq)
+    histories = False
+    for line in lines[3:-1]:
+        if line.startswith("F "):
+            if histories or not _valid_id(line[2:]):
+                raise GamingStateError(CORRUPT, "invalid favorite line")
+            state.favorites.append(line[2:])
+        elif line.startswith("H "):
+            histories = True
+            match = re.fullmatch(r"H (0|[1-9][0-9]*) (0|[1-9][0-9]*) (.+)", line)
+            if not match:
+                raise GamingStateError(CORRUPT, "invalid history line")
+            count, seq, game_id = int(match.group(1)), int(match.group(2)), match.group(3)
+            state.history.append(HistoryEntry(count, seq, game_id))
+        else:
+            raise GamingStateError(CORRUPT, "unknown line tag")
+    try:
+        _validate_state(state)
+    except GamingStateError:
+        raise GamingStateError(CORRUPT, "invalid store contents") from None
+    return state
+
+
+def _load_slots(root):
+    if not isinstance(root, (str, os.PathLike)) or not os.fspath(root):
+        raise GamingStateError(INVALID, "gaming root must be a non-empty path")
+    values = []
+    exists = []
+    statuses = []
+    for name in ("gaming-state.a", "gaming-state.b"):
+        path = Path(root) / name
+        try:
+            info = os.lstat(path)
+            exists.append(True)
+            if not os.path.isfile(path) or os.path.islink(path):
+                raise GamingStateError(CORRUPT, "slot is not a regular file")
+            values.append(_parse(path.read_bytes()))
+            statuses.append(OK)
+        except FileNotFoundError:
+            exists.append(False)
+            values.append(None)
+            statuses.append(EMPTY)
+        except GamingStateError as error:
+            values.append(None)
+            statuses.append(error.status)
+        except OSError as error:
+            values.append(None)
+            statuses.append(READ_ONLY if error.errno in (13, 30) else IO)
+    if UNSUPPORTED in statuses:
+        raise GamingStateError(UNSUPPORTED, "future schema present")
+    valid = [(item.generation, item) for item, status in zip(values, statuses)
+             if status == OK]
+    if valid:
+        selected = max(valid, key=lambda pair: pair[0])[1]
+        if CORRUPT in statuses:
+            return selected, FALLBACK
+        return selected, OK
+    if READ_ONLY in statuses:
+        raise GamingStateError(READ_ONLY, "gaming state unavailable")
+    if IO in statuses:
+        raise GamingStateError(IO, "gaming state unavailable")
+    if not any(exists):
+        return GamingState(), EMPTY
+    raise GamingStateError(CORRUPT, "no valid gaming-state slot")
+
+
+def load(gaming_root):
+    return _load_slots(gaming_root)

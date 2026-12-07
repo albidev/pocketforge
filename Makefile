@@ -66,7 +66,10 @@ test-launcher-e2e: desktop launcher-snap
 PYTHON ?= python3
 CATALOG_FIXTURES = tests/fixtures/catalog
 STORAGE_FIXTURES = tests/fixtures/storage
-.PHONY: test-catalog test-catalog-c test-catalog-python test-storage test-storage-c test-storage-python
+GAMING_STATE_FIXTURES = tests/fixtures/gaming_state
+GAMING_STATE_SRC = sdk/src/storage.c sdk/src/gaming_state.c tests/gaming_state_test.c
+.PHONY: test-catalog test-catalog-c test-catalog-python test-storage test-storage-c
+.PHONY: test-storage-python test-gaming-state test-gaming-state-c test-gaming-state-python
 test-catalog: test-catalog-c test-catalog-python
 test-catalog-c:
 	mkdir -p build
@@ -83,6 +86,15 @@ test-storage-c:
 	./build/storage-test $(STORAGE_FIXTURES)
 test-storage-python:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_storage*.py' -v
+
+test-gaming-state: test-gaming-state-c test-gaming-state-python
+test-gaming-state-c:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test
+	./build/gaming-state-test $(GAMING_STATE_FIXTURES)
+test-gaming-state-python:
+	PYTHONPATH=src $(PYTHON) $(GAMING_STATE_FIXTURES)/generate.py --check
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_gaming_state.py' -v
 
 # Q06 app-manifest contract: deterministic fixtures + stdlib validator tests.
 .PHONY: test-manifest
@@ -108,6 +120,7 @@ test-sdk-mipsel:
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-mipsel
 	$(QEMU) build/graphics-test-mipsel
@@ -115,6 +128,7 @@ test-sdk-mipsel:
 	$(QEMU) build/catalog-test-mipsel $(CATALOG_FIXTURES) build/catalog-case-mipsel.pfc
 	$(QEMU) build/ui-test-mipsel
 	$(QEMU) build/storage-test-mipsel $(STORAGE_FIXTURES)
+	$(QEMU) build/gaming-state-test-mipsel $(GAMING_STATE_FIXTURES)
 	$(QEMU) build/runtime-test-mipsel tests/fixtures
 	$(QEMU) build/transport-test-mipsel tests/fixtures
 
@@ -127,6 +141,7 @@ test-sanitize: test-search-fixture
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-san
 	./build/graphics-test-san
@@ -135,6 +150,7 @@ test-sanitize: test-search-fixture
 	./build/ui-test-san
 	./build/catalog-test-san $(CATALOG_FIXTURES) build/catalog-case-san.pfc
 	./build/storage-test-san $(STORAGE_FIXTURES)
+	./build/gaming-state-test-san $(GAMING_STATE_FIXTURES)
 	./build/runtime-test-san tests/fixtures
 	./build/transport-test-san tests/fixtures
 
@@ -160,7 +176,10 @@ test-metadata:
 
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
-check: test-graphics test-launcher test-catalog test-storage test-runtime test-transport test-e2e-oracle test-ui-tokens test-manifest test-deploy test-metadata
+CHECK_TARGETS = test-graphics test-launcher test-catalog test-storage test-gaming-state
+CHECK_TARGETS += test-runtime test-transport test-e2e-oracle test-ui-tokens
+CHECK_TARGETS += test-manifest test-deploy test-metadata
+check: $(CHECK_TARGETS)
 
 # Toolchain identity and clean-build repeatability; run inside the toolchain image
 # (see docs/TOOLCHAIN.md). CI job "mipsel-qemu" runs both.
