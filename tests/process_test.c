@@ -479,6 +479,23 @@ static void test_grace_edge(void) {
     }
 }
 
+static void test_fast_cancel(void) {
+    char *args[] = {"alias", "sleep", output, NULL};
+    setup("immediate deadline", args);
+    for (unsigned i = 0; i < 32; i++) {
+        if (i) {
+            CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);
+        }
+        start();
+        wait_lock(1);
+        tick = PF_PROCESS_GRACE_MS;
+        CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
+        restored(PF_RUNTIME_RESULT_CANCELLED);
+        CHECK(WIFSIGNALED(process.wait_status));
+        CHECK(unlink(output) == 0);
+    }
+}
+
 /* A second build of the adapter lets the driver interrupt waits on the exact owned PID.
  * All other scenarios use the unmodified adapter linked in the same binary. */
 void pf_test_process_init(pf_runtime *runtime, pf_process *p, const pf_process_request *request,
@@ -558,6 +575,7 @@ int main(int argc, char **argv) {
     test_bounds();
     test_cancel();
     test_grace_edge();
+    test_fast_cancel();
     test_deferred_reap();
     CHECK(rmdir(work) == 0);
     printf("process-test: %u scenarios passed\n", scenarios);

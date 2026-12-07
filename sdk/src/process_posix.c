@@ -214,14 +214,31 @@ static void pause_ms(void) {
     nanosleep(&nap, NULL);
 }
 
+#ifdef __APPLE__
+/* Darwin can return EPERM for an exiting group before it publishes the leader's wait
+ * status. Keep the PID reserved and distinguish that interval from a live denial. */
+static int group_exited(pid_t leader) {
+    uint64_t wall = monotonic_ms();
+    do {
+        siginfo_t info = {0};
+        if (waitid(P_PID, (id_t)leader, &info, WEXITED | WNOHANG | WNOWAIT) == 0) {
+            if (info.si_pid == leader) {
+                return 1;
+            }
+        } else if (errno != EINTR) {
+            return 0;
+        }
+        pause_ms();
+    } while (monotonic_ms() - wall < PF_PROCESS_GRACE_MS);
+    return 0;
+}
+#endif
+
 static void signal_group(pf_process *p, int sig) {
     if (kill(-p->pid, sig) < 0 && errno != ESRCH) {
         int error = errno;
 #ifdef __APPLE__
-        /* Darwin returns EPERM for a group containing only its exited, waitable leader. */
-        siginfo_t info = {0};
-        if (error == EPERM && waitid(P_PID, (id_t)p->pid, &info, WEXITED | WNOHANG | WNOWAIT) == 0
-            && info.si_pid == p->pid) {
+        if (error == EPERM && group_exited(p->pid)) {
             return;
         }
 #endif
