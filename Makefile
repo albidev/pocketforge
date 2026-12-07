@@ -24,7 +24,7 @@ test-probe: probe
 
 HOST_CC ?= cc
 UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
-GRAPHICS_SRC = $(UI_SRC) sdk/src/launcher.c sdk/src/catalog.c
+GRAPHICS_SRC = $(UI_SRC) sdk/src/connected.c sdk/src/launcher.c sdk/src/catalog.c
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 .PHONY: desktop test-graphics
 desktop:
