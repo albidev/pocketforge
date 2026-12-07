@@ -46,6 +46,7 @@ static unsigned masks[VECTORS];
 static uint32_t hashes[VECTORS];
 static unsigned mask, polls, videos, queried, logs, announcements, formats, log_requests;
 static uint32_t digest;
+static int16_t pressed = 1;
 static bool format_ok, log_ok, no_game_ok, provide_logger;
 
 static void logger(enum retro_log_level level, const char *fmt, ...)
@@ -93,7 +94,7 @@ static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id
     CHECK(polls == videos + 1);
     CHECK(!(queried & (1u << id)));
     queried |= 1u << id;
-    return (mask & (1u << id)) ? 1 : 0;
+    return (mask & (1u << id)) ? pressed : 0;
 }
 
 static void video(const void *data, unsigned w, unsigned h, size_t pitch)
@@ -233,6 +234,92 @@ static void lifecycle(void)
     API(deinit)();
 }
 
+enum event { LOAD, CONTENT, SPECIAL, FORMAT_DENIED, RESET, RUN, UNLOAD, DEINIT, EVENTS };
+
+static void lifecycle_matrix(void)
+{
+    struct retro_game_info game = {0};
+    log_ok = false;
+    for (unsigned active = 0; active < 2; active++) {
+        for (enum event event = LOAD; event < EVENTS; event++) {
+            configure();
+            API(init)();
+            format_ok = true;
+            if (active) {
+                CHECK(API(load_game)(NULL));
+                run_frame(0, hashes[0], true);
+            }
+            bool remains_active = active;
+            unsigned next = active;
+            switch (event) {
+            case LOAD:
+                CHECK(API(load_game)(NULL));
+                remains_active = true;
+                next = 0;
+                break;
+            case CONTENT:
+                CHECK(!API(load_game)(&game));
+                break;
+            case SPECIAL:
+                CHECK(!API(load_game_special)(1, &game, 1));
+                break;
+            case FORMAT_DENIED:
+                format_ok = false;
+                CHECK(!API(load_game)(NULL));
+                break;
+            case RESET:
+                API(reset)();
+                next = 0;
+                break;
+            case RUN:
+                if (active) {
+                    run_frame(masks[next], hashes[next], true);
+                    next++;
+                } else {
+                    idle();
+                }
+                break;
+            case UNLOAD:
+                API(unload_game)();
+                remains_active = false;
+                break;
+            case DEINIT:
+                API(deinit)();
+                remains_active = false;
+                break;
+            case EVENTS:
+                fail("event count", __LINE__);
+            }
+            if (remains_active) {
+                run_frame(masks[next], hashes[next], true);
+            } else {
+                idle();
+            }
+            API(unload_game)();
+            API(deinit)();
+        }
+    }
+}
+
+/* After deinit, restore every callback except one. A stale pointer would permit load. */
+static void callback_lifetime(void)
+{
+    format_ok = true;
+    for (unsigned missing = 0; missing < 4; missing++) {
+        configure();
+        API(deinit)();
+        if (missing != 0) API(set_environment)(environment);
+        if (missing != 1) API(set_video_refresh)(video);
+        if (missing != 2) API(set_input_poll)(poll);
+        if (missing != 3) API(set_input_state)(input);
+        CHECK(!API(load_game)(NULL));
+        idle();
+    }
+    API(set_environment)(NULL);
+    API(init)();
+    API(deinit)();
+}
+
 int main(int argc, char **argv)
 {
 #ifdef PF000_DLOPEN
@@ -247,14 +334,18 @@ int main(int argc, char **argv)
         log_ok = (bits & 1u) != 0;
         provide_logger = (bits & 2u) != 0;
         no_game_ok = (bits & 4u) != 0;
+        pressed = (bits & 1u) ? 1 : -7;
         lifecycle();
     }
     CHECK(announcements == 8 && log_requests == 8 && logs == 2);
     CHECK(formats == 32);
+    lifecycle_matrix();
+    callback_lifetime();
 #ifdef PF000_DLOPEN
     CHECK(dlclose(handle) == 0);
 #endif
     printf("PF-000: %u frames, %u polls, %d frozen vectors, %u logs\n",
            videos, polls, VECTORS, logs);
+    printf("PF-000: 2 states x %d events, 4 callback lifetime checks\n", EVENTS);
     return 0;
 }
