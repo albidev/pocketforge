@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def vectors():
-    palette = (0xF800, 0x07E0, 0x001F, 0xFFFF)
+    palette = (0xF800, 0x07E0, 0x001F, 0x8410)
     bars = b"".join(color.to_bytes(2, "little") * 80 for color in palette)
     masks = [0, 0xFFFF, 0xA55A] + [1 << bit for bit in range(16)] + [0]
     for index, mask in enumerate(masks):

@@ -137,7 +137,7 @@ static void draw_bits(unsigned top, unsigned count, unsigned value)
 
 void retro_run(void)
 {
-    static const uint16_t bars[] = {0xf800, 0x07e0, 0x001f, 0xffff};
+    static const uint16_t bars[] = {0xf800, 0x07e0, 0x001f, 0x8410};
     if (!loaded) return;
     poll_input();
     unsigned buttons = 0;
