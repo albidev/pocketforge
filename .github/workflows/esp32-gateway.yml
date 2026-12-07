@@ -41,6 +41,8 @@ jobs:
           /tmp/pf-service-client-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined vault.c test_vault.c -o /tmp/pf-vault-test
           /tmp/pf-vault-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined vault.c vault_session.c test_vault_session.c -o /tmp/pf-vault-session-test
+          /tmp/pf-vault-session-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined provision.c test_provision.c -o /tmp/pf-provision-test
           /tmp/pf-provision-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined serial_transport.c test_serial_transport.c -o /tmp/pf-serial-test
@@ -81,6 +83,8 @@ jobs:
             QEMU_CPU=74Kf qemu-mipsel /tmp/service-client-test
             mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror vault.c test_vault.c -o /tmp/vault-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/vault-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror vault.c vault_session.c test_vault_session.c -o /tmp/vault-session-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/vault-session-test
             mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror provision.c test_provision.c -o /tmp/provision-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/provision-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/serial-test
