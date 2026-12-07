@@ -3,9 +3,13 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
-- Q25 (REVIEW, `q25-pf000-core`) adds a host-tested no-content Libretro diagnostic. Independent
-  MIPS ELF inspection found 25 exports and no DT_NEEDED or version needs. Pinned GCC/QEMU and
-  stock file-list/export inspection remain open. No physical validation. See [PF-000](NATIVE.md).
+- Q25 (REVIEW, `q25-pf000-core`) fixes callback timing and ELF table validation. The host frontend
+  passed 229 frames and polls with 20 frozen vectors. Historical evidence
+  (maintainer pinned run at 5639b0e; re-run required after this fix). The
+  `pocketforge-mips:dev` run of `make test-sdk-mipsel` (exit 0) reported
+  `PF-000 ABI: ELF32 LE ET_DYN EM_MIPS o32 PIC MIPS32r1 hard-float double FP32` and
+  `PF-000: 224 frames, 224 polls, 20 frozen vectors, 2 logs`. Gate 1 stock file-list/export
+  inspection and physical validation remain open. See [PF-000](NATIVE.md).
 - Host firmware inspection and manifest verification exercised on local stock data; original SD image preserved privately.
 - Target profile: HiChip HC1600 family, MIPS32r2 LE, stock kernel reported 4.4.186; board string hc1600a@dbE3100v20. See boards/hichip-hc1600/profile.json. XB-6 is card label, not confirmed PCB.
 - Static firmware ELF hard-float o32; C hello-world ran in QEMU. Physical ABI, RAM, framebuffer format/stride, input and USB roles unverified.

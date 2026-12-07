@@ -46,6 +46,33 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q25 — PF-000 review round 1 (2026-12-08, `q25-pf000-core`, REVIEW)
+
+- Format negotiation runs at load. Frame callbacks can arrive after load and be cleared and
+  restored between frames. The counter and polling pause together. The RGB565 buffer is flat.
+- The frontend pins joypad and memory IDs, member types and query order. The ELF gate checks
+  table counts, DT_NULL, numbered symbols, version file/name counts and numeric GLIBC <= 2.2.
+  The GNU readelf fixture is a byte-for-byte capture of the existing MIPS build (3,868 bytes).
+  QEMU honors `QEMU_LD_PREFIX` and explicit caller `-L`.
+- Host PF-000 returned 229 frames and polls, 20 frozen vectors and two logs. It exercised
+  16/16 lifecycle pairs and four deinit lifetime cases. Nine ELF tests and one QEMU recipe
+  test passed. Host dlopen and GCC 15 syntax (direct and dlopen) passed. Independent LLVM
+  o32 layout and ELF checks passed with 25 exports, zero dependencies and zero version needs.
+- `make check`, `make test-sanitize` and `make desktop` exited 0. The host and sanitizer
+  gates preserved 46 launcher hashes and 60 catalog cases. Full Python discovery passed
+  173 tests. The added-line check against `0e28adc` found zero lines over 100 characters.
+- All five review survivors failed their new tests for input order, memory size, game-data
+  constness, export type and export binding.
+- Historical evidence (maintainer pinned run at 5639b0e; re-run required after this fix).
+  `pocketforge-mips:dev`, `make test-sdk-mipsel` exit 0. The maintainer reported:
+  ```text
+  PF-000 ABI: ELF32 LE ET_DYN EM_MIPS o32 PIC MIPS32r1 hard-float double FP32
+  qemu-mipsel -L /usr/mipsel-linux-gnu build/pf000-test-mipsel ... ./build/pf000_libretro.so
+  PF-000: 224 frames, 224 polls, 20 frozen vectors, 2 logs
+  ```
+- The local post-fix Docker attempt exited 126 (socket access denied). Gate 1 stock
+  `filelist.xml` and exact NES exports, physical gates 3–5 and parents D01/D04 remain open.
+
 ### Q25 — PF-000 diagnostic core (2026-12-08, `q25-pf000-core`, REVIEW)
 
 - No-content Libretro v1 core, 320 × 240 RGB565 counter and joypad pattern, independent fixture
@@ -55,7 +82,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   tests passed. Existing launcher 46 hashes and catalog 60 corpus cases passed.
 - GCC 15 syntax checks passed for both C files, including the dlopen path. Native dlopen passed.
   Independent LLVM MIPS build passed layout and ELF checks with 25 exports, zero dependencies
-  and zero symbol-version needs. Pinned GCC/QEMU pending (Docker socket denied, exit 126).
+  and zero symbol-version needs. This sandbox attempt exited 126 at the Docker socket.
+  The subsequent maintainer run at this revision is recorded in the review entry above.
 - Mutation tests killed 22/22 (15 compiled core mutants, seven ELF checker mutants).
 - Gate 1 stock file list and exact NES exports remain open. Gates 3–5 require separate
   approval and physical evidence. D01/D04 remain open. See [PF-000](contracts/PF000.md).
