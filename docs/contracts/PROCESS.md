@@ -120,7 +120,8 @@ resource restoration, post-validation file changes, exec errors, exit signals, u
 children and ECHILD. A grandchild records receipt of SIGTERM and holds a file lock until death.
 A second adapter build injects EINTR during exec and wait to exercise deferred reaping.
 `make test-sdk-mipsel` cross-builds the adapter with the frame limit and probes nested exec.
-Only ENOEXEC from that independent probe skips the process suite.
+The supervising probe reserves skip status 77 for a child-reported execve ENOEXEC. An executed
+fixture returning 77 fails the gate with status 1.
 
 Q21 provides host evidence. Emulator mapping belongs to Q20 and Play integration to Q24.
 W05 and Q14 still require device evidence for the process model, resource ownership, save

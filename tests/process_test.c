@@ -781,6 +781,65 @@ static void test_deferred_reap(void) {
     CHECK(0 && "waiter did not reap");
 }
 
+static int probe_exec(const char *path) {
+    int channel[2];
+    CHECK(pipe(channel) == 0);
+    CHECK(fcntl(channel[1], F_SETFD, FD_CLOEXEC) == 0);
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (!pid) {
+        close(channel[0]);
+        execl(path, path, "--exec-probe", (char *)NULL);
+        if (errno == ENOEXEC) {
+            ssize_t n;
+            do {
+                n = write(channel[1], "E", 1);
+            } while (n < 0 && errno == EINTR);
+            _exit(n == 1 ? 77 : 1);
+        }
+        _exit(1);
+    }
+    close(channel[1]);
+    int status;
+    pid_t reaped;
+    do {
+        reaped = waitpid(pid, &status, 0);
+    } while (reaped < 0 && errno == EINTR);
+    CHECK(reaped == pid);
+    char byte;
+    ssize_t n;
+    do {
+        n = read(channel[0], &byte, 1);
+    } while (n < 0 && errno == EINTR);
+    close(channel[0]);
+    if (n == 1 && byte == 'E' && WIFEXITED(status) && WEXITSTATUS(status) == 77) {
+        puts("process-test: exec probe received ENOEXEC");
+        return 77;
+    }
+    return n == 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
+}
+
+static void test_probe(void) {
+    scenario = "supervised probe";
+    scenarios++;
+    CHECK(setenv("PF_TEST_PROBE_EXIT", "77", 1) == 0);
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (!pid) {
+        _exit(probe_exec(executable));
+    }
+    int status;
+    CHECK(waitpid(pid, &status, 0) == pid);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 1);
+    CHECK(unsetenv("PF_TEST_PROBE_EXIT") == 0);
+    int fd = open(output, O_CREAT | O_WRONLY | O_EXCL, 0700);
+    CHECK(fd >= 0 && close(fd) == 0);
+    CHECK(probe_exec(output) == 77);
+    CHECK(unlink(output) == 0);
+    CHECK(probe_exec(output) == 1);
+    CHECK(probe_exec(executable) == 0);
+}
+
 int main(int argc, char **argv) {
     scenario = "fixtures";
     alarm(15);
@@ -789,17 +848,12 @@ int main(int argc, char **argv) {
     CHECK(snprintf(executable, sizeof executable, "%s/fake-child", fixture)
           < (int)sizeof executable);
     if (argc == 3) {
-        execl(executable, executable, "--exec-probe", (char *)NULL);
-        if (errno == ENOEXEC) {
-            puts("process-test: skipped (QEMU host rejected nested mipsel execve with ENOEXEC)");
-            return 77;
-        }
-        perror("exec probe");
-        return 1;
+        return probe_exec(executable);
     }
     CHECK(snprintf(work, sizeof work, "%s/run-XXXXXX", fixture) < (int)sizeof work);
     CHECK(mkdtemp(work));
     CHECK(snprintf(output, sizeof output, "%s/result", work) < (int)sizeof output);
+    test_probe();
     test_exits();
     test_transport();
     test_validation();

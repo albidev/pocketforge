@@ -107,7 +107,8 @@ static int sleeper(const char *mode, const char *ready) {
 
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--exec-probe")) {
-        return 0;
+        const char *code = getenv("PF_TEST_PROBE_EXIT");
+        return code ? atoi(code) : 0;
     }
     struct stat input;
     struct stat null_device;
