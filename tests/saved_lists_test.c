@@ -99,6 +99,20 @@ static void test_recent(void){
     CHECK(s.opened==1&&s.platform_index==2);
 }
 
+static void test_history_order(void){
+    pf_launcher s=start();
+    const char *ids[]={first,second,"game:v1:main:1:ATARI/Comet Field (USA).a26"};
+    for (unsigned i=0;i<3;i++){
+        CHECK(pf_gs_record_play(&store,ids[i],PF_GS_SUCCESS)==PF_GS_OK);
+    }
+    press(&s,"AUA");
+    for (unsigned i=0;i<3;i++){
+        press(&s,"A");
+        CHECK(s.opened==6&&!strcmp(s.details_id,ids[2u-i]));
+        press(&s,"BD");
+    }
+}
+
 static void test_list_events(void){
     for (int recent=0;recent<=1;recent++){
         for (unsigned event=0;event<PF_ACTION_COUNT;event++){
@@ -128,6 +142,147 @@ static void test_list_events(void){
     }
 }
 
+static void test_search_return(void){
+    for(int recent=0;recent<=1;recent++){
+        pf_launcher s=start();
+        press(&s,recent?"AUA":"AUUA");
+        CHECK(!strcmp(pf_launcher_screen_name(pf_launcher_screen(&s)),
+                      recent?"recent":"favorites"));
+        press(&s,"YB");
+        CHECK(pf_launcher_screen(&s)==PF_SCREEN_GLOBAL_RESULTS&&s.match_count==catalog.count);
+        press(&s,"B");
+        CHECK(s.opened==1&&s.platform_index==0);
+    }
+}
+
+static void test_confirm_events(void){
+    for (unsigned event=0;event<=PF_ACTION_COUNT;event++){
+        pf_launcher s=start();
+        CHECK(pf_gs_set_favorite(&store,missing,1)==PF_GS_OK);
+        press(&s,"AUUAA");
+        CHECK(s.confirm_remove&&s.opened==7);
+        pf_launcher_input(&s,(pf_action)event);
+        CHECK(s.opened==7&&s.saved_index==0);
+        CHECK(s.confirm_remove==(event!=PF_ACCEPT&&event!=PF_BACK));
+        CHECK(s.gaming_dirty==(event==PF_ACCEPT));
+        CHECK(store.favorite_count==(event==PF_ACCEPT?0u:1u));
+        if (event<PF_ACTION_COUNT){
+            pairs++;
+        }
+    }
+}
+
+static void test_bounds(void){
+    for (int recent=0;recent<=1;recent++){
+        pf_launcher s=start();
+        unsigned limit=recent?PF_GS_MAX_HISTORY:PF_GS_MAX_FAVORITES;
+        store.next_seq=limit+1u;
+        for (unsigned i=0;i<limit;i++){
+            char id[64];
+            snprintf(id,sizeof id,"game:v1:main:0:%04u.zip",i);
+            if (recent){
+                strcpy(store.history[i].game_id,id);
+                store.history[i].play_count=1;
+                store.history[i].last_seq=limit-i;
+            }else{
+                strcpy(store.favorites[i].game_id,id);
+            }
+        }
+        size_t *count=recent?&store.history_count:&store.favorite_count;
+        *count=limit;
+        press(&s,recent?"AUA":"AUUA");
+        CHECK(scratch.valid&&scratch.count==limit);
+        s.saved_index=UINT32_MAX;
+        press(&s,"D");
+        CHECK(s.saved_index==limit-1u);
+        CHECK(!strcmp(scratch.focus_id,recent?"game:v1:main:0:0099.zip":"game:v1:main:0:0999.zip"));
+        *count=limit+1u;
+        pf_launcher_gaming_changed(&s);
+        press(&s,"A");
+        CHECK(!scratch.valid&&s.saved_index==0&&!s.confirm_remove&&!s.gaming_dirty);
+        *count=limit;
+        for (unsigned i=0;i<2;i++){
+            char *id=recent?store.history[i].game_id:store.favorites[i].game_id;
+            char original[PF_GS_MAX_GAME_ID+1u];
+            strcpy(original,id);
+            memset(id,'z',sizeof original);
+            pf_launcher_gaming_changed(&s);
+            press(&s,"A");
+            CHECK(!scratch.valid&&!s.confirm_remove&&!s.gaming_dirty);
+            strcpy(id,original);
+        }
+        pf_launcher_gaming_changed(&s);
+        CHECK(scratch.valid&&scratch.count==limit);
+    }
+    pf_launcher s=start();
+    char *id=store.favorites[0].game_id;
+    const char prefix[]="game:v1:abcdefghijklmnopqrstuvwxyz012345:10:";
+    memcpy(id,prefix,sizeof prefix-1u);
+    memset(id+sizeof prefix-1u,'x',PF_CATALOG_MAX_STRING);
+    id[PF_GS_MAX_GAME_ID]=0;
+    store.favorite_count=1;
+    press(&s,"AUUA");
+    CHECK(scratch.valid&&strlen(scratch.focus_id)==PF_GS_MAX_GAME_ID);
+    press(&s,"AA");
+    CHECK(s.gaming_dirty&&scratch.count==0);
+}
+
+static void test_refresh_guards(void){
+    pf_launcher s=start();
+    CHECK(pf_gs_set_favorite(&store,first,1)==PF_GS_OK);
+    CHECK(pf_gs_set_favorite(&store,missing,1)==PF_GS_OK);
+    press(&s,"AUUA");
+    /* Cached record no longer matches the current root. */
+    s.rom_root_id="away";
+    press(&s,"A");
+    CHECK(s.opened==7&&!s.confirm_remove&&!s.gaming_dirty);
+    s.rom_root_id="main";
+    press(&s,"DA");
+    CHECK(s.confirm_remove);
+    /* The confirmed game reappears before the second press. */
+    s.rom_root_id="other";
+    press(&s,"A");
+    CHECK(!s.confirm_remove&&scratch.count==2&&!s.gaming_dirty);
+    press(&s,"A");
+    CHECK(s.opened==6&&!strcmp(s.details_id,missing));
+    s.gaming=NULL;
+    pf_launcher_gaming_changed(&s);
+    press(&s,"B");
+    CHECK(s.opened==1&&s.platform_index==s.platform+1u);
+    s=start();
+    CHECK(pf_gs_set_favorite(&store,missing,1)==PF_GS_OK);
+    press(&s,"AUUAA");
+    CHECK(s.confirm_remove);
+    /* Same row now holds a different missing ID: confirmation cannot remove it. */
+    CHECK(pf_gs_set_favorite(&store,missing,0)==PF_GS_OK);
+    CHECK(pf_gs_set_favorite(&store,"game:v1:new:0:gone",1)==PF_GS_OK);
+    press(&s,"A");
+    CHECK(!s.confirm_remove&&!s.gaming_dirty&&store.favorite_count==1u);
+    press(&s,"A");
+    CHECK(s.confirm_remove);
+    s.indexed=0;
+    press(&s,"A");
+    CHECK(!s.confirm_remove&&!s.gaming_dirty);
+    /* Lose search scratch while a list is open: keep the current row. */
+    s.matches=NULL;
+    press(&s,"Y");
+    CHECK(s.opened==7&&s.saved_index==0);
+    /* A catalog read failure prevents deleting an entry as missing. */
+    pf_catalog unreadable=catalog;
+    unreadable.file=NULL;
+    s.catalog=&unreadable;
+    s.indexed=0;
+    press(&s,"A");
+    CHECK(!scratch.valid&&!s.confirm_remove);
+    s.catalog=&catalog;
+    s.indexed=0;
+    press(&s,"D");
+    CHECK(scratch.valid&&!strcmp(scratch.focus_id,"game:v1:new:0:gone"));
+    s.gaming=NULL;
+    pf_launcher_gaming_changed(&s);
+    CHECK(s.opened==1);
+}
+
 int main(int argc,char **argv){
     char path[1024];
     if (argc!=2){
@@ -139,8 +294,13 @@ int main(int argc,char **argv){
     }
     test_favorites();
     test_recent();
+    test_history_order();
     test_list_events();
+    test_search_return();
+    test_confirm_events();
+    test_bounds();
+    test_refresh_guards();
     pf_catalog_close(&catalog);
-    printf("saved-lists: %d failures, %u/18 list state/event pairs\n",failures,pairs);
+    printf("saved-lists: %d failures, %u/27 list state/event pairs\n",failures,pairs);
     return failures?1:0;
 }

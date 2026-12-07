@@ -117,7 +117,27 @@ capacity a favorite can still be removed.
 Re-entering Details clears the last favorite action error. Details uses only the
 Q09a in-memory gaming store; the desktop adapter persists only after a successful
 favorite mutation.
-Favorites/history views, device metadata and emulator launching remain open.
+Device metadata and emulator launching remain open.
+
+### Favorites and Recent (Q22)
+
+Platforms groups SEARCH ALL GAMES, FAVORITES and RECENT above the first platform when a gaming
+store and list scratch are attached. All three tools span platforms. Entry still focuses the
+first real platform. From Arcade, UP reaches Recent, then Favorites, then Search. Without a
+configured store the existing Search and platform rows keep their positions.
+
+A opens the saved list focused on its first entry. The header counts stored entries, including
+missing ones, aligned with the Platforms count edge at x=604. Use the mixed-results title and
+platform subtitle, seven rows per page, the shared page indicator and ellipsis. NO FAVORITES
+and NO RECENT GAMES distinguish the two empty states. A missing row uses its stored relative
+path and a MISSING subtitle. The footer explains GAME MISSING. Favorites offers REMOVE with
+an explicit second A to confirm. B cancels. Recent leaves missing history in place.
+
+UP/DOWN move by one row. LEFT/RIGHT and L1/R1 page. Y starts the existing empty, catalog-wide
+search when its match buffer is available. The keyboard and results then follow their normal
+back route to Search All Games. A on a readable row opens Details. B from Details returns to
+its saved list and identity, or its nearest remaining slot after removal. B from either saved
+list returns focus to its Platforms link. See [Launcher saved lists](contracts/LAUNCHER_LISTS.md).
 
 - Applications: registry > app details > launch; show incompatible or missing capabilities.
 - Developer: diagnostics, build/deploy status, explicit safety gates; no destructive shortcuts.

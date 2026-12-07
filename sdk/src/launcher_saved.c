@@ -12,18 +12,22 @@ uint32_t pf_saved_count(const pf_launcher *s){
     return count<=limit&&count==s->saved_list->count?(uint32_t)count:0;
 }
 
+static const char *stored_id(const pf_launcher *s,uint32_t row){
+    return s->opened==PF_SCREEN_RECENT?s->gaming->history[row].game_id
+        :s->gaming->favorites[row].game_id;
+}
+
 const char *pf_saved_id(const pf_launcher *s,uint32_t row){
     if (row>=pf_saved_count(s)){
         return NULL;
     }
-    const char *id=s->opened==PF_SCREEN_RECENT?s->gaming->history[row].game_id
-        :s->gaming->favorites[row].game_id;
+    const char *id=stored_id(s,row);
     return memchr(id,0,PF_GS_MAX_GAME_ID+1u)?id:NULL;
 }
 
 void pf_saved_focus(pf_launcher *s,uint32_t row){
     uint32_t count=pf_saved_count(s);
-    s->saved_index=count&&row>=count?count-1u:count?row:0;
+    s->saved_index=row<count?row:count?count-1u:0;
     const char *id=pf_saved_id(s,s->saved_index);
     strcpy(s->saved_list->focus_id,id?id:"");
 }
@@ -65,7 +69,7 @@ static void resolve(pf_launcher *s){
         while (low<high){
             uint32_t mid=low+(high-low)/2u;
             uint32_t row=recent?order[mid]:mid;
-            int cmp=strcmp(id,pf_saved_id(s,row));
+            int cmp=strcmp(id,stored_id(s,row));
             if (cmp==0){
                 if (list->records[row]==UINT32_MAX){
                     list->records[row]=i;

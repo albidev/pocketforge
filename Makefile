@@ -142,7 +142,7 @@ test-desktop-gaming:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/desktop_gaming_test.c \
 		-o build/desktop-gaming-test
-	./build/desktop-gaming-test
+	./build/desktop-gaming-test tests/fixtures
 
 # Q06 app-manifest contract: deterministic fixtures + stdlib validator tests.
 .PHONY: test-manifest
@@ -217,7 +217,7 @@ test-sanitize: test-search-fixture
 	./build/catalog-test-san $(CATALOG_FIXTURES) build/catalog-case-san.pfc
 	./build/storage-test-san $(STORAGE_FIXTURES)
 	./build/gaming-state-test-san $(GAMING_STATE_FIXTURES)
-	./build/desktop-gaming-test-san
+	./build/desktop-gaming-test-san tests/fixtures
 	./build/runtime-test-san tests/fixtures
 	./build/transport-test-san tests/fixtures
 

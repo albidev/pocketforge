@@ -50,3 +50,20 @@ details_favorite_on browser.pfc AAGAA b4e50eea
 details_save_error browser.pfc AAGTA 2c7852db
 details_long_title browser.pfc ADDDDARRDDDDDDA e78e8e32
 details_non_ascii browser.pfc ADDDDARRRRA 3c5a6ee3
+# Q22. G attaches a store, S seeds two games, I ten, M a missing ID, E invalid state.
+saved_platforms golden.pfc GIA 8a1ff811
+favorites_empty golden.pfc GAUUA c33eeb38
+recent_empty golden.pfc GAUA 26006dc9
+favorites_one_page golden.pfc GSAUUA 857ea53d
+recent_one_page golden.pfc GSAUA 9657f1ba
+favorites_second_page golden.pfc GIAUUAW bf33c612
+recent_second_page golden.pfc GIAUAW 8acbf725
+favorites_missing golden.pfc GMAUUA a5048eca
+recent_missing golden.pfc GMAUA 5377bdcf
+favorites_confirm golden.pfc GMAUUAA adea5462
+favorites_remove_back golden.pfc GSAUUAAAB 00707e74
+favorites_details_back golden.pfc GSAUUADAB eede1927
+favorites_invalid golden.pfc GEAUUA 75bd6eeb
+recent_invalid golden.pfc GEAUA ecd0923e
+favorites_save_error golden.pfc GMTAUUAAA 82f89523
+recent_short_search_buffer golden.pfc GSVAUA e8efae05

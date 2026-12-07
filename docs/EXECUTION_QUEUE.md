@@ -27,7 +27,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q19 | D08 | BLOCKED | physical access + approval | Isolated SD-only experimental Linux; not stable release dependency |
 | Q20 | G07/W04 | READY | Q09,Q10 | Versioned platform-to-core map, explicit argv/cwd; no shell |
 | Q21 | G07/W04 | READY | Q10 | Host POSIX process adapter for the runtime; synthetic child only |
-| Q22 | G05 | READY | Q09 | Favorites and Recent lists in the launcher; missing games shown |
+| Q22 | G05 | REVIEW (q22-favorites-lists) | Q09 | Favorites, Recent and missing games |
 | Q23 | G05/W03 | READY | Q09 | Gaming-state revision for change detection without notification |
 | Q24 | G06/G07 | WAITING | Q20,Q21,Q22 | Play in Details via runtime; history only after a clean exit |
 | Q25 | D01/D04 | READY | Q11 | PF-000 host gates 1-2: diagnostic Libretro core, ABI checks |
@@ -45,6 +45,63 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q22 — Favorites and Recent (2026-12-08, `q22-favorites-lists`, REVIEW)
+
+- Platforms has two opt-in saved lists. An index resolves exact Q07 identities and preserves
+  missing entries. Details restores the saved parent. A second A confirms missing-favorite
+  removal after revalidation. The restart test opens the persisted favorite in Details.
+  See [Launcher saved lists](contracts/LAUNCHER_LISTS.md).
+- RED on baseline behavior: 66 list assertions failed. Desktop restart failed two checks before
+  wiring. A later refresh probe caught two more failures (detach focus and stale confirmation).
+- Host `make check`, ASan/UBSan, desktop build and GCC 15 syntax (six C files) exited 0.
+  Launcher: 12,000 actions, 0 mismatches, 63/63 previous pairs plus 27/27 saved-list pairs
+  (Favorites, Recent, removal confirmation × nine inputs). 62 frozen frames: all 46 old hashes
+  preserved and 16 new synthetic frames reviewed as PNGs. Portable link passed.
+- Native host timings on 10,437 synthetic records spanning 14 platforms. Clang -O2,
+  warm catalog, full lists (1,000/100), one unmatched ID in each. Three runs, 30 input/draw
+  cycles per list per run. Mean timings across each run, in ms:
+
+| List | Entry (input only) | A + draw | B + draw | DOWN + draw |
+|---|---:|---:|---:|---:|
+| Favorites | 17.36–19.48 | 0.329–0.398 | 17.90–18.63 | 0.171–0.183 |
+| Recent | 17.28–19.60 | 0.354–0.376 | 17.36–19.53 | 0.166–0.169 |
+
+- 25/25 compiled mutants killed by assertions or frames. The first run exposed a surviving
+  unsorted history lookup; a three-game newest-first traversal now kills it.
+  Locations below use `sdk/src/` for the two C files and `apps/graphics-demo/` for the header.
+
+| Mutant | File:line | Killed by |
+|---|---|---|
+| Ignore sorted history lookup | launcher_saved.c:71 | `test_history_order` |
+| use current root as main | launcher_saved.c:63 | `test_recent` |
+| skip last store row | launcher_saved.c:68 | `test_recent` |
+| last duplicate wins | launcher_saved.c:74 | `test_saved_duplicate_and_title` |
+| ignore read failure | launcher_saved.c:60 | `test_refresh_guards` |
+| reject capacity | launcher_saved.c:12 | `test_bounds` |
+| forget preferred ID | launcher_saved.c:102 | `test_favorites` |
+| lose neighbor on removal | launcher_saved.c:98 | `test_favorites` |
+| allow stale root at A | launcher.c:72 | `test_refresh_guards` |
+| forget saved parent | launcher.c:555 | `test_favorites` |
+| restore first row | launcher.c:592 | `test_favorites` |
+| skip notification refresh | launcher.c:651 | `test_favorites` |
+| ignore confirmed identity | launcher.c:668 | `test_refresh_guards` |
+| remove rediscovered game | launcher.c:669 | `test_refresh_guards` |
+| remove without persistence | launcher.c:671 | `test_favorites` |
+| accept Y in confirmation | launcher.c:747 | `test_confirm_events` |
+| treat Recent as Favorites | launcher.c:807 | `test_recent` |
+| page one row | launcher.c:693 | `test_list_events` |
+| omit missing subtitle | launcher.c:1299 | `favorites_missing` |
+| show full ID in missing row | launcher.c:1298 | `favorites_missing` |
+| wrong disabled reason | launcher.c:1305 | `recent_missing` |
+| lose save feedback | launcher.c:1272 | `favorites_save_error` |
+| dispatch stale confirmation | launcher.c:742 | `test_refresh_guards` |
+| lose platform on detach | launcher.c:586 | `test_refresh_guards` |
+| omit desktop scratch | gaming_store.h:107 | `test_options_reach_launcher` |
+
+- MIPS/QEMU not run (no docker): daemon socket denied, exit 126. The frame-size gate now
+  covers both launcher sources. Host evidence only; G05, Q23 revision tracking, Q24 Play
+  and physical validation remain open.
 
 ### Q09b — Game details and favorite toggle (2026-12-07, PR #26 merged `8f7c1d9`, status DONE)
 

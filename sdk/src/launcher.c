@@ -157,6 +157,7 @@ static void normalize(pf_launcher *s){
     }
     if(saved_screen(s->opened)){
         if(s->selected||!s->catalog||first_platform(s)==1u){
+            s->platform_index=s->platform+first_platform(s);
             s->opened=1;
         }else{
             uint32_t count=pf_saved_count(s);
@@ -582,6 +583,7 @@ static int row_bound(const pf_launcher *s,int global,uint32_t row,uint32_t *reco
 static void restore_parent(pf_launcher *s){
     if(saved_screen(s->opened)){
         if(first_platform(s)==1u){
+            s->platform_index=s->platform+1u;
             s->opened=1;
             return;
         }
@@ -735,7 +737,11 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
     int refresh_saved=saved_screen(s->opened)&&!s->indexed;
     index_catalog(s);
     if(refresh_saved){
+        int was_confirming=s->confirm_remove;
         pf_saved_refresh(s,s->saved_list->focus_id);
+        if(was_confirming){
+            return;
+        }
     }
     normalize(s);
     if(saved_screen(s->opened)&&(a!=PF_SEARCH||s->confirm_remove)){
@@ -1008,6 +1014,15 @@ static void draw_tools_summary_text(pf_surface *s,int y,const char *summary){
     int x=604-(int)cells*PF_TEXT_ADVANCE*2;
     pf_text_draw_fit(s,x,y+10,summary,2,PF_COLOR_MUTED,21);
 }
+static void draw_favorite_star(pf_surface *s,int x,int y,int filled);
+
+static const char *saved_name(int recent){
+    return recent?"RECENT":"FAVORITES";
+}
+
+static void entry_count(char *out,size_t size,size_t count){
+    snprintf(out,size,"%lu %s",(unsigned long)count,count==1?"ENTRY":"ENTRIES");
+}
 static void draw_platforms(pf_surface *s,const pf_launcher *st){
     char info[64];
     pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"PLATFORMS",3,PF_COLOR_GAMING);
@@ -1042,6 +1057,24 @@ static void draw_platforms(pf_surface *s,const pf_launcher *st){
             continue;
         }
         if(index<first){
+            int recent=index==2u;
+            size_t count=recent?st->gaming->history_count:st->gaming->favorite_count;
+            if(count>(recent?PF_GS_MAX_HISTORY:PF_GS_MAX_FAVORITES)){
+                strcpy(info,"UNAVAILABLE");
+            }else{
+                entry_count(info,sizeof info,count);
+            }
+            if(recent){
+                uint32_t color=index==focus?PF_COLOR_GAMING:PF_COLOR_MUTED;
+                pf_round_rect(s,37,y+10,18,18,8,color);
+                pf_round_rect(s,39,y+12,14,14,6,index==focus?PF_COLOR_FOCUS:PF_COLOR_SURFACE);
+                pf_rect(s,45,y+13,2,7,color);
+                pf_rect(s,45,y+18,6,2,color);
+            }else{
+                draw_favorite_star(s,38,y+10,1);
+            }
+            pf_text_draw(s,65,y+10,saved_name(recent),2,PF_COLOR_TEXT);
+            pf_text_draw_right(s,604,y+10,info,2,PF_COLOR_MUTED);
             continue;
         }
         unsigned platform=index-first;
@@ -1225,6 +1258,70 @@ static void draw_global_results(pf_surface *s,const pf_launcher *st){
         pf_footer_launcher(s,"DETAILS",1,NULL);
     }
 }
+static void draw_saved(pf_surface *s,const pf_launcher *st){
+    int recent=st->opened==PF_SCREEN_RECENT;
+    const char *name=saved_name(recent);
+    uint32_t count=pf_saved_count(st);
+    uint32_t focus=st->saved_index;
+    char info[64];
+    pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,name,3,PF_COLOR_GAMING);
+    if(st->saved_list->valid){
+        entry_count(info,sizeof info,count);
+        pf_text_draw_right(s,604,88,info,2,PF_COLOR_MUTED);
+    }
+    if(st->gaming_save_status!=PF_GS_OK){
+        snprintf(info,sizeof info,"FAVORITES NOT SAVED (%s)",
+                 pf_gs_status_name(st->gaming_save_status));
+        pf_text_draw(s,PF_MARGIN,106,info,1,PF_COLOR_MUTED);
+    }
+    const char *empty=recent?"NO RECENT GAMES":"NO FAVORITES";
+    if(!st->saved_list->valid){
+        empty="LIST UNAVAILABLE";
+    }
+    const char *action="DETAILS";
+    const char *reason=empty;
+    int enabled=0;
+    uint32_t start=pf_list_page_start(focus);
+    for(uint32_t slot=0;slot<PF_LIST_PAGE_ROWS&&start+slot<count;slot++){
+        uint32_t row=start+slot;
+        int y=pf_list_row(s,slot,row==focus);
+        char title[PF_CATALOG_MAX_STRING+1u];
+        uint32_t record;
+        pf_game game;
+        const char *id=pf_saved_id(st,row);
+        int readable=row_game(st,0,row,&record,&game,title,0);
+        int missing=id&&st->saved_list->records[row]==UINT32_MAX;
+        const char *label=readable?title:"UNREADABLE ENTRY";
+        const char *subtitle=readable?systems[game.system]:"";
+        if(missing){
+            const char *path=strrchr(id,':');
+            label=path?path+1:id;
+            subtitle="MISSING";
+        }
+        pf_text_draw_fit(s,34,y+5,label,2,readable?PF_COLOR_TEXT:PF_COLOR_MUTED,TITLE_CELLS);
+        pf_text_draw(s,34,y+23,subtitle,1,PF_COLOR_MUTED);
+        if(row==focus){
+            enabled=readable;
+            reason=readable?NULL:missing?"GAME MISSING":"UNREADABLE ENTRY";
+            if(missing&&!recent){
+                enabled=1;
+                action=st->confirm_remove?"CONFIRM":"REMOVE";
+                reason=st->confirm_remove?"REMOVE MISSING FAVORITE?":"GAME MISSING";
+            }
+        }
+    }
+    if(!count){
+        pf_text_draw(s,34,pf_list_row_y(0)+10,empty,2,PF_COLOR_MUTED);
+    }
+    pf_list_hint(s,focus,count,NULL);
+    if(st->confirm_remove||!global_match_buffer_available(st)){
+        pf_rect(s,PF_MARGIN,PF_LIST_HINT_Y,340,8,PF_COLOR_BG);
+        const char *hint=st->confirm_remove?"A CONFIRM  B CANCEL":"L1 R1 PAGE  Y NEEDS BUFFER";
+        pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,hint,1,PF_COLOR_MUTED);
+    }
+    pf_list_page_indicator(s,focus,count);
+    pf_footer_launcher(s,action,enabled,reason);
+}
 static void draw_favorite_star(pf_surface *s,int x,int y,int filled){
     const uint32_t color=filled?PF_COLOR_GAMING:PF_COLOR_MUTED;
     pf_rect(s,x+6,y,5,4,color);
@@ -1390,6 +1487,7 @@ void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
     switch(pf_launcher_screen(&st)){
     case PF_SCREEN_FAVORITES:
     case PF_SCREEN_RECENT:
+        draw_saved(s,&st);
         break;
     case PF_SCREEN_PLATFORMS: draw_platforms(s,&st);break;
     case PF_SCREEN_GAMES: draw_games(s,&st);break;

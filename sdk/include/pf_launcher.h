@@ -96,8 +96,8 @@ typedef struct {
 void pf_launcher_input(pf_launcher *state, pf_action action);
 /* Report a gaming-store change made outside pf_launcher_input (load, repair, another
  * writer, a replaced store), before the next input or draw and before freeing a replaced
- * store. An open Details then keeps FAVORITE unavailable until it is re-entered; a
- * change that restores the entry count and membership is detectable only this way. */
+ * store. An open saved list refreshes immediately. Open Details keeps FAVORITE unavailable
+ * until re-entry. A change restoring count and membership is detectable only this way. */
 void pf_launcher_gaming_changed(pf_launcher *state);
 void pf_launcher_draw(pf_surface *surface, const pf_launcher *state);
 pf_screen pf_launcher_screen(const pf_launcher *state);
