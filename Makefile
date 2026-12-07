@@ -223,6 +223,8 @@ PROCESS_SRC = sdk/src/runtime.c sdk/src/process_posix.c tests/process_test.c
 # Link the production adapter plus a waitpid-interrupted copy for the deferred-reap test.
 define build_process_test
 $(1) $(GRAPHICS_FLAGS) -pthread -Dpf_process_runtime_init=pf_test_process_init \
+	-Dclock_gettime=pf_test_clock_gettime -Dnanosleep=pf_test_nanosleep \
+	-Dkill=pf_test_kill -Dwaitid=pf_test_waitid \
 	-Dread=pf_test_read -Dwrite=pf_test_write \
 	-Dwaitpid=pf_test_waitpid -Dexecve=pf_test_execve -c sdk/src/process_posix.c -o $(2)-fault.o
 $(1) $(GRAPHICS_FLAGS) -pthread $(PROCESS_SRC) $(2)-fault.o -o $(2)

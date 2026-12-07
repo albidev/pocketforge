@@ -8,6 +8,8 @@
 #define PF_PROCESS_VECTOR_MAX 64
 #define PF_PROCESS_STRING_MAX 1023
 #define PF_PROCESS_GRACE_MS 50
+#define PF_PROCESS_REAP_MS 250
+#define PF_PROCESS_START_MS 1000
 
 typedef struct {
     const char *executable;

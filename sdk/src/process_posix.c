@@ -288,10 +288,10 @@ static int exec_result(int fd, pid_t pid, pf_process_stage *stage) {
     uint64_t began = monotonic_ms();
     for (;;) {
         uint64_t elapsed = monotonic_ms() - began;
-        if (elapsed >= 1000) {
+        if (elapsed >= PF_PROCESS_START_MS) {
             return ETIMEDOUT;
         }
-        int ready = poll(&pipe_fd, 1, (int)(1000 - elapsed));
+        int ready = poll(&pipe_fd, 1, (int)(PF_PROCESS_START_MS - elapsed));
         if (ready > 0) {
             ssize_t n = read(fd, (char *)&error + received, sizeof error - received);
             if (n == 0) {
@@ -400,8 +400,8 @@ static void pause_ms(void) {
 #ifdef __APPLE__
 /* Darwin can return EPERM for an exiting group before it publishes the leader's wait
  * status. Keep the PID reserved and distinguish that interval from a live denial. */
-static int group_exited(pid_t leader) {
-    uint64_t wall = monotonic_ms();
+static int group_exited(pf_process *p, uint64_t wall, const uint64_t *grace) {
+    pid_t leader = p->pid;
     do {
         siginfo_t info = {0};
         if (waitid(P_PID, (id_t)leader, &info, WEXITED | WNOHANG | WNOWAIT) == 0) {
@@ -411,17 +411,23 @@ static int group_exited(pid_t leader) {
         } else if (errno != EINTR) {
             return 0;
         }
+        if (monotonic_ms() - wall >= PF_PROCESS_GRACE_MS
+            || (grace && p->clock(p->clock_context) - *grace >= PF_PROCESS_GRACE_MS)) {
+            break;
+        }
         pause_ms();
-    } while (monotonic_ms() - wall < PF_PROCESS_GRACE_MS);
+    } while (1);
     return 0;
 }
 #endif
 
-static void signal_group(pf_process *p, int sig) {
+static void signal_group(pf_process *p, int sig, uint64_t wall, const uint64_t *grace) {
+    (void)wall;
+    (void)grace;
     if (kill(-p->pid, sig) < 0 && errno != ESRCH) {
         int error = errno;
 #ifdef __APPLE__
-        if (error == EPERM && group_exited(p->pid)) {
+        if (error == EPERM && group_exited(p, wall, grace)) {
             return;
         }
 #endif
@@ -431,9 +437,9 @@ static void signal_group(pf_process *p, int sig) {
 
 static void cancel(void *context) {
     pf_process *p = context;
-    signal_group(p, SIGTERM);
     uint64_t start_ms = p->clock(p->clock_context);
     uint64_t wall = monotonic_ms();
+    signal_group(p, SIGTERM, wall, &start_ms);
     while (p->clock(p->clock_context) - start_ms < PF_PROCESS_GRACE_MS
            && monotonic_ms() - wall < PF_PROCESS_GRACE_MS) {
         pause_ms();
@@ -474,7 +480,7 @@ static pf_runtime_adapter_status poll_child(void *context) {
     if (!info.si_pid) {
         return PF_RUNTIME_ADAPTER_RUNNING;
     }
-    signal_group(p, SIGKILL);
+    signal_group(p, SIGKILL, monotonic_ms(), NULL);
     int done = reap(p);
     if (done == 0) {
         return PF_RUNTIME_ADAPTER_RUNNING;
@@ -492,16 +498,16 @@ static pf_runtime_adapter_status poll_child(void *context) {
 static pf_runtime_adapter_status cleanup(void *context) {
     pf_process *p = context;
     if (p->pid) {
+        uint64_t wall = monotonic_ms();
         if (p->exec_errno) {
             /* The handshake can expire before the child has called setpgid. */
             kill(p->pid, SIGKILL);
         }
         if (p->group_possible) {
-            signal_group(p, SIGKILL);
+            signal_group(p, SIGKILL, wall, NULL);
         }
-        uint64_t wall = monotonic_ms();
         while (reap(p) == 0) {
-            if (monotonic_ms() - wall >= 250) {
+            if (monotonic_ms() - wall >= PF_PROCESS_REAP_MS) {
                 p->cleanup_errno = ETIMEDOUT;
                 break;
             }

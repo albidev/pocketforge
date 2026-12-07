@@ -582,6 +582,50 @@ static pid_t owned_pid;
 static int wait_interrupts;
 static int blocking_interrupted;
 
+static int virtual_time;
+static uint64_t wall;
+static int deny_groups;
+static uint64_t escalation;
+
+int pf_test_clock_gettime(clockid_t clock_id, struct timespec *sample) {
+    if (!virtual_time) {
+        return clock_gettime(clock_id, sample);
+    }
+    sample->tv_sec = (time_t)(wall / 1000);
+    sample->tv_nsec = (long)(wall % 1000) * 1000000;
+    return 0;
+}
+
+int pf_test_nanosleep(const struct timespec *duration, struct timespec *remaining) {
+    if (!virtual_time) {
+        return nanosleep(duration, remaining);
+    }
+    wall += (uint64_t)duration->tv_nsec / 1000000;
+    return 0;
+}
+
+int pf_test_kill(pid_t pid, int sig) {
+    if (deny_groups && pid < 0) {
+        if (sig == SIGKILL) {
+            escalation = wall;
+            CHECK(kill(pid, sig) == 0);
+            siginfo_t info;
+            CHECK(waitid(P_PID, (id_t)-pid, &info, WEXITED | WNOWAIT) == 0);
+        }
+        errno = EPERM;
+        return -1;
+    }
+    return kill(pid, sig);
+}
+
+int pf_test_waitid(idtype_t type, id_t pid, siginfo_t *info, int options) {
+    if (deny_groups && (!escalation || wall - escalation < 40)) {
+        info->si_pid = 0;
+        return 0;
+    }
+    return waitid(type, pid, info, options);
+}
+
 enum pipe_fault { PIPE_OK, SPLIT_READ, SPLIT_WRITE, TRUNCATE, READ_ERROR, INTERRUPT };
 static enum pipe_fault pipe_fault;
 
@@ -622,6 +666,10 @@ int pf_test_execve(const char *path, char *const argv[], char *const envp[]) {
 }
 
 pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
+    if (deny_groups && options == WNOHANG && wall - escalation < 260) {
+        errno = EINTR;
+        return -1;
+    }
     if (!owned_pid) {
         return waitpid(pid, status, options);
     }
@@ -637,6 +685,29 @@ pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
     }
     return waitpid(pid, status, options);
 }
+
+#ifdef __APPLE__
+static void test_retry_budget(void) {
+    char *args[] = {"/alias", "ignore", output, NULL};
+    setup("Darwin signal retry budget", args);
+    pf_process_request req = process.request;
+    pf_test_process_init(&rt, &process, &req, clock_ms, &now, 0);
+    CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);
+    start();
+    wait_lock(1);
+    virtual_time = 1;
+    wall = 0;
+    escalation = 0;
+    deny_groups = 1;
+    CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
+    CHECK(escalation == PF_PROCESS_GRACE_MS);
+    CHECK(wall == escalation + 250);
+    CHECK(process.cleanup_errno == ETIMEDOUT && process.pid == 0);
+    deny_groups = 0;
+    virtual_time = 0;
+    CHECK(unlink(output) == 0);
+}
+#endif
 
 static void test_pipe_records(void) {
     char *args[] = {"/alias", "exit", "0", NULL};
@@ -741,6 +812,9 @@ int main(int argc, char **argv) {
     test_fast_cancel();
     test_pipe_records();
     test_pre_exec_exit();
+#ifdef __APPLE__
+    test_retry_budget();
+#endif
     test_deferred_reap();
     CHECK(rmdir(work) == 0);
     printf("process-test: %u scenarios passed\n", scenarios);

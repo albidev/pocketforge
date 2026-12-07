@@ -100,9 +100,12 @@ group, including surviving descendants of a leader that already exited. Normal t
 also sends SIGKILL to remaining group members before releasing the leader's PID. The adapter
 never signals a reused group ID. A start timeout can precede group creation, so cleanup also
 signals the still-owned child directly. On Darwin an empty, exiting group can report EPERM.
-The adapter allows up to 50 ms to observe the leader's exit before classifying that error.
+With trusted descendants that remain signalable, EPERM plus an observed leader exit is benign.
+Without that group-wide assumption the leader status alone cannot establish descendant exit.
+EPERM observation retries consume the current phase budget, up to 50 ms.
 
-Cleanup polls for the direct child for up to 250 ms. A kernel can delay exit even after SIGKILL.
+The 50 ms TERM budget begins before the signal attempt. The 250 ms cleanup budget begins
+before escalation and covers EPERM observation and reaping. Cancellation budgets total 300 ms. A kernel can delay exit even after SIGKILL.
 Before fork the adapter reserves a detached waiter for this case. If the synchronous budget
 expires, cleanup reports ETIMEDOUT and transfers that exact PID to the waiter. The waiter
 retries interrupted waits and reaps when the kernel makes the child waitable. It retains no
