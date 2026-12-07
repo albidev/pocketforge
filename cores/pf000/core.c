@@ -8,7 +8,9 @@ static retro_video_refresh_t refresh;
 static bool loaded;
 static bool joypad = true;
 static unsigned counter;
-static uint16_t pixels[HEIGHT][WIDTH];
+static uint16_t pixels[HEIGHT * WIDTH];
+_Static_assert(sizeof(pixels) / sizeof(pixels[0]) == WIDTH * HEIGHT,
+               "refresh exposes a single array of RGB565 pixels");
 
 unsigned retro_api_version(void)
 {
@@ -129,7 +131,7 @@ static void draw_bits(unsigned top, unsigned count, unsigned value)
         uint16_t color = (value & (1u << bit)) ? 0xffff : 0;
         for (unsigned y = top; y < top + 16; y++) {
             for (unsigned x = left; x < left + 16; x++) {
-                pixels[y][x] = color;
+                pixels[y * WIDTH + x] = color;
             }
         }
     }
@@ -148,12 +150,12 @@ void retro_run(void)
     }
     for (unsigned y = 0; y < HEIGHT; y++) {
         for (unsigned x = 0; x < WIDTH; x++) {
-            pixels[y][x] = bars[x / 80];
+            pixels[y * WIDTH + x] = bars[x / 80];
         }
     }
     draw_bits(48, 4, counter);
     draw_bits(144, BUTTONS, buttons);
-    refresh(pixels, WIDTH, HEIGHT, sizeof(pixels[0]));
+    refresh(pixels, WIDTH, HEIGHT, WIDTH * sizeof(pixels[0]));
     counter = (counter + 1) % 16;
 }
 
