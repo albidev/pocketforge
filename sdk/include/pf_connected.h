@@ -15,6 +15,10 @@ typedef struct {
     pf_keyboard password;
     char selected_ssid[33];
     unsigned wifi_editor;
+    unsigned service_count, service_focus;
+    int service_valid, service_request, service_result;
+    char service_ids[8][24], service_names[8][40];
+    struct {char id[24],name[40],host[128],ip[16],path[128],credential_ref[48]; unsigned port;} service_edit;
     char pairing_url[256];
     int pairing_request, pairing_result;
     unsigned profile_count, profile_focus;
