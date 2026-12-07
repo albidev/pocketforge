@@ -1327,7 +1327,7 @@ static void draw_saved(pf_surface *s,const pf_launcher *st){
         pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,hint,1,PF_COLOR_MUTED);
     }
     pf_list_page_indicator(s,focus,count);
-    pf_footer_launcher(s,action,enabled,reason);
+    pf_footer_actions(s,action,enabled,PF_COLOR_GAMING,st->confirm_remove?"CANCEL":"BACK",reason);
 }
 static void draw_favorite_star(pf_surface *s,int x,int y,int filled){
     const uint32_t color=filled?PF_COLOR_GAMING:PF_COLOR_MUTED;

@@ -60,7 +60,7 @@ favorites_second_page golden.pfc GIAUUAW bf33c612
 recent_second_page golden.pfc GIAUAW 8acbf725
 favorites_missing golden.pfc GMAUUA a5048eca
 recent_missing golden.pfc GMAUA 5377bdcf
-favorites_confirm golden.pfc GMAUUAA adea5462
+favorites_confirm golden.pfc GMAUUAA 4ca8f9d2
 favorites_remove_back golden.pfc GSAUUAAAB 00707e74
 favorites_details_back golden.pfc GSAUUADAB eede1927
 favorites_invalid golden.pfc GEAUUA 75bd6eeb

@@ -31,6 +31,11 @@ leaves it in place. A on a missing favorite asks for confirmation. B cancels. A 
 refreshes and checks the confirmed ID is still present and missing, removes it through
 `pf_gs_set_favorite`, then marks the store dirty only on success. A changed identity or a
 rediscovered game cancels the operation. An unreadable resolved record disables Details.
+The confirmation footer labels B as CANCEL. The shared `pf_footer_actions` widget takes the
+same arguments as `pf_footer` with a B label before the optional reason. Both action labels
+are NUL-terminated display strings. Layout and surface clipping follow the standard footer.
+The widget returns no status. The existing `pf_footer` supplies BACK as the default B label.
+
 An invalid store or catalog read failure during resolution shows LIST UNAVAILABLE and
 disables row actions. No new store status codes or disk formats are defined.
 The app reports persistence errors through `gaming_save_status`; the list displays that status.
