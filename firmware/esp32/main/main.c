@@ -8,6 +8,7 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "esp_system.h"
+#include <stdlib.h>
 #include "microlink.h"
 #include <stdatomic.h>
 #include <string.h>
@@ -200,8 +201,18 @@ void app_main(void) {
                 reply="ERR CONFIG\n";
                 if(strlen(cmd+7)<sizeof pending.ip && lwip_inet_pton(AF_INET,cmd+7,&a)==1 &&
                    (ntohl(a.s_addr)&0xffc00000u)==0x64400000u){
-                    memset(pending.ip,0,sizeof pending.ip);strcpy(pending.ip,cmd+7);pending.port=443;reply="OK CONFIG\n";
+                    memset(pending.ip,0,sizeof pending.ip);strcpy(pending.ip,cmd+7);if(!pending.port) pending.port=443;reply="OK CONFIG\n";
                 }
+             } else if (strncmp(cmd,"CFG PORT ",9)==0) {
+                const char *v=cmd+9;
+                reply="ERR CONFIG\n";
+                if (*v && strlen(v)<=5 && strspn(v,"0123456789")==strlen(v)) {
+                    unsigned long port=strtoul(v,NULL,10);
+                    if(port>=1 && port<=65535){pending.port=(uint16_t)port;reply="OK CONFIG\n";}
+                }
+            } else if (strcmp(cmd,"CFG CANCEL")==0) {
+                pending=settings;
+                reply="OK CONFIG\n";
             } else if (strcmp(cmd,"CFG SAVE")==0) {
                 reply="ERR CONFIG\n";
                 if(strlen(pending.ssid)>0 && strlen(pending.password)>=8 && save_settings(&pending))
