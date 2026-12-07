@@ -45,6 +45,8 @@ test-launcher: launcher-snap test-search-fixture
 	./build/launcher-test tests/fixtures
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test
 	./build/ui-test
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(UI_SRC) sdk/src/keyboard.c tests/keyboard_test.c -o build/keyboard-test
+	./build/keyboard-test
 # Portable-core renderer to PPM; review tool and e2e oracle (no SDL).
 launcher-snap:
 	mkdir -p build
@@ -114,6 +116,8 @@ test-sdk-mipsel:
 	$(QEMU) build/launcher-test-mipsel tests/fixtures
 	$(QEMU) build/catalog-test-mipsel $(CATALOG_FIXTURES) build/catalog-case-mipsel.pfc
 	$(QEMU) build/ui-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(UI_SRC) sdk/src/keyboard.c tests/keyboard_test.c -o build/keyboard-test-mipsel
+	$(QEMU) build/keyboard-test-mipsel
 	$(QEMU) build/storage-test-mipsel $(STORAGE_FIXTURES)
 	$(QEMU) build/runtime-test-mipsel tests/fixtures
 	$(QEMU) build/transport-test-mipsel tests/fixtures
