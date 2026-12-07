@@ -69,3 +69,15 @@ int pf_serial_exchange(void *ctx,const char *cmd,char *reply,size_t cap){
     }
 fail:s->failed=1;return -1;
 }
+
+/* Only a fresh handshake may reopen a failed transport. Never replay a command. */
+int pf_serial_reconnect_exchange(void *ctx,const char *cmd,char *reply,size_t cap){
+    pf_serial_reconnect *r=ctx;
+    if(!r||!cmd)return -1;
+    if(r->serial.failed||r->serial.fd<0){
+        if(strcmp(cmd,"HELLO 1\n"))return -1;
+        pf_serial_close(&r->serial);
+        if(pf_serial_open(&r->serial,r->path,r->timeout_ms)<0)return -1;
+    }
+    return pf_serial_exchange(&r->serial,cmd,reply,cap);
+}
