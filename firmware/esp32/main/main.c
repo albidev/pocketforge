@@ -6,13 +6,43 @@
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "nvs_flash.h"
+#include "nvs.h"
+#include "esp_system.h"
 #include "microlink.h"
 #include <stdatomic.h>
 #include <string.h>
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 
+typedef struct { char ssid[33]; char password[64]; char ip[16]; uint16_t port; } pf_settings;
+static pf_settings settings;
+static bool storage_ready;
 static atomic_bool wifi_ready;
+
+static bool load_settings(void) {
+    nvs_handle_t h;
+    if (nvs_open("pf_gateway", NVS_READONLY, &h) != ESP_OK) return false;
+    size_t n = sizeof(settings);
+    esp_err_t e = nvs_get_blob(h, "config_v1", &settings, &n);
+    nvs_close(h);
+    if (e != ESP_OK || n != sizeof(settings) ||
+        !memchr(settings.ssid,0,sizeof settings.ssid) ||
+        !memchr(settings.password,0,sizeof settings.password) ||
+        !memchr(settings.ip,0,sizeof settings.ip)) {
+        memset(&settings,0,sizeof settings); return false;
+    }
+    return true;
+}
+
+static bool save_settings(const pf_settings *next) {
+    nvs_handle_t h;
+    if (!storage_ready || nvs_open("pf_gateway", NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t e = nvs_set_blob(h,"config_v1",next,sizeof *next);
+    if (e == ESP_OK) e = nvs_commit(h);
+    nvs_close(h);
+    return e == ESP_OK;
+}
+
 static microlink_t *ml;
 static microlink_tcp_socket_t *stream;
 static TickType_t stream_last;
@@ -27,7 +57,6 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 static esp_err_t network_init(void) {
     esp_err_t e;
-    if ((e = nvs_flash_init()) != ESP_OK) return e;
     if ((e = esp_netif_init()) != ESP_OK) return e;
     if ((e = esp_event_loop_create_default()) != ESP_OK) return e;
     if (!esp_netif_create_default_wifi_sta()) return ESP_FAIL;
@@ -36,10 +65,10 @@ static esp_err_t network_init(void) {
     if ((e = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL)) != ESP_OK) return e;
     if ((e = esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL)) != ESP_OK) return e;
     wifi_config_t cfg = { .sta = { .threshold.authmode = WIFI_AUTH_WPA2_PSK } };
-    if (strlen(CONFIG_ML_WIFI_SSID) == 0 || strlen(CONFIG_ML_WIFI_SSID) > sizeof(cfg.sta.ssid) ||
-        strlen(CONFIG_ML_WIFI_PASSWORD) < 8 || strlen(CONFIG_ML_WIFI_PASSWORD) >= sizeof(cfg.sta.password)) return ESP_ERR_INVALID_ARG;
-    memcpy(cfg.sta.ssid, CONFIG_ML_WIFI_SSID, strlen(CONFIG_ML_WIFI_SSID));
-    memcpy(cfg.sta.password, CONFIG_ML_WIFI_PASSWORD, strlen(CONFIG_ML_WIFI_PASSWORD));
+    if (strlen(settings.ssid) == 0 || strlen(settings.ssid) > sizeof(cfg.sta.ssid) ||
+        strlen(settings.password) < 8 || strlen(settings.password) >= sizeof(cfg.sta.password)) return ESP_ERR_INVALID_ARG;
+    memcpy(cfg.sta.ssid, settings.ssid, strlen(settings.ssid));
+    memcpy(cfg.sta.password, settings.password, strlen(settings.password));
     if ((e = esp_wifi_set_storage(WIFI_STORAGE_RAM)) != ESP_OK) return e;
     if ((e = esp_wifi_set_mode(WIFI_MODE_STA)) != ESP_OK) return e;
     if ((e = esp_wifi_set_config(WIFI_IF_STA, &cfg)) != ESP_OK) return e;
@@ -50,11 +79,11 @@ static esp_err_t network_init(void) {
 static const char *probe(bool online) {
     if (!online) return "ERR OFFLINE\n";
     struct in_addr addr;
-    if (lwip_inet_pton(AF_INET, CONFIG_PF_PROBE_IP, &addr) != 1 ||
+    if (lwip_inet_pton(AF_INET, settings.ip, &addr) != 1 ||
         (ntohl(addr.s_addr) & 0xffc00000u) != 0x64400000u)
         return "ERR PROBE_DISABLED\n";
-    uint32_t ip = microlink_parse_ip(CONFIG_PF_PROBE_IP);
-    microlink_tcp_socket_t *sock = microlink_tcp_connect(ml, ip, CONFIG_PF_PROBE_PORT, 2000);
+    uint32_t ip = microlink_parse_ip(settings.ip);
+    microlink_tcp_socket_t *sock = microlink_tcp_connect(ml, ip, settings.port, 2000);
     if (!sock) return "ERR UNREACHABLE\n";
     microlink_tcp_close(sock);
     return "PROBE TCP_OK\n";
@@ -78,10 +107,10 @@ static const char *stream_command(const char *cmd, bool online, char *out) {
     if (strcmp(cmd, "OPEN") == 0) {
         if (stream) return "ERR BUSY\n";
         struct in_addr addr;
-        if (lwip_inet_pton(AF_INET, CONFIG_PF_PROBE_IP, &addr) != 1 ||
+        if (lwip_inet_pton(AF_INET, settings.ip, &addr) != 1 ||
             (ntohl(addr.s_addr) & 0xffc00000u) != 0x64400000u)
             return "ERR PROBE_DISABLED\n";
-        stream = microlink_tcp_connect(ml, microlink_parse_ip(CONFIG_PF_PROBE_IP), CONFIG_PF_PROBE_PORT, 2000);
+        stream = microlink_tcp_connect(ml, microlink_parse_ip(settings.ip), settings.port, 2000);
         if (!stream) return "ERR UNREACHABLE\n";
         stream_last = xTaskGetTickCount();
         return "OK OPEN\n";
@@ -118,7 +147,10 @@ void app_main(void) {
     usb_serial_jtag_driver_config_t cfg = { .tx_buffer_size = 512, .rx_buffer_size = 512 };
     ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&cfg));
     pf_gateway_parser parser = {0};
-    bool enabled = strlen(CONFIG_ML_WIFI_SSID) > 0 && network_init() == ESP_OK;
+    storage_ready = nvs_flash_init() == ESP_OK;
+    if (storage_ready) load_settings();
+    bool enabled = storage_ready && strlen(settings.ssid) > 0 && network_init() == ESP_OK;
+    pf_settings pending = settings;
     TickType_t last = xTaskGetTickCount() - pdMS_TO_TICKS(10000);
     bool attempted = false;
     for (;;) {
@@ -152,6 +184,30 @@ void app_main(void) {
         const char *reply = pf_gateway_feed(&parser, byte, online);
         char stream_reply[127];
         if (stream_request) reply = stream_command(cmd, online, stream_reply);
+        /* Provisioning only while no network was enabled at boot. Physical USB only.
+         * Staged values become active after an explicit commit and power cycle. */
+        if (byte == '\n' && !enabled && storage_ready) {
+            if (strncmp(cmd,"CFG SSID ",9)==0) {
+                size_t n=strlen(cmd+9);
+                reply="ERR CONFIG\n";
+                if(n && n<=32){memset(pending.ssid,0,sizeof pending.ssid);memcpy(pending.ssid,cmd+9,n);reply="OK CONFIG\n";}
+            } else if (strncmp(cmd,"CFG PASS ",9)==0) {
+                size_t n=strlen(cmd+9);
+                reply="ERR CONFIG\n";
+                if(n>=8 && n<=63){memset(pending.password,0,sizeof pending.password);memcpy(pending.password,cmd+9,n);reply="OK CONFIG\n";}
+            } else if (strncmp(cmd,"CFG IP ",7)==0) {
+                struct in_addr a;
+                reply="ERR CONFIG\n";
+                if(strlen(cmd+7)<sizeof pending.ip && lwip_inet_pton(AF_INET,cmd+7,&a)==1 &&
+                   (ntohl(a.s_addr)&0xffc00000u)==0x64400000u){
+                    memset(pending.ip,0,sizeof pending.ip);strcpy(pending.ip,cmd+7);pending.port=443;reply="OK CONFIG\n";
+                }
+            } else if (strcmp(cmd,"CFG SAVE")==0) {
+                reply="ERR CONFIG\n";
+                if(strlen(pending.ssid)>0 && strlen(pending.password)>=8 && save_settings(&pending))
+                    reply="OK REBOOT_REQUIRED\n";
+            }
+        }
         if (do_probe) reply = probe(online);
         char url[MICROLINK_AUTH_URL_MAX] = {0};
         char auth_reply[MICROLINK_AUTH_URL_MAX + 6];
