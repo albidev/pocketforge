@@ -410,6 +410,11 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
         }
         return;
     }
+    if(s->selected==PF_MODE_CONNECTED){
+        if(a==PF_BACK&&!s->connected_menu.page)s->opened=0;
+        else pf_connected_menu_input(&s->connected_menu,a);
+        return;
+    }
     if(s->selected!=0||!s->catalog){
         if(a==PF_BACK){
             s->opened=0;
@@ -978,7 +983,7 @@ void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
         draw_global_results(s,&st);
         break;
     case PF_SCREEN_MODE:
-        if(st.selected==PF_MODE_CONNECTED){pf_connected_draw(s,&st.connected);break;}
+        if(st.selected==PF_MODE_CONNECTED){pf_connected_menu_draw(s,&st.connected_menu,&st.connected);break;}
         pf_text_draw(s,24,120,names[st.selected],4,pf_mode_accent(st.selected));
         pf_text_draw(s,24,190,st.selected==0?"NO CATALOG LOADED":"BACKEND NOT CONNECTED",2,PF_COLOR_TEXT);
         pf_text_draw(s,24,230,"PRESS B TO RETURN",2,PF_COLOR_MUTED);
