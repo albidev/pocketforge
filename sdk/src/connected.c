@@ -38,8 +38,10 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
             }
         }else if(m->wifi_editor==2){
             if(a==PF_BACK){pf_keyboard_clear(&m->password);m->wifi_editor=0;}
-            else if(a==PF_ACCEPT&&m->wifi_ready&&!m->wifi_busy){m->wifi_save_result=0;m->wifi_save_requested=1;m->wifi_editor=3;}
-        }else if(m->wifi_editor==3&&a==PF_BACK&&!m->wifi_save_requested){
+            else if(a==PF_ACCEPT&&m->wifi_ready&&!m->wifi_busy){m->wifi_reboot_result=0;m->wifi_save_result=0;m->wifi_save_requested=1;m->wifi_editor=3;}
+        }else if(m->wifi_editor==3&&a==PF_ACCEPT&&m->wifi_save_result==1&&m->wifi_ready&&!m->wifi_busy&&!m->wifi_reboot_requested&&(m->wifi_reboot_result==0||m->wifi_reboot_result==-1)){
+            m->wifi_reboot_result=0;m->wifi_reboot_requested=1;
+        }else if(m->wifi_editor==3&&a==PF_BACK&&!m->wifi_save_requested&&!m->wifi_reboot_requested){
             pf_keyboard_clear(&m->password);m->wifi_editor=0;
         }
         return;
@@ -78,7 +80,11 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
         pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"CONFIRM WI-FI",3,PF_COLOR_CONNECTED);
         pf_text_draw_fit(s,PF_MARGIN,PF_LIST_Y,m->selected_ssid,2,PF_COLOR_TEXT,32);
         pf_text_draw(s,PF_MARGIN,pf_list_row_y(1),m->wifi_editor==2?"SAVE FOR NEXT BOOT":m->wifi_save_result==1?"SAVED - REBOOT REQUIRED":m->wifi_save_result==-1?"SAVE REJECTED":m->wifi_save_result==-2?"SAVE OUTCOME UNKNOWN":"SAVE REQUESTED",2,PF_COLOR_MUTED);
-        pf_footer(s,"SAVE",m->wifi_editor==2&&m->wifi_ready&&!m->wifi_busy,PF_COLOR_CONNECTED,0);
+        if(m->wifi_editor==3&&m->wifi_save_result==1){
+            const char *status=m->wifi_reboot_requested?"REBOOT REQUESTED":m->wifi_reboot_result==1?"REBOOT ACKNOWLEDGED":m->wifi_reboot_result==-1?"REBOOT REFUSED":m->wifi_reboot_result==-2?"REBOOT OUTCOME UNKNOWN":"REBOOT TO APPLY";
+            pf_text_draw(s,PF_MARGIN,pf_list_row_y(2),status,2,PF_COLOR_MUTED);
+            pf_footer(s,"REBOOT",m->wifi_ready&&!m->wifi_busy&&!m->wifi_reboot_requested&&(m->wifi_reboot_result==0||m->wifi_reboot_result==-1),PF_COLOR_CONNECTED,0);
+        }else pf_footer(s,"SAVE",m->wifi_editor==2&&m->wifi_ready&&!m->wifi_busy,PF_COLOR_CONNECTED,0);
         return;
     }
     if(m->page==1){
