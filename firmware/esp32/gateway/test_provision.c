@@ -1,0 +1,19 @@
+#include "provision.h"
+#include <assert.h>
+#include <string.h>
+typedef struct { unsigned step,fail; } mock;
+static int exchange(void *ctx,const char *cmd,char *r,size_t cap){
+    mock *m=ctx;unsigned i=++m->step;
+    const char *expected[]={"CFG CANCEL\n","CFG SSID Home\n","CFG PASS Example123\n","CFG SAVE\n"};
+    if(i<=4&&!(m->fail&&i==m->fail+1))assert(!strcmp(cmd,expected[i-1]));
+    else assert(!strcmp(cmd,"CFG CANCEL\n"));
+    const char *v=i==m->fail?"ERR CONFIG":i==4&&!m->fail?"OK REBOOT_REQUIRED":"OK CONFIG";
+    size_t n=strlen(v);assert(n<cap);memcpy(r,v,n);return (int)n;
+}
+int main(void){
+    mock m={0};pf_client c={exchange,&m,1,0};
+    assert(pf_provision_wifi(&c,"Home","short")==-1&&m.step==0);
+    assert(!pf_provision_wifi(&c,"Home","Example123")&&m.step==4);
+    m.step=0;m.fail=3;assert(pf_provision_wifi(&c,"Home","Example123")==-1&&m.step==4);
+    return 0;
+}
