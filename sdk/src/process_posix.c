@@ -153,8 +153,7 @@ static uint64_t monotonic_ms(void) {
     return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
 }
 
-/* Only async-signal-safe operations between fork and exec. The single errno write is
- * atomic (smaller than PIPE_BUF). Successful exec closes report before user code runs. */
+/* Only async-signal-safe operations between fork and exec. */
 struct launch_error {
     pf_process_stage stage;
     int number;
@@ -162,7 +161,14 @@ struct launch_error {
 
 static void child_error(int report, pf_process_stage stage) {
     struct launch_error error = {stage, errno};
-    while (write(report, &error, sizeof error) < 0 && errno == EINTR) {
+    size_t sent = 0;
+    while (sent < sizeof error) {
+        ssize_t n;
+        RETRY_EINTR(n, write(report, (const char *)&error + sent, sizeof error - sent));
+        if (n <= 0) {
+            break;
+        }
+        sent += (size_t)n;
     }
     _exit(127);
 }
@@ -277,6 +283,8 @@ static void pause_ms(void);
 
 static int exec_result(int fd, pid_t pid, pf_process_stage *stage) {
     struct pollfd pipe_fd = {.fd = fd, .events = POLLIN};
+    struct launch_error error;
+    size_t received = 0;
     uint64_t began = monotonic_ms();
     for (;;) {
         uint64_t elapsed = monotonic_ms() - began;
@@ -285,9 +293,11 @@ static int exec_result(int fd, pid_t pid, pf_process_stage *stage) {
         }
         int ready = poll(&pipe_fd, 1, (int)(1000 - elapsed));
         if (ready > 0) {
-            struct launch_error error;
-            ssize_t n = read(fd, &error, sizeof error);
+            ssize_t n = read(fd, (char *)&error + received, sizeof error - received);
             if (n == 0) {
+                if (received) {
+                    return EIO;
+                }
                 siginfo_t info = {0};
                 if (waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT | WNOHANG) < 0) {
                     if (errno == EINTR) {
@@ -311,8 +321,9 @@ static int exec_result(int fd, pid_t pid, pf_process_stage *stage) {
                 continue;
             }
             if (n > 0) {
-                if (n != sizeof error) {
-                    return EIO;
+                received += (size_t)n;
+                if (received < sizeof error) {
+                    continue;
                 }
                 *stage = error.stage;
                 return error.number;

@@ -582,6 +582,31 @@ static pid_t owned_pid;
 static int wait_interrupts;
 static int blocking_interrupted;
 
+enum pipe_fault { PIPE_OK, SPLIT_READ, SPLIT_WRITE, TRUNCATE, READ_ERROR, INTERRUPT };
+static enum pipe_fault pipe_fault;
+
+ssize_t pf_test_read(int fd, void *buffer, size_t count) {
+    if (pipe_fault == READ_ERROR || pipe_fault == INTERRUPT) {
+        errno = pipe_fault == READ_ERROR ? EBADF : EINTR;
+        pipe_fault = PIPE_OK;
+        return -1;
+    }
+    return read(fd, buffer, pipe_fault == SPLIT_READ && count > 1 ? 1 : count);
+}
+
+ssize_t pf_test_write(int fd, const void *buffer, size_t count) {
+    if (pipe_fault == INTERRUPT) {
+        pipe_fault = PIPE_OK;
+        errno = EINTR;
+        return -1;
+    }
+    if (pipe_fault == TRUNCATE) {
+        ssize_t sent = write(fd, buffer, 1);
+        _exit(sent == 1 ? 127 : 2);
+    }
+    return write(fd, buffer, pipe_fault == SPLIT_WRITE && count > 1 ? 1 : count);
+}
+
 int pf_test_execve(const char *path, char *const argv[], char *const envp[]) {
     /* Runs only in the forked child; its private copy starts at zero on every launch. */
     if (!strcmp(argv[1], "die-before-exec")) {
@@ -611,6 +636,37 @@ pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
         return -1;
     }
     return waitpid(pid, status, options);
+}
+
+static void test_pipe_records(void) {
+    char *args[] = {"/alias", "exit", "0", NULL};
+    int fd = open(output, O_CREAT | O_EXCL | O_WRONLY, 0700);
+    CHECK(fd >= 0 && close(fd) == 0);
+    const struct {
+        enum pipe_fault fault;
+        const char *name;
+        int error;
+        pf_process_stage stage;
+    } cases[] = {
+        {SPLIT_READ, "split report read", ENOEXEC, PF_PROCESS_EXEC},
+        {SPLIT_WRITE, "split report write", ENOEXEC, PF_PROCESS_EXEC},
+        {TRUNCATE, "truncated report", EIO, PF_PROCESS_HANDSHAKE},
+        {READ_ERROR, "report read error", EBADF, PF_PROCESS_HANDSHAKE},
+        {INTERRUPT, "interrupted report", ENOEXEC, PF_PROCESS_EXEC}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        setup(cases[i].name, args);
+        pf_process_request req = {output, work, args, empty_env};
+        pf_test_process_init(&rt, &process, &req, clock_ms, &now, 0);
+        CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);
+        pipe_fault = cases[i].fault;
+        CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
+        pipe_fault = PIPE_OK;
+        CHECK(process.exec_errno == cases[i].error);
+        CHECK(process.error_stage == cases[i].stage);
+        restored(PF_RUNTIME_RESULT_FAILED);
+    }
+    CHECK(unlink(output) == 0);
 }
 
 static void test_pre_exec_exit(void) {
@@ -683,6 +739,7 @@ int main(int argc, char **argv) {
     test_cancel();
     test_grace_edge();
     test_fast_cancel();
+    test_pipe_records();
     test_pre_exec_exit();
     test_deferred_reap();
     CHECK(rmdir(work) == 0);

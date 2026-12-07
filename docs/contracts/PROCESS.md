@@ -39,7 +39,9 @@ Stdout and stderr retain their caller settings. Exec inherits only descriptors 0
 The adapter performs no PATH search, quoting, expansion, shell
 fallback or emulator-map lookup.
 
-A private pipe carries a setup or exec errno. Its writer closes on successful exec. The parent
+A private pipe carries one fixed-size stage and errno record. The child completes short writes.
+The parent accumulates short reads against the original deadline. Partial EOF reports EIO and
+a read error retains its errno. Its writer closes on successful exec. The parent
 waits up to 1,000 ms on its monotonic clock for an error or EOF. A reported error goes through
 Q10's **start failure** path, including release and cleanup. An executable returning 127 goes
 through the ordinary **nonzero exit** path. Validation failure precedes fork.
