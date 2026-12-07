@@ -177,6 +177,13 @@ class Parity(ReaderParity, unittest.TestCase):
                 with self.subTest(case=i, size=len(data)):
                     self.agree(data, expected)
 
+    def test_invalid_reason_boundary(self):
+        for reason, status in ((17, "OK"), (18, "INVALID")):
+            row = record(state=3, reason=reason, app_id=b"", name=b"", path=b"", version=b"")
+            for rows in ((row,), (record(b"a.a"), row)):
+                with self.subTest(reason=reason, position=len(rows)):
+                    self.agree(index(*rows), status)
+
     def test_duplicate_and_order(self):
         a = record(b"a.x", state=5, reason=19)
         b = record(b"b.x", app_id=b"a.x", state=5, reason=19)

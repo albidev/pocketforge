@@ -10,7 +10,7 @@ from unittest import mock
 
 from pocketforge import registry
 from pocketforge.cli import main
-from test_registry_parity import ReaderParity
+from test_registry_parity import ReaderParity, index, record
 
 FIXTURE = Path(__file__).parent / "fixtures/manifest/valid_full.json"
 
@@ -278,6 +278,31 @@ class Discovery(ReaderParity, unittest.TestCase):
         self.build()
         row, = self.cli("apps-list", self.output)["entries"]
         self.assertEqual((row["state"], row["reason"]), ("INVALID", "CAPABILITY_UNKNOWN_REQUIRED"))
+
+    def test_marker_directory(self):
+        self.app("org.demo").with_name(".disabled").mkdir()
+        self.build()
+        row, = self.cli("apps-list", self.output)["entries"]
+        self.assertEqual((row["state"], row["reason"]), ("INVALID", "FILE_READ"))
+
+    def test_non_utf8_directory_listing(self):
+        directory = b"org.\xff"
+        data = index(record(directory=directory, app_id=b"org.demo", state=4, reason=18))
+        self.output.write_bytes(data)
+        row, = self.cli("apps-list", self.output)["entries"]
+        self.assertEqual(os.fsencode(row["directory"]), directory)
+        self.agree(data, "OK")
+
+    def test_parent_component_visits_directory_before_leaving(self):
+        outer = self.base / "outer"
+        outer.mkdir()
+        target = outer / ".." / "index"
+        self.assertEqual(self.build(target)["count"], 0)
+        with mock.patch.object(registry.storage, "atomic_write_at") as publish:
+            with self.assertRaises(registry.RegistryError) as caught:
+                registry._output(outer.stat(), target, b"", set())
+            self.assertEqual(caught.exception.code, "OUTPUT_INVALID")
+            publish.assert_not_called()
 
     def test_marker_symlink_and_root_symlink(self):
         source = self.app("org.demo")
