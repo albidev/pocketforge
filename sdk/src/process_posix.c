@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #define _XOPEN_SOURCE 700
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE
@@ -6,7 +7,11 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <pthread.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 #include <signal.h>
 #include <poll.h>
 #include <stdlib.h>
@@ -145,7 +150,25 @@ static void child_error(int report) {
     _exit(127);
 }
 
-static void child_exec(const pf_process_request *r, int report) {
+static void child_exec(const pf_process_request *r, int report, long fd_limit) {
+    /* Keep a single CLOEXEC writer at fd 3. The reader is already closed. */
+    if (report != 3) {
+        int copy;
+        RETRY_EINTR(copy, dup2(report, 3));
+        if (copy < 0 || fcntl(3, F_SETFD, FD_CLOEXEC) < 0) {
+            child_error(report);
+        }
+        close(report);
+        report = 3;
+    }
+#ifdef SYS_close_range
+    if (syscall(SYS_close_range, 4u, UINT_MAX, 0u) < 0)
+#endif
+    {
+        for (long fd = 4; fd < fd_limit; fd++) {
+            close((int)fd);
+        }
+    }
     struct sigaction action = {.sa_handler = SIG_DFL};
     sigemptyset(&action.sa_mask);
     if (setpgid(0, 0) < 0 || sigaction(SIGTERM, &action, NULL) < 0
@@ -158,7 +181,7 @@ static void child_exec(const pf_process_request *r, int report) {
         child_error(report);
     }
     int input;
-    RETRY_EINTR(input, open("/dev/null", O_RDONLY));
+    RETRY_EINTR(input, open("/dev/null", O_RDONLY | O_CLOEXEC));
     if (input < 0) {
         child_error(report);
     }
@@ -168,6 +191,8 @@ static void child_exec(const pf_process_request *r, int report) {
             child_error(report);
         }
         close(input);
+    } else if (fcntl(input, F_SETFD, 0) < 0) {
+        child_error(report);
     }
     RETRY_EINTR(result, execve(r->executable, r->argv, r->envp));
     child_error(report);
@@ -211,6 +236,11 @@ static pf_runtime_adapter_status start(void *context) {
     if (!p->reaper) {
         return PF_RUNTIME_ADAPTER_FAILED;
     }
+    long fd_limit = sysconf(_SC_OPEN_MAX);
+    if (fd_limit < 0 || fd_limit > INT_MAX) {
+        p->exec_errno = EOVERFLOW;
+        return PF_RUNTIME_ADAPTER_FAILED;
+    }
     int channel[2];
     if (pipe(channel) < 0) {
         p->exec_errno = errno;
@@ -218,13 +248,16 @@ static pf_runtime_adapter_status start(void *context) {
     }
     int result;
     RETRY_EINTR(result, fcntl(channel[1], F_SETFD, FD_CLOEXEC));
+    if (result >= 0) {
+        RETRY_EINTR(result, fcntl(channel[0], F_SETFD, FD_CLOEXEC));
+    }
     if (result < 0) {
         p->exec_errno = errno;
     } else {
         pid_t child = fork();
         if (child == 0) {
             close(channel[0]);
-            child_exec(&p->request, channel[1]);
+            child_exec(&p->request, channel[1], fd_limit);
         }
         if (child < 0) {
             p->exec_errno = errno;

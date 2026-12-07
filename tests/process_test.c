@@ -167,6 +167,22 @@ static void test_transport(void) {
         CHECK(fclose(file) == 0);
         CHECK(unlink(output) == 0);
     }
+    setup("inherited descriptors", args);
+    int inherited = open(work, O_RDONLY);
+    CHECK(inherited >= 3 && fcntl(inherited, F_GETFD) == 0);
+    char *list[] = {"/alias", "list-fds", output, NULL};
+    process.request.argv = list;
+    int sentinel = dup(inherited);
+    CHECK(sentinel > inherited && close(sentinel) == 0);
+    finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    FILE *report = fopen(output, "r");
+    CHECK(report);
+    char report_line[64];
+    CHECK(fgets(report_line, sizeof report_line, report));
+    CHECK(strcmp(report_line, "0 1 2 ") == 0);
+    CHECK(fclose(report) == 0 && unlink(output) == 0);
+    CHECK(fcntl(sentinel, F_GETFD) == -1 && errno == EBADF);
+    CHECK(close(inherited) == 0);
     setup("cloexec", args);
     char descriptor[32];
     int fd = open(work, O_RDONLY | O_CLOEXEC);

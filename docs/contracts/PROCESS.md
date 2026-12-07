@@ -33,8 +33,7 @@ host no-ops. The frontend observes the Q10 restoration result.
 
 After fork, the child creates a process group with its own PID, restores the default SIGTERM
 action, clears its signal mask, enters the requested cwd and opens `/dev/null` on stdin.
-Stdout, stderr and caller descriptors follow ordinary exec inheritance. The caller marks private
-descriptors close-on-exec. The adapter performs no PATH search, quoting, expansion, shell
+Stdout and stderr retain their caller settings. Exec inherits only descriptors 0 through 2. The adapter performs no PATH search, quoting, expansion, shell
 fallback or emulator-map lookup.
 
 A private pipe carries a setup or exec errno. Its writer closes on successful exec. The parent

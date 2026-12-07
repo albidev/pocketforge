@@ -129,6 +129,19 @@ int main(int argc, char **argv) {
     if (argc >= 3 && strcmp(argv[1], "record") == 0) {
         return record(argc, argv);
     }
+    if (argc == 3 && strcmp(argv[1], "list-fds") == 0) {
+        FILE *report = fopen(argv[2], "w");
+        long limit = sysconf(_SC_OPEN_MAX);
+        if (!report || limit < 3) {
+            return 2;
+        }
+        for (long fd = 0; fd < limit; fd++) {
+            if (fd != fileno(report) && fcntl((int)fd, F_GETFD) >= 0) {
+                fprintf(report, "%ld ", fd);
+            }
+        }
+        return fclose(report) != 0;
+    }
     if (argc == 3 && strcmp(argv[1], "cloexec") == 0) {
         return fcntl(atoi(argv[2]), F_GETFD) == -1 && errno == EBADF ? 0 : 2;
     }
