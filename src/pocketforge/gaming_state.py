@@ -86,7 +86,8 @@ class GamingState:
             self.favorites = list(self.favorites)
         if isinstance(self.history, list):
             self.history = [
-                replace(entry) if isinstance(entry, HistoryEntry) else entry
+                HistoryEntry(entry.play_count, entry.last_seq, entry.game_id)
+                if isinstance(entry, HistoryEntry) else entry
                 for entry in self.history
             ]
 

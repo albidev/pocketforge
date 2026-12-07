@@ -228,6 +228,27 @@ class GamingStateTests(unittest.TestCase):
                 self.assertEqual(second.history,
                                  [gs.HistoryEntry(1, 3, B), gs.HistoryEntry(2, 2, A)])
 
+    def test_constructor_preserves_history_subclass_values(self):
+        class PathEntry(gs.HistoryEntry):
+            def __init__(self, path):
+                super().__init__(1, 1, path)
+
+        @dataclasses.dataclass
+        class CountingEntry(gs.HistoryEntry):
+            def __post_init__(self):
+                self.play_count += 1
+
+        for entry in (PathEntry(A), CountingEntry(1, 1, B)):
+            with self.subTest(entry=type(entry).__name__):
+                expected = gs.HistoryEntry(entry.play_count, entry.last_seq, entry.game_id)
+                state = gs.GamingState(next_seq=2, history=[entry])
+                self.assertEqual(state.history, [expected])
+                state.record_play(entry.game_id, "SUCCESS")
+                self.assertEqual(entry.play_count, expected.play_count)
+                self.assertEqual(entry.last_seq, expected.last_seq)
+                self.assertEqual(state.history, [gs.HistoryEntry(expected.play_count + 1, 2,
+                                                                expected.game_id)])
+
     def test_loaded_stores_own_payload(self):
         with tempfile.TemporaryDirectory() as root:
             gs.GamingState(0, 2, [A], [gs.HistoryEntry(1, 1, B)]).save(root)

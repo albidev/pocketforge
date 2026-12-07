@@ -30,7 +30,9 @@ requires a full cycle, over 584 years even at one billion allocations per second
   identical or the load repairs an invalid state. Other load statuses preserve the state.
   Python construction and load return freshly stamped objects. Each store owns its favorites
   list, history list and mutable history entries. Construction copies these inputs so callers
-  can keep or reuse them. `dataclasses.replace` and `copy.copy` also construct independent stores.
+  can keep or reuse them. Each stored history entry is a plain `HistoryEntry` with the input's
+  current `play_count`, `last_seq` and `game_id`. Subclass initialization runs only when the
+  caller creates the input. `dataclasses.replace` and `copy.copy` also construct independent stores.
 - Queries and save preserve the caller's revision. PFGS 1 encodes only the persistent payload.
   Rebuilding C consumers is required because the public struct grew.
 
