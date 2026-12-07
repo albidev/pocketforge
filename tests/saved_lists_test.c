@@ -142,6 +142,61 @@ static void test_list_events(void){
     }
 }
 
+static void test_page_edge_removal(void){
+    for (int resolved=0;resolved<=1;resolved++){
+        pf_launcher s=start();
+        char id[64];
+        for (unsigned i=0;i<PF_LAUNCHER_PAGE_ROWS;i++){
+            snprintf(id,sizeof id,"game:v1:main:0:%u.zip",i);
+            CHECK(pf_gs_set_favorite(&store,id,1)==PF_GS_OK);
+            CHECK(pf_gs_record_play(&store,id,PF_GS_SUCCESS)==PF_GS_OK);
+        }
+        press(&s,"AUADW");
+        CHECK(scratch.count==7&&s.saved_index==1);
+        press(&s,"BUADW");
+        CHECK(scratch.count==7&&s.saved_index==1);
+        const char *last=resolved?second:missing;
+        CHECK(pf_gs_set_favorite(&store,last,1)==PF_GS_OK);
+        pf_launcher_gaming_changed(&s);
+        press(&s,"W");
+        CHECK(s.saved_index==7&&!strcmp(s.saved_focus_id,last));
+        press(&s,"A");
+        if (resolved){
+            CHECK(s.opened==PF_SCREEN_DETAILS&&!strcmp(s.details_id,last));
+            press(&s,"AB");
+        }else{
+            CHECK(s.confirm_remove);
+            press(&s,"A");
+        }
+        CHECK(s.opened==PF_SCREEN_FAVORITES&&scratch.count==7&&s.gaming_dirty);
+        CHECK(s.saved_index==6&&!strcmp(s.saved_focus_id,id));
+        CHECK(!pf_gs_is_favorite(&store,last));
+    }
+}
+
+static void test_empty_after_details(void){
+    for (int moved=0;moved<=1;moved++){
+        pf_launcher s=start();
+        if (moved){
+            CHECK(pf_gs_set_favorite(&store,first,1)==PF_GS_OK);
+        }
+        CHECK(pf_gs_set_favorite(&store,second,1)==PF_GS_OK);
+        press(&s,moved?"AUUADA":"AUUAA");
+        CHECK(s.opened==PF_SCREEN_DETAILS&&!strcmp(s.details_id,second));
+        press(&s,"A");
+        CHECK(s.gaming_dirty&&!pf_gs_is_favorite(&store,second));
+        if (moved){
+            CHECK(pf_gs_set_favorite(&store,first,0)==PF_GS_OK);
+            pf_launcher_gaming_changed(&s);
+        }
+        press(&s,"B");
+        CHECK(s.opened==PF_SCREEN_FAVORITES&&scratch.valid&&scratch.count==0);
+        CHECK(s.saved_index==0&&s.saved_focus_id[0]==0);
+        press(&s,"A");
+        CHECK(s.opened==PF_SCREEN_FAVORITES&&!s.confirm_remove);
+    }
+}
+
 static void test_search_return(void){
     for(int recent=0;recent<=1;recent++){
         pf_launcher s=start();
@@ -356,6 +411,8 @@ int main(int argc,char **argv){
     test_recent();
     test_history_order();
     test_list_events();
+    test_page_edge_removal();
+    test_empty_after_details();
     test_search_return();
     test_confirm_events();
     test_bounds();
