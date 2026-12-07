@@ -13,6 +13,8 @@
 
 static atomic_bool wifi_ready;
 static microlink_t *ml;
+static microlink_tcp_socket_t *stream;
+static TickType_t stream_last;
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
     (void)arg; (void)data;
@@ -57,6 +59,60 @@ static const char *probe(bool online) {
     return "PROBE TCP_OK\n";
 }
 
+static void close_stream(void) {
+    if (stream) microlink_tcp_close(stream);
+    stream = NULL;
+}
+
+static int hexval(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static const char *stream_command(const char *cmd, bool online, char *out) {
+    if (strcmp(cmd, "CLOSE") == 0) { close_stream(); return "OK CLOSE\n"; }
+    if (!online) { close_stream(); return "ERR OFFLINE\n"; }
+    if (strcmp(cmd, "OPEN") == 0) {
+        if (stream) return "ERR BUSY\n";
+        struct in_addr addr;
+        if (inet_pton(AF_INET, CONFIG_PF_PROBE_IP, &addr) != 1 ||
+            (ntohl(addr.s_addr) & 0xffc00000u) != 0x64400000u)
+            return "ERR PROBE_DISABLED\n";
+        stream = microlink_tcp_connect(ml, microlink_parse_ip(CONFIG_PF_PROBE_IP), CONFIG_PF_PROBE_PORT, 2000);
+        if (!stream) return "ERR UNREACHABLE\n";
+        stream_last = xTaskGetTickCount();
+        return "OK OPEN\n";
+    }
+    if (!stream) return "ERR NO_STREAM\n";
+    if (strncmp(cmd, "SEND ", 5) == 0) {
+        size_t n = strlen(cmd + 5);
+        unsigned char buf[60];
+        if (!n || n % 2 || n > sizeof(buf)*2) return "ERR DATA\n";
+        for (size_t i=0; i<n/2; i++) {
+            int a=hexval(cmd[5+2*i]), b=hexval(cmd[6+2*i]);
+            if (a<0 || b<0) return "ERR DATA\n";
+            buf[i]=(unsigned char)((a<<4)|b);
+        }
+        if (microlink_tcp_send(stream, buf, n/2) != ESP_OK) {
+            close_stream(); return "ERR STREAM\n";
+        }
+        stream_last = xTaskGetTickCount();
+        return "OK SEND\n";
+    }
+    unsigned char buf[60];
+    int n = microlink_tcp_recv(stream, buf, sizeof(buf), 100);
+    if (n < 0 || n > (int)sizeof(buf)) { close_stream(); return "ERR STREAM\n"; }
+    if (!n) return "WAIT\n";
+    static const char hex[]="0123456789abcdef";
+    memcpy(out,"DATA ",5);
+    for (int i=0;i<n;i++) { out[5+2*i]=hex[buf[i]>>4]; out[6+2*i]=hex[buf[i]&15]; }
+    out[5+2*n]='\n'; out[6+2*n]=0;
+    stream_last = xTaskGetTickCount();
+    return out;
+}
+
 void app_main(void) {
     usb_serial_jtag_driver_config_t cfg = { .tx_buffer_size = 512, .rx_buffer_size = 512 };
     ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&cfg));
@@ -76,6 +132,7 @@ void app_main(void) {
             ml = microlink_init(&mc);
             if (ml && microlink_start(ml) != ESP_OK) ml = NULL;
         }
+        if (stream && (!atomic_load(&wifi_ready) || !ml || !microlink_is_connected(ml) || now-stream_last >= pdMS_TO_TICKS(30000))) close_stream();
         unsigned char byte;
         if (usb_serial_jtag_read_bytes(&byte, 1, pdMS_TO_TICKS(100)) != 1) continue;
         bool online = ml && atomic_load(&wifi_ready) && microlink_is_connected(ml);
@@ -84,7 +141,16 @@ void app_main(void) {
                     memcmp(parser.line, "AUTH", 4) == 0;
         bool do_probe = byte == '\n' && !parser.discard && parser.len == 5 &&
                         memcmp(parser.line, "PROBE", 5) == 0;
+        char cmd[129] = {0};
+        bool stream_request = false;
+        if (byte == '\n' && !parser.discard) {
+            memcpy(cmd, parser.line, parser.len);
+            stream_request = strcmp(cmd,"OPEN")==0 || strcmp(cmd,"CLOSE")==0 ||
+                strcmp(cmd,"RECV")==0 || strncmp(cmd,"SEND ",5)==0;
+        }
         const char *reply = pf_gateway_feed(&parser, byte, online);
+        char stream_reply[127];
+        if (stream_request) reply = stream_command(cmd, online, stream_reply);
         if (do_probe) reply = probe(online);
         char url[MICROLINK_AUTH_URL_MAX] = {0};
         char auth_reply[MICROLINK_AUTH_URL_MAX + 6];
