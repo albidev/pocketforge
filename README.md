@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo.svg" width="120" alt="PocketForge logo">
+
 # PocketForge
 
 ### Play. Build. Hack.
@@ -8,6 +10,8 @@
 
 Turn a retro gaming handheld into a pocket-sized platform for native applications, development and hardware experimentation — without giving up the games.
 
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![CI](https://github.com/albidev/pocketforge/actions/workflows/ci.yml/badge.svg)](https://github.com/albidev/pocketforge/actions/workflows/ci.yml)
 ![Status](https://img.shields.io/badge/status-pre--alpha-orange)
 ![Platform](https://img.shields.io/badge/platform-Linux-333333)
 ![Core](https://img.shields.io/badge/core-C11-blue)
@@ -180,6 +184,12 @@ PocketForge supports AI-assisted development through documented contracts, depen
 - [UI design guidelines](docs/UI_DESIGN.md) — handheld interface conventions.
 
 Use synthetic fixtures and never commit proprietary firmware, commercial ROMs, BIOS images, private catalogs or credentials. Physical replacement SD operations require explicit approval and a verified target.
+
+## License and project policies
+
+Original PocketForge contributions are licensed under [Apache License 2.0](LICENSE), subject to third-party rights. See [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) for attribution and the outstanding provenance audit.
+
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [Citation](CITATION.cff)
 
 ## Upstream projects
 
