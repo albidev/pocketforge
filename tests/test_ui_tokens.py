@@ -33,8 +33,6 @@ TOKEN_NAMES = {
 THEMED_SOURCES = ["sdk/src/launcher.c", "sdk/src/text.c", "sdk/src/widgets.c"]
 # Large constants that are not colors (UTF-8 decoder limits).
 NOT_COLORS = {0x10000, 0x10FFFF}
-# FNV-1a 32-bit offset basis and prime (launcher Details path hash).
-NOT_COLORS |= {2166136261, 16777619}
 DEFINE = re.compile(r"^#define (PF_COLOR_\w+)\s+(.*?)\s*(?:/\*.*\*/)?$", re.M)
 
 

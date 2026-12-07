@@ -32,13 +32,20 @@ LAUNCHER_SRC = $(UI_SRC) sdk/src/launcher.c sdk/src/catalog.c $(GS_CORE_SRC)
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 # The launcher links without the persistence sources and imports no POSIX file calls.
-PERSISTENCE_SYMBOLS = '(^|[ _])(fsync|mkstemp|lstat|realpath|rename|mkdir|unlink|open|stat)(@|$$)'
+# Write-side file calls the portable launcher objects must never import; the catalog
+# reader's read-only stdio (fopen/fread/fseek/ftell/fgetc/fclose) is allowed.
+PERSISTENCE_CALLS := fsync|mkstemp|lstat|realpath|rename|mkdir|unlink|remove|open|stat
+PERSISTENCE_CALLS := $(PERSISTENCE_CALLS)|fdopen|ftruncate|write|fwrite|fputc|fputs|fprintf
+PERSISTENCE_SYMBOLS = '(^|[ _])($(PERSISTENCE_CALLS))(@|$$)'
 .PHONY: test-launcher-portable
 test-launcher-portable:
-	mkdir -p build
+	mkdir -p build/launcher-portable-objs
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(LAUNCHER_SRC) tests/tools/launcher_snap.c \
 		-o build/launcher-portable
-	@if nm -u build/launcher-portable | grep -E $(PERSISTENCE_SYMBOLS); then \
+	@for src in $(LAUNCHER_SRC); do \
+		$(HOST_CC) $(GRAPHICS_FLAGS) -c $$src \
+			-o build/launcher-portable-objs/$$(basename $$src .c).o || exit 1; done
+	@if nm -u build/launcher-portable-objs/*.o | grep -E $(PERSISTENCE_SYMBOLS); then \
 		echo "launcher-portable: persistence symbols imported"; exit 1; fi
 	@echo "launcher-portable: ok"
 .PHONY: desktop test-graphics
@@ -115,8 +122,8 @@ test-gaming-state-python:
 .PHONY: test-desktop-gaming
 test-desktop-gaming:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(GS_CORE_SRC) $(GS_FS_SRC) \
-		tests/desktop_gaming_test.c -o build/desktop-gaming-test
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/desktop_gaming_test.c \
+		-o build/desktop-gaming-test
 	./build/desktop-gaming-test
 
 # Q06 app-manifest contract: deterministic fixtures + stdlib validator tests.
@@ -142,6 +149,10 @@ test-sdk-mipsel:
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(LAUNCHER_SRC) tests/tools/launcher_snap.c \
 		-o build/launcher-portable-mipsel
+	@# 32-bit stack frames of the launcher core, unoptimized and with inlining.
+	@for opt in -O0 -O2 -Os; do \
+		$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
+			-c sdk/src/launcher.c -o build/launcher-frame-mipsel.o || exit 1; done
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/storage.c sdk/src/storage_id.c \
@@ -170,7 +181,7 @@ test-sanitize: test-search-fixture
 		tests/storage_test.c -o build/storage-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-san
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GS_CORE_SRC) $(GS_FS_SRC) \
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) \
 		tests/desktop_gaming_test.c -o build/desktop-gaming-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/transport.c \
 		tests/transport_test.c -o build/transport-test-san

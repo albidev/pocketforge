@@ -66,9 +66,10 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   (`A DETAILS`). PNGs regenerated from the binary and hash-matched, reviewed visually.
 - Mutation: 23/23 killed by a failing CHECK/frame line (focus bounds, B parent, PLAY inert,
   polarity, dirty flag, full guard, status reset, save line, normalize order, app save).
-- Gates: `make check`, `make test-sanitize`, mipsel QEMU, `make desktop`, GCC 15 syntax-only,
-  `-Wframe-larger-than=4096` on launcher.c. Host and QEMU tested only; no physical keys or
-  device validation.
+- Gates: `make check`, `make test-sanitize`, mipsel QEMU, `make desktop`, GCC 15 syntax-only.
+  (Corrected in round 4: the `-Wframe-larger-than=4096` run used `-fsyntax-only`, which never
+  computes frames; the real gate is now in `test-sdk-mipsel`.) Host and QEMU tested only; no
+  physical keys or device validation.
 - Open (G05/G06 not complete): favorites and recent list views, star markers in lists, device
   metadata reader, emulator adapter and Play (G07), history recording after a real launch.
 - Review round 1 (Codex `gpt-6.2-sol`, high, on `1a979ee`): REQUEST_CHANGES, 3 major + 5 minor.
@@ -87,7 +88,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   - minor: UI_DESIGN/PROJECT_STATE no longer say Details does not exist.
   - Not changed, for owner decision: the reviewer's major asks A on a global result to open
     Details directly. Q08d (UI_DESIGN, merged) and the Q09b brief both specify the Games hop,
-    so this is a navigation change, not a slice defect.
+    so this is a navigation change, not a slice defect. Owner decided on 2026-12-07 for the
+    direct route; implemented in review round 4.
   Mutation round 1: 20 killed by a FAIL line, 1 by `-Werror`, 1 equivalent (dead
   `!s->catalog` check, removed). Fixture: `details-ids.pfc` (156 bytes, synthetic CR/LF paths).
 - Review round 2 (same reviewer, on `82e9b6f`): REQUEST_CHANGES, 1 major + 2 minor + 1 nit.
@@ -126,8 +128,9 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   - minor: the portable launcher linked the persistence code (`fsync`, `mkstemp`, `lstat`,
     `realpath`). Split into `storage_id.c` + `gaming_state_core.c` (pure C11, linked by
     the launcher) and `storage.c` + `gaming_state.c` (filesystem, linked by apps).
-    `make test-launcher-portable` (in `check`) links the launcher without them and fails
-    on any imported file call; `test-sdk-mipsel` links the same set for MIPS.
+    `make test-launcher-portable` (in `check`) links the launcher without them;
+    `test-sdk-mipsel` links the same set for MIPS. (Corrected in round 4: the symbol check
+    rejects write-side file calls; the catalog reader's read-only stdio is allowed.)
   - surviving mutants: latched error masked at exact capacity and RIGHT toggling FAVORITE
     are killed by `test_details_latched_error_at_capacity`; the three desktop ROM-root
     mutants by `pf_desktop_parse_args`/`pf_desktop_open_gaming` (moved from `desktop.c`
@@ -140,6 +143,40 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   hash collision also need the same index. Removed as equivalent: the `indexed` guards on
   the binding and the Details fallback, opened 6 in the Games bounce check, and the
   `match_count` bound in `details_record`.
+- Review round 4 (same reviewer, on `8437c60`): REQUEST_CHANGES, 3 major + 4 minor, plus
+  4 surviving reviewer mutants. Fixed test-first (RED on `8437c60`: 24 launcher and 7
+  desktop failures, scratch `r4-red.txt`):
+  - major: the path hash collides (`costarring.zip` and `liquid.zip` are both `d8b4e1b0`)
+    and ignores the ROM root. Details now stores the entry's full Q07 ID and compares it
+    exactly; the path hash is gone.
+  - major: a refresh that took the row out of the filter left A active on the old slot.
+    Details no longer depends on the parent list at all: it validates only its own record
+    and ID, and B rebuilds the parent list before choosing a row.
+  - major: a FAVORITE shown FULL or UNAVAILABLE became actionable after a repair. Entry
+    snapshots the store's count and the game's membership; any change made elsewhere keeps
+    `FAVORITES UNAVAILABLE` until re-entry (Details' own toggle updates the snapshot).
+  - minor: B from an invalid Details focused the tools row. Back focuses the bound game's
+    row, else the first readable row, else the tools row.
+  - minor: the Games footer offered `A DETAILS` on a row A refused. Lists, footers and A
+    share one check (title and path read); same for Global Results.
+  - minor: `--gaming-root --rom-root-id` took the next option as a directory. Options take
+    `--name VALUE` or `--name=VALUE`; a missing, empty or `-`-prefixed separate value exits 2.
+  - minor: two claimed desktop kills lacked coverage; `test_options_reach_launcher` checks
+    the saved `game:v1:xtra:` ID, and the no-root save runs in a clean directory.
+  - owner decision (2026-12-07): A on a global result opens Details; B returns to Global
+    Results with the saved query, filter and result. Frames re-frozen:
+    `global_result_opened_details` 43b9731f (was `global_result_opened_game`),
+    `global_result_back_to_results` 57ee1da0 and `global_results_later_page` 34a1678b
+    (footer `A DETAILS` only), `details_after_aruq_result_up` 80a1a7e9 (was
+    `games_after_aruq_tools_focused`). The other 42 rows are unchanged.
+  - stack (found by the maintainer): the 1 KiB title/path/ID buffers pushed MIPS32 `-O2`
+    frames to 4632 bytes (`pf_launcher_draw`) and 4224 (`restore_parent`). Readability now
+    reads both strings into one buffer; maximum 3608 (`-O2`). `test-sdk-mipsel` compiles
+    launcher.c at `-O0`, `-O2` and `-Os` with `-Wframe-larger-than=4096 -Werror` (an injected
+    4200-byte local fails it with a 5240-byte frame).
+  Mutation round 4 (`r4-mutants.txt`): 46 mutants of the new code, all killed by a FAIL line
+  (two `-Werror`-only kills were rerun as compiling variants, both killed by a FAIL). Removed as
+  redundant: the row bounds in `row_game`, whose callers pass normalized rows.
 
 ### Q09a — Favorites and history store (2026-12-07, PR #25 merged `18945be`, status DONE)
 - Added `docs/contracts/GAMING_STATE.md`, fixed-capacity C SDK state, stdlib Python mirror,

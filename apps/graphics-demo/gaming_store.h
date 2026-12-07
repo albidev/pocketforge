@@ -12,17 +12,48 @@ typedef struct {
     const char *rom_root_id;  /* STORAGE contract default "main". */
 } pf_desktop_options;
 
+/* Matches "--name VALUE" or "--name=VALUE". A separate VALUE must not start with '-'
+ * (an option is never taken as a value); the joined form spells any non-empty value.
+ * Returns 1 and sets *value on a match, -1 on a missing or empty value, 0 otherwise. */
+static int pf_desktop_option_value(int argc,char **argv,int *i,const char *name,
+                                   const char **value){
+    size_t length=strlen(name);
+    if(strncmp(argv[*i],name,length)){
+        return 0;
+    }
+    if(argv[*i][length]=='='){
+        *value=argv[*i]+length+1;
+        return **value?1:-1;
+    }
+    if(argv[*i][length]){
+        return 0;
+    }
+    if(*i+1>=argc||argv[*i+1][0]=='-'||!argv[*i+1][0]){
+        return -1;
+    }
+    *value=argv[++*i];
+    return 1;
+}
+
 /* Returns 0 on success, 2 on a usage error (reported on err when not NULL). */
 static int pf_desktop_parse_args(int argc,char **argv,pf_desktop_options *options,FILE *err){
     options->catalog_path=NULL;
     options->gaming_root=NULL;
     options->rom_root_id="main";
     for(int i=1;i<argc;i++){
-        if(!strcmp(argv[i],"--gaming-root")&&i+1<argc){
-            options->gaming_root=argv[++i];
-        }else if(!strcmp(argv[i],"--rom-root-id")&&i+1<argc){
-            options->rom_root_id=argv[++i];
-        }else if(argv[i][0]=='-'){
+        int root=pf_desktop_option_value(argc,argv,&i,"--gaming-root",&options->gaming_root);
+        int id=root?0:pf_desktop_option_value(argc,argv,&i,"--rom-root-id",
+                                              &options->rom_root_id);
+        if(root<0||id<0){
+            if(err){
+                fprintf(err,"Missing value for %s\n",argv[i]);
+            }
+            return 2;
+        }
+        if(root||id){
+            continue;
+        }
+        if(argv[i][0]=='-'){
             if(err){
                 fprintf(err,"Unknown option: %s\n",argv[i]);
             }
@@ -72,7 +103,8 @@ static pf_gaming_state *pf_desktop_open_gaming(pf_launcher *state,
 /* Desktop adapter owns persistence; the portable launcher never writes files. */
 static void pf_desktop_save_gaming_if_dirty(pf_launcher *state,
                                             const char *gaming_root){
-    if(state&&state->gaming_dirty&&state->gaming){
+    /* Without an explicit gaming root nothing is written and the change stays pending. */
+    if(state&&gaming_root&&state->gaming_dirty&&state->gaming){
         state->gaming_save_status=pf_gs_save(state->gaming,gaming_root);
         state->gaming_dirty=0;
     }

@@ -44,7 +44,7 @@ typedef struct {
     unsigned remembered_col;
     int hide_other_languages;
     int global_scope; /* Search matches span the full catalog. */
-    int global_parent; /* Global-result game list returns to global results. */
+    int global_parent; /* Details opened from Global Results returns there. */
     /* Saved global query, separate from platform search. */
     char global_query[PF_LAUNCHER_QUERY_MAX+1u];
     uint32_t global_query_length; /* Saved global query length. */
@@ -54,10 +54,16 @@ typedef struct {
     int gaming_dirty; /* App clears after attempting persistence. */
     pf_gs_status gaming_save_status; /* App supplies last save result; zero is OK. */
     unsigned details_focus; /* 0 Favorite, 1 Play. */
-    /* Last favorite result; Details entry latches INVALID for an over-capacity store. */
+    /* Last favorite result; A on a FAVORITE shown unavailable latches INVALID. */
     pf_gs_status gaming_action_status;
     uint32_t details_record; /* Catalog record Details was opened on. */
-    uint32_t details_path_hash; /* FNV-1a of that record's path, checked with the index. */
+    /* Q07 ID of that record on entry ("" without one): Details stays open, and acts, only
+     * while the record still has exactly this ID, whatever happens to the parent list. */
+    char details_id[PF_GS_MAX_GAME_ID+1u];
+    /* Store as seen on entry or after Details' own toggle; a change made elsewhere during
+     * the visit keeps FAVORITE unavailable until re-entry. */
+    uint32_t details_favorites;
+    int details_favorite;
 } pf_launcher;
 void pf_launcher_input(pf_launcher *state, pf_action action);
 void pf_launcher_draw(pf_surface *surface, const pf_launcher *state);

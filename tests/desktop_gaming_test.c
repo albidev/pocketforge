@@ -29,6 +29,162 @@ static void test_options(void){
     CHECK(options.gaming_root==NULL);
     CHECK(pf_desktop_parse_args(2,unknown,&options,NULL)==2);
     CHECK(pf_desktop_parse_args(3,extra,&options,NULL)==2);
+    /* A value may be the last argument. */
+    char *last[]={"desk","cat.pfc","--rom-root-id","xtra",NULL};
+    CHECK(pf_desktop_parse_args(4,last,&options,NULL)==0);
+    CHECK(options.rom_root_id&&!strcmp(options.rom_root_id,"xtra"));
+    CHECK(options.catalog_path&&!strcmp(options.catalog_path,"cat.pfc"));
+    /* An option is never taken as the value of the previous one. */
+    char *swallow[]={"desk","--gaming-root","--rom-root-id","xtra",NULL};
+    CHECK(pf_desktop_parse_args(4,swallow,&options,NULL)==2);
+    char *missing[]={"desk","--rom-root-id",NULL};
+    CHECK(pf_desktop_parse_args(2,missing,&options,NULL)==2);
+    /* --option=VALUE spells any value, including one that starts with a dash. */
+    char *joined[]={"desk","--gaming-root=--odd","--rom-root-id=xtra",NULL};
+    CHECK(pf_desktop_parse_args(3,joined,&options,NULL)==0);
+    CHECK(options.gaming_root&&!strcmp(options.gaming_root,"--odd"));
+    CHECK(options.rom_root_id&&!strcmp(options.rom_root_id,"xtra"));
+    char *empty[]={"desk","--gaming-root=",NULL};
+    CHECK(pf_desktop_parse_args(2,empty,&options,NULL)==2);
+    char *blank[]={"desk","--rom-root-id","",NULL};
+    CHECK(pf_desktop_parse_args(3,blank,&options,NULL)==2);
+    /* Only the exact option name matches; a longer word is an unknown option. */
+    char *longer[]={"desk","--gaming-rootdir","g",NULL};
+    CHECK(pf_desktop_parse_args(3,longer,&options,NULL)==2);
+}
+
+/* Parsed options reach the launcher: Details favorites the xtra-root ID of the game it
+ * shows, the desktop saves it and a restart reads it back. */
+static void remove_store_dir(const char *dir){
+    char slot[300];
+    snprintf(slot,sizeof slot,"%s/gaming-state.a",dir);
+    (void)remove(slot);
+    snprintf(slot,sizeof slot,"%s/gaming-state.b",dir);
+    (void)remove(slot);
+    CHECK(rmdir(dir)==0);
+}
+static void test_options_reach_launcher(const char *root,const char *fixtures){
+    char catalog_path[512];
+    snprintf(catalog_path,sizeof catalog_path,"%s/catalog/browser.pfc",fixtures);
+    char dir[256];
+    snprintf(dir,sizeof dir,"%s/launch",root);
+    CHECK(mkdir(dir,0755)==0);
+    char root_arg[300];
+    snprintf(root_arg,sizeof root_arg,"--gaming-root=%s",dir);
+    char *argv[]={"desk",catalog_path,"--rom-root-id","xtra",root_arg,NULL};
+    pf_desktop_options options;
+    CHECK(pf_desktop_parse_args(5,argv,&options,NULL)==0);
+    pf_catalog catalog;
+    CHECK(pf_catalog_open(&catalog,options.catalog_path));
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_launcher launcher={0};
+    pf_gaming_state *gaming=pf_desktop_open_gaming(&launcher,&options,NULL);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        remove_store_dir(dir);
+        return;
+    }
+    launcher.catalog=&catalog;
+    launcher.matches=matches;
+    launcher.match_capacity=catalog.count;
+    pf_launcher_input(&launcher,PF_ACCEPT);
+    pf_launcher_input(&launcher,PF_ACCEPT);
+    pf_launcher_input(&launcher,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&launcher)==PF_SCREEN_DETAILS);
+    pf_launcher_input(&launcher,PF_ACCEPT);
+    pf_desktop_save_gaming_if_dirty(&launcher,options.gaming_root);
+    CHECK(launcher.gaming_save_status==PF_GS_OK&&launcher.gaming_dirty==0);
+    pf_game game;
+    char path[PF_CATALOG_MAX_STRING+1u];
+    char id[PF_GS_MAX_GAME_ID+1u];
+    char main_id[PF_GS_MAX_GAME_ID+1u];
+    CHECK(pf_catalog_get(&catalog,launcher.details_record,&game));
+    CHECK(pf_catalog_string(&catalog,game.path,path,sizeof path));
+    CHECK(pf_storage_game_id("xtra",game.system,path,strlen(path),id,sizeof id)
+          ==PF_STORAGE_OK);
+    CHECK(pf_storage_game_id("main",game.system,path,strlen(path),main_id,sizeof main_id)
+          ==PF_STORAGE_OK);
+    pf_launcher restarted={0};
+    pf_gaming_state *reloaded=pf_desktop_open_gaming(&restarted,&options,NULL);
+    CHECK(reloaded!=NULL&&reloaded->favorite_count==1u);
+    CHECK(reloaded&&pf_gs_is_favorite(reloaded,id)&&!pf_gs_is_favorite(reloaded,main_id));
+    free(reloaded);
+    free(gaming);
+    free(matches);
+    pf_catalog_close(&catalog);
+    remove_store_dir(dir);
+}
+
+/* Without a gaming root the save helper writes nothing, not even beside a directory named
+ * like the ROM root ID, and keeps the change pending. */
+static void test_save_without_gaming_root(const char *root){
+    char work[256];
+    char dir[300];
+    char cwd[1024];
+    snprintf(work,sizeof work,"%s/nosave",root);
+    snprintf(dir,sizeof dir,"%s/xtra",work);
+    CHECK(mkdir(work,0755)==0&&mkdir(dir,0755)==0);
+    CHECK(getcwd(cwd,sizeof cwd)!=NULL);
+    CHECK(chdir(work)==0);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(gaming!=NULL);
+    if(gaming){
+        pf_gs_init(gaming);
+        CHECK(pf_gs_set_favorite(gaming,"game:v1:xtra:0:FC/kept.nes",1)==PF_GS_OK);
+        pf_launcher launcher={0};
+        launcher.gaming=gaming;
+        launcher.rom_root_id="xtra";
+        launcher.gaming_dirty=1;
+        pf_desktop_save_gaming_if_dirty(&launcher,NULL);
+        CHECK(launcher.gaming_dirty==1&&launcher.gaming_save_status==PF_GS_OK);
+    }
+    free(gaming);
+    CHECK(access("xtra/gaming-state.a",F_OK)!=0&&access("gaming-state.a",F_OK)!=0);
+    CHECK(chdir(cwd)==0);
+    CHECK(rmdir(dir)==0);
+    remove_store_dir(work);
+}
+
+/* A store whose newer slot is damaged loads from the older one (FALLBACK) and keeps
+ * favorites enabled. */
+static void test_open_fallback_store(const char *root){
+    char dir[256];
+    snprintf(dir,sizeof dir,"%s/fallback",root);
+    CHECK(mkdir(dir,0755)==0);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(gaming!=NULL);
+    if(!gaming){
+        remove_store_dir(dir);
+        return;
+    }
+    pf_gs_init(gaming);
+    CHECK(pf_gs_set_favorite(gaming,"game:v1:main:0:FC/old.nes",1)==PF_GS_OK);
+    CHECK(pf_gs_save(gaming,dir)==PF_GS_OK);
+    CHECK(pf_gs_set_favorite(gaming,"game:v1:main:0:FC/new.nes",1)==PF_GS_OK);
+    CHECK(pf_gs_save(gaming,dir)==PF_GS_OK);
+    char slot_b[300];
+    snprintf(slot_b,sizeof slot_b,"%s/gaming-state.b",dir);
+    FILE *file=fopen(slot_b,"r+b");
+    CHECK(file!=NULL);
+    if(file){
+        CHECK(fseek(file,24,SEEK_SET)==0);
+        int ch=fgetc(file);
+        CHECK(fseek(file,24,SEEK_SET)==0);
+        CHECK(fputc(ch^0x55,file)!=EOF);
+        CHECK(fclose(file)==0);
+    }
+    CHECK(pf_gs_load(gaming,dir)==PF_GS_FALLBACK);
+    pf_desktop_options options={NULL,dir,"main"};
+    pf_launcher launcher={0};
+    pf_gaming_state *opened=pf_desktop_open_gaming(&launcher,&options,NULL);
+    CHECK(opened!=NULL&&launcher.gaming==opened);
+    CHECK(opened&&pf_gs_is_favorite(opened,"game:v1:main:0:FC/old.nes"));
+    free(opened);
+    free(gaming);
+    remove_store_dir(dir);
 }
 
 /* Without --gaming-root nothing is loaded or written, even beside a directory named
@@ -151,6 +307,9 @@ int main(void){
     }
     test_no_gaming_root(root);
     test_other_rom_root(root);
+    test_options_reach_launcher(root,"tests/fixtures");
+    test_save_without_gaming_root(root);
+    test_open_fallback_store(root);
 
     pf_gs_free(state);
     pf_gs_free(loaded);
