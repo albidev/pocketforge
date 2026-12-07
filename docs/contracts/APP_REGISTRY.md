@@ -50,10 +50,10 @@ Check the opened parent's physical ancestry as well. Traversal uses search-only 
 when Python exposes `O_SEARCH` or `O_PATH`. Otherwise every visited directory, including
 physical ancestors, needs read and search permission. An access denial returns `IO`. The final
 parent needs read access for its sync-capable descriptor and write/search access for replacement.
-The output leaf must be a Q07-safe basename and either absent or a regular non-symlink file. Check its
-device/inode against all
-observed manifest and marker identities before writing and again before replacement. These
-checks cover case aliases on case-insensitive filesystems, normalization aliases and hard links.
+The output leaf must be a Q07-safe basename and either absent or a regular non-symlink file.
+Check its device and inode against all observed manifests and markers before writing and again
+before replacement. These checks cover case aliases on case-insensitive filesystems, normalization
+aliases and hard links.
 
 `storage.atomic_write_at(parent_fd, name, data, protected)` uses Q07's write-all and file sync
 in the pinned parent directory, followed by same-directory replacement and directory sync.

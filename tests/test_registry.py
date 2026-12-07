@@ -168,6 +168,7 @@ class Discovery(ReaderParity, unittest.TestCase):
             link = base / str(n)
             link.symlink_to(str(n - 1))
         self.assertEqual(self.build(base / "40/index")["count"], 0)
+        self.assertEqual((base / "0/index").read_bytes(), index())
         self.assertEqual(self.build(base / "41/index", status=2)["code"], "IO")
 
     def test_search_only_ancestor(self):
@@ -177,21 +178,21 @@ class Discovery(ReaderParity, unittest.TestCase):
         self.addCleanup(outer.chmod, 0o700)
         outer.chmod(0o111)
         (parent / "plain").write_bytes(b"ok")
-        if getattr(os, "O_SEARCH", 0) or getattr(os, "O_PATH", 0):
-            self.assertEqual(self.build(parent / "index")["count"], 0)
-
-        # The fallback requires read access. Model its denial even for privileged test users.
+        search = getattr(os, "O_SEARCH", 0) or getattr(os, "O_PATH", 0)
         real_open = os.open
 
-        def deny_read(path, flags, *args, **kwargs):
-            if path == "outer":
+        def enforce_permissions(path, flags, *args, **kwargs):
+            # Privileged test users must exercise the same search-only ancestor policy.
+            if path == "outer" and (not search or flags & search != search):
                 raise PermissionError("ancestor read denied")
             return real_open(path, flags, *args, **kwargs)
 
-        with mock.patch.object(os, "O_SEARCH", 0, create=True), \
-                mock.patch.object(os, "O_PATH", 0, create=True), \
-                mock.patch.object(os, "open", side_effect=deny_read):
-            self.assertEqual(self.build(parent / "other", status=2)["code"], "IO")
+        with mock.patch.object(os, "open", side_effect=enforce_permissions):
+            if search:
+                self.assertEqual(self.build(parent / "index")["count"], 0)
+            with mock.patch.object(os, "O_SEARCH", 0, create=True), \
+                    mock.patch.object(os, "O_PATH", 0, create=True):
+                self.assertEqual(self.build(parent / "other", status=2)["code"], "IO")
         self.assertFalse((parent / "other").exists())
 
     def test_atomic_failure(self):
