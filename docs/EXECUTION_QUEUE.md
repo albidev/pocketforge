@@ -12,7 +12,8 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q06 | W01/A01 | DONE (PR #15 merged) | none | Draft versioned app manifest and capability schema with synthetic validation tests |
 | Q07 | W03 | DONE (PR #14 merged) | Q01 | Define storage roots and stable identity; atomic persistence tests |
 | Q08 | G03/G04 | DONE (Q08a search UI: PR #21; Q08b metadata contract: PR #20; G04 roadmap still open) | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
-| Q08c | G03/G04 | REVIEW | Q08a,Q08b | Catalog search, Y search and page navigation |
+| Q08c | G03/G04 | DONE (PR #23 merged `548c463`) | Q08a,Q08b | Catalog search, Y search and page navigation |
+| Q08d | G03 | REVIEW (PR #24) | Q08c | Right-aligned Platforms total count and tools-row summaries |
 | Q09 | G05/G06 | WAITING | Q07,Q08 | Favorites, history contract and game details; Play disabled until adapter |
 | Q10 | W04/A04 | DONE (PR #17 merged `f7d799c`) | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
 | Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
@@ -34,7 +35,20 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
-### Q08c — Global search, Y shortcut and page navigation (2026-12-06, branch q08c-global-search, status REVIEW)
+### Q08d — Right-aligned counts and summaries (2026-12-07, q08d-right-align, PR #24, REVIEW)
+- Owner request after trying Q08c: the Platforms total ROM count and `ALL PLATFORMS` align
+  right. Platforms now draws `PLATFORMS` (scale 3) left and the total count at x=604/y=88,
+  matching Games and Global Results. All three tools-row summaries (`ALL PLATFORMS`,
+  `ALL TITLES`, query/filter text) end at x=604, capped at 21 cells; no behaviour change.
+- Frames: Home/Mode hashes unchanged (3266a369, 6325e52b, f988f4af, 75b6191f); affected
+  Platforms/Games/Global Results frame re-frozen for the moved text; Search frames unchanged.
+  Base-differential head hashes updated: `AAUABDBBA` 0x7db8e8f0->0x5a221578,
+  `AAUABDBBAA` 0x0e255184->0x9216b5b4. PNGs reviewed at 640x480. Host-only.
+- Independent review (Codex gpt-6.1-sol, high): APPROVE, two doc nits fixed (heading length,
+  Q08c table status). Reviewer: state/input source byte-identical, 150,000 differential
+  actions 0 mismatches, 6,274 summary probes, 18 frames changed only in the intended regions.
+
+### Q08c — Global search, Y shortcut and paging (2026-12-06, q08c-global-search, PR #23, DONE)
 - Design: Platforms adds the first `SEARCH ALL GAMES` row but opens focused on the
   first real platform. A/Y opens a catalog-wide Q08a keyboard. DONE/B opens ordered
   global results with platform subtitles; result A enters its unfiltered platform

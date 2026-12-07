@@ -8,6 +8,9 @@ Play. Build. Hack. Gaming first, not gaming only. Minimal native retro-tech, off
 - Reference home: 24 px outer margin, header y=20–68, content y=80–425, footer divider y=430, controls y=441–465.
 - Home: 2 x 2 cards, 286 x 154 px, 20 px horizontal gap, 19 px vertical gap. Gaming first and initially focused; Applications, Developer, Connected follow.
 - Platform browser: seven rows per page, 592 x 38 px, 42 px pitch; name and small category icon left, complete ROM count right-aligned with consistent inset. Keep long names and counts from overlapping.
+- List headers: title left (scale 3); the screen's total ROM count is right-aligned at
+  x=604, the same right edge as row counts. Tools-row summaries (`ALL PLATFORMS`,
+  `ALL TITLES`, active query/filter) use that right edge too, capped at 21 cells.
 - These coordinates describe the existing reference layout, not a requirement to duplicate every screen. New screens must preserve margins, hierarchy and footer conventions.
 
 ## Design tokens (existing palette)
