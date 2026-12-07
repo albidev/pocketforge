@@ -8,6 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+from pocketforge import registry
 from pocketforge.cli import main
 from test_registry_parity import ReaderParity
 
@@ -139,6 +140,35 @@ class Discovery(ReaderParity, unittest.TestCase):
                 self.assertEqual(self.build(target, status=2)["code"], "OUTPUT_INVALID")
         self.assertEqual(source.read_bytes(), original)
         self.assertFalse((source.parent / "new").exists())
+
+    def test_output_checks_each_visited_identity(self):
+        # Exercise path validation with a recording publisher and synthetic protected identities.
+        visited = self.base / "visited"
+        visited.mkdir()
+        (visited / "next").symlink_to(self.base)
+        first = self.base / "first"
+        first.symlink_to("visited")
+        second = self.base / "second"
+        second.symlink_to("visited/next")
+        info = visited.stat()
+        for target in (first / "index", second / "index", visited / ".." / "index"):
+            for root, inputs in ((info, set()), (self.apps.stat(), {(info.st_dev, info.st_ino)})):
+                with self.subTest(target=target, root=root.st_ino):
+                    with mock.patch.object(registry.storage, "atomic_write_at") as publish:
+                        with self.assertRaises(registry.RegistryError) as caught:
+                            registry._output(root, target, b"", inputs)
+                        self.assertEqual(caught.exception.code, "OUTPUT_INVALID")
+                        publish.assert_not_called()
+
+    def test_output_link_budget(self):
+        base = self.base.resolve()
+        link = base / "0"
+        link.mkdir()
+        for n in range(1, 42):
+            link = base / str(n)
+            link.symlink_to(str(n - 1))
+        self.assertEqual(self.build(base / "40/index")["count"], 0)
+        self.assertEqual(self.build(base / "41/index", status=2)["code"], "IO")
 
     def test_atomic_failure(self):
         self.output.write_bytes(b"old")

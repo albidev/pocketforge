@@ -1,6 +1,7 @@
 """Host discovery and compiled PFA v1 app listings (contracts/APP_REGISTRY.md)."""
-from collections import Counter
+from collections import Counter, deque
 from contextlib import contextmanager
+import errno
 import os
 from pathlib import Path
 import stat
@@ -114,20 +115,55 @@ def _encode(rows):
     return bytes(data)
 
 
-def _outside_root(directory, root_info):
-    current = os.dup(directory)
+def _check_output_identity(info, forbidden):
+    if _identity(info) in forbidden:
+        raise RegistryError("OUTPUT_INVALID", "output path passes through an input")
+
+
+def _check_parent_ancestry(fd, flags, forbidden):
+    current = os.dup(fd)
     try:
         while True:
             info = os.fstat(current)
-            if os.path.samestat(info, root_info):
-                return False
-            parent = os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=current)
+            _check_output_identity(info, forbidden)
+            parent = os.open("..", flags, dir_fd=current)
             os.close(current)
             current = parent
             if os.path.samestat(info, os.fstat(current)):
-                return True
+                return
     finally:
         os.close(current)
+
+
+@contextmanager
+def _output_parent(path, forbidden):
+    # Keep '..' and expand each link relative to its containing directory.
+    path = path.absolute()
+    parts = deque(path.parts[1:])
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(path.anchor, flags)
+    links = 0
+    try:
+        _check_output_identity(os.fstat(fd), forbidden)
+        while parts:
+            part = parts.popleft()
+            info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+            _check_output_identity(info, forbidden)
+            if stat.S_ISLNK(info.st_mode):
+                links += 1
+                if links > 40:
+                    raise OSError(errno.ELOOP, "too many output parent symlinks")
+                target = Path(os.readlink(part, dir_fd=fd))
+                parts.extendleft(reversed(target.parts))
+                continue
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+            _check_output_identity(os.fstat(fd), forbidden)
+        _check_parent_ancestry(fd, flags, forbidden)
+        yield fd
+    finally:
+        os.close(fd)
 
 
 def _output(root_info, output, data, protected):
@@ -135,13 +171,8 @@ def _output(root_info, output, data, protected):
         raise RegistryError("OUTPUT_INVALID", "output requires a filename")
     path = Path(output)
     try:
-        for ancestor in path.absolute().parents:
-            if os.path.samestat(ancestor.stat(), root_info):
-                raise RegistryError("OUTPUT_INVALID", "output path passes through apps root")
-        parent = path.parent.resolve(strict=True)
-        with _directory(parent) as fd:
-            if not _outside_root(fd, root_info):
-                raise RegistryError("OUTPUT_INVALID", "output inside apps root")
+        forbidden = protected | {_identity(root_info)}
+        with _output_parent(path.parent, forbidden) as fd:
             storage.atomic_write_at(fd, path.name, data, protected)
     except storage.StorageError as exc:
         code = "OUTPUT_INVALID" if exc.status == storage.INVALID else "IO"

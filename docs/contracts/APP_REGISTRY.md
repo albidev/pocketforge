@@ -42,9 +42,11 @@ default mount, creates a package root, or reads an app binary.
 
 ## Publication and commands
 
-The output parent must exist outside the input root. Both the selected path's ancestors and the
-opened parent's ancestry are checked against the root by device/inode. A path through the input
-root is refused even when a symlink points back outside. The output leaf must be a Q07-safe
+The output parent must exist outside the input root. Walk the parent path one component at a
+time, including each symlink target and each `..`. Compare every visited directory's device
+and inode against the apps root and observed inputs. Reject a protected identity before
+continuing the walk. Follow at most 40 parent symlinks per output path (`IO` on overflow).
+The output leaf must be a Q07-safe
 basename and either absent or a regular non-symlink file. Check its device/inode against all
 observed manifest and marker identities before writing and again before replacement. These
 checks cover case aliases on case-insensitive filesystems, normalization aliases and hard links.
