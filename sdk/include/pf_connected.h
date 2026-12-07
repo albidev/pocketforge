@@ -16,7 +16,7 @@ typedef struct {
     char selected_ssid[33];
     unsigned wifi_editor;
     unsigned profile_count, profile_focus;
-    int profile_active, profile_valid, profile_request, profile_result;
+    int profile_active, profile_valid, profile_request, profile_result, profile_confirm;
     char profile_ssids[8][33];
     int wifi_net_valid, wifi_associated, wifi_ip_ready, wifi_tailnet;
     int wifi_reboot_requested;
