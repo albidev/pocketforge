@@ -658,11 +658,20 @@ static void pf_footer_launcher(pf_surface *s,const char *a_label,int a_enabled,c
     pf_footer(s,a_label,a_enabled,PF_COLOR_GAMING,reason);
 }
 static void draw_tools_icon(pf_surface *s,int y,int focused);
+/* Tools-row summaries share the count column: right edge 604, at most 21 cells. */
+static void draw_tools_summary_text(pf_surface *s,int y,const char *summary){
+    unsigned cells=pf_text_cells(summary);
+    if(cells>21u){
+        cells=21u;
+    }
+    int x=604-(int)cells*PF_TEXT_ADVANCE*2;
+    pf_text_draw_fit(s,x,y+10,summary,2,PF_COLOR_MUTED,21);
+}
 static void draw_platforms(pf_surface *s,const pf_launcher *st){
     char info[64];
-    snprintf(info,sizeof info,"PLATFORMS   ");
-    rom_count(info+strlen(info),sizeof info-strlen(info),st->catalog->count);
-    pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,info,3,PF_COLOR_GAMING);
+    pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"PLATFORMS",3,PF_COLOR_GAMING);
+    rom_count(info,sizeof info,st->catalog->count);
+    pf_text_draw_right(s,604,88,info,2,PF_COLOR_MUTED);
     unsigned focus=st->platform_index;
     if(!focus&&st->platform){
         focus=st->platform+1u;
@@ -687,7 +696,7 @@ static void draw_platforms(pf_surface *s,const pf_launcher *st){
             }else{
                 snprintf(summary,sizeof summary,"ALL PLATFORMS");
             }
-            pf_text_draw_fit(s,350,y+10,summary,2,PF_COLOR_MUTED,21);
+            draw_tools_summary_text(s,y,summary);
             continue;
         }
         unsigned platform=index-1u;
@@ -732,7 +741,7 @@ static void draw_tools_summary(pf_surface *s,const pf_launcher *st,int y){
     }else{
         snprintf(summary,sizeof summary,"NO OTHER LANG");
     }
-    pf_text_draw_fit(s,350,y+10,summary,2,PF_COLOR_MUTED,21);
+    draw_tools_summary_text(s,y,summary);
 }
 
 static void draw_tools_row(pf_surface *s,const pf_launcher *st,unsigned slot){
@@ -830,7 +839,7 @@ static void draw_global_tools_row(pf_surface *s,const pf_launcher *st,unsigned s
     }else{
         snprintf(summary,sizeof summary,"NO OTHER LANG");
     }
-    pf_text_draw_fit(s,350,y+10,summary,2,PF_COLOR_MUTED,21);
+    draw_tools_summary_text(s,y,summary);
 }
 static void draw_global_results(pf_surface *s,const pf_launcher *st){
     char info[64],title[PF_CATALOG_MAX_STRING+1];

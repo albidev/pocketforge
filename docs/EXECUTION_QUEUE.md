@@ -34,7 +34,17 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
-### Q08c — Global search, Y shortcut and page navigation (2026-12-06, branch q08c-global-search, status REVIEW)
+### Q08d — Right-aligned header counts and tools-row summaries (2026-12-07, branch q08d-right-align, status REVIEW)
+- Owner request after trying Q08c: the Platforms total ROM count and `ALL PLATFORMS` align
+  right. Platforms now draws `PLATFORMS` (scale 3) left and the total count at x=604/y=88,
+  matching Games and Global Results. All three tools-row summaries (`ALL PLATFORMS`,
+  `ALL TITLES`, query/filter text) end at x=604, capped at 21 cells; no behaviour change.
+- Frames: Home/Mode hashes unchanged (3266a369, 6325e52b, f988f4af, 75b6191f); affected
+  Platforms/Games/Global Results frame re-frozen for the moved text; Search frames unchanged.
+  Base-differential head hashes updated: `AAUABDBBA` 0x7db8e8f0->0x5a221578,
+  `AAUABDBBAA` 0x0e255184->0x9216b5b4. PNGs reviewed at 640x480. Host-only.
+
+### Q08c — Global search, Y shortcut and page navigation (2026-12-06, branch q08c-global-search, status DONE, PR #23)
 - Design: Platforms adds the first `SEARCH ALL GAMES` row but opens focused on the
   first real platform. A/Y opens a catalog-wide Q08a keyboard. DONE/B opens ordered
   global results with platform subtitles; result A enters its unfiltered platform
