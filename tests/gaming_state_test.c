@@ -622,6 +622,8 @@ static void test_slot_selection_edges(void)
     write_slot("gaming-state.b", body_b);
     CHECK(pf_gs_load(&state, root) == PF_GS_OK);
     CHECK(state.favorite_count == 1 && !strcmp(state.favorites[0].game_id, alpha));
+    CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
+    CHECK(state.revision != restored.revision);
     CHECK(pf_gs_save(&state, root) == PF_GS_OK);
     CHECK(slot_generation("gaming-state.a") == 6);
     CHECK(slot_generation("gaming-state.b") == 7);
@@ -692,6 +694,10 @@ static void test_restart_outcomes_and_rom(void)
     CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
     CHECK(restored.generation == 1 && restored.favorite_count == 1);
     CHECK(restored.history_count == 1 && restored.history[0].play_count == 1);
+    uint64_t before = restored.revision;
+    CHECK(pf_gs_record_play(&restored, beta, PF_GS_SUCCESS) == PF_GS_OK);
+    CHECK(restored.history[0].play_count == 2);
+    CHECK(restored.revision != before);
 }
 
 static void test_favorite_and_id_bounds(void)

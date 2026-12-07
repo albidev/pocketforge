@@ -204,6 +204,7 @@ class GamingStateTests(unittest.TestCase):
                 original = gs.GamingState()
                 before = original.revision
                 other = clone(original)
+                self.assertNotEqual(other.revision, before)
                 other.set_favorite(A, True)
                 self.assertFalse(original.is_favorite(A))
                 self.assertTrue(other.is_favorite(A))
@@ -286,6 +287,13 @@ class GamingStateTests(unittest.TestCase):
                 self.assertEqual(status, gs.INVALID if code == 3 else gs.OK)
                 self.assertEqual(c.revision != old_c, code == 0)
                 self.assertEqual(py.revision != old_py, code == 0)
+
+        old_c, old_py = c.revision, py.revision
+        self.assertEqual(api.pf_gs_record_play(ptr, A.encode(), 0), 0)
+        py.record_play(A, "SUCCESS")
+        self.assertEqual((c.history[0].play_count, py.history[0].play_count), (2, 2))
+        self.assertNotEqual(c.revision, old_c)
+        self.assertNotEqual(py.revision, old_py)
 
         with tempfile.TemporaryDirectory() as root:
             for expected in (gs.EMPTY, gs.OK, gs.FALLBACK, gs.CORRUPT):
@@ -679,6 +687,10 @@ class GamingStateTests(unittest.TestCase):
                         try:
                             state, load_status = gs.load(root)
                             favorite = state.favorites[0]
+                            if name == "equal":
+                                peer, status = gs.load(root)
+                                self.assertEqual(status, gs.OK)
+                                self.assertNotEqual(state.revision, peer.revision)
                         except gs.GamingStateError as error:
                             state, load_status, favorite = gs.GamingState(), error.status, None
                         save_status = _status(lambda: state.save(root))
@@ -689,6 +701,11 @@ class GamingStateTests(unittest.TestCase):
                             ctypes.byref(c_state), os.fsencode(root)))
                         favorite = (c_state.favorites[0].game_id.decode()
                                     if c_state.favorite_count else None)
+                        if name == "equal":
+                            peer = State()
+                            code = api.pf_gs_load(ctypes.byref(peer), os.fsencode(root))
+                            self.assertEqual(_c_status(api, code), gs.OK)
+                            self.assertNotEqual(c_state.revision, peer.revision)
                         save_status = _c_status(api, api.pf_gs_save(
                             ctypes.byref(c_state), os.fsencode(root)))
                     after = {p.name: _identity(p) for p in root.iterdir()}
