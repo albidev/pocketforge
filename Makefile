@@ -104,8 +104,19 @@ GAMING_STATE_FIXTURES = tests/fixtures/gaming_state
 GAMING_STATE_SRC = $(GS_CORE_SRC) $(GS_FS_SRC) tests/gaming_state_test.c
 EMULATOR_FIXTURES = tests/fixtures/emulator
 EMULATOR_SRC = sdk/src/emulator.c sdk/src/catalog.c sdk/src/storage_id.c tests/emulator_test.c
-.PHONY: test-emulator
-test-emulator:
+.PHONY: test-emulator test-emulator-frames test-emulator-frames-mipsel
+test-emulator-frames: FRAME_CC = $(HOST_CC)
+test-emulator-frames-mipsel: FRAME_CC = $(CROSS_CC) $(CROSS_FLAGS)
+test-emulator-frames test-emulator-frames-mipsel:
+	mkdir -p build
+	@for src in sdk/src/emulator.c tests/emulator_test.c; do \
+		for opt in -O0 -O2 -Os; do \
+			$(FRAME_CC) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
+				-c $$src -o build/$@.o || exit 1; \
+		done; \
+	done
+
+test-emulator: test-emulator-frames
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(EMULATOR_SRC) -o build/emulator-test
 	./build/emulator-test $(EMULATOR_FIXTURES)
@@ -165,7 +176,7 @@ test-deploy:
 # not physical hardware validation.
 CROSS_FLAGS = -march=mips32r2 -mabi=32 -EL -mhard-float -static
 .PHONY: test-sdk-mipsel
-test-sdk-mipsel:
+test-sdk-mipsel: test-emulator-frames-mipsel
 	mkdir -p build
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-mipsel
@@ -175,9 +186,6 @@ test-sdk-mipsel:
 	@for opt in -O0 -O2 -Os; do \
 		$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
 			-c sdk/src/launcher.c -o build/launcher-frame-mipsel.o || exit 1; done
-	@for opt in -O0 -O2 -Os; do \
-		$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
-			-c sdk/src/emulator.c -o build/emulator-frame-mipsel.o || exit 1; done
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(EMULATOR_SRC) -o build/emulator-test-mipsel
 	$(QEMU) build/emulator-test-mipsel $(EMULATOR_FIXTURES)
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-mipsel

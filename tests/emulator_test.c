@@ -97,7 +97,7 @@ static void test_arguments(void)
 
 static void test_bounds(void)
 {
-    char bytes[4097];
+    static char bytes[4097];
     char path[1024];
     memset(path, 'r', sizeof(path));
     pf_emulator_span max_path = {path, 1023};
