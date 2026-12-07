@@ -26,7 +26,7 @@ void pf_connected_draw(pf_surface *s,const pf_connected *state){
 
 static const char *sections[]={"WI-FI NETWORKS","TAILSCALE","REMOTE SERVICES","SECURITY","DIAGNOSTICS"};
 void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
-    if(m->page>5)m->page=0;
+    if(m->page>6)m->page=0;
     if(m->focus>4)m->focus=0;
     if(m->page==1&&m->wifi_editor){
         if(m->wifi_editor==1){
@@ -46,7 +46,22 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
         }
         return;
     }
+    if(m->page==6){
+        if(m->profile_request)return;
+        if(m->profile_confirm){
+            if(a==PF_BACK)m->profile_confirm=0;
+            else if(a==PF_ACCEPT){m->profile_confirm=0;m->profile_request=3;m->profile_result=0;}
+            return;
+        }
+        if(a==PF_BACK){m->page=1;return;}
+        if(a==PF_UP&&m->profile_focus)m->profile_focus--;
+        if(a==PF_DOWN&&m->profile_focus+1<m->profile_count)m->profile_focus++;
+        if(a==PF_ACCEPT&&m->profile_valid&&m->profile_focus<m->profile_count){m->profile_request=2;m->profile_result=0;}
+        if(a==PF_SEARCH&&m->profile_valid&&m->profile_focus<m->profile_count&&(int)m->profile_focus!=m->profile_active)m->profile_confirm=1;
+        return;
+    }
     if(m->page==1){
+        if(a==PF_SEARCH&&!m->wifi_busy){m->page=6;m->profile_valid=0;m->profile_request=1;m->profile_result=0;m->profile_confirm=0;return;}
         unsigned count=m->wifi_count>PF_CONNECTED_AP_MAX?PF_CONNECTED_AP_MAX:m->wifi_count;
         if(m->wifi_focus>count)m->wifi_focus=0;
         if(a==PF_BACK){m->page=0;m->wifi_scan_requested=0;m->wifi_selected=0;return;}
@@ -74,6 +89,29 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
 }
 void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_connected *state){
     (void)state; /* Retain SDK signature; live diagnostics use menu telemetry. */
+    if(m->page==6){
+        pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
+        pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"WI-FI PROFILES",3,PF_COLOR_CONNECTED);
+        if(m->profile_confirm){
+            pf_text_draw(s,PF_MARGIN,PF_LIST_Y,"DELETE SAVED NETWORK?",2,PF_COLOR_TEXT);
+            pf_text_draw_fit(s,PF_MARGIN,pf_list_row_y(1),m->profile_ssids[m->profile_focus],2,PF_COLOR_MUTED,32);
+            pf_footer(s,"DELETE",1,PF_COLOR_CONNECTED,0);return;
+        }
+        if(!m->profile_valid){
+            pf_text_draw(s,PF_MARGIN,PF_LIST_Y,"LOADING / UNAVAILABLE",2,PF_COLOR_MUTED);
+        }else if(!m->profile_count){
+            pf_text_draw(s,PF_MARGIN,PF_LIST_Y,"NO SAVED NETWORKS",2,PF_COLOR_MUTED);
+        }else{
+            unsigned start=pf_list_page_start(m->profile_focus);
+            for(unsigned slot=0;slot<PF_LIST_PAGE_ROWS&&start+slot<m->profile_count;slot++){
+                unsigned i=start+slot;int y=pf_list_row(s,slot,i==m->profile_focus);
+                pf_text_draw_fit(s,PF_MARGIN+12,y+5,m->profile_ssids[i],2,PF_COLOR_TEXT,32);
+                pf_text_draw(s,PF_MARGIN+12,y+23,(int)i==m->profile_active?"SELECTED":"SAVED",1,PF_COLOR_MUTED);
+            }
+        }
+        pf_footer(s,"SELECT",m->profile_valid&&m->profile_count&&!m->profile_request,PF_COLOR_CONNECTED,m->profile_result==-2?"OUTCOME UNKNOWN":m->profile_result==-1?"REQUEST REFUSED":"Y DELETE");
+        return;
+    }
     if(m->page==5){
         pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
         pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"NETWORK DIAGNOSTICS",3,PF_COLOR_CONNECTED);
@@ -131,7 +169,7 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
         }
         pf_list_hint(s,focus,count+1,0);
         pf_footer(s,focus?"SELECT":"SCAN",m->wifi_ready&&!m->wifi_busy,PF_COLOR_CONNECTED,
-                  m->wifi_ready?m->wifi_busy?"SCAN IN PROGRESS":0:"ADAPTER REQUIRED");
+                  m->wifi_ready?m->wifi_busy?"SCAN IN PROGRESS":"Y SAVED PROFILES":"ADAPTER REQUIRED");
         return;
     }
     if(m->page>=2&&m->page<=4){
