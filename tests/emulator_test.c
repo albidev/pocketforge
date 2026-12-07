@@ -27,6 +27,18 @@ static pf_emulator_status build(unsigned system, const char *relative)
     return pf_emulator_build(&map, system, span("/emu"), span("/"), span(relative), &plan);
 }
 
+static void check_plan_cleared(void)
+{
+    CHECK(plan.argc == 0 && !plan.argv[0] && !plan.cwd[0]);
+    for (size_t i = 0; i < PF_EMULATOR_MAX_ARGC + 1; i++) {
+        CHECK(plan.argv[i] == NULL);
+    }
+    static const char empty_storage[sizeof(plan.storage)] = {0};
+    static const char empty_cwd[sizeof(plan.cwd)] = {0};
+    CHECK(memcmp(plan.storage, empty_storage, sizeof(plan.storage)) == 0);
+    CHECK(memcmp(plan.cwd, empty_cwd, sizeof(plan.cwd)) == 0);
+}
+
 static void test_example(void)
 {
     const char *expected[] = {
@@ -49,7 +61,7 @@ static void test_example(void)
     CHECK(plan.argv[2] == NULL);
     CHECK(strcmp(plan.argv[0], "/emu/bin/standalone") == 0);
     CHECK(build(PF_SYSTEM_ATARI, "game") == PF_EMULATOR_NO_ADAPTER);
-    CHECK(plan.argc == 0 && plan.argv[0] == NULL && plan.cwd[0] == 0);
+    check_plan_cleared();
 }
 
 static void test_bad_rows(void)
@@ -72,10 +84,8 @@ static void test_bad_rows(void)
     }
 }
 
-static void test_late_row_failure(void)
+static void check_map_cleared(void)
 {
-    const char rows[] = "PFEM 1\ngb\te\t\t{rom}\nnes\temu\tc\t{core}\t{rom}\nsnes\te\t\tbad\n";
-    CHECK(pf_emulator_parse(&map, rows, sizeof(rows) - 1) == PF_EMULATOR_CORRUPT);
     for (size_t i = 0; i < PF_CATALOG_SYSTEM_COUNT; i++) {
         const pf_emulator_entry *entry = &map.entries[i];
         CHECK(entry->count == 0);
@@ -85,6 +95,23 @@ static void test_late_row_failure(void)
             CHECK(entry->args[j].data == NULL && entry->args[j].length == 0);
         }
     }
+}
+
+static void test_late_row_failure(void)
+{
+    const char rows[] = "PFEM 1\ngb\te\t\t{rom}\nnes\temu\tc\t{core}\t{rom}\nsnes\te\t\tbad\n";
+    CHECK(pf_emulator_parse(&map, rows, sizeof(rows) - 1) == PF_EMULATOR_CORRUPT);
+    check_map_cleared();
+}
+
+static void test_corrupt_header_after_success(void)
+{
+    const char bad_header[] = "PFEM 1 \n";
+    CHECK(pf_emulator_parse(&map, fixture, strlen(fixture)) == PF_EMULATOR_OK);
+    CHECK(map.entries[PF_SYSTEM_GB].count > 0);
+    CHECK(map.entries[PF_SYSTEM_NES].count > 0);
+    CHECK(pf_emulator_parse(&map, bad_header, sizeof(bad_header) - 1) == PF_EMULATOR_CORRUPT);
+    check_map_cleared();
 }
 
 static void test_arguments(void)
@@ -171,14 +198,7 @@ static void test_bounds(void)
     CHECK(strlen(plan.argv[1]) == 2043 && strlen(plan.argv[2]) == 2043);
     CHECK(plan.argv[3] + 3 == plan.storage + sizeof(plan.storage));
     CHECK(pf_emulator_build(&map, 7, span("/ee"), max_path, relative, &plan) == PF_EMULATOR_LIMIT);
-    CHECK(plan.argc == 0 && !plan.argv[0] && !plan.cwd[0]);
-    for (size_t i = 0; i < PF_EMULATOR_MAX_ARGC + 1; i++) {
-        CHECK(plan.argv[i] == NULL);
-    }
-    static const char empty_storage[sizeof(plan.storage)] = {0};
-    static const char empty_cwd[sizeof(plan.cwd)] = {0};
-    CHECK(memcmp(plan.storage, empty_storage, sizeof(plan.storage)) == 0);
-    CHECK(memcmp(plan.cwd, empty_cwd, sizeof(plan.cwd)) == 0);
+    check_plan_cleared();
 
     /* Four rows of 1022 bytes plus the header, then extend the last row to fill the file. */
     used = 7;
@@ -231,6 +251,7 @@ int main(int argc, char **argv)
     test_example();
     test_bad_rows();
     test_late_row_failure();
+    test_corrupt_header_after_success();
     test_arguments();
     test_bounds();
     test_error_precedence();
