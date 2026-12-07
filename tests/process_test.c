@@ -49,6 +49,8 @@ static unsigned fail_clock_at;
 static uint64_t wall;
 static int deny_groups;
 static uint64_t escalation;
+static unsigned fragment_delay;
+static unsigned reap_delay;
 
 static uint64_t wall_ms(void) {
     struct timespec time;
@@ -88,6 +90,7 @@ static void setup_adapter(const char *name, char **args, int faults) {
     tick = 0;
     grace_end = 0;
     grace_reads = 0;
+    term_acknowledged = 0;
     pf_process_request req = {executable, work, args, empty_env};
     if (faults) {
         pf_test_process_init(&rt, &process, &req, clock_ms, &now, 100);
@@ -687,6 +690,10 @@ int pf_test_kill(pid_t pid, int sig) {
     }
     int result = kill(pid, sig);
     int error = errno;
+    if (virtual_time && pid > 0 && sig == SIGKILL) {
+        siginfo_t info;
+        CHECK(waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT) == 0);
+    }
     if (virtual_time && pid < 0) {
         if (sig == SIGKILL) {
             escalation = wall;
@@ -729,7 +736,12 @@ ssize_t pf_test_read(int fd, void *buffer, size_t count) {
         pipe_fault = PIPE_OK;
         return -1;
     }
-    return read(fd, buffer, pipe_fault == SPLIT_READ && count > 1 ? 1 : count);
+    ssize_t n = read(fd, buffer, pipe_fault == SPLIT_READ && count > 1 ? 1 : count);
+    if (n > 0) {
+        wall += fragment_delay;
+        fragment_delay = 0;
+    }
+    return n;
 }
 
 ssize_t pf_test_write(int fd, const void *buffer, size_t count) {
@@ -763,6 +775,11 @@ int pf_test_execve(const char *path, char *const argv[], char *const envp[]) {
 }
 
 pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
+    if (options == WNOHANG && reap_delay) {
+        wall += reap_delay;
+        reap_delay = 0;
+        return 0;
+    }
     if (options == WNOHANG && fail_clock_at && clock_calls < fail_clock_at) {
         errno = EINTR;
         return -1;
@@ -787,6 +804,19 @@ pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
     return waitpid(pid, status, options);
 }
 
+static void wait_released(pid_t pid) {
+    /* Observe without reaping: ECHILD proves the reserved waiter collected the child. */
+    siginfo_t info;
+    for (unsigned i = 0; i < 1000; i++) {
+        if (waitid(P_PID, (id_t)pid, &info, WNOHANG | WNOWAIT | WEXITED) < 0) {
+            CHECK(errno == ECHILD);
+            return;
+        }
+        delay();
+    }
+    CHECK(0 && "waiter did not reap");
+}
+
 #ifdef __APPLE__
 static void test_retry_budget(void) {
     char *args[] = {"/alias", "ignore", output, NULL};
@@ -797,12 +827,14 @@ static void test_retry_budget(void) {
     wall = 0;
     escalation = 0;
     deny_groups = 1;
+    pid_t pid = process.pid;
     CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
     CHECK(escalation == PF_PROCESS_GRACE_MS);
     CHECK(wall == escalation + 250);
     CHECK(process.cleanup_errno == ETIMEDOUT && process.pid == 0);
     deny_groups = 0;
     virtual_time = 0;
+    wait_released(pid);
     CHECK(unlink(output) == 0);
 }
 #endif
@@ -825,13 +857,15 @@ static void test_clock_failures(void) {
         wait_lock(1);
         virtual_time = 1;
         clock_calls = 0;
-        /* Begin/sample grace, then begin cleanup. */
+        pid_t pid = process.pid;
+        /* Begin/sample grace, then begin/sample cleanup. */
         fail_clock_at = sample <= 2 ? sample : PF_PROCESS_GRACE_MS + sample;
         CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
         virtual_time = 0;
         fail_clock_at = 0;
         CHECK(process.cleanup_errno == EFAULT);
         CHECK(rt.state == PF_RUNTIME_IDLE && process.pid == 0);
+        wait_released(pid);
         CHECK(unlink(output) == 0);
     }
 }
@@ -865,6 +899,41 @@ static void test_pipe_records(void) {
     CHECK(unlink(output) == 0);
 }
 
+static void test_phase_edges(void) {
+    for (int delta = -1; delta <= 1; delta++) {
+        char *args[] = {"/alias", "exit", "0", NULL};
+        int fd = open(output, O_CREAT | O_EXCL | O_WRONLY, 0700);
+        CHECK(fd >= 0 && close(fd) == 0);
+        setup_adapter("fragment at handshake deadline", args, 1);
+        process.request.executable = output;
+        wall = 0;
+        fragment_delay = PF_PROCESS_START_MS + delta;
+        pipe_fault = SPLIT_READ;
+        virtual_time = 1;
+        CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
+        virtual_time = 0;
+        pipe_fault = PIPE_OK;
+        CHECK(process.exec_errno == (delta < 0 ? ENOEXEC : ETIMEDOUT));
+        restored(PF_RUNTIME_RESULT_FAILED);
+        CHECK(unlink(output) == 0);
+
+        args[1] = "ignore";
+        args[2] = output;
+        setup_adapter("owned reap deadline", args, 1);
+        start();
+        wait_lock(1);
+        pid_t pid = process.pid;
+        virtual_time = 1;
+        reap_delay = PF_PROCESS_REAP_MS + delta;
+        CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
+        virtual_time = 0;
+        CHECK(process.cleanup_errno == (delta < 0 ? 0 : ETIMEDOUT));
+        CHECK(process.pid == 0 && rt.launcher_restored);
+        wait_released(pid);
+        CHECK(unlink(output) == 0);
+    }
+}
+
 static void test_pre_exec_exit(void) {
     char *args[] = {"/alias", "die-before-exec", NULL};
     setup_adapter("exit at exec boundary", args, 1);
@@ -890,17 +959,8 @@ static void test_deferred_reap(void) {
     CHECK(rt.last_result == PF_RUNTIME_RESULT_CANCELLED);
     CHECK(process.cleanup_errno == ETIMEDOUT && process.wait_status == -1);
     CHECK(process.pid == 0 && wait_interrupts > 1);
-    /* Observe without reaping: ECHILD proves the reserved waiter collected the child. */
-    siginfo_t info;
-    for (unsigned i = 0; i < 1000; i++) {
-        if (waitid(P_PID, (id_t)owned_pid, &info, WNOHANG | WNOWAIT | WEXITED) < 0) {
-            CHECK(errno == ECHILD);
-            CHECK(unlink(output) == 0);
-            return;
-        }
-        delay();
-    }
-    CHECK(0 && "waiter did not reap");
+    wait_released(owned_pid);
+    CHECK(unlink(output) == 0);
 }
 
 static int probe_exec(const char *path) {
@@ -987,6 +1047,7 @@ int main(int argc, char **argv) {
     test_cancel();
     test_grace_edge();
     test_fast_cancel();
+    test_phase_edges();
     test_clock_failures();
     test_pipe_records();
     test_pre_exec_exit();

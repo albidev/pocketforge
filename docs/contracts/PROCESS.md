@@ -85,8 +85,8 @@ procfs PF_FORKNOEXEC). It requires access to this observation, including for a w
 An unavailable observation fails the handshake. Other host kernels require an observation
 backend before launch can succeed.
 
-An exec permission error is classified as DIRECTORY_EXECUTABLE if the path resolves to a directory when
-checked. The diagnostic retains the original execve errno. Path observations describe the
+An exec permission error is classified as DIRECTORY_EXECUTABLE if a subsequent lookup finds
+a directory. The diagnostic retains the original execve errno. Path observations describe the
 instant of lookup.
 
 `wait_status` holds the direct child's raw wait status or -1 while unavailable.
@@ -106,14 +106,16 @@ Without that group-wide assumption the leader status alone cannot establish desc
 EPERM observation retries consume the current phase budget, up to 50 ms.
 
 The 50 ms TERM budget begins before the signal attempt. The 250 ms cleanup budget begins
-before escalation and covers EPERM observation and reaping. Cancellation budgets total 300 ms. A kernel can delay exit even after SIGKILL.
+before escalation and covers EPERM observation and reaping. Cancellation budgets total 300 ms.
+A kernel can delay exit even after SIGKILL.
 Before fork the adapter reserves a detached waiter for this case. If the synchronous budget
 expires, cleanup reports ETIMEDOUT and transfers that exact PID to the waiter. The waiter
 retries interrupted waits and reaps when the kernel makes the child waitable. It retains no
 caller-owned storage. On ordinary paths cleanup returns with the direct child already reaped.
 A host clock error aborts the affected wait with its errno in the handshake or cleanup
 diagnostic. Cleanup still signals the child and attempts to reap, using the reserved waiter
-when synchronous reaping is unavailable. These budgets limit waiting by the adapter. Host scheduling determines actual return latency.
+when synchronous reaping is unavailable. These budgets limit waiting by the adapter. Host
+scheduling determines actual return latency.
 The OS or the descendants' parents reap descendant statuses.
 
 ## Evidence and open gates
