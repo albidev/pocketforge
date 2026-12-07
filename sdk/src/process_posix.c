@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <sys/syscall.h>
 #elif defined(__APPLE__)
+#include <libproc.h>
 #include <sys/sysctl.h>
 #endif
 #include <signal.h>
@@ -364,6 +365,44 @@ static int exec_result(int fd, pid_t pid, pf_process_stage *stage) {
     }
 }
 
+/* An open descriptor can outlive a reduction of RLIMIT_NOFILE. Include the allocated table
+ * in the fallback bound. New descriptors are bounded by the current soft limit. */
+static long descriptor_limit(void) {
+    long limit = sysconf(_SC_OPEN_MAX);
+    if (limit < 0 || limit > INT_MAX) {
+        errno = EOVERFLOW;
+        return -1;
+    }
+#ifdef __APPLE__
+    struct proc_bsdinfo info;
+    if (proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &info, sizeof info) != sizeof info) {
+        errno = EIO;
+        return -1;
+    }
+    if ((long)info.pbi_nfiles > limit) {
+        limit = info.pbi_nfiles;
+    }
+#elif defined(__linux__)
+    FILE *status = fopen("/proc/self/status", "r");
+    if (!status) {
+        return -1;
+    }
+    char line[128];
+    int slots = 0;
+    while (fgets(line, sizeof line, status) && sscanf(line, "FDSize: %d", &slots) != 1) {
+    }
+    fclose(status);
+    if (slots <= 0) {
+        errno = EIO;
+        return -1;
+    }
+    if (slots > limit) {
+        limit = slots;
+    }
+#endif
+    return limit;
+}
+
 static pf_runtime_adapter_status start(void *context) {
     pf_process *p = context;
     p->error_stage = PF_PROCESS_SETUP;
@@ -371,9 +410,9 @@ static pf_runtime_adapter_status start(void *context) {
     if (!p->reaper) {
         return PF_RUNTIME_ADAPTER_FAILED;
     }
-    long fd_limit = sysconf(_SC_OPEN_MAX);
-    if (fd_limit < 0 || fd_limit > INT_MAX) {
-        p->exec_errno = EOVERFLOW;
+    long fd_limit = descriptor_limit();
+    if (fd_limit < 0) {
+        p->exec_errno = errno;
         return PF_RUNTIME_ADAPTER_FAILED;
     }
     int channel[2];

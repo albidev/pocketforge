@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/resource.h>
 #include <limits.h>
 #include <pthread.h>
 #include <signal.h>
@@ -212,6 +213,29 @@ static void test_transport(void) {
     process.request.argv = check;
     finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
     CHECK(close(fd) == 0);
+}
+
+static void test_descriptor_edges(void) {
+    char *args[] = {"/alias", "closed-stdout", NULL};
+    setup_adapter("closed stdout at exec boundary", args, 1);
+    int saved = dup(STDOUT_FILENO);
+    CHECK(saved >= 3 && close(STDOUT_FILENO) == 0);
+    finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(dup2(saved, STDOUT_FILENO) == STDOUT_FILENO && close(saved) == 0);
+
+    int high = fcntl(STDOUT_FILENO, F_DUPFD, 128);
+    CHECK(high >= 128);
+    char descriptor[32];
+    snprintf(descriptor, sizeof descriptor, "%d", high);
+    char *check[] = {"/alias", "cloexec", descriptor, NULL};
+    setup("descriptor above lowered soft limit", check);
+    struct rlimit original;
+    CHECK(getrlimit(RLIMIT_NOFILE, &original) == 0);
+    struct rlimit limited = original;
+    limited.rlim_cur = 64;
+    CHECK(setrlimit(RLIMIT_NOFILE, &limited) == 0);
+    finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(setrlimit(RLIMIT_NOFILE, &original) == 0 && close(high) == 0);
 }
 
 static void rejected_errno(int error) {
@@ -706,6 +730,9 @@ ssize_t pf_test_write(int fd, const void *buffer, size_t count) {
 
 int pf_test_execve(const char *path, char *const argv[], char *const envp[]) {
     /* Runs only in the forked child; its private copy starts at zero on every launch. */
+    if (!strcmp(argv[1], "closed-stdout")) {
+        CHECK(fcntl(STDOUT_FILENO, F_GETFD) < 0 && errno == EBADF);
+    }
     if (!strcmp(argv[1], "die-before-exec")) {
         _exit(127);
     }
@@ -934,6 +961,7 @@ int main(int argc, char **argv) {
     test_probe();
     test_exits();
     test_transport();
+    test_descriptor_edges();
     test_validation();
     test_start_races();
     test_signal_inheritance();

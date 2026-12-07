@@ -120,6 +120,9 @@ int main(int argc, char **argv) {
     if (argc >= 3 && strcmp(argv[1], "exit") == 0) {
         return atoi(argv[2]);
     }
+    if (argc == 2 && strcmp(argv[1], "closed-stdout") == 0) {
+        return fcntl(STDOUT_FILENO, F_GETFD) >= 0 || errno != EBADF;
+    }
     if (argc == 2 && strcmp(argv[1], "signal-state") == 0) {
         struct sigaction action;
         sigset_t mask;
