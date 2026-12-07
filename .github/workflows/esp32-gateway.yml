@@ -33,6 +33,8 @@ jobs:
           /tmp/pf-profiles-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined profile_client.c test_profile_client.c -o /tmp/pf-profile-client-test
           /tmp/pf-profile-client-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined pairing.c test_pairing.c -o /tmp/pf-pairing-test
+          /tmp/pf-pairing-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined provision.c test_provision.c -o /tmp/pf-provision-test
           /tmp/pf-provision-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined serial_transport.c test_serial_transport.c -o /tmp/pf-serial-test
@@ -65,6 +67,8 @@ jobs:
             QEMU_CPU=74Kf qemu-mipsel /tmp/profiles-test
             mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror profile_client.c test_profile_client.c -o /tmp/profile-client-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/profile-client-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror pairing.c test_pairing.c -o /tmp/pairing-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/pairing-test
             mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror provision.c test_provision.c -o /tmp/provision-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/provision-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/serial-test
