@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import secrets
 import tempfile
 
 from .catalog import SYSTEM_IDS
@@ -114,6 +115,53 @@ def _write_all(fd, data):
         view = view[written:]
 
 
+def _sync_temp(fd, data, fault=None):
+    try:
+        _write_all(fd, data)
+        if fault == "after_temp_write":
+            raise StorageError(INTERRUPTED, f"injected interruption: {fault}")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic_write_at(parent_fd, name, data, protected):
+    """Q07 replacement at a pinned directory, excluding observed input (device, inode) pairs."""
+    if len(_relative_path(name)) != 1:
+        raise StorageError(INVALID, "output must be a single filename")
+    if not os.fstat(parent_fd).st_mode & 0o222:
+        raise StorageError(READ_ONLY, "output parent is read-only")
+
+    def check_target():
+        try:
+            info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        if not stat.S_ISREG(info.st_mode) or (info.st_dev, info.st_ino) in protected:
+            raise StorageError(INVALID, "output aliases an input or has the wrong type")
+
+    check_target()
+    while True:
+        temporary = TEMP_PREFIX + secrets.token_hex(8)
+        if temporary == name:
+            continue
+        try:
+            fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=parent_fd)
+        except FileExistsError:
+            continue
+        break
+    try:
+        _sync_temp(fd, data)
+        check_target()
+        os.replace(temporary, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+    finally:
+        try:
+            os.unlink(temporary, dir_fd=parent_fd)
+        except FileNotFoundError:
+            pass
+    os.fsync(parent_fd)
+
+
 def atomic_write(root, relative, data, *, fault=None):
     """Atomically replace root/relative: same-directory short temp file, write,
     fsync, rename, fsync directory. ``fault`` is a test-only interruption point
@@ -146,13 +194,7 @@ def atomic_write(root, relative, data, *, fault=None):
     except OSError as error:
         raise _from_os_error(error) from None
     try:
-        try:
-            _write_all(fd, data)
-            if fault == "after_temp_write":
-                raise StorageError(INTERRUPTED, f"injected interruption: {fault}")
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        _sync_temp(fd, data, fault)
         if fault == "before_rename":
             raise StorageError(INTERRUPTED, f"injected interruption: {fault}")
         os.replace(temporary, target)
