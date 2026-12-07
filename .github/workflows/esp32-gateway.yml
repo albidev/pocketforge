@@ -21,6 +21,8 @@ jobs:
           /tmp/pf-native-client-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined native_client.c service_status.c test_service_status.c -o /tmp/pf-service-test
           /tmp/pf-service-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined wifi_scan.c test_wifi_scan.c -o /tmp/pf-scan-test
+          /tmp/pf-scan-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined serial_transport.c test_serial_transport.c -o /tmp/pf-serial-test
           /tmp/pf-serial-test
           cc -std=c11 -Wall -Wextra -Werror native_client.c serial_transport.c diagnostics.c -o /tmp/pf-gateway-diag
@@ -39,6 +41,8 @@ jobs:
             QEMU_CPU=74Kf qemu-mipsel /tmp/native-client
             mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror native_client.c service_status.c test_service_status.c -o /tmp/service-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/service-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror wifi_scan.c test_wifi_scan.c -o /tmp/scan-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/scan-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/serial-test
             mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror native_client.c serial_transport.c diagnostics.c -o pf-gateway-diag
           '
