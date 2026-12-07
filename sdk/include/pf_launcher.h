@@ -26,7 +26,6 @@ typedef struct {
     uint32_t records[PF_GS_MAX_FAVORITES];
     uint32_t count;
     int valid;
-    char focus_id[PF_GS_MAX_GAME_ID+1u];
 } pf_launcher_saved_list;
 /* selected: home card (0 Gaming, 1 Applications, 2 Developer, 3 Connected).
  * opened: 0 home, 1 mode/platforms, 2 games, 3 platform search, 4 global results,
@@ -42,6 +41,7 @@ typedef struct {
     uint32_t global_index; /* Global-results index; zero is its tools row. */
     unsigned platform;
     unsigned platform_index; /* Platforms row index; zero is its tools row. */
+    int platform_tool_focused; /* platform_index names a tool, otherwise platform is its ID. */
     uint32_t first[PF_CATALOG_SYSTEM_COUNT];
     uint32_t counts[PF_CATALOG_SYSTEM_COUNT];
     int indexed;
@@ -74,7 +74,10 @@ typedef struct {
     /* Identity of that record on entry: its Q07 ID, or "-:<system>:<root length>:<root>:<path>"
      * when it has none. Details stays open, and acts, only while the record still has exactly
      * this identity, whatever happens to the parent list. */
-    char details_id[PF_GS_MAX_GAME_ID+1u];
+    union {
+        char details_id[PF_GS_MAX_GAME_ID+1u];
+        char saved_focus_id[PF_GS_MAX_GAME_ID+1u]; /* Active on Favorites and Recent. */
+    };
     int details_id_ok; /* details_id is a Q07 ID, else the fallback key above. */
     /* Parent row Details was opened from, and for Games the platform and platform filter on
      * entry: B restores them, and returns to that row while it still holds the bound game. */

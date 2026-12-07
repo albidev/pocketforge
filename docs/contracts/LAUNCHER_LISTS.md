@@ -5,7 +5,7 @@
 A caller that supplies a validated PFC1 catalog, a Q09a gaming store and a zero-initialized
 `pf_launcher_saved_list` enables Favorites and Recent in Platforms. Each launcher owns the use
 of its scratch until detached. Allocate scratch on the heap or statically. Its largest field
-is 1,000 record indices (4,000 bytes), plus one focused Q07 identity and bookkeeping. The
+is 1,000 record indices (4,000 bytes), alongside the row count and validity flag. The
 SDK allocates nothing per frame. The search match buffer is independent and optional.
 
 The desktop adapter supplies scratch after loading an explicit gaming root (OK, EMPTY or
@@ -39,6 +39,10 @@ The app reports persistence errors through `gaming_save_status`; the list displa
 
 Install the current store and scratch pointers (or NULL on detach), call
 `pf_launcher_gaming_changed` before the next draw/input, then release any old memory.
+The new scratch may be freshly zeroed. Platforms retains the selected platform or tool when
+the links move. Removing a focused Favorites or Recent link selects the first platform.
+The launcher holds the focused saved-list ID independently of scratch and uses it to find the
+same game in the replacement store, falling back to the old slot clamped to the new list.
 Call it also after an in-place external store change. While a saved list is open this
 refreshes immediately and cancels pending removal. While Details is open it preserves the
 existing notification contract. B or stale-Details recovery rebuilds the saved parent,

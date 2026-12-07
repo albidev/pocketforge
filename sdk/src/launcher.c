@@ -26,6 +26,12 @@ const char *pf_launcher_action_name(pf_action action){
 static unsigned first_platform(const pf_launcher *s){
     return s->gaming&&s->saved_list?3u:1u;
 }
+static void focus_platform_row(pf_launcher *s,unsigned row){
+    unsigned first=first_platform(s);
+    s->platform_index=row;
+    s->platform_tool_focused=row<first;
+    s->platform=row<first?0:row-first;
+}
 static int details_parent(const pf_launcher *s){
     return saved_screen(s->saved_parent)?s->saved_parent:s->global_parent?4:2;
 }
@@ -157,7 +163,7 @@ static void normalize(pf_launcher *s){
     }
     if(saved_screen(s->opened)){
         if(s->selected||!s->catalog||first_platform(s)==1u){
-            s->platform_index=s->platform+first_platform(s);
+            focus_platform_row(s,s->platform+first_platform(s));
             s->opened=1;
         }else{
             uint32_t count=pf_saved_count(s);
@@ -212,7 +218,7 @@ static void normalize(pf_launcher *s){
     if(s->opened>=2&&s->opened<=3
        &&(s->selected!=0||!s->catalog||!s->counts[s->platform])){
         s->opened=1;
-        s->platform_index=s->platform+first_platform(s);
+        focus_platform_row(s,s->platform+first_platform(s));
         s->global_parent=0;
         s->global_scope=0;
     }
@@ -583,12 +589,11 @@ static int row_bound(const pf_launcher *s,int global,uint32_t row,uint32_t *reco
 static void restore_parent(pf_launcher *s){
     if(saved_screen(s->opened)){
         if(first_platform(s)==1u){
-            s->platform_index=s->platform+1u;
+            focus_platform_row(s,s->platform+1u);
             s->opened=1;
             return;
         }
-        s->platform_index=s->opened==PF_SCREEN_RECENT?2u:1u;
-        s->platform=0;
+        focus_platform_row(s,s->opened==PF_SCREEN_RECENT?2u:1u);
         s->saved_index=s->details_row;
         pf_saved_refresh(s,s->details_id);
         return;
@@ -643,12 +648,17 @@ void pf_launcher_gaming_changed(pf_launcher *s){
      * only reference to a store the caller may free next. Entering Details sets it again. */
     if(s){
         s->details_store=NULL;
-        if(saved_screen(s->opened)){
+        if(s->opened==1&&!s->selected&&s->catalog){
+            unsigned first=first_platform(s);
+            unsigned row=s->platform_tool_focused&&s->platform_index<first
+                ?s->platform_index:first+s->platform;
+            focus_platform_row(s,row);
+        }else if(saved_screen(s->opened)){
             if(!s->catalog||first_platform(s)==1u){
                 s->opened=1;
-                s->platform_index=s->platform+first_platform(s);
+                focus_platform_row(s,s->platform+first_platform(s));
             }else{
-                pf_saved_refresh(s,s->saved_list->focus_id);
+                pf_saved_refresh(s,s->saved_focus_id);
             }
         }
     }
@@ -660,7 +670,7 @@ static void saved_input(pf_launcher *s,pf_action a){
         if(a==PF_ACCEPT){
             /* Validate the store, catalog and exact ID again before deleting. */
             char confirmed[PF_GS_MAX_GAME_ID+1u];
-            memcpy(confirmed,s->saved_list->focus_id,sizeof confirmed);
+            memcpy(confirmed,s->saved_focus_id,sizeof confirmed);
             confirmed[sizeof confirmed-1u]='\0';
             pf_saved_refresh(s,confirmed);
             row=s->saved_index;
@@ -677,8 +687,7 @@ static void saved_input(pf_launcher *s,pf_action a){
         return;
     }
     if(a==PF_BACK){
-        s->platform_index=s->opened==PF_SCREEN_RECENT?2u:1u;
-        s->platform=0;
+        focus_platform_row(s,s->opened==PF_SCREEN_RECENT?2u:1u);
         s->opened=1;
     }else if(a==PF_ACCEPT&&id){
         if(s->opened==PF_SCREEN_FAVORITES&&s->saved_list->records[row]==UINT32_MAX){
@@ -721,7 +730,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             s->opened=1;
             if(s->selected==0&&s->catalog){
                 index_catalog(s);
-                s->platform_index=s->platform+first_platform(s);
+                focus_platform_row(s,s->platform+first_platform(s));
             }
             break;
         case PF_BACK: case PF_SEARCH: case PF_PAGE_PREV: case PF_PAGE_NEXT: break;
@@ -738,7 +747,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
     index_catalog(s);
     if(refresh_saved){
         int was_confirming=s->confirm_remove;
-        pf_saved_refresh(s,s->saved_list->focus_id);
+        pf_saved_refresh(s,s->saved_focus_id);
         if(was_confirming){
             return;
         }
@@ -790,8 +799,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             int direction=a==PF_PAGE_PREV||a==PF_LEFT?-1:1;
             index=page_move(index,count,direction);
         }
-        s->platform_index=(unsigned)index;
-        s->platform=index>=first?index-first:0;
+        focus_platform_row(s,index);
         if(a==PF_ACCEPT){
             if(!index){
                 if(global_match_buffer_available(s)){
@@ -836,7 +844,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             s->search_index=0;
             s->remembered_col=0;
             s->game_index=0;
-            s->platform_index=s->platform+first_platform(s);
+            focus_platform_row(s,s->platform+first_platform(s));
             rebuild_matches(s);
             return;
         }
@@ -908,8 +916,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             s->global_query[0]='\0';
             s->global_query_length=0;
             s->global_hide_other_languages=0;
-            s->platform_index=0;
-            s->platform=0;
+            focus_platform_row(s,0);
             s->search_index=0;
             s->remembered_col=0;
             rebuild_matches(s);

@@ -54,7 +54,7 @@ static void test_favorites(void){
     press(&s,"B");
     CHECK(s.opened==7&&s.saved_index==1);
     press(&s,"AAB");
-    CHECK(s.opened==7&&s.saved_index==1&&!strcmp(scratch.focus_id,missing));
+    CHECK(s.opened==7&&s.saved_index==1&&!strcmp(s.saved_focus_id,missing));
     CHECK(scratch.count==2&&!pf_gs_is_favorite(&store,second));
     press(&s,"A");
     CHECK(s.opened==7&&s.confirm_remove&&pf_gs_is_favorite(&store,missing));
@@ -63,7 +63,7 @@ static void test_favorites(void){
     press(&s,"A");
     CHECK(pf_gs_set_favorite(&store,second,1)==PF_GS_OK);
     pf_launcher_gaming_changed(&s);
-    CHECK(!s.confirm_remove&&s.saved_index==2&&!strcmp(scratch.focus_id,missing));
+    CHECK(!s.confirm_remove&&s.saved_index==2&&!strcmp(s.saved_focus_id,missing));
     s.gaming_dirty=0;
     press(&s,"AA");
     CHECK(s.gaming_dirty&&s.saved_index==1&&scratch.count==2);
@@ -78,7 +78,7 @@ static void test_recent(void){
     CHECK(pf_gs_record_play(&store,missing,PF_GS_SUCCESS)==PF_GS_OK);
     CHECK(pf_gs_record_play(&store,second,PF_GS_FAILED)==PF_GS_OK);
     press(&s,"AUA");
-    CHECK(s.opened==8&&scratch.count==2&&!strcmp(scratch.focus_id,missing));
+    CHECK(s.opened==8&&scratch.count==2&&!strcmp(s.saved_focus_id,missing));
     press(&s,"A");
     CHECK(s.opened==8&&!s.confirm_remove&&!s.gaming_dirty);
     press(&s,"DA");
@@ -195,7 +195,8 @@ static void test_bounds(void){
         s.saved_index=UINT32_MAX;
         press(&s,"D");
         CHECK(s.saved_index==limit-1u);
-        CHECK(!strcmp(scratch.focus_id,recent?"game:v1:main:0:0099.zip":"game:v1:main:0:0999.zip"));
+        CHECK(!strcmp(s.saved_focus_id,
+                      recent?"game:v1:main:0:0099.zip":"game:v1:main:0:0999.zip"));
         *count=limit+1u;
         pf_launcher_gaming_changed(&s);
         press(&s,"A");
@@ -222,9 +223,68 @@ static void test_bounds(void){
     id[PF_GS_MAX_GAME_ID]=0;
     store.favorite_count=1;
     press(&s,"AUUA");
-    CHECK(scratch.valid&&strlen(scratch.focus_id)==PF_GS_MAX_GAME_ID);
+    CHECK(scratch.valid&&strlen(s.saved_focus_id)==PF_GS_MAX_GAME_ID);
     press(&s,"AA");
     CHECK(s.gaming_dirty&&scratch.count==0);
+}
+
+static void test_platform_replacement(void){
+    for (int attach=0;attach<=1;attach++){
+        pf_launcher s=start();
+        if (attach){
+            s.gaming=NULL;
+            s.saved_list=NULL;
+        }
+        press(&s,"AD");
+        CHECK(s.platform==PF_SYSTEM_ATARI);
+        s.gaming=attach?&store:NULL;
+        s.saved_list=attach?&scratch:NULL;
+        pf_launcher_gaming_changed(&s);
+        press(&s,"A");
+        CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.platform==PF_SYSTEM_ATARI);
+    }
+}
+
+static void test_platform_tool_replacement(void){
+    static pf_launcher_saved_list fresh;
+    const char *keys[]={"AUUU","AUU","AU"};
+    const pf_screen screens[]={PF_SCREEN_SEARCH,PF_SCREEN_FAVORITES,PF_SCREEN_RECENT};
+    for (unsigned tool=0;tool<3;tool++){
+        pf_launcher s=start();
+        press(&s,keys[tool]);
+        s.saved_list=&fresh;
+        pf_launcher_gaming_changed(&s);
+        CHECK(s.platform_index==tool);
+        press(&s,"A");
+        CHECK(pf_launcher_screen(&s)==screens[tool]);
+        press(&s,tool?"B":"BB");
+        s.saved_list=NULL;
+        pf_launcher_gaming_changed(&s);
+        CHECK(s.platform_index==(tool?1u:0u));
+        press(&s,"A");
+        CHECK(pf_launcher_screen(&s)==(tool?PF_SCREEN_GAMES:PF_SCREEN_SEARCH));
+        CHECK(s.platform==PF_SYSTEM_ARCADE);
+    }
+}
+
+static void test_favorite_replacement(void){
+    static pf_gaming_state replacement;
+    static pf_launcher_saved_list fresh;
+    const char *comet="game:v1:main:1:ATARI/Comet Field (USA).a26";
+    pf_launcher s=start();
+    CHECK(pf_gs_set_favorite(&store,first,1)==PF_GS_OK);
+    CHECK(pf_gs_set_favorite(&store,second,1)==PF_GS_OK);
+    press(&s,"AUUAD");
+    CHECK(s.saved_index==1&&!strcmp(s.saved_focus_id,second));
+    pf_gs_init(&replacement);
+    CHECK(pf_gs_set_favorite(&replacement,second,1)==PF_GS_OK);
+    CHECK(pf_gs_set_favorite(&replacement,comet,1)==PF_GS_OK);
+    s.gaming=&replacement;
+    s.saved_list=&fresh;
+    pf_launcher_gaming_changed(&s);
+    CHECK(s.saved_index==0);
+    press(&s,"A");
+    CHECK(pf_launcher_screen(&s)==PF_SCREEN_DETAILS&&!strcmp(s.details_id,second));
 }
 
 static void test_refresh_guards(void){
@@ -277,7 +337,7 @@ static void test_refresh_guards(void){
     s.catalog=&catalog;
     s.indexed=0;
     press(&s,"D");
-    CHECK(scratch.valid&&!strcmp(scratch.focus_id,"game:v1:new:0:gone"));
+    CHECK(scratch.valid&&!strcmp(s.saved_focus_id,"game:v1:new:0:gone"));
     s.gaming=NULL;
     pf_launcher_gaming_changed(&s);
     CHECK(s.opened==1);
@@ -299,6 +359,9 @@ int main(int argc,char **argv){
     test_search_return();
     test_confirm_events();
     test_bounds();
+    test_platform_replacement();
+    test_platform_tool_replacement();
+    test_favorite_replacement();
     test_refresh_guards();
     pf_catalog_close(&catalog);
     printf("saved-lists: %d failures, %u/27 list state/event pairs\n",failures,pairs);

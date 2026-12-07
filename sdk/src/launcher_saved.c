@@ -29,7 +29,7 @@ void pf_saved_focus(pf_launcher *s,uint32_t row){
     uint32_t count=pf_saved_count(s);
     s->saved_index=row<count?row:count?count-1u:0;
     const char *id=pf_saved_id(s,s->saved_index);
-    strcpy(s->saved_list->focus_id,id?id:"");
+    strcpy(s->saved_focus_id,id?id:"");
 }
 
 /* Favorites are already sorted by exact ID. For history, sort only row numbers so
