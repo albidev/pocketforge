@@ -2,6 +2,7 @@
 #include "pf_widgets.h"
 #include "pf_text.h"
 #include <stdio.h>
+#include <string.h>
 static const char *label(pf_conn_state state){
     switch(state){case PF_CONN_UP:return "AVAILABLE";case PF_CONN_DOWN:return "UNAVAILABLE";default:return "UNKNOWN";}
 }
@@ -27,6 +28,22 @@ static const char *sections[]={"WI-FI NETWORKS","TAILSCALE","REMOTE SERVICES","S
 void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
     if(m->page>5)m->page=0;
     if(m->focus>4)m->focus=0;
+    if(m->page==1&&m->wifi_editor){
+        if(m->wifi_editor==1){
+            pf_keyboard_input(&m->password,a);
+            if(m->password.result<0){m->wifi_editor=0;pf_keyboard_clear(&m->password);}
+            else if(m->password.result>0){
+                if(m->password.length>=8)m->wifi_editor=2;
+                else m->password.result=0;
+            }
+        }else if(m->wifi_editor==2){
+            if(a==PF_BACK){pf_keyboard_clear(&m->password);m->wifi_editor=0;}
+            else if(a==PF_ACCEPT&&m->wifi_ready&&!m->wifi_busy){m->wifi_save_requested=1;m->wifi_editor=3;}
+        }else if(m->wifi_editor==3&&a==PF_BACK&&!m->wifi_save_requested){
+            pf_keyboard_clear(&m->password);m->wifi_editor=0;
+        }
+        return;
+    }
     if(m->page==1){
         unsigned count=m->wifi_count>PF_CONNECTED_AP_MAX?PF_CONNECTED_AP_MAX:m->wifi_count;
         if(m->wifi_focus>count)m->wifi_focus=0;
@@ -35,7 +52,16 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
         if(a==PF_DOWN&&m->wifi_focus<count)m->wifi_focus++;
         if(a==PF_ACCEPT&&m->wifi_ready&&!m->wifi_busy){
             if(!m->wifi_focus)m->wifi_scan_requested=1;
-            else m->wifi_selected=(int)m->wifi_focus;
+            else {
+                const pf_connected_ap *ap=&m->aps[m->wifi_focus-1];
+                size_t n=0;
+                while(n<32&&ap->ssid[n]&&(unsigned char)ap->ssid[n]>=32&&(unsigned char)ap->ssid[n]<=126)n++;
+                if(n&&ap->ssid[n]==0&&ap->auth){
+                    memcpy(m->selected_ssid,ap->ssid,n+1);
+                    pf_keyboard_init(&m->password,63,1);
+                    m->wifi_editor=1;
+                }
+            }
         }
         return;
     }
@@ -47,6 +73,14 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
 void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_connected *state){
     if(m->page==5){pf_connected_draw(s,state);return;}
     pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
+    if(m->page==1&&m->wifi_editor){
+        if(m->wifi_editor==1){pf_keyboard_draw(s,&m->password);return;}
+        pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"CONFIRM WI-FI",3,PF_COLOR_CONNECTED);
+        pf_text_draw_fit(s,PF_MARGIN,PF_LIST_Y,m->selected_ssid,2,PF_COLOR_TEXT,32);
+        pf_text_draw(s,PF_MARGIN,pf_list_row_y(1),m->wifi_editor==2?"SAVE FOR NEXT BOOT":"SAVE REQUESTED",2,PF_COLOR_MUTED);
+        pf_footer(s,"SAVE",m->wifi_editor==2&&m->wifi_ready&&!m->wifi_busy,PF_COLOR_CONNECTED,0);
+        return;
+    }
     if(m->page==1){
         unsigned count=m->wifi_count>PF_CONNECTED_AP_MAX?PF_CONNECTED_AP_MAX:m->wifi_count;
         unsigned focus=m->wifi_focus<=count?m->wifi_focus:0;
