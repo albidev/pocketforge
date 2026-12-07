@@ -978,6 +978,7 @@ void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
         draw_global_results(s,&st);
         break;
     case PF_SCREEN_MODE:
+        if(st.selected==PF_MODE_CONNECTED){pf_connected_draw(s,&st.connected);break;}
         pf_text_draw(s,24,120,names[st.selected],4,pf_mode_accent(st.selected));
         pf_text_draw(s,24,190,st.selected==0?"NO CATALOG LOADED":"BACKEND NOT CONNECTED",2,PF_COLOR_TEXT);
         pf_text_draw(s,24,230,"PRESS B TO RETURN",2,PF_COLOR_MUTED);
