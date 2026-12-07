@@ -12,9 +12,17 @@ void pf_wifi_adapter_step(pf_wifi_adapter *a,pf_client *c,pf_connected_menu *m){
     if(!a||!c||!m)return;
     m->wifi_ready=c->ready&&!c->opened;
     if(m->page!=1||!m->wifi_ready){
+        if(m->wifi_reboot_requested){m->wifi_reboot_requested=0;m->wifi_reboot_result=-1;}
         if(m->wifi_save_requested){m->wifi_save_requested=0;m->wifi_save_result=-1;wipe_password(m);}
         if(m->page!=1){wipe_password(m);m->wifi_editor=0;}
         stop(a,m);return;
+    }
+    if(m->wifi_reboot_requested){
+        m->wifi_reboot_requested=0;
+        int rc=m->wifi_editor==3&&m->wifi_save_result==1&&!a->phase?pf_provision_reboot(c):-1;
+        m->wifi_reboot_result=rc==0?1:rc;
+        m->wifi_ready=c->ready&&!c->opened;
+        return;
     }
     if(m->wifi_save_requested&&m->wifi_editor==3&&!a->phase){
         m->wifi_save_requested=0;
