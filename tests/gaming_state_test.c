@@ -20,7 +20,7 @@ static int failures;
 static int checks;
 static char root[512];
 static char path[2048];
-static char rom_path[1024];
+static char rom_path[4096];
 static const char rom_bytes[] = "unchanged synthetic ROM";
 static pf_gaming_state state;
 static pf_gaming_state restored;
