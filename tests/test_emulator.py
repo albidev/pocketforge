@@ -196,6 +196,19 @@ class EmulatorTests(unittest.TestCase):
             self.plan(data, INVALID, rom_root=root)
         self.assertEqual(self.plan(data, rel="a\nb"), ("/e/e", "/r/a\nb"))
 
+    def test_path_spelling(self):
+        data = HEADER + row(exe=b"Bin/Run", core="Cores/Café".encode(),
+                            args=(b"{core}", b"{rom}"))
+        actual = self.plan(data, root="/EmU", rom_root="/ROMs", rel="Cafe\u0301/Game.GB")
+        self.assertEqual(tuple(arg.encode() for arg in actual),
+                         (b"/EmU/Bin/Run", b"/EmU/Cores/Caf\xc3\xa9",
+                          b"/ROMs/Cafe\xcc\x81/Game.GB"))
+
+    def test_dot_root(self):
+        for param in ("root", "rom_root"):
+            with self.subTest(param=param):
+                self.plan(HEADER + row(), INVALID, **{param: "/a/."})
+
     def test_cli(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "example.pfem"
