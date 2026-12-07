@@ -1,4 +1,5 @@
 #include "io_worker.h"
+#include "network_status.h"
 #include <string.h>
 static void wipe(void *ptr,size_t n){volatile unsigned char *p=ptr;while(n--)*p++=0;}
 static void *run(void *arg){
@@ -11,7 +12,19 @@ static void *run(void *arg){
         pthread_mutex_unlock(&w->lock);
         if(!w->client->ready && !w->mailbox.wifi_save_requested && !w->mailbox.wifi_reboot_requested && w->mailbox.page==1)
             pf_client_hello(w->client);
+        int mutating=w->mailbox.wifi_save_requested||w->mailbox.wifi_reboot_requested;
         pf_wifi_adapter_step(&w->adapter,w->client,&w->mailbox);
+        if(w->mailbox.wifi_editor==3){
+            pf_network_status net;
+            w->mailbox.wifi_net_valid=0;
+            if(!mutating&&w->client->ready&&pf_network_status_get(w->client,&net)==0){
+                w->mailbox.wifi_net_valid=1;
+                w->mailbox.wifi_associated=net.associated;
+                w->mailbox.wifi_ip_ready=net.ip_ready;
+                w->mailbox.wifi_tailnet=net.tailnet;
+            }
+            w->mailbox.wifi_ready=w->client->ready&&!w->client->opened;
+        }
         pthread_mutex_lock(&w->lock);
         w->state=3;
     }
