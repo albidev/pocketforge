@@ -104,7 +104,9 @@ static bool delete_profile(unsigned index){
 
 static bool load_services(void){
     nvs_handle_t h;
-    if(nvs_open("pf_gateway",NVS_READONLY,&h)!=ESP_OK)return false;
+    esp_err_t open=nvs_open("pf_gateway",NVS_READONLY,&h);
+    if(open==ESP_ERR_NVS_NOT_FOUND){memset(&services,0,sizeof services);return true;}
+    if(open!=ESP_OK)return false;
     size_t n=sizeof services;
     esp_err_t e=nvs_get_blob(h,"services_v1",&services,&n);
     nvs_close(h);
@@ -117,6 +119,74 @@ static bool load_services(void){
     return true;
 invalid:
     memset(&services,0,sizeof services);return false;
+}
+
+static pf_service_profiles service_next;
+static pf_service_profile service_pending;
+static bool service_edit;
+static bool commit_services(void){
+    nvs_handle_t h;
+    if(!storage_ready||!services_valid||nvs_open("pf_gateway",NVS_READWRITE,&h)!=ESP_OK)return false;
+    esp_err_t e=nvs_set_blob(h,"services_v1",&service_next,sizeof service_next);
+    if(e==ESP_OK)e=nvs_commit(h);
+    nvs_close(h);
+    if(e==ESP_OK)services=service_next;
+    else services_valid=false;
+    return e==ESP_OK;
+}
+static bool service_field(char *dst,size_t cap,const char *value){
+    size_t n=strlen(value);
+    if(n>=cap)return false;
+    memset(dst,0,cap);memcpy(dst,value,n);return true;
+}
+static const char *service_command(const char *cmd,char *out,size_t cap,bool busy){
+    if(!services_valid)return "ERR SERVICE_STORAGE\n";
+    if(!strcmp(cmd,"SERVICE LIST")){
+        snprintf(out,cap,"SERVICES %u\n",services.count);return out;
+    }
+    if(!strncmp(cmd,"SERVICE GET ",12)){
+        const char *a=cmd+12;
+        if(a[0]<'0'||a[0]>'7'||a[1]|| (unsigned)(a[0]-'0')>=services.count)return "ERR SERVICE\n";
+        const pf_service_profile *p=&services.entries[a[0]-'0'];
+        snprintf(out,cap,"SERVICE %s\n",p->id);return out;
+    }
+    if(busy)return "ERR BUSY\n";
+    if(!strcmp(cmd,"SERVICE CANCEL")){service_edit=false;memset(&service_pending,0,sizeof service_pending);return "OK SERVICE\n";}
+    if(!strncmp(cmd,"SERVICE BEGIN ",14)){
+        pf_service_profile next={0};
+        if(!service_field(next.id,sizeof next.id,cmd+14)||!next.id[0])return "ERR SERVICE\n";
+        for(unsigned i=0;i<services.count;i++)if(!strcmp(services.entries[i].id,next.id)){next=services.entries[i];break;}
+        service_pending=next;service_edit=true;return "OK SERVICE\n";
+    }
+    if(!strncmp(cmd,"SERVICE DELETE ",15)){
+        service_next=services;
+        if(pf_service_remove(&service_next,cmd+15)<0)return "ERR SERVICE\n";
+        return commit_services()?"OK SERVICE\n":"ERR SERVICE_STORAGE\n";
+    }
+    if(!service_edit)return "ERR SERVICE\n";
+    if(!strcmp(cmd,"SERVICE SAVE")){
+        service_next=services;
+        if(pf_service_put(&service_next,&service_pending)<0)return "ERR SERVICE\n";
+        if(!commit_services())return "ERR SERVICE_STORAGE\n";
+        service_edit=false;memset(&service_pending,0,sizeof service_pending);return "OK SERVICE\n";
+    }
+    if(!strncmp(cmd,"SERVICE SET ",12)){
+        const char *a=cmd+12;bool ok=false;
+        if(!strncmp(a,"NAME ",5))ok=service_field(service_pending.name,sizeof service_pending.name,a+5);
+        else if(!strncmp(a,"HOST ",5))ok=service_field(service_pending.host,sizeof service_pending.host,a+5);
+        else if(!strncmp(a,"IP ",3))ok=service_field(service_pending.ip,sizeof service_pending.ip,a+3);
+        else if(!strncmp(a,"PATH ",5))ok=service_field(service_pending.path,sizeof service_pending.path,a+5);
+        else if(!strncmp(a,"REF ",4))ok=service_field(service_pending.credential_ref,sizeof service_pending.credential_ref,a+4);
+        else if(!strncmp(a,"PORT ",5)){
+            const char *v=a+5;
+            if(*v&&strlen(v)<=5&&strspn(v,"0123456789")==strlen(v)){
+                unsigned long port=strtoul(v,NULL,10);
+                if(port&&port<=65535){service_pending.port=(uint16_t)port;ok=true;}
+            }
+        }
+        return ok?"OK SERVICE\n":"ERR SERVICE\n";
+    }
+    return "ERR SERVICE\n";
 }
 
 static microlink_t *ml;
@@ -383,10 +453,8 @@ void app_main(void) {
                 }
             }
         }
-        if(byte=='\n'&&!strcmp(cmd,"SERVICE LIST")){
-            if(!services_valid)reply="ERR SERVICE_STORAGE\n";
-            else {snprintf(scan_reply,sizeof scan_reply,"SERVICES %u\n",services.count);reply=scan_reply;}
-        }
+        if(byte=='\n'&&!strncmp(cmd,"SERVICE ",8))
+            reply=service_command(cmd,scan_reply,sizeof scan_reply,stream||scan_pending);
         if (do_probe) reply = probe(online);
         char url[MICROLINK_AUTH_URL_MAX] = {0};
         char auth_reply[MICROLINK_AUTH_URL_MAX + 6];
