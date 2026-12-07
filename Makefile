@@ -177,7 +177,7 @@ test-sdk-mipsel:
 	mkdir -p build/process-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) tests/tools/fake_child.c \
 		-o build/process-mipsel/fake-child
-	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) -pthread $(PROCESS_SRC) -o build/process-test-mipsel
+	$(call build_process_test,$(CROSS_CC) $(CROSS_FLAGS),build/process-test-mipsel)
 	@if $(QEMU) build/process-test-mipsel build/process-mipsel --probe-exec; then \
 		$(QEMU) build/process-test-mipsel build/process-mipsel; else test $$? -eq 77; fi
 	$(QEMU) build/graphics-test-mipsel
@@ -213,20 +213,26 @@ test-sanitize: test-search-fixture build/process/fake-child
 	./build/storage-test-san $(STORAGE_FIXTURES)
 	./build/gaming-state-test-san $(GAMING_STATE_FIXTURES)
 	./build/desktop-gaming-test-san
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) -pthread $(PROCESS_SRC) -o build/process-test-san
+	$(call build_process_test,$(HOST_CC) $(SANITIZE_FLAGS),build/process-test-san)
 	./build/process-test-san build/process
 	./build/runtime-test-san tests/fixtures
 	./build/transport-test-san tests/fixtures
 
 # Q21 desktop POSIX adapter. Only the test driver is instrumented across exec.
 PROCESS_SRC = sdk/src/runtime.c sdk/src/process_posix.c tests/process_test.c
+# Link the production adapter plus a waitpid-interrupted copy for the deferred-reap test.
+define build_process_test
+$(1) $(GRAPHICS_FLAGS) -pthread -Dpf_process_runtime_init=pf_test_process_init \
+	-Dwaitpid=pf_test_waitpid -c sdk/src/process_posix.c -o $(2)-fault.o
+$(1) $(GRAPHICS_FLAGS) -pthread $(PROCESS_SRC) $(2)-fault.o -o $(2)
+endef
 .PHONY: test-process
 build/process/fake-child: tests/tools/fake_child.c
 	mkdir -p build/process
 	$(HOST_CC) $(GRAPHICS_FLAGS) $< -o $@
 
 test-process: build/process/fake-child
-	$(HOST_CC) $(GRAPHICS_FLAGS) -pthread $(PROCESS_SRC) -o build/process-test
+	$(call build_process_test,$(HOST_CC),build/process-test)
 	./build/process-test build/process
 
 # Q10 portable foreground lifecycle and resource lease tests.

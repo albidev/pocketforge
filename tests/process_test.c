@@ -422,6 +422,56 @@ static void test_cancel(void) {
     CHECK(unlink(output) == 0);
 }
 
+/* A second build of the adapter lets the driver interrupt waits on the exact owned PID.
+ * All other scenarios use the unmodified adapter linked in the same binary. */
+void pf_test_process_init(pf_runtime *runtime, pf_process *p, const pf_process_request *request,
+                          pf_runtime_clock clock, void *ctx, uint64_t timeout_ms);
+
+static int wait_interrupts;
+static int blocking_interrupted;
+
+pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
+    if (options == WNOHANG || !blocking_interrupted) {
+        if (options == WNOHANG) {
+            wait_interrupts++;
+        } else {
+            blocking_interrupted = 1;
+        }
+        errno = EINTR;
+        return -1;
+    }
+    return waitpid(pid, status, options);
+}
+
+static void test_deferred_reap(void) {
+    scenario = "deferred reap";
+    scenarios++;
+    char *args[] = {"alias", "ignore", output, NULL};
+    pf_process_request req = {executable, work, args, empty_env};
+    pf_test_process_init(&rt, &process, &req, clock_ms, &now, 0);
+    CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);
+    start();
+    wait_lock(1);
+    pid_t pid = process.pid;
+    tick = PF_PROCESS_GRACE_MS;
+    CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
+    CHECK(rt.state == PF_RUNTIME_IDLE && rt.launcher_restored && !rt.foreground_owner);
+    CHECK(rt.last_result == PF_RUNTIME_RESULT_CANCELLED);
+    CHECK(process.cleanup_errno == ETIMEDOUT && process.wait_status == -1);
+    CHECK(process.pid == 0 && wait_interrupts > 1);
+    /* Observe without reaping: ECHILD proves the reserved waiter collected the child. */
+    siginfo_t info;
+    for (unsigned i = 0; i < 1000; i++) {
+        if (waitid(P_PID, (id_t)pid, &info, WNOHANG | WNOWAIT | WEXITED) < 0) {
+            CHECK(errno == ECHILD);
+            CHECK(unlink(output) == 0);
+            return;
+        }
+        delay();
+    }
+    CHECK(0 && "waiter did not reap");
+}
+
 int main(int argc, char **argv) {
     scenario = "fixtures";
     alarm(15);
@@ -448,6 +498,7 @@ int main(int argc, char **argv) {
     test_child_ownership();
     test_bounds();
     test_cancel();
+    test_deferred_reap();
     CHECK(rmdir(work) == 0);
     printf("process-test: %u scenarios passed\n", scenarios);
     return 0;
