@@ -24,7 +24,8 @@ test-probe: probe
 
 HOST_CC ?= cc
 UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
-GRAPHICS_SRC = $(UI_SRC) sdk/src/keyboard.c sdk/src/connected.c sdk/src/launcher.c sdk/src/catalog.c
+QR_SRC = sdk/src/qr.c sdk/vendor/qrcodegen/qrcodegen.c
+GRAPHICS_SRC = $(UI_SRC) $(QR_SRC) sdk/src/keyboard.c sdk/src/connected.c sdk/src/launcher.c sdk/src/catalog.c
 GATEWAY_DIR = firmware/esp32/gateway
 GATEWAY_SRC = $(addprefix $(GATEWAY_DIR)/,native_client.c serial_transport.c wifi_scan.c provision.c wifi_adapter.c io_worker.c network_status.c profile_client.c)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
@@ -36,6 +37,8 @@ test-graphics:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test
 	./build/graphics-test
+	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/graphics.c $(QR_SRC) tests/qr_test.c -o build/qr-test
+	./build/qr-test
 
 .PHONY: test-launcher launcher-snap test-launcher-e2e test-search-fixture
 test-search-fixture:
@@ -115,6 +118,8 @@ test-sdk-mipsel:
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-mipsel
 	$(QEMU) build/graphics-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/graphics.c $(QR_SRC) tests/qr_test.c -o build/qr-test-mipsel
+	$(QEMU) build/qr-test-mipsel
 	$(QEMU) build/launcher-test-mipsel tests/fixtures
 	$(QEMU) build/catalog-test-mipsel $(CATALOG_FIXTURES) build/catalog-case-mipsel.pfc
 	$(QEMU) build/ui-test-mipsel
