@@ -26,7 +26,7 @@ HOST_CC ?= cc
 UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
 GRAPHICS_SRC = $(UI_SRC) sdk/src/keyboard.c sdk/src/connected.c sdk/src/launcher.c sdk/src/catalog.c
 GATEWAY_DIR = firmware/esp32/gateway
-GATEWAY_SRC = $(addprefix $(GATEWAY_DIR)/,native_client.c serial_transport.c wifi_scan.c provision.c wifi_adapter.c io_worker.c network_status.c)
+GATEWAY_SRC = $(addprefix $(GATEWAY_DIR)/,native_client.c serial_transport.c wifi_scan.c provision.c wifi_adapter.c io_worker.c network_status.c profile_client.c)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 .PHONY: desktop test-graphics
 desktop:
