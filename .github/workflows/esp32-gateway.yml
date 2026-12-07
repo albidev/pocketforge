@@ -19,6 +19,8 @@ jobs:
           /tmp/pf-gateway-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined native_client.c test_native_client.c -o /tmp/pf-native-client-test
           /tmp/pf-native-client-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined serial_transport.c test_serial_transport.c -o /tmp/pf-serial-test
+          /tmp/pf-serial-test
       - run: |
           cd firmware/esp32/gateway
           python3 -m unittest -v test_simulator test_client
