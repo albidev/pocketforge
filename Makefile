@@ -183,7 +183,7 @@ test-sdk-mipsel:
 # Host C tests under AddressSanitizer + UndefinedBehaviorSanitizer (clang or gcc).
 SANITIZE_FLAGS = -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g
 .PHONY: test-sanitize
-test-sanitize: test-search-fixture
+test-sanitize: test-search-fixture build/process/fake-child
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-san
@@ -204,8 +204,21 @@ test-sanitize: test-search-fixture
 	./build/storage-test-san $(STORAGE_FIXTURES)
 	./build/gaming-state-test-san $(GAMING_STATE_FIXTURES)
 	./build/desktop-gaming-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) -pthread $(PROCESS_SRC) -o build/process-test-san
+	./build/process-test-san build/process
 	./build/runtime-test-san tests/fixtures
 	./build/transport-test-san tests/fixtures
+
+# Q21 desktop POSIX adapter. Only the test driver is instrumented across exec.
+PROCESS_SRC = sdk/src/runtime.c sdk/src/process_posix.c tests/process_test.c
+.PHONY: test-process
+build/process/fake-child: tests/tools/fake_child.c
+	mkdir -p build/process
+	$(HOST_CC) $(GRAPHICS_FLAGS) $< -o $@
+
+test-process: build/process/fake-child
+	$(HOST_CC) $(GRAPHICS_FLAGS) -pthread $(PROCESS_SRC) -o build/process-test
+	./build/process-test build/process
 
 # Q10 portable foreground lifecycle and resource lease tests.
 .PHONY: test-runtime
@@ -231,7 +244,7 @@ test-metadata:
 .PHONY: check
 CHECK_TARGETS = test-graphics test-launcher test-catalog test-storage test-gaming-state
 CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
-CHECK_TARGETS += test-e2e-oracle test-ui-tokens
+CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-process
 CHECK_TARGETS += test-manifest test-deploy test-metadata
 check: $(CHECK_TARGETS)
 

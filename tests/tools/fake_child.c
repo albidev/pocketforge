@@ -1,0 +1,100 @@
+#define _XOPEN_SOURCE 700
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
+#define _FILE_OFFSET_BITS 64
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+extern char **environ;
+
+static int put_string(FILE *out, const char *s) {
+    size_t size = strlen(s) + 1;
+    return fwrite(s, 1, size, out) == size;
+}
+
+static int record(int argc, char **argv) {
+    char cwd[PATH_MAX];
+    if (!getcwd(cwd, sizeof cwd)) {
+        return 2;
+    }
+    FILE *out = fopen(argv[2], "wb");
+    if (!out || !put_string(out, cwd)) {
+        return 2;
+    }
+    for (int i = 0; i < argc; i++) {
+        if (!put_string(out, argv[i])) {
+            return 2;
+        }
+    }
+    for (char **entry = environ; *entry; entry++) {
+        if (!put_string(out, *entry)) {
+            return 2;
+        }
+    }
+    return fclose(out) == 0 ? 0 : 2;
+}
+
+static int sleeper(const char *mode, const char *ready) {
+    if (strcmp(mode, "grandchild") == 0) {
+        pid_t child = fork();
+        if (child < 0) {
+            return 2;
+        }
+        if (child > 0) {
+            for (;;) {
+                pause();
+            }
+        }
+        alarm(5);
+    }
+    if (strcmp(mode, "sleep") != 0 && signal(SIGTERM, SIG_IGN) == SIG_ERR) {
+        return 2;
+    }
+    int fd = open(ready, O_CREAT | O_WRONLY, 0600);
+    struct flock lock = {.l_type = F_WRLCK, .l_whence = SEEK_SET};
+    if (fd < 0 || fcntl(fd, F_SETLK, &lock) < 0) {
+        return 2;
+    }
+    for (;;) {
+        pause();
+    }
+}
+
+int main(int argc, char **argv) {
+    struct stat input;
+    struct stat null_device;
+    if (getpgrp() != getpid() || fstat(STDIN_FILENO, &input) || stat("/dev/null", &null_device)
+        || !S_ISCHR(input.st_mode) || input.st_rdev != null_device.st_rdev || argc < 2) {
+        return 2;
+    }
+    alarm(5);
+    if (argc >= 3 && strcmp(argv[1], "exit") == 0) {
+        return atoi(argv[2]);
+    }
+    if (argc == 2 && strcmp(argv[1], "abort") == 0) {
+        struct rlimit limit = {0, 0};
+        if (setrlimit(RLIMIT_CORE, &limit)) {
+            return 2;
+        }
+        abort();
+    }
+    if (argc >= 3 && strcmp(argv[1], "record") == 0) {
+        return record(argc, argv);
+    }
+    if (argc == 3 && strcmp(argv[1], "cloexec") == 0) {
+        return fcntl(atoi(argv[2]), F_GETFD) == -1 && errno == EBADF ? 0 : 2;
+    }
+    if (argc == 3 && (!strcmp(argv[1], "sleep") || !strcmp(argv[1], "ignore")
+                      || !strcmp(argv[1], "grandchild"))) {
+        return sleeper(argv[1], argv[2]);
+    }
+    return 2;
+}

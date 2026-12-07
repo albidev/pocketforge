@@ -1,0 +1,330 @@
+#define _XOPEN_SOURCE 700
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
+#define _FILE_OFFSET_BITS 64
+#include "pf_process.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+static unsigned scenarios;
+static const char *scenario;
+#define CHECK(expr) do { \
+    if (!(expr)) { \
+        fprintf(stderr, "FAIL %s:%d %s\n", scenario, __LINE__, #expr); \
+        exit(1); \
+    } \
+} while (0)
+
+static pf_runtime rt;
+static pf_process process;
+static char executable[PATH_MAX];
+static char fixture[PATH_MAX];
+static char work[PATH_MAX];
+static char output[PATH_MAX];
+static char *empty_env[] = {NULL};
+static uint64_t now;
+static uint64_t tick;
+
+static void delay(void) {
+    struct timespec nap = {0, 1000000};
+    nanosleep(&nap, NULL);
+}
+
+static uint64_t clock_ms(void *context) {
+    CHECK(context == &now);
+    CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_ERR_REENTRANT);
+    CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_REENTRANT);
+    CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_REENTRANT);
+    uint64_t sample = now;
+    now += tick;
+    return sample;
+}
+
+static void setup(const char *name, char **args) {
+    scenario = name;
+    scenarios++;
+    now = 0;
+    tick = 0;
+    pf_process_request req = {executable, work, args, empty_env};
+    pf_process_runtime_init(&rt, &process, &req, clock_ms, &now, 100);
+    CHECK(pf_runtime_launch(&rt, PF_RUNTIME_RES_ALL) == PF_RUNTIME_OK);
+}
+
+static void restored(pf_runtime_result result) {
+    CHECK(rt.state == PF_RUNTIME_IDLE);
+    CHECK(rt.launcher_restored);
+    CHECK(!rt.foreground_owner);
+    CHECK(rt.held_resources == 0);
+    CHECK(rt.last_result == result);
+    if (process.cleanup_errno) {
+        fprintf(stderr, "cleanup_errno=%d wait_status=%d\n", process.cleanup_errno,
+                process.wait_status);
+    }
+    CHECK(process.cleanup_errno == 0);
+    CHECK(process.pid == 0);
+    pid_t residual = waitpid(-1, NULL, WNOHANG);
+    if (residual != -1) {
+        fprintf(stderr, "residual waitpid=%ld exec_errno=%d\n", (long)residual, process.exec_errno);
+    }
+    CHECK(residual == -1 && errno == ECHILD);
+}
+
+static void start(void) {
+    CHECK(pf_runtime_step(&rt) == PF_RUNTIME_OK);
+    CHECK(rt.state == PF_RUNTIME_RUNNING);
+    CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_ERR_BUSY);
+}
+
+static void finish(pf_runtime_status status, pf_runtime_result result) {
+    start();
+    pf_runtime_status last = PF_RUNTIME_OK;
+    for (unsigned i = 0; i < 2000 && rt.state == PF_RUNTIME_RUNNING; i++) {
+        last = pf_runtime_step(&rt);
+        if (rt.state == PF_RUNTIME_RUNNING) {
+            delay();
+        }
+    }
+    if (last != status) {
+        fprintf(stderr, "step=%d result=%d exec_errno=%d cleanup_errno=%d wait_status=%d\n",
+                last, rt.last_result, process.exec_errno, process.cleanup_errno,
+                process.wait_status);
+    }
+    CHECK(last == status);
+    restored(result);
+}
+
+static void test_exits(void) {
+    char *codes[] = {"0", "1", "127", "255"};
+    for (unsigned i = 0; i < sizeof codes / sizeof codes[0]; i++) {
+        char *args[] = {"synthetic", "exit", codes[i], NULL};
+        setup("exit", args);
+        finish(PF_RUNTIME_OK, i ? PF_RUNTIME_RESULT_FAILED : PF_RUNTIME_RESULT_EXITED);
+        CHECK(WIFEXITED(process.wait_status));
+        CHECK(WEXITSTATUS(process.wait_status) == atoi(codes[i]));
+        CHECK(process.exec_errno == 0);
+    }
+    char *args[] = {"synthetic", "abort", NULL};
+    setup("abort", args);
+    finish(PF_RUNTIME_ERR_ADAPTER, PF_RUNTIME_RESULT_CRASHED);
+    CHECK(WIFSIGNALED(process.wait_status));
+    CHECK(WTERMSIG(process.wait_status) == SIGABRT);
+}
+
+static void expect_string(FILE *file, const char *s) {
+    do {
+        CHECK(fgetc(file) == (unsigned char)*s);
+    } while (*s++);
+}
+
+static void test_transport(void) {
+    char *args[] = {"alias name", "record", output, "two words", "'quoted\"", ";", "$(false)",
+                    "`false`", "*", "星", "", NULL};
+    char *env[] = {"PF_EMPTY=", "PF_LITERAL=a=b $HOME", NULL};
+    for (int i = 0; i < 2; i++) {
+        setup("record", args);
+        process.request.envp = i ? env : empty_env;
+        finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+        FILE *file = fopen(output, "rb");
+        CHECK(file);
+        expect_string(file, work);
+        for (char **p = args; *p; p++) {
+            expect_string(file, *p);
+        }
+        for (char *const *p = process.request.envp; *p; p++) {
+            expect_string(file, *p);
+        }
+        CHECK(fgetc(file) == EOF && !ferror(file));
+        CHECK(fclose(file) == 0);
+        CHECK(unlink(output) == 0);
+    }
+    setup("cloexec", args);
+    char descriptor[32];
+    int fd = open(work, O_RDONLY | O_CLOEXEC);
+    CHECK(fd >= 0);
+    snprintf(descriptor, sizeof descriptor, "%d", fd);
+    char *check[] = {"alias", "cloexec", descriptor, NULL};
+    process.request.argv = check;
+    finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(close(fd) == 0);
+}
+
+static void rejected(void) {
+    CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
+    restored(PF_RUNTIME_RESULT_FAILED);
+    CHECK(process.exec_errno == 0);
+}
+
+static void test_validation(void) {
+    char *args[] = {"alias", "exit", "0", NULL};
+    FILE *file = fopen(output, "wb");
+    CHECK(file);
+    CHECK(fputs("exit 0\n", file) >= 0);
+    CHECK(fclose(file) == 0);
+    CHECK(chmod(output, 0600) == 0);
+    const char *bad_paths[] = {NULL, "", "fake-child", work, output};
+    for (unsigned i = 0; i < sizeof bad_paths / sizeof bad_paths[0]; i++) {
+        setup("executable", args);
+        process.request.executable = bad_paths[i];
+        rejected();
+    }
+    const char *bad_dirs[] = {NULL, "", executable};
+    for (unsigned i = 0; i < sizeof bad_dirs / sizeof bad_dirs[0]; i++) {
+        setup("cwd", args);
+        process.request.cwd = bad_dirs[i];
+        rejected();
+    }
+    setup("exec format", args);
+    CHECK(chmod(output, 0700) == 0);
+    process.request.executable = output;
+    CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
+    restored(PF_RUNTIME_RESULT_FAILED);
+    CHECK(process.exec_errno == ENOEXEC);
+    CHECK(unlink(output) == 0);
+    setup("missing executable", args);
+    process.request.executable = output;
+    rejected();
+    setup("missing cwd", args);
+    process.request.cwd = output;
+    rejected();
+    setup("null argv", NULL);
+    rejected();
+    setup("no argv zero", empty_env);
+    rejected();
+    args[0] = "";
+    setup("empty argv zero", args);
+    rejected();
+    args[0] = "alias";
+    setup("null envp", args);
+    process.request.envp = NULL;
+    rejected();
+    char *bad[] = {"", "noequal", "=value"};
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        for (int j = 0; j < 2; j++) {
+            char *env[] = {"A=1", "B=2", NULL};
+            env[j] = bad[i];
+            setup("environment entry", args);
+            process.request.envp = env;
+            rejected();
+        }
+    }
+}
+
+static void test_bounds(void) {
+    char bytes[PF_PROCESS_STRING_MAX + 1];
+    char *vector[PF_PROCESS_VECTOR_MAX + 1];
+    char *args[] = {"alias", "exit", "0", NULL};
+    for (int env = 0; env < 2; env++) {
+        for (unsigned i = 0; i < PF_PROCESS_VECTOR_MAX; i++) {
+            vector[i] = env ? "A=b" : "arg";
+        }
+        if (!env) {
+            vector[1] = "exit";
+            vector[2] = "0";
+        }
+        vector[PF_PROCESS_VECTOR_MAX] = NULL;
+        setup("full vector", env ? args : vector);
+        process.request.envp = env ? vector : empty_env;
+        finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+        vector[PF_PROCESS_VECTOR_MAX] = "X=y";
+        setup("oversize vector", env ? args : vector);
+        process.request.envp = env ? vector : empty_env;
+        rejected();
+        for (int index = 0; index < 2; index++) {
+            memset(bytes, 'x', sizeof bytes);
+            bytes[1] = '=';
+            char *items[] = {"A=x", "B=x", NULL};
+            items[index] = bytes;
+            for (int over = 0; over < 2; over++) {
+                bytes[PF_PROCESS_STRING_MAX] = over ? 'y' : 0;
+                setup("string limit", env ? args : items);
+                process.request.envp = env ? items : empty_env;
+                if (over) {
+                    rejected();
+                } else {
+                    pf_runtime_result want = env ? PF_RUNTIME_RESULT_EXITED
+                                                 : PF_RUNTIME_RESULT_FAILED;
+                    finish(PF_RUNTIME_OK, want);
+                }
+            }
+        }
+    }
+}
+
+static int locked(void) {
+    int fd = open(output, O_RDWR);
+    if (fd < 0) {
+        CHECK(errno == ENOENT);
+        return 0;
+    }
+    struct flock lock = {.l_type = F_WRLCK, .l_whence = SEEK_SET};
+    CHECK(fcntl(fd, F_GETLK, &lock) == 0);
+    CHECK(close(fd) == 0);
+    return lock.l_type != F_UNLCK;
+}
+
+static void wait_lock(int want) {
+    for (unsigned i = 0; i < 1000; i++) {
+        if (locked() == want) {
+            return;
+        }
+        delay();
+    }
+    CHECK(locked() == want);
+}
+
+static void test_cancel(void) {
+    char *modes[] = {"sleep", "ignore", "grandchild", "ignore"};
+    for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++) {
+        char *args[] = {"alias", modes[i], output, NULL};
+        setup(modes[i], args);
+        start();
+        wait_lock(1);
+        CHECK(pf_runtime_step(&rt) == PF_RUNTIME_OK && rt.state == PF_RUNTIME_RUNNING);
+        now = 100;
+        tick = i == 3 ? 0 : 10;
+        if (i == 0) {
+            CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_TIMEOUT);
+            restored(PF_RUNTIME_RESULT_TIMEOUT);
+        } else {
+            CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
+            restored(PF_RUNTIME_RESULT_CANCELLED);
+        }
+        CHECK(WIFSIGNALED(process.wait_status));
+        CHECK(WTERMSIG(process.wait_status) == (i == 1 || i == 3 ? SIGKILL : SIGTERM));
+        if (i == 1 || i == 2) {
+            CHECK(now >= 100 + PF_PROCESS_GRACE_MS);
+            CHECK(now <= 100 + PF_PROCESS_GRACE_MS + 20);
+        }
+        wait_lock(0);
+        CHECK(unlink(output) == 0);
+    }
+}
+
+int main(int argc, char **argv) {
+    scenario = "fixtures";
+    alarm(15);
+    CHECK(argc == 2);
+    CHECK(realpath(argv[1], fixture) != NULL);
+    CHECK(snprintf(executable, sizeof executable, "%s/fake-child", fixture)
+          < (int)sizeof executable);
+    CHECK(snprintf(work, sizeof work, "%s/run-XXXXXX", fixture) < (int)sizeof work);
+    CHECK(mkdtemp(work));
+    CHECK(snprintf(output, sizeof output, "%s/result", work) < (int)sizeof output);
+    test_exits();
+    test_transport();
+    test_validation();
+    test_bounds();
+    test_cancel();
+    CHECK(rmdir(work) == 0);
+    printf("process-test: %u scenarios passed\n", scenarios);
+    return 0;
+}
