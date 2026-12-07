@@ -72,20 +72,23 @@ static esp_err_t network_init(void) {
     if ((e = esp_wifi_init(&init)) != ESP_OK) return e;
     if ((e = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL)) != ESP_OK) return e;
     if ((e = esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL)) != ESP_OK) return e;
+    if ((e = esp_wifi_set_storage(WIFI_STORAGE_RAM)) != ESP_OK) return e;
+    if ((e = esp_wifi_set_mode(WIFI_MODE_STA)) != ESP_OK) return e;
+    return esp_wifi_start();
+}
+static esp_err_t configure_station(void) {
     wifi_config_t cfg = { .sta = { .threshold.authmode = WIFI_AUTH_WPA2_PSK } };
     if (strlen(settings.ssid) == 0 || strlen(settings.ssid) > sizeof(cfg.sta.ssid) ||
         strlen(settings.password) < 8 || strlen(settings.password) >= sizeof(cfg.sta.password)) return ESP_ERR_INVALID_ARG;
     memcpy(cfg.sta.ssid, settings.ssid, strlen(settings.ssid));
     memcpy(cfg.sta.password, settings.password, strlen(settings.password));
-    if ((e = esp_wifi_set_storage(WIFI_STORAGE_RAM)) != ESP_OK) return e;
-    if ((e = esp_wifi_set_mode(WIFI_MODE_STA)) != ESP_OK) return e;
-    if ((e = esp_wifi_set_config(WIFI_IF_STA, &cfg)) != ESP_OK) return e;
-    return esp_wifi_start();
+    return esp_wifi_set_config(WIFI_IF_STA, &cfg);
 }
 
 /* A fixed destination only. TCP handshake is not application authentication. */
 static const char *probe(bool online) {
     if (!online) return "ERR OFFLINE\n";
+    if (scan_pending) return "ERR BUSY\n";
     struct in_addr addr;
     if (lwip_inet_pton(AF_INET, settings.ip, &addr) != 1 ||
         (ntohl(addr.s_addr) & 0xffc00000u) != 0x64400000u)
@@ -113,6 +116,7 @@ static const char *stream_command(const char *cmd, bool online, char *out) {
     if (strcmp(cmd, "CLOSE") == 0) { close_stream(); return "OK CLOSE\n"; }
     if (!online) { close_stream(); return "ERR OFFLINE\n"; }
     if (strcmp(cmd, "OPEN") == 0) {
+        if (scan_pending) return "ERR BUSY\n";
         if (stream) return "ERR BUSY\n";
         struct in_addr addr;
         if (lwip_inet_pton(AF_INET, settings.ip, &addr) != 1 ||
@@ -157,7 +161,8 @@ void app_main(void) {
     pf_gateway_parser parser = {0};
     storage_ready = nvs_flash_init() == ESP_OK;
     if (storage_ready) load_settings();
-    bool enabled = storage_ready && strlen(settings.ssid) > 0 && network_init() == ESP_OK;
+    bool radio_ready = storage_ready && network_init() == ESP_OK;
+    bool enabled = radio_ready && configure_station() == ESP_OK;
     pf_settings pending = settings;
     TickType_t last = xTaskGetTickCount() - pdMS_TO_TICKS(10000);
     bool attempted = false;
@@ -199,7 +204,7 @@ void app_main(void) {
         if(byte=='\n' && strcmp(cmd,"SCAN START")==0){
             reply="ERR SCAN_UNAVAILABLE\n";
             if(scan_pending)reply="ERR BUSY\n";
-            else if(enabled && !stream){
+            else if(radio_ready && !stream){
                 scan_count=0;
                 atomic_store(&scan_done,false);
                 wifi_scan_config_t sc={0};
