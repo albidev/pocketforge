@@ -4,6 +4,7 @@
 #include "pf_catalog.h"
 #include "pf_input.h"
 #include "pf_theme.h"
+#include "pf_gaming_state.h"
 /* Visible screen derived from the state; stable values. */
 typedef enum {
     PF_SCREEN_HOME,
@@ -11,7 +12,8 @@ typedef enum {
     PF_SCREEN_PLATFORMS,
     PF_SCREEN_GAMES,
     PF_SCREEN_SEARCH,
-    PF_SCREEN_GLOBAL_RESULTS
+    PF_SCREEN_GLOBAL_RESULTS,
+    PF_SCREEN_DETAILS
 } pf_screen;
 /* Rows per page in the platform and game lists; LEFT/RIGHT move by one page. */
 #define PF_LAUNCHER_PAGE_ROWS PF_LIST_PAGE_ROWS
@@ -47,6 +49,12 @@ typedef struct {
     char global_query[PF_LAUNCHER_QUERY_MAX+1u];
     uint32_t global_query_length; /* Saved global query length. */
     int global_hide_other_languages; /* Saved global language filter. */
+    pf_gaming_state *gaming; /* Caller-owned; NULL disables favorites. */
+    const char *rom_root_id; /* NULL selects the STORAGE contract default, "main". */
+    int gaming_dirty; /* App clears after attempting persistence. */
+    pf_gs_status gaming_save_status; /* App supplies last save result; zero is OK. */
+    unsigned details_focus; /* 0 Favorite, 1 Play. */
+    pf_gs_status gaming_action_status; /* Last favorite mutation result. */
 } pf_launcher;
 void pf_launcher_input(pf_launcher *state, pf_action action);
 void pf_launcher_draw(pf_surface *surface, const pf_launcher *state);

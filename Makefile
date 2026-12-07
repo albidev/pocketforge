@@ -24,7 +24,8 @@ test-probe: probe
 
 HOST_CC ?= cc
 UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
-GRAPHICS_SRC = $(UI_SRC) sdk/src/launcher.c sdk/src/catalog.c
+GRAPHICS_SRC = $(UI_SRC) sdk/src/launcher.c sdk/src/catalog.c \
+	sdk/src/storage.c sdk/src/gaming_state.c
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 .PHONY: desktop test-graphics
 desktop:
@@ -96,6 +97,13 @@ test-gaming-state-python:
 	PYTHONPATH=src $(PYTHON) $(GAMING_STATE_FIXTURES)/generate.py --check
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_gaming_state.py' -v
 
+.PHONY: test-desktop-gaming
+test-desktop-gaming:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/storage.c sdk/src/gaming_state.c \
+		tests/desktop_gaming_test.c -o build/desktop-gaming-test
+	./build/desktop-gaming-test
+
 # Q06 app-manifest contract: deterministic fixtures + stdlib validator tests.
 .PHONY: test-manifest
 test-manifest:
@@ -143,7 +151,10 @@ test-sanitize: test-search-fixture
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-san
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c sdk/src/gaming_state.c \
+		tests/desktop_gaming_test.c -o build/desktop-gaming-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/transport.c \
+		tests/transport_test.c -o build/transport-test-san
 	./build/graphics-test-san
 	./build/launcher-test-san tests/fixtures
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-san
@@ -151,6 +162,7 @@ test-sanitize: test-search-fixture
 	./build/catalog-test-san $(CATALOG_FIXTURES) build/catalog-case-san.pfc
 	./build/storage-test-san $(STORAGE_FIXTURES)
 	./build/gaming-state-test-san $(GAMING_STATE_FIXTURES)
+	./build/desktop-gaming-test-san
 	./build/runtime-test-san tests/fixtures
 	./build/transport-test-san tests/fixtures
 
@@ -177,7 +189,8 @@ test-metadata:
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
 CHECK_TARGETS = test-graphics test-launcher test-catalog test-storage test-gaming-state
-CHECK_TARGETS += test-runtime test-transport test-e2e-oracle test-ui-tokens
+CHECK_TARGETS += test-runtime test-transport test-desktop-gaming
+CHECK_TARGETS += test-e2e-oracle test-ui-tokens
 CHECK_TARGETS += test-manifest test-deploy test-metadata
 check: $(CHECK_TARGETS)
 

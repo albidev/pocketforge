@@ -44,3 +44,9 @@ games_after_r1 browser.pfc AAW 30afad4b
 games_after_l1 browser.pfc AAWQ dc6cfb33
 y_from_platforms browser.pfc AUY 93c11607
 y_from_games browser.pfc AAY b892e8c7
+details_gaming_off browser.pfc AAA 43b9731f
+details_favorite_off browser.pfc AAGA d427f194
+details_favorite_on browser.pfc AAGAA b4e50eea
+details_save_error browser.pfc AAGTA e2188734
+details_long_title browser.pfc ADDDDARRDDDDDDA e78e8e32
+details_non_ascii browser.pfc ADDDDARRRRA 3c5a6ee3

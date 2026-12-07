@@ -12,15 +12,16 @@ static const char *names[]={"GAMING","APPLICATIONS","DEVELOPER","CONNECTED"};
 static const char *desc[]={"RETRO COLLECTION","NATIVE APPS","TOOLS AND TERMINAL","AI AND IOT"};
 static const char *const systems[PF_CATALOG_SYSTEM_COUNT]={"ARCADE","ATARI","GAME GEAR","GAME BOY","GAME BOY ADVANCE","GAME BOY COLOR","MEGA DRIVE","NES","NEO GEO POCKET","PC ENGINE","PLAYSTATION","MASTER SYSTEM","SUPER NINTENDO","WONDERSWAN"};
 static const char *const screen_names[]={
-    "home","mode","platforms","games","search","global-results"
+    "home","mode","platforms","games","search","global-results","details"
 };
 const char *pf_launcher_screen_name(pf_screen screen){
-    return (unsigned)screen<6u?screen_names[screen]:"unknown";
+    return (unsigned)screen<7u?screen_names[screen]:"unknown";
 }
 const char *pf_launcher_action_name(pf_action action){
     return pf_action_name(action);
 }
 static void normalize(pf_launcher *s);
+static uint32_t visible_game_count(const pf_launcher *s);
 pf_screen pf_launcher_screen(const pf_launcher *state){
     if(!state||state->selected>3)return PF_SCREEN_HOME;
     pf_launcher s=*state;
@@ -29,6 +30,9 @@ pf_screen pf_launcher_screen(const pf_launcher *state){
     if(s.selected!=0||!s.catalog)return PF_SCREEN_MODE;
     if(s.opened==5){
         return s.global_scope?PF_SCREEN_SEARCH:PF_SCREEN_HOME;
+    }
+    if(s.opened==6){
+        return PF_SCREEN_DETAILS;
     }
     if(s.opened==4){
         return PF_SCREEN_GLOBAL_RESULTS;
@@ -44,7 +48,7 @@ pf_screen pf_launcher_screen(const pf_launcher *state){
 /* Brings any field combination back into range so input and drawing never index
  * past the platform tables or a platform's game range. */
 static void normalize(pf_launcher *s){
-    if(s->opened<0||s->opened>5){
+    if(s->opened<0||s->opened>6){
         s->opened=0;
     }
     if(s->platform>=PF_CATALOG_SYSTEM_COUNT){
@@ -78,7 +82,7 @@ static void normalize(pf_launcher *s){
     if(s->opened!=4&&s->opened!=5){
         s->global_scope=0;
     }
-    if(s->opened!=2&&s->opened!=3){
+    if(s->opened!=2&&s->opened!=3&&s->opened!=6){
         s->global_parent=0;
     }
     if(s->query_length>PF_LAUNCHER_QUERY_MAX){
@@ -118,6 +122,15 @@ static void normalize(pf_launcher *s){
     if(!s->matches){
         s->match_count=0;
     }
+    if(s->opened==6){
+        uint32_t count=visible_game_count(s);
+        if(!s->game_index||s->game_index>count){
+            s->opened=2;
+        }
+        if(s->details_focus>1u){
+            s->details_focus=1u;
+        }
+    }
     if(s->opened==2){
         uint32_t limit=s->counts[s->platform];
         if(s->matches&&s->match_capacity>=limit){
@@ -139,6 +152,33 @@ static void normalize(pf_launcher *s){
 }
 static void rebuild_matches(pf_launcher *s);
 static uint32_t visible_game_count(const pf_launcher *s);
+static int details_game(const pf_launcher *s,pf_game *game,char *path,size_t size){
+    if(!s->game_index||!pf_catalog_get(s->catalog,
+       s->matches&&s->match_capacity>=s->counts[s->platform]
+           ?s->matches[s->game_index-1u]
+           :s->first[s->platform]+s->game_index-1u,game)){
+        return 0;
+    }
+    return pf_catalog_string(s->catalog,game->path,path,size);
+}
+static int details_game_id(const pf_launcher *s,const pf_game *game,const char *path,
+                           char *id,size_t size){
+    const char *root=s->rom_root_id?s->rom_root_id:"main";
+    return pf_storage_game_id(root,game->system,path,strlen(path),id,size)
+        ==PF_STORAGE_OK;
+}
+static int details_favorite_enabled(const pf_launcher *s){
+    pf_game game;
+    char path[PF_CATALOG_MAX_STRING+1u];
+    char id[PF_GS_MAX_GAME_ID+1u];
+    int is_favorite;
+    if(!s->gaming||!details_game(s,&game,path,sizeof path)
+       ||!details_game_id(s,&game,path,id,sizeof id)){
+        return 0;
+    }
+    is_favorite=pf_gs_is_favorite(s->gaming,id);
+    return is_favorite||s->gaming->favorite_count<PF_GS_MAX_FAVORITES;
+}
 static void index_catalog(pf_launcher *s){
     if(s->indexed)return;
     memset(s->first,0,sizeof s->first);
@@ -488,6 +528,12 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
     }
     if(s->opened==2){
         uint32_t total=visible_game_count(s);
+        if(a==PF_ACCEPT&&s->game_index>0&&s->game_index<=total){
+            s->opened=6;
+            s->gaming_action_status=PF_GS_OK;
+            s->details_focus=details_favorite_enabled(s)?0u:1u;
+            return;
+        }
         if(a==PF_BACK){
             if(s->global_parent){
                 s->opened=4;
@@ -531,6 +577,35 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
         }else if(a==PF_ACCEPT&&s->game_index==0){
             if(match_buffer_available(s)){
                 open_platform_search(s);
+            }
+        }
+        return;
+    }
+    if(s->opened==6){
+        if(a==PF_BACK){
+            s->opened=2;
+            return;
+        }
+        if(a==PF_UP){
+            s->details_focus=0;
+        }else if(a==PF_DOWN){
+            s->details_focus=1;
+        }else if(a==PF_ACCEPT&&s->details_focus==0&&s->gaming){
+            pf_game game;
+            char path[PF_CATALOG_MAX_STRING+1u];
+            char id[PF_GS_MAX_GAME_ID+1u];
+            if(details_game(s,&game,path,sizeof path)
+               &&details_game_id(s,&game,path,id,sizeof id)){
+                int favorite=pf_gs_is_favorite(s->gaming,id);
+                if(!favorite&&s->gaming->favorite_count>=PF_GS_MAX_FAVORITES){
+                    s->gaming_action_status=PF_GS_OK;
+                    return;
+                }
+                pf_gs_status status=pf_gs_set_favorite(s->gaming,id,!favorite);
+                s->gaming_action_status=status;
+                if(status==PF_GS_OK){
+                    s->gaming_dirty=1;
+                }
             }
         }
         return;
@@ -884,6 +959,89 @@ static void draw_global_results(pf_surface *s,const pf_launcher *st){
         pf_footer_launcher(s,"SELECT",1,NULL);
     }
 }
+static void draw_favorite_star(pf_surface *s,int x,int y,int filled){
+    const uint32_t color=filled?PF_COLOR_GAMING:PF_COLOR_MUTED;
+    pf_rect(s,x+6,y,5,4,color);
+    pf_rect(s,x+4,y+4,9,4,color);
+    pf_rect(s,x,y+7,17,4,color);
+    pf_rect(s,x+2,y+11,6,4,color);
+    pf_rect(s,x+9,y+11,6,4,color);
+    pf_rect(s,x+1,y+15,5,3,color);
+    pf_rect(s,x+11,y+15,5,3,color);
+    if(!filled){
+        pf_rect(s,x+5,y+7,7,4,PF_COLOR_FOCUS);
+    }
+}
+static void draw_detail_value(pf_surface *s,int y,const char *label,const char *value){
+    unsigned cells=pf_text_cells(value);
+    if(cells>30u){
+        cells=30u;
+    }
+    pf_text_draw(s,34,y,label,2,PF_COLOR_MUTED);
+    pf_text_draw_fit(s,604-(int)cells*12,y,value,2,PF_COLOR_TEXT,30);
+}
+static void draw_details(pf_surface *s,const pf_launcher *st){
+    pf_game game;
+    char path[PF_CATALOG_MAX_STRING+1u];
+    char id[PF_GS_MAX_GAME_ID+1u];
+    char title[PF_CATALOG_MAX_STRING+1u];
+    char *base;
+    int readable=details_game(st,&game,path,sizeof path)
+        &&pf_catalog_string(st->catalog,game.title,title,sizeof title);
+    if(!readable){
+        snprintf(title,sizeof title,"UNREADABLE ENTRY");
+        snprintf(path,sizeof path,"UNKNOWN");
+    }
+    base=strrchr(path,'/');
+    base=base?base+1:path;
+    pf_text_draw_fit(s,PF_MARGIN,PF_LIST_TITLE_Y,title,3,PF_COLOR_GAMING,32);
+    draw_detail_value(s,112,"PLATFORM",readable?systems[game.system]:"UNKNOWN");
+    draw_detail_value(s,151,"FILE",base);
+    draw_detail_value(s,190,"LANGUAGE","UNKNOWN");
+    pf_text_draw(s,34,210,"NO DEVICE METADATA",1,PF_COLOR_MUTED);
+    draw_detail_value(s,235,"REGION","UNKNOWN");
+    pf_text_draw(s,34,255,"NO DEVICE METADATA",1,PF_COLOR_MUTED);
+    draw_detail_value(s,280,"CORE","NOT CONFIGURED");
+    if(st->gaming_save_status!=PF_GS_OK){
+        char status[64];
+        snprintf(status,sizeof status,"FAVORITES NOT SAVED (%s)",
+                 pf_gs_status_name(st->gaming_save_status));
+        pf_text_draw_fit(s,34,306,status,1,PF_COLOR_MUTED,71);
+    }
+    int has_id=readable&&details_game_id(st,&game,path,id,sizeof id);
+    int favorite=has_id&&st->gaming&&pf_gs_is_favorite(st->gaming,id);
+    int favorite_enabled=has_id&&st->gaming;
+    const char *favorite_reason=NULL;
+    if(!st->gaming){
+        favorite_reason="FAVORITES NOT CONFIGURED";
+    }else if(!has_id){
+        favorite_reason="ID NOT SUPPORTED";
+        favorite_enabled=0;
+    }else if(st->gaming_action_status!=PF_GS_OK){
+        favorite_reason="FAVORITES UNAVAILABLE";
+        favorite_enabled=0;
+    }else if(!favorite&&st->gaming->favorite_count>=PF_GS_MAX_FAVORITES){
+        favorite_reason="FAVORITES FULL";
+        favorite_enabled=0;
+    }
+    int favorite_y=336;
+    pf_list_row(s,5,st->details_focus==0);
+    draw_favorite_star(s,38,favorite_y+10,favorite);
+    pf_text_draw(s,65,favorite_y+10,
+                 favorite?"REMOVE FROM FAVORITES":"ADD TO FAVORITES",2,
+                 favorite_enabled?PF_COLOR_TEXT:PF_COLOR_MUTED);
+    if(!favorite_enabled&&favorite_reason){
+        pf_text_draw_right(s,604,favorite_y+14,favorite_reason,1,PF_COLOR_MUTED);
+    }
+    pf_list_row(s,6,st->details_focus==1);
+    pf_text_draw(s,65,378,"PLAY",2,PF_COLOR_MUTED);
+    pf_text_draw_right(s,604,389,"NO EMULATOR ADAPTER YET",1,PF_COLOR_MUTED);
+    const char *action_label=st->details_focus==0
+        ?(favorite?"REMOVE":"ADD"):"PLAY";
+    const char *reason=st->details_focus==0?favorite_reason:"NO EMULATOR ADAPTER YET";
+    int enabled=st->details_focus==0?favorite_enabled:0;
+    pf_footer_launcher(s,action_label,enabled,reason);
+}
 static void draw_search(pf_surface *s,const pf_launcher *st){
     static const char keys[PF_SEARCH_KEY_COUNT+1]=
         "ABCDEFGHIJ" "KLMNOPQRST" "UVWXYZ0123" "456789.-'&";
@@ -985,6 +1143,9 @@ void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
         break;
     case PF_SCREEN_GLOBAL_RESULTS:
         draw_global_results(s,&st);
+        break;
+    case PF_SCREEN_DETAILS:
+        draw_details(s,&st);
         break;
     case PF_SCREEN_MODE:
         pf_text_draw(s,24,120,names[st.selected],4,pf_mode_accent(st.selected));

@@ -3,16 +3,19 @@
  * only the portable core (no SDL).
  * Usage: launcher-snap CATALOG|- ACTIONS|- OUT.ppm
  *   ACTIONS: U D L R A B Y Q W (up/down/left/right/accept/back/search/
- *   page-prev/page-next). */
+ *   page-prev/page-next), G (enable synthetic favorites), T (save error), V
+ *   (short match buffer). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "pf_launcher.h"
+#include "pf_gaming_state.h"
 
 static uint32_t pixels[640*480];
 
 int main(int argc,char **argv){
     pf_catalog catalog={0};
+    pf_gaming_state *gaming=NULL;
     pf_launcher state={0};
     pf_surface surface={pixels,640,480,640};
     if(argc!=4){fprintf(stderr,"usage: %s CATALOG|- ACTIONS|- OUT.ppm\n",argv[0]);return 2;}
@@ -27,11 +30,32 @@ int main(int argc,char **argv){
     }
     if(strcmp(argv[2],"-"))
         for(const char *p=argv[2];*p;p++){
-            const char *map="UDLRABYQWV", *hit=strchr(map,*p);
-            if(!hit||!*p){fprintf(stderr,"bad action '%c'\n",*p);pf_catalog_close(&catalog);return 2;}
+            const char *map="UDLRABYQW", *hit=strchr(map,*p);
+            if(*p=='G'){
+                if(!gaming){
+                    gaming=malloc(sizeof *gaming);
+                    if(!gaming){
+                        pf_catalog_close(&catalog);
+                        return 2;
+                    }
+                    pf_gs_init(gaming);
+                    state.gaming=gaming;
+                }
+                continue;
+            }
+            if(*p=='T'){
+                state.gaming_save_status=PF_GS_READ_ONLY;
+                continue;
+            }
             if(*p=='V'){
                 state.match_capacity=15;
                 continue;
+            }
+            if(!hit){
+                fprintf(stderr,"bad action '%c'\n",*p);
+                pf_catalog_close(&catalog);
+                free(gaming);
+                return 2;
             }
             pf_launcher_input(&state,(pf_action)(hit-map));
         }
@@ -48,6 +72,7 @@ int main(int argc,char **argv){
            pf_launcher_screen_name(pf_launcher_screen(&state)),state.selected,state.platform,
            (unsigned long)state.game_index,(unsigned long)pf_surface_hash(&surface));
     free(state.matches);
+    free(gaming);
     pf_catalog_close(&catalog);
     return 0;
 }

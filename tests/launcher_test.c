@@ -8,6 +8,8 @@
 #include "pf_launcher.h"
 #include "pf_widgets.h"
 #include "pf_text.h"
+#include "pf_gaming_state.h"
+#include "pf_storage.h"
 
 #define W 640
 #define H 480
@@ -19,8 +21,8 @@
 #define CHECK(cond) do{ if(!(cond)){ fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#cond); failures++; } }while(0)
 
 static int failures, checks_frames;
-static unsigned normalize_draws[3][6];
-static unsigned sequence_events[6][PF_ACTION_COUNT];
+static unsigned normalize_draws[3][7];
+static unsigned sequence_events[7][PF_ACTION_COUNT];
 static uint32_t sequence_steps;
 static uint32_t global_match_cases;
 static const char *fixtures;
@@ -189,6 +191,8 @@ static void test_game_navigation(void){
     press(&s,"L");
     CHECK(s.game_index==1);
     press(&s,"A");
+    CHECK(pf_launcher_screen(&s)==PF_SCREEN_DETAILS&&s.game_index==1);
+    press(&s,"B");
     CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.game_index==1);
     press(&s,"B");
     CHECK(pf_launcher_screen(&s)==PF_SCREEN_PLATFORMS&&s.platform==0);
@@ -283,6 +287,7 @@ static void test_bounds(void){
     draw(&s); CHECK(pixels[0]==0xababababu&&pixels[W*H-1]==0xababababu);
     pf_launcher_input(NULL,PF_ACCEPT); pf_launcher_draw(&surface,NULL);
     CHECK(!strcmp(pf_launcher_screen_name(PF_SCREEN_GAMES),"games"));
+    CHECK(!strcmp(pf_launcher_screen_name(PF_SCREEN_DETAILS),"details"));
     CHECK(!strcmp(pf_launcher_screen_name(PF_SCREEN_SEARCH),"search"));
     CHECK(!strcmp(pf_launcher_screen_name((pf_screen)9),"unknown"));
     CHECK(!strcmp(pf_launcher_action_name(PF_BACK),"back")
@@ -374,6 +379,8 @@ static void test_base_navigation_reference(void){
                 uint32_t remaining=count-game;
                 game+=remaining>PF_LAUNCHER_PAGE_ROWS
                     ?PF_LAUNCHER_PAGE_ROWS:remaining;
+            }else if(action==PF_ACCEPT&&game>0){
+                screen=PF_SCREEN_DETAILS;
             }else if(action==PF_BACK){
                 screen=PF_SCREEN_PLATFORMS;
                 game=0;
@@ -381,6 +388,8 @@ static void test_base_navigation_reference(void){
         }else if(screen==PF_SCREEN_HOME&&action==PF_ACCEPT){
             screen=PF_SCREEN_PLATFORMS;
             selected=0;
+        }else if(screen==PF_SCREEN_DETAILS&&action==PF_BACK){
+            screen=PF_SCREEN_GAMES;
         }
         if(pf_launcher_screen(&state)!=(pf_screen)screen){
             mismatches++;
@@ -1778,6 +1787,10 @@ static pf_launcher state_for_screen(pf_catalog *catalog,uint32_t *matches,
         pf_launcher_input(&state,PF_ACCEPT);
         state.search_index=43;
         pf_launcher_input(&state,PF_ACCEPT);
+    }else if(screen==PF_SCREEN_DETAILS){
+        pf_launcher_input(&state,PF_ACCEPT);
+        pf_launcher_input(&state,PF_ACCEPT);
+        pf_launcher_input(&state,PF_ACCEPT);
     }
     return state;
 }
@@ -1785,8 +1798,8 @@ static pf_launcher state_for_screen(pf_catalog *catalog,uint32_t *matches,
 static unsigned draw_fuzz_state(pf_surface *surface,const pf_launcher *state){
     pf_screen screen=pf_launcher_screen(state);
     unsigned index=(unsigned)screen;
-    if(index<6)pf_launcher_draw(surface,state);
-    return index<6?index:0;
+    if(index<7)pf_launcher_draw(surface,state);
+    return index<7?index:0;
 }
 
 static void check_normalized_fields(const pf_launcher *state){
@@ -1816,7 +1829,7 @@ static void check_normalized_fields(const pf_launcher *state){
 
 static void test_normalize_fuzz(void){
     static const char *const screen_names[]={
-        "home","mode","platforms","games","search","global-results"
+        "home","mode","platforms","games","search","global-results","details"
     };
     pf_catalog catalog;
     open_catalog(&catalog,"browser.pfc");
@@ -1829,7 +1842,7 @@ static void test_normalize_fuzz(void){
     uint32_t pixel=0;
     pf_surface tiny={&pixel,1,1,1};
     for(unsigned invalid=0;invalid<2;invalid++){
-        for(unsigned target=0;target<6;target++){
+        for(unsigned target=0;target<7;target++){
             pf_launcher seed=state_for_screen(&catalog,matches,(pf_screen)target);
             if(invalid){
                 if(target==PF_SCREEN_HOME)seed.opened=-1;
@@ -1902,23 +1915,23 @@ static void test_normalize_fuzz(void){
             sequence_steps++;
         }
     }
-    for(unsigned screen=0;screen<6;screen++){
+    for(unsigned screen=0;screen<7;screen++){
         for(unsigned action=0;action<PF_ACTION_COUNT;action++){
             CHECK(sequence_events[screen][action]>0);
         }
     }
-    for(unsigned screen=0;screen<6;screen++){
+    for(unsigned screen=0;screen<7;screen++){
         CHECK(normalize_draws[0][screen]>0);
         CHECK(normalize_draws[1][screen]>0);
         CHECK(normalize_draws[2][screen]>0);
     }
     printf("launcher-normalize-coverage:");
-    for(unsigned screen=0;screen<6;screen++){
+    for(unsigned screen=0;screen<7;screen++){
         printf(" %s valid=%u invalid=%u random=%u",screen_names[screen],
                normalize_draws[0][screen],normalize_draws[1][screen],
                normalize_draws[2][screen]);
     }
-    printf(" random_iterations=2000 state_event_pairs=54/54 sequence_steps=%u\n",
+    printf(" random_iterations=2000 state_event_pairs=63/63 sequence_steps=%u\n",
            sequence_steps);
     free(matches);
     pf_catalog_close(&catalog);
@@ -2038,9 +2051,366 @@ static void test_unreadable_search_semantics(void){
 }
 
 
+static void test_details_navigation_and_favorite(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_gs_init(gaming);
+    pf_launcher state={0};
+    state.catalog=&catalog;
+    state.matches=matches;
+    state.match_capacity=catalog.count;
+    state.gaming=gaming;
+    press(&state,"AA");
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==1);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.game_index==1);
+    CHECK(state.details_focus==0);
+    pf_game selected_game;
+    char game_path[PF_CATALOG_MAX_STRING+1u];
+    char game_id[PF_GS_MAX_GAME_ID+1u];
+    CHECK(pf_catalog_get(&catalog,0,&selected_game));
+    CHECK(pf_catalog_string(&catalog,selected_game.path,game_path,sizeof game_path));
+    CHECK(pf_storage_game_id("main",selected_game.system,game_path,
+                             strlen(game_path),game_id,sizeof game_id)==PF_STORAGE_OK);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_gs_is_favorite(gaming,game_id));
+    CHECK(state.gaming_dirty==1);
+    CHECK(state.details_focus==0);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(!pf_gs_is_favorite(gaming,game_id));
+    CHECK(state.gaming_dirty==1);
+    pf_launcher_input(&state,PF_DOWN);
+    CHECK(state.details_focus==1);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.details_focus==1&&state.gaming_dirty==1);
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==1);
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_PLATFORMS);
+
+    state=(pf_launcher){0};
+    state.catalog=&catalog;
+    state.matches=matches;
+    state.match_capacity=catalog.count;
+    pf_launcher_input(&state,PF_ACCEPT);
+    pf_launcher_input(&state,PF_UP);
+    pf_launcher_input(&state,PF_ACCEPT);
+    state.search_index=43;
+    pf_launcher_input(&state,PF_ACCEPT);
+    pf_launcher_input(&state,PF_DOWN);
+    pf_launcher_input(&state,PF_ACCEPT);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.global_parent&&pf_launcher_screen(&state)==PF_SCREEN_DETAILS);
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.global_parent);
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GLOBAL_RESULTS);
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void open_first_game(pf_catalog *catalog,pf_launcher *state,
+                            uint32_t *matches,pf_gaming_state *gaming){
+    *state=(pf_launcher){0};
+    state->catalog=catalog;
+    state->matches=matches;
+    state->match_capacity=catalog->count;
+    state->gaming=gaming;
+    pf_launcher_input(state,PF_ACCEPT);
+    pf_launcher_input(state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(state)==PF_SCREEN_GAMES);
+}
+static void write_u32le(FILE *file,uint32_t value){
+    unsigned char bytes[4]={
+        (unsigned char)value,(unsigned char)(value>>8),
+        (unsigned char)(value>>16),(unsigned char)(value>>24)
+    };
+    CHECK(fwrite(bytes,1,sizeof bytes,file)==sizeof bytes);
+}
+static void test_details_game_id_limit(void){
+    char catalog_path[256];
+    snprintf(catalog_path,sizeof catalog_path,"build/launcher-long-path.pfc");
+    char relative[PF_CATALOG_MAX_STRING+1u];
+    memcpy(relative,"WS/",3);
+    memset(relative+3,'a',PF_CATALOG_MAX_STRING-3u);
+    relative[PF_CATALOG_MAX_STRING]='\0';
+    FILE *file=fopen(catalog_path,"wb");
+    CHECK(file!=NULL);
+    if(!file){
+        return;
+    }
+    CHECK(fwrite("PFC1",1,4,file)==4);
+    write_u32le(file,1);
+    write_u32le(file,32);
+    write_u32le(file,9u+PF_CATALOG_MAX_STRING+1u);
+    write_u32le(file,13);
+    write_u32le(file,0);
+    write_u32le(file,0);
+    write_u32le(file,9);
+    CHECK(fwrite("Boundary\0",1,9,file)==9);
+    CHECK(fwrite(relative,1,PF_CATALOG_MAX_STRING,file)==PF_CATALOG_MAX_STRING);
+    CHECK(fputc(0,file)==0);
+    CHECK(fclose(file)==0);
+    pf_catalog catalog={0};
+    CHECK(pf_catalog_open(&catalog,catalog_path));
+    if(!catalog.file){
+        return;
+    }
+    uint32_t *matches=calloc(1,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_gs_init(gaming);
+    pf_launcher state={0};
+    state.catalog=&catalog;
+    state.matches=matches;
+    state.match_capacity=catalog.count;
+    state.gaming=gaming;
+    pf_launcher_input(&state,PF_ACCEPT);
+    for(unsigned i=0;i<13;i++){
+        pf_launcher_input(&state,PF_DOWN);
+    }
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+    state.rom_root_id="abcdefghijklmnopqrstuvwxyz123456";
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_focus==0);
+    pf_game game;
+    char path[PF_CATALOG_MAX_STRING+1u];
+    char id[PF_GS_MAX_GAME_ID+1u];
+    CHECK(pf_catalog_get(&catalog,0,&game));
+    CHECK(pf_catalog_string(&catalog,game.path,path,sizeof path));
+    CHECK(pf_storage_game_id(state.rom_root_id,game.system,path,strlen(path),id,
+                             sizeof id)==PF_STORAGE_OK);
+    CHECK(strlen(id)==PF_GS_MAX_GAME_ID);
+    draw(&state);
+    int value_right=rightmost(250,616,151,166,TEXT);
+    CHECK(value_right==597);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_gs_is_favorite(gaming,id)&&state.gaming_dirty==1);
+    pf_launcher_input(&state,PF_BACK);
+    state.gaming_dirty=0;
+    state.rom_root_id="abcdefghijklmnopqrstuvwxyz1234567";
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_focus==1);
+    state.details_focus=0;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(gaming->favorite_count==1&&state.gaming_dirty==0);
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_title_fits(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher state={0};
+    state.catalog=&catalog;
+    state.matches=matches;
+    state.match_capacity=catalog.count;
+    press(&state,"ADDDDARRDDDDDDA");
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.game_index==21);
+    draw(&state);
+    int title_right=rightmost(24,640,PF_LIST_TITLE_Y,PF_LIST_TITLE_Y+24,GREEN);
+    CHECK(title_right>400&&title_right<=600);
+    free(matches);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_edges_and_inert_play(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_gs_init(gaming);
+    pf_launcher state;
+    open_first_game(&catalog,&state,matches,gaming);
+    pf_launcher_input(&state,PF_UP);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_SEARCH);
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==1);
+    pf_launcher_input(&state,PF_DOWN);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_focus==0);
+    pf_launcher_input(&state,PF_UP);
+    CHECK(state.details_focus==0);
+    pf_launcher_input(&state,PF_DOWN);
+    CHECK(state.details_focus==1);
+    pf_launcher_input(&state,PF_DOWN);
+    CHECK(state.details_focus==1);
+    pf_launcher before=state;
+    size_t favorite_count=gaming->favorite_count;
+    size_t history_count=gaming->history_count;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.details_focus==before.details_focus);
+    CHECK(state.opened==before.opened&&state.game_index==before.game_index);
+    CHECK(state.gaming_dirty==before.gaming_dirty);
+    CHECK(state.gaming_save_status==before.gaming_save_status);
+    CHECK(state.gaming_action_status==before.gaming_action_status);
+    CHECK(gaming->favorite_count==favorite_count&&gaming->history_count==history_count);
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==2);
+
+    open_first_game(&catalog,&state,matches,NULL);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_focus==1);
+    draw(&state);
+    CHECK(px(26,453)==BORDER);
+    CHECK(count_color(390,616,350,360,MUTED)>0);
+    CHECK(count_color(390,616,450,457,MUTED)>0);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.gaming_dirty==0);
+    CHECK(state.details_focus==1);
+    state.details_focus=0;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.gaming_dirty==0);
+
+    open_first_game(&catalog,&state,matches,gaming);
+    state.rom_root_id="abcdefghijklmnopqrstuvwxyz1234567";
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_focus==1);
+    state.details_focus=0;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.gaming_dirty==0);
+    draw(&state);
+    CHECK(count_color(390,616,450,457,MUTED)>0);
+
+    open_first_game(&catalog,&state,matches,gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    gaming->next_seq=0;
+    state.details_focus=0;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.gaming_action_status==PF_GS_INVALID);
+    CHECK(state.gaming_dirty==0&&gaming->next_seq==0);
+    draw(&state);
+    CHECK(count_color(390,616,450,457,MUTED)>0);
+    gaming->next_seq=1;
+
+    for(size_t i=0;i<PF_GS_MAX_FAVORITES;i++){
+        snprintf(gaming->favorites[i].game_id,
+                 sizeof gaming->favorites[i].game_id,
+                 "game:v1:main:0:FC/g-%04lu.nes",(unsigned long)i);
+    }
+    gaming->favorite_count=PF_GS_MAX_FAVORITES;
+    open_first_game(&catalog,&state,matches,gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_focus==1);
+    state.details_focus=0;
+    state.gaming_dirty=0;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(gaming->favorite_count==PF_GS_MAX_FAVORITES);
+    CHECK(state.gaming_dirty==0&&state.gaming_action_status==PF_GS_OK);
+    draw(&state);
+    CHECK(count_color(390,616,450,457,MUTED)>0);
+    state.gaming_save_status=PF_GS_READ_ONLY;
+    draw(&state);
+    CHECK(count_color(34,610,306,316,MUTED)>0);
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==1);
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_action_status_resets_on_entry(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_gs_init(gaming);
+    pf_launcher fresh;
+    open_first_game(&catalog,&fresh,matches,gaming);
+    pf_launcher_input(&fresh,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&fresh)==PF_SCREEN_DETAILS&&fresh.details_focus==0);
+    draw(&fresh);
+    uint32_t fresh_hash=pf_surface_hash(&surface);
+    pf_launcher state;
+    open_first_game(&catalog,&state,matches,gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    gaming->next_seq=0;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.gaming_action_status==PF_GS_INVALID);
+    gaming->next_seq=1;
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==1);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_focus==0);
+    CHECK(state.gaming_action_status==PF_GS_OK);
+    draw(&state);
+    CHECK(pf_surface_hash(&surface)==fresh_hash);
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_invalid_index_normalizes_to_games(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher games;
+    open_first_game(&catalog,&games,matches,NULL);
+    uint32_t count=games.match_count;
+    CHECK(count>1u);
+    games.game_index=count;
+    draw(&games);
+    uint32_t want=pf_surface_hash(&surface);
+    pf_launcher stale=games;
+    stale.opened=6;
+    stale.game_index=count+1u;
+    CHECK(pf_launcher_screen(&stale)==PF_SCREEN_GAMES);
+    draw(&stale);
+    CHECK(pf_surface_hash(&surface)==want);
+    stale.game_index=0;
+    CHECK(pf_launcher_screen(&stale)==PF_SCREEN_GAMES);
+    free(matches);
+    pf_catalog_close(&catalog);
+}
+
 static uint32_t frame_hash(const char *catalog,const char *actions){
     pf_catalog c={0};
     pf_launcher s={0};
+    pf_gaming_state *gaming=NULL;
     if(strcmp(catalog,"-")){
         open_catalog(&c,catalog);
         s.catalog=&c;
@@ -2052,10 +2422,29 @@ static uint32_t frame_hash(const char *catalog,const char *actions){
         }
     }
     if(strcmp(actions,"-")){
-        press(&s,actions);
+        for(const char *p=actions;*p;p++){
+            const char *map="UDLRABYQW", *hit=strchr(map,*p);
+            if(*p=='G'){
+                gaming=malloc(sizeof *gaming);
+                CHECK(gaming!=NULL);
+                if(gaming){
+                    pf_gs_init(gaming);
+                    s.gaming=gaming;
+                }
+            }else if(*p=='T'){
+                s.gaming_save_status=PF_GS_READ_ONLY;
+            }else if(*p=='V'){
+                s.match_capacity=15;
+            }else if(hit){
+                pf_launcher_input(&s,(pf_action)(hit-map));
+            }else{
+                CHECK(0);
+            }
+        }
     }
     draw(&s);
     free(s.matches);
+    free(gaming);
     pf_catalog_close(&c);
     return pf_surface_hash(&surface);
 }
@@ -2117,6 +2506,12 @@ int main(int argc,char **argv){
     test_search_buffer_and_empty();
     test_normalize_fuzz();
     test_unreadable_search_semantics();
+    test_details_navigation_and_favorite();
+    test_details_game_id_limit();
+    test_details_edges_and_inert_play();
+    test_details_title_fits();
+    test_details_action_status_resets_on_entry();
+    test_details_invalid_index_normalizes_to_games();
     test_frames(0);
     CHECK(checks_frames>=12);
     printf("launcher-search-coverage: query/filter cases=%lu keyboard/action cases=%lu "

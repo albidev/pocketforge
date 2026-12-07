@@ -14,7 +14,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q08 | G03/G04 | DONE (Q08a search UI: PR #21; Q08b metadata contract: PR #20; G04 roadmap still open) | Q03,Q05 | Metadata provider contract, search/filter UX; no network requirement |
 | Q08c | G03/G04 | DONE (PR #23 merged `548c463`) | Q08a,Q08b | Catalog search, Y search and page navigation |
 | Q08d | G03 | DONE (PR #24) | Q08c | Right-aligned Platforms total and tools-row summaries |
-| Q09 | G05/G06 | Q09a REVIEW, Q09b PENDING | Q07,Q08 | Store (a), details (b); Play off |
+| Q09 | G05/G06 | a DONE (#25, `18945be`), b REVIEW | Q07,Q08 | Store, details; Play off |
 | Q10 | W04/A04 | DONE (PR #17 merged `f7d799c`) | Q05,Q06,Q07 | Fake process runtime coordinator and resource lease tests |
 | Q11 | D02 | DONE (PR #12, merged `fa14b19`) | none | Pin toolchain inputs and document QEMU verification |
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
@@ -35,7 +35,43 @@ Prioritize Q01, Q02, Q03; Q04, Q06 and Q11 can proceed independently on separate
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
-### Q09a — Favorites and history store (2026-12-07, branch q09a-gaming-state, status REVIEW)
+### Q09b — Game details and favorite toggle (2026-12-07, branch q09b-game-details, status REVIEW)
+
+- Details screen (`PF_SCREEN_DETAILS`, appended; `opened==6`): A on a game row opens it,
+  B returns to the same Games row and parent (global results stay reachable).
+- Rows: PLATFORM, FILE basename, LANGUAGE/REGION `UNKNOWN` + `NO DEVICE METADATA` (rank is not
+  evidence), CORE `NOT CONFIGURED`. Values right-aligned at x=604 with ellipsis.
+- FAVORITE toggles through the Q09a store with the Q07 game ID (`rom_root_id`, default `main`);
+  disabled reasons: `FAVORITES NOT CONFIGURED`, `ID NOT SUPPORTED`, `FAVORITES FULL`,
+  `FAVORITES UNAVAILABLE`. PLAY is always disabled: `NO EMULATOR ADAPTER YET`.
+- Save failures stay visible as `FAVORITES NOT SAVED (<STATUS>)`. The portable core never
+  touches files; `apps/graphics-demo/gaming_store.h` saves only after a dirty mutation.
+- Desktop: opt-in `--gaming-root DIR` and `--rom-root-id ID`; no default path, no discovery.
+- An over-long game ID is unreachable through the catalog alone: `PF_CATALOG_MAX_STRING` 1023
+  plus a 32-byte root gives exactly `PF_GS_MAX_GAME_ID` (1067). The test covers 1067 (OK) and
+  a 33-byte root (rejected, row disabled).
+- Implementation by delegated worker (gpt-6-luna) stopped at its iteration cap, uncommitted;
+  finished and verified by the lead. Lead fixes, each test-first (RED on the worker tree):
+  - favorite action error was sticky across entries (RED: `launcher_test.c:2374`, `:2376`);
+    reset on entry;
+  - `normalize` returned stale details to Games after the Games clamp, leaving no row
+    selected (RED: `launcher_test.c:2403`); details block moved before the clamp;
+  - `test_details_title_fits` was defined but never called (build broke under `-Werror`) and
+    sampled the wrong rows; now registered and measured at `PF_LIST_TITLE_Y`.
+  Added coverage (not TDD, behaviour already present): desktop read-only root -> `READ_ONLY`,
+  no save when not dirty (both slots unchanged by inode and size).
+- Frames: 6 rows added (`details_gaming_off`, `details_favorite_off`, `details_favorite_on`,
+  `details_save_error`, `details_long_title`, `details_non_ascii`); all 40 existing rows
+  byte-identical. PNGs regenerated from the binary and hash-matched, reviewed visually.
+- Mutation: 23/23 killed by a failing CHECK/frame line (focus bounds, B parent, PLAY inert,
+  polarity, dirty flag, full guard, status reset, save line, normalize order, app save).
+- Gates: `make check`, `make test-sanitize`, mipsel QEMU, `make desktop`, GCC 15 syntax-only,
+  `-Wframe-larger-than=4096` on launcher.c. Host and QEMU tested only; no physical keys or
+  device validation.
+- Open (G05/G06 not complete): favorites and recent list views, star markers in lists, device
+  metadata reader, emulator adapter and Play (G07), history recording after a real launch.
+
+### Q09a — Favorites and history store (2026-12-07, PR #25 merged `18945be`, status DONE)
 - Added `docs/contracts/GAMING_STATE.md`, fixed-capacity C SDK state, stdlib Python mirror,
   generated synthetic vectors, and host/sanitizer/QEMU test wiring. Q09a excludes launcher
   UI, details, catalog migration UX, metadata sidecars, and launching.
