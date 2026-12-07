@@ -100,7 +100,7 @@ int main(int argc,char **argv) {
                 }
             }
             if(action>=0){
-                if(!(pending&&state.selected==PF_MODE_CONNECTED&&state.opened&&(state.connected_menu.page==1||state.connected_menu.page==5||state.connected_menu.page==6||state.connected_menu.page==2||state.connected_menu.page==3)&&(action!=PF_BACK||state.connected_menu.page==3))){
+                if(!(pending&&state.selected==PF_MODE_CONNECTED&&state.opened&&(state.connected_menu.page==1||state.connected_menu.page==5||state.connected_menu.page==6||state.connected_menu.page==2||state.connected_menu.page==3))){
                     generation++;
                     pf_launcher_input(&state,(pf_action)action);
                 }
@@ -122,7 +122,16 @@ int main(int argc,char **argv) {
             }
             Uint32 now=SDL_GetTicks();
             if(!pending&&(Sint32)(now-next_poll)>=0&&state.selected==PF_MODE_CONNECTED&&state.opened&&(state.connected_menu.page==1||state.connected_menu.page==5||state.connected_menu.page==6||state.connected_menu.page==2||state.connected_menu.page==3)&&state.connected_menu.wifi_editor!=1&&state.connected_menu.wifi_editor!=2){
-                if(!state.connected_menu.profile_confirm&&(!state.connected_menu.service_mode||state.connected_menu.service_request)&&pf_io_worker_submit(&worker,&state.connected_menu)==1){pending=1;submitted=generation;next_poll=now+250;}
+                if(!state.connected_menu.profile_confirm&&(!state.connected_menu.service_mode||state.connected_menu.service_request)&&pf_io_worker_submit(&worker,&state.connected_menu)==1){
+                    pending=1;submitted=generation;next_poll=now+250;
+                    /* Requests belong to the submitted mailbox, never to a future snapshot. */
+                    state.connected_menu.wifi_save_requested=0;
+                    state.connected_menu.wifi_reboot_requested=0;
+                    state.connected_menu.profile_request=0;
+                    state.connected_menu.service_request=0;
+                    state.connected_menu.pairing_request=0;
+                    state.connected_menu.wifi_scan_requested=0;
+                }
             }
         }
         if (SDL_RenderClear(renderer)!=0 || SDL_RenderCopy(renderer,texture,NULL,NULL)!=0) {if(pad)SDL_GameControllerClose(pad);goto done;}
