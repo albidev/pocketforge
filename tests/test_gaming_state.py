@@ -190,7 +190,7 @@ class GamingStateTests(unittest.TestCase):
                     self.assertEqual(python_status, want)
                     self.assertEqual(c_status, want)
                 vector_count += 1
-            self.assertEqual(vector_count, 35)
+            self.assertEqual(vector_count, 34)
 
             rng = random.Random(0x51309)
             valid_count = 0
@@ -264,7 +264,12 @@ class GamingStateTests(unittest.TestCase):
                 actual = error.status
             with self.subTest(case=name):
                 self.assertEqual(actual, expected)
-        self.assertEqual(len(rows), 35)
+        self.assertEqual(len(rows), 34)
+
+    def test_oversize_file_python(self):
+        with self.assertRaises(gs.GamingStateError) as caught:
+            gs._parse(b"x" * (gs.MAX_FILE_SIZE + 1))
+        self.assertEqual(caught.exception.status, gs.CORRUPT)
 
     def test_overflow_is_nonmutating(self):
         state = gs.GamingState(next_seq=0xffffffff)

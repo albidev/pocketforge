@@ -146,7 +146,26 @@ static void test_shared_cases(const char *fixtures)
         count++;
     }
     fclose(list);
-    CHECK(count == 35);
+    CHECK(count == 34);
+}
+
+/* The over-size vector is built at run time so the repo does not carry a 1.2 MB file. */
+static void test_oversize_file(void)
+{
+    clear_slots();
+    snprintf(path, sizeof path, "%s/gaming-state.a", root);
+    FILE *big = fopen(path, "wb");
+    CHECK(big != NULL);
+    if (!big) {
+        return;
+    }
+    for (uint32_t i = 0; i <= PF_GS_MAX_FILE_SIZE; i++) {
+        fputc('x', big);
+    }
+    CHECK(fclose(big) == 0);
+    pf_gs_init(&state);
+    CHECK(pf_gs_load(&state, root) == PF_GS_CORRUPT);
+    clear_slots();
 }
 
 static void test_restart_outcomes_and_rom(void)
@@ -597,6 +616,7 @@ int main(int argc, char **argv)
     test_restart_outcomes_and_rom();
     test_favorite_and_id_bounds();
     test_history_eviction_and_overflow();
+    test_oversize_file();
     test_generations_and_corruption();
     test_unmatched_and_argument_validation();
     test_storage_faults_and_read_only();

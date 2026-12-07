@@ -4,7 +4,7 @@ import argparse
 import zlib
 from pathlib import Path
 
-from pocketforge.gaming_state import MAX_FILE_SIZE, GamingState, HistoryEntry, _encode
+from pocketforge.gaming_state import GamingState, HistoryEntry, _encode
 
 ROOT = Path(__file__).resolve().parent
 A = "game:v1:main:7:synthetic/alpha.nes"
@@ -123,7 +123,6 @@ def build_cases():
     case("generation_zero", with_crc(encoded_body([
         "PFGS 1", "generation 0", "next_seq 1"
     ])))
-    case("over_max_size", b"x" * (MAX_FILE_SIZE + 1))
     case("generation_max", _encode(GamingState(0xffffffff, 1)), "OK")
 
 

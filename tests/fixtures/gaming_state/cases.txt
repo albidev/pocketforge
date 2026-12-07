@@ -31,5 +31,4 @@ schema_zero case-29.pfgs CORRUPT
 schema_two case-30.pfgs UNSUPPORTED
 next_seq_zero case-31.pfgs CORRUPT
 generation_zero case-32.pfgs CORRUPT
-over_max_size case-33.pfgs CORRUPT
-generation_max case-34.pfgs OK
+generation_max case-33.pfgs OK
