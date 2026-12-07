@@ -9,10 +9,10 @@ static int exchange(void *ctx,const char *cmd,char *r,size_t cap){
     size_t n=strlen(s->reply);assert(n<cap);memcpy(r,s->reply,n);return (int)n;
 }
 int main(void){
-    const step steps[]={{"HELLO 1\n","OK 1"},{"OPEN\n","OK OPEN"},{"SEND 00ff\n","OK SEND"},{"RECV\n","WAIT"},{"RECV\n","DATA 00ff"},{"RECV\n","DATA zz"}};
+    const step steps[]={{"HELLO 1\n","OK 1"},{"STATUS\n","STATUS ONLINE"},{"PROBE\n","PROBE TCP_OK"},{"OPEN\n","OK OPEN"},{"SEND 00ff\n","OK SEND"},{"RECV\n","WAIT"},{"RECV\n","DATA 00ff"},{"RECV\n","DATA zz"}};
     mock m={steps,0,sizeof steps/sizeof *steps};pf_client c={exchange,&m,0,0};
     unsigned char data[60]={0,255};
-    assert(!pf_client_hello(&c));assert(!pf_client_open(&c));
+    assert(!pf_client_hello(&c));assert(pf_client_status(&c)==1);assert(pf_client_probe(&c)==1);assert(!pf_client_open(&c));
     assert(!pf_client_send(&c,data,2));assert(!pf_client_recv(&c,data,sizeof data));
     assert(pf_client_recv(&c,data,sizeof data)==2 && data[0]==0 && data[1]==255);
     assert(pf_client_recv(&c,data,sizeof data)==-1 && !c.ready && !c.opened);
