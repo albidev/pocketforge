@@ -73,6 +73,7 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
     if(a==PF_ACCEPT){m->page=m->focus+1;if(m->page==5){m->wifi_net_valid=0;m->wifi_ready=0;}}
 }
 void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_connected *state){
+    (void)state; /* Retain SDK signature; live diagnostics use menu telemetry. */
     if(m->page==5){
         pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
         pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"NETWORK DIAGNOSTICS",3,PF_COLOR_CONNECTED);
