@@ -46,6 +46,25 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q20 — Review round 1 (2026-12-08, branch `q20-emulator-map`, REVIEW)
+
+- The new frame gate caught a 5,536-byte frame in `test_bounds` before the scratch buffer
+  moved to static storage. Host and mipsel targets compile the parser and standalone C tests
+  at `-O0`, `-O2` and `-Os` with a 4,096-byte frame limit.
+- C and Python share three error-precedence vectors. Standalone C checks every map field after
+  a late row error, every argv slot and storage byte after overflow, and an invalid core path
+  with both required placeholders. Parity covers case and UTF-8 spelling and both root arguments.
+  CLI subprocess tests check the exit code and JSON for a directory and an invalid UTF-8 token.
+- All 13 review mutants and one extra storage-only cleanup mutant failed runtime assertions.
+  All nine previous survivors reproduced on the base suite. Skipping core validation now fails
+  the standalone C suite as well as the existing parity coverage.
+- Host `make check` and ASan/UBSan passed with 402 emulator C checks and 46 frozen launcher
+  frame hashes each. The portable link, 11 emulator Python tests, full discovery (174 tests),
+  GCC 15 syntax check and desktop build passed.
+- Docker socket access was denied (exit 126). Mipsel execution and its frame gate remain open.
+  The worktree index lock was denied. The round's commits use the bundle fallback under
+  `build/q20-fix1/` against `cbe00ee`. Physical launch and return, Q21, Q24 and G07/W04 remain open.
+
 ### Q20 — Emulator launch map (2026-12-08, branch `q20-emulator-map`, REVIEW)
 
 - PFEM v1 maps PFC1 keys to relative executable/core paths and whole argument fields.
