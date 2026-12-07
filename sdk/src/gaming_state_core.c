@@ -3,6 +3,7 @@
 #include "pf_gaming_state.h"
 #include "gaming_state_internal.h"
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -65,11 +66,24 @@ static int compare_favorite(const void *left, const void *right)
     return strcmp(a->game_id, b->game_id);
 }
 
+/* A flag protects separate stores without requiring native 64-bit atomics on MIPS32. */
+uint64_t pf_gs_next_revision(void)
+{
+    static atomic_flag lock = ATOMIC_FLAG_INIT;
+    static uint64_t last;
+    while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire)) {
+    }
+    uint64_t revision = ++last;
+    atomic_flag_clear_explicit(&lock, memory_order_release);
+    return revision;
+}
+
 void pf_gs_init(pf_gaming_state *state)
 {
     if (state) {
         memset(state, 0, sizeof *state);
         state->next_seq = 1u;
+        state->revision = pf_gs_next_revision();
     }
 }
 
@@ -160,7 +174,10 @@ pf_gs_status pf_gs_set_favorite(pf_gaming_state *state, const char *game_id,
         }
         memset(&state->favorites[--state->favorite_count], 0,
                sizeof state->favorites[0]);
+    } else {
+        return PF_GS_OK;
     }
+    state->revision = pf_gs_next_revision();
     return PF_GS_OK;
 }
 
@@ -207,6 +224,7 @@ pf_gs_status pf_gs_record_play(pf_gaming_state *state, const char *game_id,
         state->history[position] = swap;
         position--;
     }
+    state->revision = pf_gs_next_revision();
     return PF_GS_OK;
 }
 

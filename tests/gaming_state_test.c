@@ -40,8 +40,8 @@ static void clear_slots(void)
     unlink(path);
 }
 
-static void assert_states_equal(const pf_gaming_state *left,
-                                const pf_gaming_state *right)
+static void assert_payload_equal(const pf_gaming_state *left,
+                                 const pf_gaming_state *right)
 {
     CHECK(left->generation == right->generation);
     CHECK(left->next_seq == right->next_seq);
@@ -55,6 +55,13 @@ static void assert_states_equal(const pf_gaming_state *left,
         CHECK(left->history[i].last_seq == right->history[i].last_seq);
         CHECK(strcmp(left->history[i].game_id, right->history[i].game_id) == 0);
     }
+}
+
+static void assert_states_equal(const pf_gaming_state *left,
+                                const pf_gaming_state *right)
+{
+    CHECK(left->revision == right->revision);
+    assert_payload_equal(left, right);
 }
 
 static int copy_file(const char *source, const char *target)
@@ -307,7 +314,7 @@ static void test_exact_max_file_size(void)
     CHECK(pf_gs_load(&restored, root) == PF_GS_OK);
     CHECK(restored.generation == UINT32_MAX);
     state.generation = UINT32_MAX;
-    assert_states_equal(&state, &restored);
+    assert_payload_equal(&state, &restored);
     clear_slots();
 }
 
@@ -1063,6 +1070,50 @@ static void test_future_schema_and_generation_overflow(const char *fixtures)
     free(now);
 }
 
+static void test_revision(void)
+{
+    clear_slots();
+    pf_gs_init(&state);
+    uint64_t before = state.revision;
+    pf_gs_init(&state);
+    CHECK(state.revision > before);
+    before = state.revision;
+    pf_gs_free(&state);
+    CHECK(state.revision > before);
+
+    before = state.revision;
+    CHECK(pf_gs_load(&state, root) == PF_GS_EMPTY);
+    CHECK(state.revision > before);
+    before = state.revision;
+    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
+    CHECK(state.revision > before);
+    before = state.revision;
+    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
+    CHECK(state.revision == before);
+    CHECK(pf_gs_set_favorite(&state, alpha, 0) == PF_GS_OK);
+    CHECK(state.revision > before);
+    before = state.revision;
+    CHECK(pf_gs_set_favorite(&state, alpha, 0) == PF_GS_OK);
+    CHECK(state.revision == before);
+    CHECK(pf_gs_record_play(&state, alpha, PF_GS_SUCCESS) == PF_GS_OK);
+    CHECK(state.revision > before);
+    before = state.revision;
+    CHECK(pf_gs_save(&state, root) == PF_GS_OK);
+    CHECK(state.revision == before);
+    CHECK(pf_gs_load(&state, root) == PF_GS_OK);
+    CHECK(state.revision > before);
+    before = state.revision;
+    CHECK(pf_gs_load(&state, root) == PF_GS_OK);
+    CHECK(state.revision > before);
+    before = state.revision;
+    write_slot("gaming-state.b", "bad slot\n");
+    state.next_seq = 0;
+    CHECK(pf_gs_load(&state, root) == PF_GS_FALLBACK);
+    CHECK(state.revision > before);
+    CHECK(state.next_seq == 2);
+    clear_slots();
+}
+
 static void test_init_free_and_invalid_game_ids(void)
 {
     pf_gs_init(NULL);
@@ -1130,6 +1181,7 @@ int main(int argc, char **argv)
     test_unmatched_and_argument_validation();
     test_storage_faults_and_read_only();
     test_future_schema_and_generation_overflow(argv[1]);
+    test_revision();
     test_init_free_and_invalid_game_ids();
     CHECK(read_file(rom_path, &rom_after, &rom_after_len));
     CHECK(rom_after_len == sizeof rom_bytes - 1u);

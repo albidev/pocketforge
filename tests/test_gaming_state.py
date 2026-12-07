@@ -38,6 +38,7 @@ class _State(ctypes.Structure):
         ("history_count", ctypes.c_size_t),
         ("favorites", _Favorite * gs.MAX_FAVORITES),
         ("history", _History * gs.MAX_HISTORY),
+        ("revision", ctypes.c_uint64),
     ]
 
 
@@ -195,6 +196,54 @@ class GamingStateTests(unittest.TestCase):
         )
         with self.assertRaises(gs.GamingStateError):
             gs._parse(unknown)
+
+    def test_revision_parity(self):
+        api, State = _c_api()
+        c = State()
+        ptr = ctypes.byref(c)
+        api.pf_gs_init(ptr)
+        py = gs.GamingState()
+        for enabled, changed in ((False, False), (True, True), (True, False), (False, True)):
+            with self.subTest(enabled=enabled, changed=changed):
+                old_c, old_py = c.revision, py.revision
+                self.assertEqual(api.pf_gs_set_favorite(ptr, A.encode(), enabled), 0)
+                py.set_favorite(A, enabled)
+                self.assertEqual(c.revision > old_c, changed)
+                self.assertEqual(py.revision > old_py, changed)
+                self.assertEqual(c.revision == old_c, not changed)
+                self.assertEqual(py.revision == old_py, not changed)
+
+        for code, outcome in enumerate(("SUCCESS", "FAILED", "CANCELLED", "UNKNOWN")):
+            with self.subTest(outcome=outcome):
+                old_c, old_py = c.revision, py.revision
+                status = _c_status(api, api.pf_gs_record_play(ptr, A.encode(), code))
+                self.assertEqual(_status(lambda: py.record_play(A, outcome)), status)
+                self.assertEqual(status, gs.INVALID if code == 3 else gs.OK)
+                self.assertEqual(c.revision != old_c, code == 0)
+                self.assertEqual(py.revision != old_py, code == 0)
+
+        with tempfile.TemporaryDirectory() as root:
+            for expected in (gs.EMPTY, gs.OK, gs.FALLBACK, gs.CORRUPT):
+                with self.subTest(load=expected):
+                    old_c, old_py = c.revision, py.revision
+                    status = _c_status(api, api.pf_gs_load(ptr, os.fsencode(root)))
+                    self.assertEqual(status, expected)
+                    if expected == gs.CORRUPT:
+                        self.assertEqual(_status(lambda: gs.load(root)), expected)
+                        self.assertEqual((c.revision, py.revision), (old_c, old_py))
+                        continue
+                    py, status = gs.load(root)
+                    self.assertEqual(status, expected)
+                    self.assertGreater(c.revision, old_c)
+                    self.assertGreater(py.revision, old_py)
+                    before_save = py.revision
+                    if expected == gs.EMPTY:
+                        py.save(root)
+                    elif expected == gs.OK:
+                        (Path(root) / "gaming-state.b").write_bytes(b"bad")
+                    else:
+                        (Path(root) / "gaming-state.a").write_bytes(b"bad")
+                    self.assertEqual(py.revision, before_save)
 
     def test_ctypes_serialization_matches_python(self):
         api, State = _c_api()

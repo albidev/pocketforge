@@ -15,6 +15,28 @@ Titles and similar metadata are never used to migrate an identity. History is
 recorded only for a successful play outcome; failed and cancelled outcomes do
 not mutate any state field. Ordering uses monotonic sequence numbers, not RTC.
 
+## In-memory revision (Q23)
+
+Each caller-owned state exposes a 64-bit unsigned `revision`. Compare it for equality with a
+snapshot of the same store. The process allocates increasing tokens across stores, so adjacent
+revisions of one store can skip values. Allocation wraps modulo 2^64. Reusing an entry token
+requires a full cycle, over 584 years even at one billion allocations per second.
+
+- C `init` and `free` assign fresh revisions on every reset, including on an empty state.
+  First initialization accepts uninitialized storage.
+- Adding or removing a favorite and recording any successful play assign a fresh revision.
+  Repeating a favorite setting, a failed or cancelled play, and rejected calls preserve it.
+- A load returning OK, EMPTY or FALLBACK assigns a fresh revision even if the payload is
+  identical or the load repairs an invalid state. Other load statuses preserve the state.
+  Python construction and load return freshly stamped objects.
+- Queries and save preserve the caller's revision. PFGS 1 encodes only the persistent payload.
+  Rebuilding C consumers is required because the public struct grew.
+
+Writes to public fields, including copying a whole struct over a live store or editing Python
+lists directly, are outside revision tracking. Callers must serialize access to a shared store.
+The token supplies process-local change detection only. Cross-process notification and device
+durability remain open. Q23 tests exercise synthetic stores on the host.
+
 ## Encoding and generations
 
 The two files are `gaming-state.a` and `gaming-state.b`. The UTF-8/ASCII
