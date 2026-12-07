@@ -505,7 +505,21 @@ static pid_t owned_pid;
 static int wait_interrupts;
 static int blocking_interrupted;
 
+int pf_test_execve(const char *path, char *const argv[], char *const envp[]) {
+    /* Runs only in the forked child; its private copy starts at zero on every launch. */
+    static int interrupted;
+    if (!interrupted) {
+        interrupted = 1;
+        errno = EINTR;
+        return -1;
+    }
+    return execve(path, argv, envp);
+}
+
 pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
+    if (!owned_pid) {
+        return waitpid(pid, status, options);
+    }
     CHECK(pid == owned_pid);
     if (options == WNOHANG || !blocking_interrupted) {
         if (options == WNOHANG) {

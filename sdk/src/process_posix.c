@@ -16,6 +16,10 @@
 #include <time.h>
 #include <unistd.h>
 
+#define RETRY_EINTR(result, operation) do { \
+    (result) = (operation); \
+} while ((result) < 0 && errno == EINTR)
+
 /* Reserve a waiter before spawning. Even a SIGKILLed child can be stuck in kernel I/O.
  * Its eventual wait must outlive the caller's timeout and the caller-owned context. */
 struct pf_process_reaper {
@@ -42,23 +46,27 @@ static void *deferred_wait(void *context) {
     return NULL;
 }
 
-static struct pf_process_reaper *reserve_waiter(void) {
+static struct pf_process_reaper *reserve_waiter(int *error) {
     struct pf_process_reaper *r = malloc(sizeof *r);
     if (!r) {
+        *error = ENOMEM;
         return NULL;
     }
     r->pid = -1;
-    if (pthread_mutex_init(&r->mutex, NULL) != 0) {
+    *error = pthread_mutex_init(&r->mutex, NULL);
+    if (*error) {
         free(r);
         return NULL;
     }
-    if (pthread_cond_init(&r->ready, NULL) != 0) {
+    *error = pthread_cond_init(&r->ready, NULL);
+    if (*error) {
         pthread_mutex_destroy(&r->mutex);
         free(r);
         return NULL;
     }
     pthread_t thread;
-    if (pthread_create(&thread, NULL, deferred_wait, r) != 0) {
+    *error = pthread_create(&thread, NULL, deferred_wait, r);
+    if (*error) {
         pthread_cond_destroy(&r->ready);
         pthread_mutex_destroy(&r->mutex);
         free(r);
@@ -87,17 +95,33 @@ static int valid_vector(char *const *items, int env) {
     return 1;
 }
 
+static int valid_directory(const char *path) {
+    struct stat st;
+    int result;
+    RETRY_EINTR(result, stat(path, &st));
+    return result == 0 && S_ISDIR(st.st_mode);
+}
+
+static int valid_executable(const char *path) {
+    struct stat st;
+    int result;
+    RETRY_EINTR(result, stat(path, &st));
+    if (result < 0 || !S_ISREG(st.st_mode)) {
+        return 0;
+    }
+    RETRY_EINTR(result, access(path, X_OK));
+    return result == 0;
+}
+
 static pf_runtime_adapter_status prepare(void *context) {
     pf_process *p = context;
     const pf_process_request *r = &p->request;
     p->exec_errno = 0;
     p->wait_status = -1;
     p->cleanup_errno = 0;
-    struct stat st;
     struct sigaction action;
-    if (!r->executable || r->executable[0] != '/' || stat(r->executable, &st) < 0
-        || !S_ISREG(st.st_mode) || access(r->executable, X_OK) < 0
-        || !r->cwd || stat(r->cwd, &st) < 0 || !S_ISDIR(st.st_mode)
+    if (!r->executable || r->executable[0] != '/' || !valid_executable(r->executable)
+        || !r->cwd || !valid_directory(r->cwd)
         || !valid_vector(r->argv, 0) || !valid_vector(r->envp, 1)
         || sigaction(SIGCHLD, NULL, &action) < 0 || action.sa_handler == SIG_IGN
         || (action.sa_flags & SA_NOCLDWAIT)) {
@@ -114,32 +138,39 @@ static uint64_t monotonic_ms(void) {
 
 /* Only async-signal-safe operations between fork and exec. The single errno write is
  * atomic (smaller than PIPE_BUF). Successful exec closes report before user code runs. */
-static void child_exec(const pf_process_request *r, int report) {
-    struct sigaction action = {.sa_handler = SIG_DFL};
-    sigemptyset(&action.sa_mask);
-    if (setpgid(0, 0) == 0 && sigaction(SIGTERM, &action, NULL) == 0
-        && sigprocmask(SIG_SETMASK, &action.sa_mask, NULL) == 0 && chdir(r->cwd) == 0) {
-        int input;
-        do {
-            input = open("/dev/null", O_RDONLY);
-        } while (input < 0 && errno == EINTR);
-        if (input >= 0) {
-            int copied;
-            do {
-                copied = dup2(input, STDIN_FILENO);
-            } while (copied < 0 && errno == EINTR);
-            if (copied >= 0) {
-                if (input != STDIN_FILENO) {
-                    close(input);
-                }
-                execve(r->executable, r->argv, r->envp);
-            }
-        }
-    }
+static void child_error(int report) {
     int error = errno;
     while (write(report, &error, sizeof error) < 0 && errno == EINTR) {
     }
     _exit(127);
+}
+
+static void child_exec(const pf_process_request *r, int report) {
+    struct sigaction action = {.sa_handler = SIG_DFL};
+    sigemptyset(&action.sa_mask);
+    if (setpgid(0, 0) < 0 || sigaction(SIGTERM, &action, NULL) < 0
+        || sigprocmask(SIG_SETMASK, &action.sa_mask, NULL) < 0) {
+        child_error(report);
+    }
+    int result;
+    RETRY_EINTR(result, chdir(r->cwd));
+    if (result < 0) {
+        child_error(report);
+    }
+    int input;
+    RETRY_EINTR(input, open("/dev/null", O_RDONLY));
+    if (input < 0) {
+        child_error(report);
+    }
+    if (input != STDIN_FILENO) {
+        RETRY_EINTR(result, dup2(input, STDIN_FILENO));
+        if (result < 0) {
+            child_error(report);
+        }
+        close(input);
+    }
+    RETRY_EINTR(result, execve(r->executable, r->argv, r->envp));
+    child_error(report);
 }
 
 static int exec_result(int fd, int *child_failed) {
@@ -176,7 +207,7 @@ static int exec_result(int fd, int *child_failed) {
 
 static pf_runtime_adapter_status start(void *context) {
     pf_process *p = context;
-    p->reaper = reserve_waiter();
+    p->reaper = reserve_waiter(&p->exec_errno);
     if (!p->reaper) {
         return PF_RUNTIME_ADAPTER_FAILED;
     }
@@ -185,7 +216,9 @@ static pf_runtime_adapter_status start(void *context) {
         p->exec_errno = errno;
         return PF_RUNTIME_ADAPTER_FAILED;
     }
-    if (fcntl(channel[1], F_SETFD, FD_CLOEXEC) < 0) {
+    int result;
+    RETRY_EINTR(result, fcntl(channel[1], F_SETFD, FD_CLOEXEC));
+    if (result < 0) {
         p->exec_errno = errno;
     } else {
         pid_t child = fork();
