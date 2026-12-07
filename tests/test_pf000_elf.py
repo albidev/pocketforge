@@ -88,6 +88,16 @@ class ElfGate(unittest.TestCase):
             with self.subTest(malformed=malformed):
                 self.check_report(malformed, False, "version needs")
 
+    def test_partial_rows(self):
+        for old, new, reason in [
+            ("UND malloc@GLIBC_2.0 (2)", "UND", "symbol"),
+            ("UND sin@GLIBC_2.2 (3)", "UND", "symbol"),
+            ("Flags: none Version: 2", "Flags: Version: 2", "version needs"),
+            ("Flags: none Version: 3", "Flags: Version: 3", "version needs"),
+        ]:
+            with self.subTest(old=old):
+                self.check_report(report().replace(old, new), False, reason)
+
     def test_allowed(self):
         self.check_report(report(), True, "exports=25")
         self.check_report(report(), True, "sin@GLIBC_2.2")

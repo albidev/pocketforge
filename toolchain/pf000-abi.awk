@@ -72,6 +72,7 @@ section == "symbols" && $1 ~ /^[0-9]+:$/ {
     if ($1 + 0 != symbol_rows || NF < 7) reject("symbol table row " $1)
     if (!symbol_rows && ($2 !~ /^0+$/ || $3 != 0 || $4 != "NOTYPE" || $5 != "LOCAL" ||
                          $6 != "DEFAULT" || $7 != "UND" || NF != 7)) reject("symbol zero")
+    if (symbol_rows && $7 == "UND" && NF < 8) reject("unnamed symbol import")
     symbol_rows++
     name = $8
     if ($7 == "UND") {
@@ -93,7 +94,8 @@ section == "needs" && $2 == "Version:" {
     need_files++
 }
 section == "needs" && $2 == "Name:" {
-    if (remaining < 1 || $4 != "Flags:" || $(NF-1) != "Version:" || $NF !~ /^[0-9]+$/) {
+    if (remaining < 1 || NF < 7 || $4 != "Flags:" ||
+        $(NF-1) != "Version:" || $NF !~ /^[0-9]+$/) {
         reject("version needs name record")
     }
     remaining--
