@@ -44,10 +44,10 @@ int main(int argc,char **argv) {
     texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB888,SDL_TEXTUREACCESS_STATIC,640,480);
     if (!texture) goto done;
     pf_launcher state={0};
-    /* Explicit lab opt-in; handshake is bounded and occurs before event loop. */
+    /* Explicit lab opt-in; handshake runs on the worker. */
     if(device&&*device&&pf_serial_open(&serial,device,1000)==0){
         serial_ready=1;
-        if(pf_client_hello(&client)==0&&pf_io_worker_init(&worker,&client)==0)worker_ready=1;
+        if(pf_io_worker_init(&worker,&client)==0)worker_ready=1;
     }
     if(argc>1){
         pf_catalog_status status=pf_catalog_open_status(&catalog,argv[1]);
