@@ -33,18 +33,23 @@ The CRC is IEEE CRC-32 (zlib-compatible) over every byte before the trailer.
 Numbers are canonical decimal without leading zeroes, at most 10 digits.
 Unknown tags, wrong order, duplicates, non-canonical numbers, CR, NUL, extra
 spaces, overflow, malformed IDs, bad checksums and truncation reject the
-complete slot. Game IDs containing CR, LF or NUL are valid Q07 identities but
-cannot be stored on one line, so set/record/save reject them as INVALID.
+complete slot. Game IDs containing CR or LF are valid Q07 identities but cannot
+be stored on one line, so set/record/save reject them as INVALID (Q07 itself
+already rejects NUL).
 
 The first line is classified before any v1 rule, including the size bound and
 UTF-8: `PFGS 1` continues as v1; `PFGS <n>` with any canonical decimal n > 1,
-at any width, is UNSUPPORTED; anything else is CORRUPT. UNSUPPORTED in either
-slot fails load and blocks save, so a future file is never replaced.
+at any width, is UNSUPPORTED; anything else is CORRUPT. Slots are read up to
+the bound plus one byte; a header whose digits run past that window is judged
+on the digits read, so it is UNSUPPORTED too. UNSUPPORTED in either slot fails
+load and blocks save, so a future file is never replaced.
 
 The reader validates both slots fully and selects the highest valid generation;
 on equal generations slot A wins. If the other slot is corrupt or unreadable
 (it may hold a newer generation) load returns the valid slot with FALLBACK.
-Reads never write files.
+Reads never write files. A missing or non-directory gaming root is unavailable
+storage (STORAGE.md section 5): load and save return IO (READ_ONLY on a
+permission error), never EMPTY, and leave the caller's state untouched.
 
 A save re-reads both slots, writes generation current+1 into the other slot via
 `pf_storage_atomic_write` / `storage.atomic_write`, and leaves the selected
@@ -86,6 +91,11 @@ automatic local; `init` initializes and `free` resets it without internal
 allocation. Iterators return borrowed pointers valid until the next mutation or
 reset. Python uses stdlib only and raises `GamingStateError` with the same
 uppercase C status name.
+
+Every mutating call (`set_favorite`, `record_play`) and `save` first validates
+the whole caller-owned state against the rules above and returns INVALID
+without changes if it does not hold. `save` takes the state read-only in both
+languages: the written generation is not copied back into the caller's state.
 
 ## Statuses and safety
 

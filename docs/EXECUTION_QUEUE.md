@@ -112,6 +112,25 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   CORRUPT under ASan/UBSan. 27/27 maintainer-run mutants killed, including the five
   survivors, each with a named killing test. C: 6,733 assertions, 45 shared vectors;
   Python: 20 tests; `gaming-state parity: vectors=45, valid_states=500, mutations=500`.
+- Independent review round 2 (Codex gpt-6.1-sol on `68f9c68`, verdict delivered): round-1
+  fixes confirmed except the NUL wording. Findings and fixes: (1) a future header whose
+  digits run past the bounded read window was CORRUPT and overwritten → judged on the
+  digits read, UNSUPPORTED in both; (2) mutations trusted caller-owned state (Python
+  appended to `favorites=[1]`, C re-sorted unsorted favorites or bumped a zero count) →
+  `set_favorite`/`record_play`/`save` validate the whole state first and change nothing on
+  INVALID; (3) a missing gaming root loaded as EMPTY and C cleared the caller's state →
+  missing or non-directory root is IO (READ_ONLY on permission) per STORAGE.md section 5,
+  state untouched; (4) Python `save` copied the written generation back, C did not → save
+  takes the state read-only in both; (5) the unreadable-slot test covered only slot B, and
+  no C test read-failed beside a valid peer (C16, C17, P16 survived) → both orientations,
+  plus an internal read seam (`sdk/src/gaming_state_hooks.h`, not public SDK) for an EIO
+  beside a valid slot; (6) the contract called NUL IDs valid Q07 identities → corrected.
+- Evidence: the new tests fail on `e056aac` (C 35 failures; Python 10 failures + 2
+  errors). Reviewer probes on the fix: slot matrix 64/64, differential 6,616 inputs with 0
+  disagreements, long-header future file preserved in both. 40 mutants (the reviewer's 33,
+  C16/C17/P16, 7 new on these fixes): 35 killed; 5 equivalent survivors, each masked by an
+  earlier check (C02 header check, P04/P08 state validator, P14 bounded read, N1 ENOTDIR).
+  C: 6,830 assertions; Python: 25 tests.
 - Open: Q07 itself accepts IDs with CR/LF (store-side rejection only). Q09b details/UI and
   G05/G06 parent acceptance remain open. No physical validation.
 

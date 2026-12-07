@@ -1,6 +1,8 @@
 """Favorites and successful-play history store (contract: GAMING_STATE.md)."""
+import errno
 import os
 import re
+import stat
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,6 +19,7 @@ OK, EMPTY, FALLBACK, CORRUPT, UNSUPPORTED = (
 )
 IO, READ_ONLY, INVALID, OVERFLOW = "IO", "READ_ONLY", "INVALID", "OVERFLOW"
 _STATUSES = {OK, EMPTY, FALLBACK, CORRUPT, UNSUPPORTED, IO, READ_ONLY, INVALID, OVERFLOW}
+_READ_ONLY_ERRNOS = (errno.EACCES, errno.EPERM, errno.EROFS)
 
 
 class GamingStateError(Exception):
@@ -30,7 +33,7 @@ class GamingStateError(Exception):
 
 
 def _valid_id(game_id):
-    # Q07 IDs may contain CR/LF/NUL, but one store line cannot carry them.
+    # Q07 IDs may contain CR/LF, but one store line cannot carry them (Q07 rejects NUL).
     if not isinstance(game_id, str) or any(c in game_id for c in "\r\n\0"):
         return False
     try:
@@ -74,6 +77,7 @@ class GamingState:
     def set_favorite(self, game_id, enabled):
         if not _valid_id(game_id) or not isinstance(enabled, bool):
             raise GamingStateError(INVALID, "invalid favorite arguments")
+        _validate_state(self)
         if enabled and game_id not in self.favorites:
             if len(self.favorites) >= MAX_FAVORITES:
                 raise GamingStateError(INVALID, "favorite limit reached")
@@ -87,6 +91,7 @@ class GamingState:
                 or isinstance(self.next_seq, bool) or not isinstance(self.next_seq, int)
                 or not 1 <= self.next_seq <= 0xffffffff):
             raise GamingStateError(INVALID, "invalid play arguments")
+        _validate_state(self)
         if outcome != "SUCCESS":
             return
         if self.next_seq == 0xffffffff:
@@ -133,7 +138,6 @@ class GamingState:
                 INVALID if error.status == storage.INVALID else IO
             )
             raise GamingStateError(status, str(error)) from None
-        self.generation = generation
 
 
 def _validate_state(state):
@@ -145,20 +149,20 @@ def _validate_state(state):
         raise GamingStateError(INVALID, "favorites and history must be lists")
     if not state.next_seq or len(state.favorites) > MAX_FAVORITES:
         raise GamingStateError(INVALID, "invalid favorite state")
-    if len(set(state.favorites)) != len(state.favorites):
-        raise GamingStateError(INVALID, "duplicate favorites")
     if any(not _valid_id(item) for item in state.favorites):
         raise GamingStateError(INVALID, "invalid favorite game ID")
+    if len(set(state.favorites)) != len(state.favorites):
+        raise GamingStateError(INVALID, "duplicate favorites")
     if state.favorites != sorted(state.favorites, key=lambda value: value.encode("utf-8")):
         raise GamingStateError(INVALID, "favorites are not bytewise sorted")
     if len(state.history) > MAX_HISTORY:
         raise GamingStateError(INVALID, "history limit exceeded")
+    if any(not isinstance(entry, HistoryEntry) for entry in state.history):
+        raise GamingStateError(INVALID, "history entries must be HistoryEntry")
     ids = set()
     sequences = set()
     previous = 0xffffffff
     for entry in state.history:
-        if not isinstance(entry, HistoryEntry):
-            raise GamingStateError(INVALID, "history entries must be HistoryEntry")
         _u32(entry.play_count, "play_count")
         _u32(entry.last_seq, "last_seq")
         if (not _valid_id(entry.game_id) or not 1 <= entry.play_count or
@@ -194,6 +198,9 @@ def _header_status(data):
     Any canonical decimal above 1, at any width, is a future schema: never replaced.
     """
     end = data.find(b"\n")
+    if end < 0 and len(data) > MAX_FILE_SIZE:
+        # A read capped at the bound may end inside a long header: judge the digits seen.
+        end = len(data)
     if end < 0 or not re.fullmatch(rb"PFGS [1-9][0-9]*", data[:end]):
         raise GamingStateError(CORRUPT, "invalid header")
     if data[:end] != b"PFGS 1":
@@ -255,6 +262,13 @@ def _parse(data):
 def _load_slots(root):
     if not isinstance(root, (str, os.PathLike)) or not os.fspath(root):
         raise GamingStateError(INVALID, "gaming root must be a non-empty path")
+    try:
+        # STORAGE.md section 5: a missing or non-directory root is unavailable storage.
+        if not stat.S_ISDIR(os.stat(root).st_mode):
+            raise GamingStateError(IO, "gaming root is not a directory")
+    except OSError as error:
+        status = READ_ONLY if error.errno in (errno.EACCES, errno.EPERM) else IO
+        raise GamingStateError(status, "gaming root unavailable") from None
     names = ("gaming-state.a", "gaming-state.b")
     values = []
     exists = []
@@ -279,7 +293,7 @@ def _load_slots(root):
             statuses.append(error.status)
         except OSError as error:
             values.append(None)
-            statuses.append(READ_ONLY if error.errno in (13, 30) else IO)
+            statuses.append(READ_ONLY if error.errno in _READ_ONLY_ERRNOS else IO)
     if UNSUPPORTED in statuses:
         raise GamingStateError(UNSUPPORTED, "future schema present")
     valid = [(item.generation, index, item)

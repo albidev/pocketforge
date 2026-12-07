@@ -1,6 +1,7 @@
 #define _FILE_OFFSET_BITS 64
 #define _POSIX_C_SOURCE 200809L
 #include "pf_gaming_state.h"
+#include "gaming_state_hooks.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -130,7 +131,9 @@ static int parse_u32(const char *text, uint32_t *value)
 static pf_gs_status header_status(const unsigned char *bytes, size_t length)
 {
     const unsigned char *end = memchr(bytes, '\n', length);
-    size_t header_length = end ? (size_t)(end - bytes) : 0u;
+    /* A read capped at the bound may end inside a long header: judge the digits seen. */
+    size_t header_length = end ? (size_t)(end - bytes) :
+        length > PF_GS_MAX_FILE_SIZE ? length : 0u;
     if (header_length < 6u || memcmp(bytes, "PFGS ", 5) != 0 || bytes[5] == '0') {
         return PF_GS_CORRUPT;
     }
@@ -314,6 +317,53 @@ done:
     return status;
 }
 
+/* STORAGE.md section 5: a missing or non-directory root is unavailable storage. */
+static pf_gs_status root_status(const char *root)
+{
+    struct stat info;
+    if (stat(root, &info) != 0) {
+        return errno == EACCES || errno == EPERM ? PF_GS_READ_ONLY : PF_GS_IO;
+    }
+    return S_ISDIR(info.st_mode) ? PF_GS_OK : PF_GS_IO;
+}
+
+/* Caller-owned states are checked before any mutation or write. */
+static pf_gs_status validate_state(const pf_gaming_state *state)
+{
+    if (state->favorite_count > PF_GS_MAX_FAVORITES ||
+        state->history_count > PF_GS_MAX_HISTORY || !state->next_seq) {
+        return PF_GS_INVALID;
+    }
+    for (size_t i = 0; i < state->favorite_count; i++) {
+        if (!valid_id(state->favorites[i].game_id) ||
+            (i && strcmp(state->favorites[i - 1u].game_id,
+                         state->favorites[i].game_id) >= 0)) {
+            return PF_GS_INVALID;
+        }
+    }
+    for (size_t i = 0; i < state->history_count; i++) {
+        const pf_gs_history_entry *entry = &state->history[i];
+        if (!valid_id(entry->game_id) || !entry->play_count || !entry->last_seq ||
+            entry->last_seq >= state->next_seq ||
+            (i && state->history[i - 1u].last_seq <= entry->last_seq)) {
+            return PF_GS_INVALID;
+        }
+        for (size_t j = 0; j < i; j++) {
+            if (!strcmp(state->history[j].game_id, entry->game_id)) {
+                return PF_GS_INVALID;
+            }
+        }
+    }
+    return PF_GS_OK;
+}
+
+static pf_gs_read_fn slot_read = read;
+
+void pf_gs_set_read_fn(pf_gs_read_fn fn)
+{
+    slot_read = fn ? fn : read;
+}
+
 static pf_gs_status read_slot(const char *root, const char *name,
                               pf_gaming_state *state, int *exists,
                               uint32_t *generation)
@@ -354,7 +404,7 @@ static pf_gs_status read_slot(const char *root, const char *name,
             PF_GS_READ_ONLY : PF_GS_IO;
     }
     while (used <= PF_GS_MAX_FILE_SIZE) {
-        ssize_t got = read(fd, bytes + used, PF_GS_MAX_FILE_SIZE + 1u - used);
+        ssize_t got = slot_read(fd, bytes + used, PF_GS_MAX_FILE_SIZE + 1u - used);
         if (got < 0 && errno == EINTR) {
             continue;
         }
@@ -384,6 +434,10 @@ pf_gs_status pf_gs_load(pf_gaming_state *state, const char *root)
     pf_gs_status sb;
     if (!state || !root || !*root) {
         return PF_GS_INVALID;
+    }
+    sa = root_status(root);
+    if (sa != PF_GS_OK) {
+        return sa;
     }
     a = malloc(sizeof *a);
     b = malloc(sizeof *b);
@@ -443,7 +497,7 @@ pf_gs_status pf_gs_set_favorite(pf_gaming_state *state, const char *game_id,
 {
     size_t index;
     if (!state || !valid_id(game_id) || (enabled != 0 && enabled != 1) ||
-        state->favorite_count > PF_GS_MAX_FAVORITES) {
+        validate_state(state) != PF_GS_OK) {
         return PF_GS_INVALID;
     }
     for (index = 0; index < state->favorite_count; index++) {
@@ -473,8 +527,7 @@ pf_gs_status pf_gs_record_play(pf_gaming_state *state, const char *game_id,
 {
     size_t index;
     if (!state || !valid_id(game_id) || outcome < PF_GS_SUCCESS ||
-        outcome > PF_GS_CANCELLED || state->history_count > PF_GS_MAX_HISTORY ||
-        !state->next_seq) {
+        outcome > PF_GS_CANCELLED || validate_state(state) != PF_GS_OK) {
         return PF_GS_INVALID;
     }
     if (outcome != PF_GS_SUCCESS) {
@@ -576,29 +629,12 @@ pf_gs_status pf_gs_save(const pf_gaming_state *state, const char *root)
     size_t used = 0;
     uint32_t crc;
     char relative[32];
-    if (!state || !root || !*root || state->favorite_count > PF_GS_MAX_FAVORITES ||
-        state->history_count > PF_GS_MAX_HISTORY || !state->next_seq) {
+    if (!state || !root || !*root || validate_state(state) != PF_GS_OK) {
         return PF_GS_INVALID;
     }
-    for (size_t i = 0; i < state->favorite_count; i++) {
-        if (!valid_id(state->favorites[i].game_id) ||
-            (i && strcmp(state->favorites[i - 1u].game_id,
-                         state->favorites[i].game_id) >= 0)) {
-            return PF_GS_INVALID;
-        }
-    }
-    for (size_t i = 0; i < state->history_count; i++) {
-        const pf_gs_history_entry *entry = &state->history[i];
-        if (!valid_id(entry->game_id) || !entry->play_count || !entry->last_seq ||
-            entry->last_seq >= state->next_seq ||
-            (i && state->history[i - 1u].last_seq <= entry->last_seq)) {
-            return PF_GS_INVALID;
-        }
-        for (size_t j = 0; j < i; j++) {
-            if (!strcmp(state->history[j].game_id, entry->game_id)) {
-                return PF_GS_INVALID;
-            }
-        }
+    status_a = root_status(root);
+    if (status_a != PF_GS_OK) {
+        return status_a;
     }
     status_a = read_slot(root, "gaming-state.a", NULL, &has_a, &generation_a);
     status_b = read_slot(root, "gaming-state.b", NULL, &has_b, &generation_b);

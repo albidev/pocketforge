@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "pf_gaming_state.h"
 #include "../sdk/src/storage_hooks.h"
+#include "../sdk/src/gaming_state_hooks.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -300,6 +301,133 @@ static void test_exact_max_file_size(void)
     clear_slots();
 }
 
+static int fail_next_read;
+
+static ssize_t failing_read(int fd, void *data, size_t length)
+{
+    if (fail_next_read) {
+        fail_next_read = 0;
+        errno = EIO;
+        return -1;
+    }
+    return read(fd, data, length);
+}
+
+static void test_read_error_beside_valid_slot(void)
+{
+    char body[256];
+    struct stat before;
+    struct stat after;
+    clear_slots();
+    snprintf(body, sizeof body, "PFGS 1\ngeneration 6\nnext_seq 1\nF %s\n", alpha);
+    write_slot("gaming-state.a", body);
+    snprintf(body, sizeof body, "PFGS 1\ngeneration 9\nnext_seq 1\nF %s\n", beta);
+    write_slot("gaming-state.b", body);
+    pf_gs_set_read_fn(failing_read);
+    /* Slot A is read first: its read fails, B (the newer one) still loads. */
+    fail_next_read = 1;
+    CHECK(pf_gs_load(&state, root) == PF_GS_FALLBACK);
+    CHECK(!strcmp(state.favorites[0].game_id, beta));
+    snprintf(path, sizeof path, "%s/gaming-state.a", root);
+    CHECK(stat(path, &before) == 0);
+    fail_next_read = 1;
+    CHECK(pf_gs_save(&state, root) == PF_GS_IO);
+    pf_gs_set_read_fn(NULL);
+    CHECK(stat(path, &after) == 0);
+    CHECK(before.st_ino == after.st_ino && same_mtime(&before, &after));
+    CHECK(slot_generation("gaming-state.a") == 6);
+    CHECK(slot_generation("gaming-state.b") == 9);
+    clear_slots();
+}
+
+static void test_long_future_header(void)
+{
+    struct stat before;
+    struct stat after;
+    char body[256];
+    clear_slots();
+    snprintf(body, sizeof body, "PFGS 1\ngeneration 6\nnext_seq 1\nF %s\n", alpha);
+    write_slot("gaming-state.a", body);
+    snprintf(path, sizeof path, "%s/gaming-state.b", root);
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL);
+    if (!file) {
+        return;
+    }
+    /* The header's LF lies past the bounded read window. */
+    fputs("PFGS 2", file);
+    for (uint32_t i = 0; i < PF_GS_MAX_FILE_SIZE; i++) {
+        fputc('7', file);
+    }
+    fputs("\n", file);
+    CHECK(fclose(file) == 0);
+    CHECK(stat(path, &before) == 0);
+    pf_gs_init(&state);
+    CHECK(pf_gs_load(&state, root) == PF_GS_UNSUPPORTED);
+    CHECK(pf_gs_save(&state, root) == PF_GS_UNSUPPORTED);
+    CHECK(stat(path, &after) == 0);
+    CHECK(before.st_ino == after.st_ino && before.st_size == after.st_size);
+    CHECK(same_mtime(&before, &after));
+    CHECK(slot_generation("gaming-state.a") == 6);
+    clear_slots();
+}
+
+static void test_unavailable_root(void)
+{
+    char missing[640];
+    struct stat info;
+    snprintf(missing, sizeof missing, "%s/absent", root);
+    pf_gs_init(&state);
+    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
+    state.generation = 57;
+    restored = state;
+    CHECK(pf_gs_load(&state, missing) == PF_GS_IO);
+    assert_states_equal(&state, &restored);
+    CHECK(pf_gs_save(&state, missing) == PF_GS_IO);
+    CHECK(stat(missing, &info) != 0);
+    /* A regular file where the root should be is unavailable too. */
+    clear_slots();
+    write_slot("gaming-state.a", "PFGS 1\ngeneration 1\nnext_seq 1\n");
+    snprintf(missing, sizeof missing, "%s/gaming-state.a", root);
+    CHECK(pf_gs_load(&state, missing) == PF_GS_IO);
+    assert_states_equal(&state, &restored);
+    CHECK(pf_gs_save(&state, missing) == PF_GS_IO);
+    clear_slots();
+}
+
+static void test_invalid_state_never_mutated(void)
+{
+    pf_gs_init(&state);
+    CHECK(pf_gs_record_play(&state, alpha, PF_GS_SUCCESS) == PF_GS_OK);
+    state.history[0].play_count = 0;
+    restored = state;
+    CHECK(pf_gs_record_play(&state, alpha, PF_GS_SUCCESS) == PF_GS_INVALID);
+    assert_states_equal(&state, &restored);
+    CHECK(pf_gs_set_favorite(&state, beta, 1) == PF_GS_INVALID);
+    assert_states_equal(&state, &restored);
+    /* Unsorted favorites are rejected before an insert re-sorts them. */
+    pf_gs_init(&state);
+    CHECK(pf_gs_set_favorite(&state, alpha, 1) == PF_GS_OK);
+    CHECK(pf_gs_set_favorite(&state, beta, 1) == PF_GS_OK);
+    pf_gs_favorite first = state.favorites[0];
+    state.favorites[0] = state.favorites[1];
+    state.favorites[1] = first;
+    restored = state;
+    CHECK(pf_gs_set_favorite(&state, alpha, 0) == PF_GS_INVALID);
+    assert_states_equal(&state, &restored);
+    CHECK(pf_gs_record_play(&state, alpha, PF_GS_SUCCESS) == PF_GS_INVALID);
+    assert_states_equal(&state, &restored);
+    /* A history entry at or past next_seq is rejected too. */
+    pf_gs_init(&state);
+    CHECK(pf_gs_record_play(&state, alpha, PF_GS_SUCCESS) == PF_GS_OK);
+    state.next_seq = 1;
+    restored = state;
+    CHECK(pf_gs_record_play(&state, beta, PF_GS_SUCCESS) == PF_GS_INVALID);
+    assert_states_equal(&state, &restored);
+    CHECK(pf_gs_save(&state, root) == PF_GS_INVALID);
+    clear_slots();
+}
+
 static void test_slot_selection_edges(void)
 {
     struct stat before;
@@ -347,6 +475,20 @@ static void test_slot_selection_edges(void)
         CHECK(stat(path, &after) == 0);
         CHECK(same_mtime(&before, &after));
         CHECK(slot_generation("gaming-state.a") == 6);
+        CHECK(chmod(path, 0600) == 0);
+        /* Same rule with the orientation swapped: A unreadable, B valid. */
+        clear_slots();
+        write_slot("gaming-state.a", body_a);
+        write_slot("gaming-state.b", body_b);
+        snprintf(path, sizeof path, "%s/gaming-state.a", root);
+        CHECK(chmod(path, 0) == 0);
+        CHECK(stat(path, &before) == 0);
+        CHECK(pf_gs_load(&state, root) == PF_GS_FALLBACK);
+        CHECK(!strcmp(state.favorites[0].game_id, beta));
+        CHECK(pf_gs_save(&state, root) == PF_GS_READ_ONLY);
+        CHECK(stat(path, &after) == 0);
+        CHECK(before.st_ino == after.st_ino && same_mtime(&before, &after));
+        CHECK(slot_generation("gaming-state.b") == 6);
         CHECK(chmod(path, 0600) == 0);
     }
     clear_slots();
@@ -805,6 +947,10 @@ int main(int argc, char **argv)
     test_line_breaking_ids_rejected();
     test_exact_max_file_size();
     test_slot_selection_edges();
+    test_long_future_header();
+    test_read_error_beside_valid_slot();
+    test_unavailable_root();
+    test_invalid_state_never_mutated();
     test_generations_and_corruption();
     test_unmatched_and_argument_validation();
     test_storage_faults_and_read_only();

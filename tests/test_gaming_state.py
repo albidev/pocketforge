@@ -1,10 +1,13 @@
+import copy
 import ctypes
+import errno
 import os
 import random
 import subprocess
 import tempfile
 import unittest
 import zlib
+from unittest import mock
 from pathlib import Path
 
 from pocketforge import gaming_state as gs
@@ -482,10 +485,12 @@ class GamingStateTests(unittest.TestCase):
         layouts = [("equal", slot(A), slot(B)), ("future", slot(A), b"PFGS 2\n")]
         if unreadable:
             layouts.append(("unreadable", slot(A), slot(B, 9)))
+            layouts.append(("unreadable_a", slot(A, 9), slot(B)))
         expected = {
             "equal": (gs.OK, A, gs.OK, "gaming-state.b"),
             "future": (gs.UNSUPPORTED, None, gs.UNSUPPORTED, None),
             "unreadable": (gs.FALLBACK, A, gs.READ_ONLY, None),
+            "unreadable_a": (gs.FALLBACK, B, gs.READ_ONLY, None),
         }
         for name, slot_a, slot_b in layouts:
             for language in ("python", "c"):
@@ -494,8 +499,10 @@ class GamingStateTests(unittest.TestCase):
                     root = Path(temporary)
                     (root / "gaming-state.a").write_bytes(slot_a)
                     (root / "gaming-state.b").write_bytes(slot_b)
-                    if name == "unreadable":
-                        (root / "gaming-state.b").chmod(0)
+                    unreadable_slot = {"unreadable": "gaming-state.b",
+                                       "unreadable_a": "gaming-state.a"}.get(name)
+                    if unreadable_slot:
+                        (root / unreadable_slot).chmod(0)
                     before = {p.name: _identity(p) for p in root.iterdir()}
                     if language == "python":
                         try:
@@ -514,12 +521,115 @@ class GamingStateTests(unittest.TestCase):
                         save_status = _c_status(api, api.pf_gs_save(
                             ctypes.byref(c_state), os.fsencode(root)))
                     after = {p.name: _identity(p) for p in root.iterdir()}
-                    (root / "gaming-state.b").chmod(0o600)
+                    for path in root.iterdir():
+                        path.chmod(0o600)
                     want_load, want_favorite, want_save, written = expected[name]
                     self.assertEqual((load_status, favorite, save_status),
                                      (want_load, want_favorite, want_save))
                     changed = [key for key in after if before.get(key) != after[key]]
                     self.assertEqual(changed, [written] if written else [])
+
+    def test_long_future_header_preserved_in_both(self):
+        api, State = _c_api()
+        valid = _crc_file(f"PFGS 1\ngeneration 6\nnext_seq 1\nF {A}\n".encode())
+        future = b"PFGS 2" + b"7" * gs.MAX_FILE_SIZE + b"\n"
+        for language in ("python", "c"):
+            with self.subTest(language=language), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                (root / "gaming-state.a").write_bytes(valid)
+                (root / "gaming-state.b").write_bytes(future)
+                before = {p.name: _identity(p) for p in root.iterdir()}
+                if language == "python":
+                    load_status = _status(lambda: gs.load(root))
+                    save_status = _status(lambda: gs.GamingState().save(root))
+                else:
+                    c_state = State()
+                    api.pf_gs_init(ctypes.byref(c_state))
+                    load_status = _c_status(api, api.pf_gs_load(
+                        ctypes.byref(c_state), os.fsencode(root)))
+                    save_status = _c_status(api, api.pf_gs_save(
+                        ctypes.byref(c_state), os.fsencode(root)))
+                self.assertEqual((load_status, save_status), (gs.UNSUPPORTED, gs.UNSUPPORTED))
+                self.assertEqual({p.name: _identity(p) for p in root.iterdir()}, before)
+
+    def test_unavailable_root_matches_c(self):
+        api, State = _c_api()
+        with tempfile.TemporaryDirectory() as temporary:
+            plain_file = Path(temporary) / "plain"
+            plain_file.write_bytes(b"x")
+            for root in (Path(temporary) / "absent", plain_file):
+                with self.subTest(root=root.name):
+                    state = gs.GamingState(57, 1, [A], [])
+                    self.assertEqual(_status(lambda: gs.load(root)), gs.IO)
+                    self.assertEqual(_status(lambda: state.save(root)), gs.IO)
+                    self.assertEqual(state, gs.GamingState(57, 1, [A], []))
+                    c_state = State()
+                    api.pf_gs_init(ctypes.byref(c_state))
+                    c_state.favorites[0].game_id = A.encode()
+                    c_state.favorite_count = 1
+                    c_state.generation = 57
+                    self.assertEqual(_c_status(api, api.pf_gs_load(
+                        ctypes.byref(c_state), os.fsencode(root))), gs.IO)
+                    self.assertEqual((c_state.generation, c_state.favorite_count), (57, 1))
+                    self.assertEqual(_c_status(api, api.pf_gs_save(
+                        ctypes.byref(c_state), os.fsencode(root))), gs.IO)
+            self.assertFalse((Path(temporary) / "absent").exists())
+
+    def test_invalid_existing_state_is_never_mutated(self):
+        cases = [
+            gs.GamingState(0, 2, [1], []),
+            gs.GamingState(0, 2, [[]], []),
+            gs.GamingState(0, 2, [A, B], []),
+            gs.GamingState(0, 2, [], [gs.HistoryEntry(True, 1, A)]),
+            gs.GamingState(0, 2, [], [gs.HistoryEntry(1.0, 1, A)]),
+            gs.GamingState(0, 2, [], [gs.HistoryEntry(0, 1, A)]),
+            gs.GamingState(0, 1, [], [gs.HistoryEntry(1, 1, A)]),
+            gs.GamingState(0, 2, [], ["not an entry"]),
+        ]
+        for state in cases:
+            snapshot = copy.deepcopy(state)
+            with self.subTest(state=snapshot):
+                self.assertEqual(_status(lambda: state.set_favorite(A, True)), gs.INVALID)
+                self.assertEqual(state, snapshot)
+                self.assertEqual(_status(lambda: state.record_play(A, "SUCCESS")), gs.INVALID)
+                self.assertEqual(state, snapshot)
+                with tempfile.TemporaryDirectory() as temporary:
+                    self.assertEqual(_status(lambda: state.save(temporary)), gs.INVALID)
+                    self.assertEqual(list(Path(temporary).iterdir()), [])
+
+    def test_save_leaves_caller_state_unchanged_like_c(self):
+        api, State = _c_api()
+        state = gs.GamingState(0, 1, [A], [])
+        c_state = State()
+        api.pf_gs_init(ctypes.byref(c_state))
+        api.pf_gs_set_favorite(ctypes.byref(c_state), A.encode(), 1)
+        with tempfile.TemporaryDirectory() as py_root, tempfile.TemporaryDirectory() as c_root:
+            state.save(py_root)
+            api.pf_gs_save(ctypes.byref(c_state), os.fsencode(c_root))
+            self.assertEqual(state, gs.GamingState(0, 1, [A], []))
+            self.assertEqual(c_state.generation, state.generation)
+            self.assertEqual((Path(py_root) / "gaming-state.a").read_bytes(),
+                             (Path(c_root) / "gaming-state.a").read_bytes())
+
+    def test_read_error_beside_valid_slot_blocks_save(self):
+        valid = _crc_file(f"PFGS 1\ngeneration 6\nnext_seq 1\nF {A}\n".encode())
+        real_open = open
+
+        def failing_open(file, *args, **kwargs):
+            if os.fspath(file).endswith("gaming-state.b"):
+                raise OSError(errno.EIO, "injected read error")
+            return real_open(file, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "gaming-state.a").write_bytes(valid)
+            (root / "gaming-state.b").write_bytes(valid)
+            before = {p.name: _identity(p) for p in root.iterdir()}
+            with mock.patch("builtins.open", failing_open):
+                state, status = gs.load(root)
+                self.assertEqual((status, state.favorites), (gs.FALLBACK, [A]))
+                self.assertEqual(_status(lambda: state.save(root)), gs.IO)
+            self.assertEqual({p.name: _identity(p) for p in root.iterdir()}, before)
 
 
 if __name__ == "__main__":
