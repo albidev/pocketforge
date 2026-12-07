@@ -46,6 +46,38 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q22 review fixes (2026-12-08, `q22-favorites-lists`, REVIEW)
+
+- Platforms retains Atari across attach and detach. Search and available saved-list links
+  retain focus. A removed link falls back to Arcade. Replacing both store and scratch retains
+  the saved Q07 ID even when it moves to another row. The focused ID shares launcher storage
+  with the Details ID because the screens are mutually exclusive.
+- Before the fixes, the replacement probes failed six assertions. The confirmation frame
+  expected `4ca8f9d2` and got `adea5462`. A standalone seed header compile exposed undeclared
+  `strlen`, then an unused helper with the declaration supplied. The header now compiles alone.
+- Host `make check`, ASan/UBSan, desktop build, GCC 15 syntax (six C files) and Python
+  discovery (163 tests) exited 0. Portable link passed. Launcher passed 12,000 actions with
+  zero mismatches, 63/63 launcher and 27/27 saved-list state/event pairs, and 62 frame hashes.
+  All 46 base hash lines match byte-for-byte. Of 62 PPMs compared with `3bc5208`, only
+  `favorites_confirm` changed. Its pixels match the independently drawn CANCEL label.
+  Reviewed at 640×480 and 1280×960. Unavailable list counts and the Recent seed are documented.
+- GCC 15 reported 5,280 bytes of saved-list test stack usage at -O2 before moving two buffers
+  to static storage. Maximum usage now measures 3,168/3,088/3,088 bytes at -O0/-O2/-Os.
+- Six compiled scratch mutants failed runtime assertions or the frozen frame. The first three
+  below reproduce the boundary behaviors described in the review. Paths are under `sdk/src/`.
+
+| Mutant | File and line | Killed by |
+|---|---|---|
+| Exactly seven, R1 jumps to last | launcher.c:702 | test_page_edge_removal |
+| Empty Details return keeps old row | launcher.c:598 | test_empty_after_details |
+| Remove last page, focus jumps to start | launcher_saved.c:30 | test_page_edge_removal |
+| Keep old Platforms row | launcher.c:655 | test_platform_replacement |
+| Keep old favorite row | launcher.c:661 | test_favorite_replacement |
+| Confirmation footer says BACK | launcher.c:1330 | favorites_confirm |
+
+- MIPS/QEMU not run (no docker). Docker socket access was denied, exit 126. Physical
+  validation and G05 remain open. The parent handles Q23 integration and independent review.
+
 ### Q22 — Favorites and Recent (2026-12-08, `q22-favorites-lists`, REVIEW)
 
 - Platforms has two opt-in saved lists. An index resolves exact Q07 identities and preserves
