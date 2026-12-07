@@ -132,6 +132,8 @@ platform subtitle, seven rows per page, the shared page indicator and ellipsis. 
 and NO RECENT GAMES distinguish the two empty states. A missing row uses its stored relative
 path and a MISSING subtitle. The footer explains GAME MISSING. Favorites offers REMOVE with
 an explicit second A to confirm. B cancels. Recent leaves missing history in place.
+An unavailable saved list omits the header count because its size is unknown, while a valid
+empty list shows zero.
 
 UP/DOWN move by one row. LEFT/RIGHT and L1/R1 page. Y starts the existing empty, catalog-wide
 search when its match buffer is available. The keyboard and results then follow their normal

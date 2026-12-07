@@ -45,6 +45,8 @@ CATALOG_READ_SYMBOLS = '(^|[ _])(fopen|fread|fseek|ftell|fgetc|fclose)(@|$$)'
 .PHONY: test-saved-lists
 test-saved-lists:
 	mkdir -p build
+	printf '%s\n' '#include "tests/tools/saved_seed.h"' | $(HOST_CC) $(GRAPHICS_FLAGS) \
+		-x c -c -o build/saved-seed-include.o -
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(LAUNCHER_SRC) tests/saved_lists_test.c -o build/saved-lists
 	./build/saved-lists tests/fixtures
 

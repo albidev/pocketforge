@@ -1,9 +1,10 @@
 #ifndef PF_TEST_SAVED_SEED_H
 #define PF_TEST_SAVED_SEED_H
 #include "pf_launcher.h"
+#include <string.h>
 
 /* Snapshot script commands. All stored IDs come from synthetic catalog fixtures. */
-static int saved_seed(pf_launcher *s,char command){
+static inline int saved_seed(pf_launcher *s,char command){
     const char *gone="game:v1:away:0:Old collection/"
         "A missing game with a long title from another root.zip";
     if(command=='M'){
@@ -14,6 +15,7 @@ static int saved_seed(pf_launcher *s,char command){
         s->gaming->next_seq=0;
         return 1;
     }
+    /* I seeds Recent with two distinct Pixelrun IDs with the same title and platform on purpose. */
     uint32_t count=command=='I'?10u:2u;
     for(uint32_t i=0;i<count;i++){
         pf_game game;
