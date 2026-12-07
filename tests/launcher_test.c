@@ -73,7 +73,11 @@ static void test_home(void){
     press(&s,"D");CHECK(s.selected==3);
     press(&s,"A");CHECK(s.opened&&pf_launcher_screen(&s)==PF_SCREEN_MODE);
     press(&s,"LRUDA");CHECK(s.selected==3&&pf_launcher_screen(&s)==PF_SCREEN_MODE);
-    press(&s,"B");CHECK(!s.opened&&s.selected==3);
+    CHECK(s.connected_menu.page==2);
+    press(&s,"B");CHECK(s.opened&&s.connected_menu.page==0&&s.selected==3);
+    press(&s,"DDDA");CHECK(s.connected_menu.page==5);
+    draw(&s);
+    press(&s,"B");CHECK(s.opened&&s.connected_menu.page==0);
     press(&s,"B");CHECK(!s.opened&&s.selected==3);
     press(&s,"U");CHECK(s.selected==1);
     press(&s,"L");CHECK(s.selected==0);
