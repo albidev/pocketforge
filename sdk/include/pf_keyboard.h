@@ -7,6 +7,7 @@ typedef struct { char value[64]; unsigned length, focus, layout, limit; int secr
 void pf_keyboard_init(pf_keyboard *k,unsigned limit,int secret);
 void pf_keyboard_input(pf_keyboard *k,pf_action action);
 int pf_keyboard_insert(pf_keyboard *k,unsigned char ch);
+const unsigned char *pf_keyboard_glyph(unsigned char ch);
 void pf_keyboard_draw(pf_surface *s,const pf_keyboard *k);
 void pf_keyboard_clear(pf_keyboard *k);
 #endif
