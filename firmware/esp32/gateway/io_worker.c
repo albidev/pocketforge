@@ -10,11 +10,11 @@ static void *run(void *arg){
         if(w->stopping)break;
         w->state=2;
         pthread_mutex_unlock(&w->lock);
-        if(!w->client->ready && !w->mailbox.wifi_save_requested && !w->mailbox.wifi_reboot_requested && w->mailbox.page==1)
+        if(!w->client->ready && !w->mailbox.wifi_save_requested && !w->mailbox.wifi_reboot_requested && (w->mailbox.page==1||w->mailbox.page==5))
             pf_client_hello(w->client);
         int mutating=w->mailbox.wifi_save_requested||w->mailbox.wifi_reboot_requested;
         pf_wifi_adapter_step(&w->adapter,w->client,&w->mailbox);
-        if(w->mailbox.wifi_editor==3){
+        if(w->mailbox.wifi_editor==3||w->mailbox.page==5){
             pf_network_status net;
             w->mailbox.wifi_net_valid=0;
             if(!mutating&&w->client->ready&&pf_network_status_get(w->client,&net)==0){
