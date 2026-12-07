@@ -454,10 +454,12 @@ static void test_cancel(void) {
 void pf_test_process_init(pf_runtime *runtime, pf_process *p, const pf_process_request *request,
                           pf_runtime_clock clock, void *ctx, uint64_t timeout_ms);
 
+static pid_t owned_pid;
 static int wait_interrupts;
 static int blocking_interrupted;
 
 pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
+    CHECK(pid == owned_pid);
     if (options == WNOHANG || !blocking_interrupted) {
         if (options == WNOHANG) {
             wait_interrupts++;
@@ -479,7 +481,7 @@ static void test_deferred_reap(void) {
     CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);
     start();
     wait_lock(1);
-    pid_t pid = process.pid;
+    owned_pid = process.pid;
     tick = PF_PROCESS_GRACE_MS;
     CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
     CHECK(rt.state == PF_RUNTIME_IDLE && rt.launcher_restored && !rt.foreground_owner);
@@ -489,7 +491,7 @@ static void test_deferred_reap(void) {
     /* Observe without reaping: ECHILD proves the reserved waiter collected the child. */
     siginfo_t info;
     for (unsigned i = 0; i < 1000; i++) {
-        if (waitid(P_PID, (id_t)pid, &info, WNOHANG | WNOWAIT | WEXITED) < 0) {
+        if (waitid(P_PID, (id_t)owned_pid, &info, WNOHANG | WNOWAIT | WEXITED) < 0) {
             CHECK(errno == ECHILD);
             CHECK(unlink(output) == 0);
             return;
