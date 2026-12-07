@@ -104,6 +104,14 @@ class ElfGate(unittest.TestCase):
                     data = report().replace(prefix + "GLIBC_2.0", prefix + tag)
                     self.check_report(data, False, tag)
 
+    def test_export_type(self):
+        data = report().replace("FUNC GLOBAL", "OBJECT GLOBAL", 1)
+        self.check_report(data, False, "export retro_api_version")
+
+    def test_export_binding(self):
+        data = report().replace("FUNC GLOBAL", "FUNC WEAK", 1)
+        self.check_report(data, False, "export retro_api_version")
+
     def test_export_count(self):
         data = report()
         required = "1: 00001234 24 FUNC GLOBAL DEFAULT 7 retro_api_version"

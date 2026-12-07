@@ -2,7 +2,10 @@
 #include "../cores/pf000/libretro.h"
 
 #define SIZE(type, n) _Static_assert(sizeof(struct type) == (n), #type " size")
-#define FIELD(type, member, n) _Static_assert(offsetof(struct type, member) == (n), #member)
+#define FIELD(type, member, offset, expected) \
+    _Static_assert(offsetof(struct type, member) == (offset), #type "." #member " offset"); \
+    _Static_assert(_Generic(&((struct type *)0)->member, expected *: 1, default: 0), \
+                   #type "." #member " type")
 #define PTR sizeof(void *)
 _Static_assert(PTR == 4 || PTR == 8, "Libretro frontend pointer width");
 #ifdef __mips__
@@ -38,30 +41,30 @@ _Static_assert(RETRO_MEMORY_SYSTEM_RAM == 2, "RETRO_MEMORY_SYSTEM_RAM");
 _Static_assert(RETRO_MEMORY_VIDEO_RAM == 3, "RETRO_MEMORY_VIDEO_RAM");
 _Static_assert(RETRO_MEMORY_ROM == 4, "RETRO_MEMORY_ROM");
 _Static_assert(RETRO_MEMORY_MASK == 255, "RETRO_MEMORY_MASK");
-FIELD(retro_system_info, library_name, 0);
-FIELD(retro_system_info, library_version, PTR);
-FIELD(retro_system_info, valid_extensions, 2 * PTR);
-FIELD(retro_system_info, need_fullpath, 3 * PTR);
-FIELD(retro_system_info, block_extract, 3 * PTR + 1);
+FIELD(retro_system_info, library_name, 0, const char *);
+FIELD(retro_system_info, library_version, PTR, const char *);
+FIELD(retro_system_info, valid_extensions, 2 * PTR, const char *);
+FIELD(retro_system_info, need_fullpath, 3 * PTR, bool);
+FIELD(retro_system_info, block_extract, 3 * PTR + 1, bool);
 SIZE(retro_system_info, 4 * PTR);
-FIELD(retro_game_info, path, 0);
-FIELD(retro_game_info, data, PTR);
-FIELD(retro_game_info, size, 2 * PTR);
-FIELD(retro_game_info, meta, 3 * PTR);
+FIELD(retro_game_info, path, 0, const char *);
+FIELD(retro_game_info, data, PTR, const void *);
+FIELD(retro_game_info, size, 2 * PTR, size_t);
+FIELD(retro_game_info, meta, 3 * PTR, const char *);
 SIZE(retro_game_info, 4 * PTR);
-FIELD(retro_game_geometry, base_width, 0);
-FIELD(retro_game_geometry, base_height, 4);
-FIELD(retro_game_geometry, max_width, 8);
-FIELD(retro_game_geometry, max_height, 12);
-FIELD(retro_game_geometry, aspect_ratio, 16);
+FIELD(retro_game_geometry, base_width, 0, unsigned);
+FIELD(retro_game_geometry, base_height, 4, unsigned);
+FIELD(retro_game_geometry, max_width, 8, unsigned);
+FIELD(retro_game_geometry, max_height, 12, unsigned);
+FIELD(retro_game_geometry, aspect_ratio, 16, float);
 SIZE(retro_game_geometry, 20);
-FIELD(retro_system_timing, fps, 0);
-FIELD(retro_system_timing, sample_rate, 8);
+FIELD(retro_system_timing, fps, 0, double);
+FIELD(retro_system_timing, sample_rate, 8, double);
 SIZE(retro_system_timing, 16);
-FIELD(retro_system_av_info, geometry, 0);
-FIELD(retro_system_av_info, timing, 24);
+FIELD(retro_system_av_info, geometry, 0, struct retro_game_geometry);
+FIELD(retro_system_av_info, timing, 24, struct retro_system_timing);
 SIZE(retro_system_av_info, 40);
-FIELD(retro_log_callback, log, 0);
+FIELD(retro_log_callback, log, 0, retro_log_printf_t);
 SIZE(retro_log_callback, PTR);
 #undef PTR
 #undef SIZE

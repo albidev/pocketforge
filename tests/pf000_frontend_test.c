@@ -96,6 +96,7 @@ static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id
     CHECK(id <= RETRO_DEVICE_ID_JOYPAD_R3);
     CHECK(polls == videos + 1);
     CHECK(!(queried & (1u << id)));
+    CHECK(queried == (1u << id) - 1u);
     queried |= 1u << id;
     return (mask & (1u << id)) ? pressed : 0;
 }
@@ -187,8 +188,14 @@ static void metadata(void)
     CHECK(av.geometry.aspect_ratio == 4.0f / 3.0f);
     CHECK(av.timing.fps == 60.0 && av.timing.sample_rate == 48000.0);
     CHECK(API(serialize_size)() == 0 && !API(serialize)(NULL, 0) && !API(unserialize)(NULL, 0));
-    CHECK(API(get_memory_data)(RETRO_MEMORY_SAVE_RAM) == NULL);
-    CHECK(API(get_memory_size)(RETRO_MEMORY_SAVE_RAM) == 0);
+    const unsigned memory_ids[] = {
+        RETRO_MEMORY_SAVE_RAM, RETRO_MEMORY_RTC, RETRO_MEMORY_SYSTEM_RAM, RETRO_MEMORY_VIDEO_RAM,
+        RETRO_MEMORY_ROM, RETRO_MEMORY_ROM + 1, RETRO_MEMORY_MASK, RETRO_MEMORY_MASK + 1
+    };
+    for (size_t i = 0; i < sizeof(memory_ids) / sizeof(memory_ids[0]); i++) {
+        CHECK(API(get_memory_data)(memory_ids[i]) == NULL);
+        CHECK(API(get_memory_size)(memory_ids[i]) == 0);
+    }
     API(cheat_reset)();
     API(cheat_set)(0, true, "synthetic");
 }
