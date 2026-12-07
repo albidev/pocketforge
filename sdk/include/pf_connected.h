@@ -15,6 +15,8 @@ typedef struct {
     pf_keyboard password;
     char selected_ssid[33];
     unsigned wifi_editor;
+    char pairing_url[256];
+    int pairing_request, pairing_result;
     unsigned profile_count, profile_focus;
     int profile_active, profile_valid, profile_request, profile_result, profile_confirm;
     char profile_ssids[8][33];
