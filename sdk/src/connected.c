@@ -38,7 +38,7 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
             }
         }else if(m->wifi_editor==2){
             if(a==PF_BACK){pf_keyboard_clear(&m->password);m->wifi_editor=0;}
-            else if(a==PF_ACCEPT&&m->wifi_ready&&!m->wifi_busy){m->wifi_reboot_result=0;m->wifi_save_result=0;m->wifi_save_requested=1;m->wifi_editor=3;}
+            else if(a==PF_ACCEPT&&m->wifi_ready&&!m->wifi_busy){m->wifi_net_valid=0;m->wifi_reboot_result=0;m->wifi_save_result=0;m->wifi_save_requested=1;m->wifi_editor=3;}
         }else if(m->wifi_editor==3&&a==PF_ACCEPT&&m->wifi_save_result==1&&m->wifi_ready&&!m->wifi_busy&&!m->wifi_reboot_requested&&(m->wifi_reboot_result==0||m->wifi_reboot_result==-1)){
             m->wifi_reboot_result=0;m->wifi_reboot_requested=1;
         }else if(m->wifi_editor==3&&a==PF_BACK&&!m->wifi_save_requested&&!m->wifi_reboot_requested){
@@ -83,6 +83,10 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
         if(m->wifi_editor==3&&m->wifi_save_result==1){
             const char *status=m->wifi_reboot_requested?"REBOOT REQUESTED":m->wifi_reboot_result==1?"REBOOT ACKNOWLEDGED":m->wifi_reboot_result==-1?"REBOOT REFUSED":m->wifi_reboot_result==-2?"REBOOT OUTCOME UNKNOWN":"REBOOT TO APPLY";
             pf_text_draw(s,PF_MARGIN,pf_list_row_y(2),status,2,PF_COLOR_MUTED);
+            if(m->wifi_reboot_result==1||m->wifi_reboot_result==-2){
+                const char *net=!m->wifi_net_valid?"NETWORK UNKNOWN":!m->wifi_associated?"WI-FI OFFLINE":!m->wifi_ip_ready?"WAITING FOR IP":!m->wifi_tailnet?"IP READY - TAILNET OFFLINE":"TAILNET AVAILABLE";
+                pf_text_draw(s,PF_MARGIN,pf_list_row_y(3),net,2,PF_COLOR_CONNECTED);
+            }
             pf_footer(s,"REBOOT",m->wifi_ready&&!m->wifi_busy&&!m->wifi_reboot_requested&&(m->wifi_reboot_result==0||m->wifi_reboot_result==-1),PF_COLOR_CONNECTED,0);
         }else pf_footer(s,"SAVE",m->wifi_editor==2&&m->wifi_ready&&!m->wifi_busy,PF_COLOR_CONNECTED,0);
         return;
