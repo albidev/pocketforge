@@ -18,7 +18,7 @@ static void profiles_step(pf_client *c,pf_connected_menu *m){
         }
         return;
     }
-    if(!op&&m->profile_valid)return;
+    if(!op&&m->profile_valid&&c->ready)return;
     unsigned count=0;int active=-1;char names[8][33]={{0}};
     m->profile_valid=0;
     if(pf_profile_list(c,&count,&active)<0)return;
@@ -35,7 +35,7 @@ static void *run(void *arg){
         if(w->stopping)break;
         w->state=2;
         pthread_mutex_unlock(&w->lock);
-        if(!w->client->ready && !w->mailbox.wifi_save_requested && !w->mailbox.wifi_reboot_requested && (w->mailbox.page==1||w->mailbox.page==5||w->mailbox.page==6))
+        if(!w->client->ready && !w->mailbox.wifi_save_requested && !w->mailbox.wifi_reboot_requested && w->mailbox.profile_request!=2 && w->mailbox.profile_request!=3 && (w->mailbox.page==1||w->mailbox.page==5||w->mailbox.page==6))
             pf_client_hello(w->client);
         int mutating=w->mailbox.wifi_save_requested||w->mailbox.wifi_reboot_requested;
         pf_wifi_adapter_step(&w->adapter,w->client,&w->mailbox);
