@@ -159,8 +159,10 @@ static void test_shared_cases(const char *fixtures)
         snprintf(path, sizeof path, "%s/gaming-state.a", root);
         CHECK(copy_file(case_path, path));
         pf_gs_init(&state);
+        uint64_t before = state.revision;
         pf_gs_status actual = pf_gs_load(&state, root);
         CHECK(actual == expected_status(status_name));
+        CHECK((actual == PF_GS_OK) == (state.revision != before));
         count++;
     }
     fclose(list);

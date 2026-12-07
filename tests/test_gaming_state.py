@@ -208,10 +208,9 @@ class GamingStateTests(unittest.TestCase):
                 old_c, old_py = c.revision, py.revision
                 self.assertEqual(api.pf_gs_set_favorite(ptr, A.encode(), enabled), 0)
                 py.set_favorite(A, enabled)
-                self.assertEqual(c.revision > old_c, changed)
-                self.assertEqual(py.revision > old_py, changed)
-                self.assertEqual(c.revision == old_c, not changed)
-                self.assertEqual(py.revision == old_py, not changed)
+                check = self.assertGreater if changed else self.assertEqual
+                check(c.revision, old_c)
+                check(py.revision, old_py)
 
         for code, outcome in enumerate(("SUCCESS", "FAILED", "CANCELLED", "UNKNOWN")):
             with self.subTest(outcome=outcome):
@@ -244,6 +243,16 @@ class GamingStateTests(unittest.TestCase):
                     else:
                         (Path(root) / "gaming-state.a").write_bytes(b"bad")
                     self.assertEqual(py.revision, before_save)
+
+    def test_revision_wrap(self):
+        maximum = (1 << 64) - 1
+        with mock.patch.object(gs, "_revisions", iter((maximum, maximum + 1, maximum + 2))):
+            state = gs.GamingState()
+            self.assertEqual(state.revision, maximum)
+            state.set_favorite(A, True)
+            self.assertEqual(state.revision, 0)
+            state.set_favorite(A, False)
+            self.assertEqual(state.revision, 1)
 
     def test_ctypes_serialization_matches_python(self):
         api, State = _c_api()
@@ -409,13 +418,17 @@ class GamingStateTests(unittest.TestCase):
     def test_play_count_saturates_like_c(self):
         api, State = _c_api()
         state = gs.GamingState(1, 3, [], [gs.HistoryEntry(0xffffffff, 2, A)])
+        before = state.revision
         state.record_play(A, "SUCCESS")
+        self.assertGreater(state.revision, before)
         self.assertEqual(state.history, [gs.HistoryEntry(0xffffffff, 3, A)])
         c_state = State()
         api.pf_gs_init(ctypes.byref(c_state))
         self.assertEqual(api.pf_gs_record_play(ctypes.byref(c_state), A.encode(), 0), 0)
         c_state.history[0].play_count = 0xffffffff
+        before = c_state.revision
         self.assertEqual(api.pf_gs_record_play(ctypes.byref(c_state), A.encode(), 0), 0)
+        self.assertGreater(c_state.revision, before)
         self.assertEqual(c_state.history[0].play_count, 0xffffffff)
 
     def test_record_rejects_invalid_next_seq(self):
@@ -679,8 +692,10 @@ class GamingStateTests(unittest.TestCase):
             with self.subTest(state=snapshot):
                 self.assertEqual(_status(lambda: state.set_favorite(A, True)), gs.INVALID)
                 self.assertEqual(state, snapshot)
+                self.assertEqual(state.revision, snapshot.revision)
                 self.assertEqual(_status(lambda: state.record_play(A, "SUCCESS")), gs.INVALID)
                 self.assertEqual(state, snapshot)
+                self.assertEqual(state.revision, snapshot.revision)
                 calls = []
                 self.assertEqual(
                     _status(lambda: state.count_unmatched(lambda game: calls.append(game))),
