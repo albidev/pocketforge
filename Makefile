@@ -1,6 +1,7 @@
 CROSS_CC ?= mipsel-linux-gnu-gcc
 READELF ?= mipsel-linux-gnu-readelf
 QEMU ?= qemu-mipsel
+QEMU_LD_PREFIX ?= /usr/mipsel-linux-gnu
 # qemu-user reads QEMU_CPU: emulate the 74Kf, the closest QEMU model to the device's
 # reported 74Kc core (FPU presence on the device is unverified; see docs/TOOLCHAIN.md).
 export QEMU_CPU ?= 74Kf
@@ -278,9 +279,13 @@ pf000-mipsel:
 test-pf000-mipsel: pf000-mipsel
 	$(CROSS_CC) $(GRAPHICS_FLAGS) $(PF000_MIPS) -DPF000_DLOPEN $(PF000_TEST) \
 		-ldl -o build/pf000-test-mipsel
-	$(QEMU) -L /usr/mipsel-linux-gnu build/pf000-test-mipsel $(PF000_FIXTURES) ./$(PF000_SO)
+	QEMU_LD_PREFIX="$(QEMU_LD_PREFIX)" $(QEMU) build/pf000-test-mipsel \
+		$(PF000_FIXTURES) ./$(PF000_SO)
 
 test-sdk-mipsel: test-pf000-mipsel
 test-pf000-elf:
 	$(PYTHON) -m unittest discover -s tests -p test_pf000_elf.py
-test-pf000: test-pf000-elf
+test-pf000: test-pf000-elf test-pf000-prefix
+.PHONY: test-pf000-prefix
+test-pf000-prefix:
+	$(PYTHON) -m unittest discover -s tests -p test_pf000_make.py
