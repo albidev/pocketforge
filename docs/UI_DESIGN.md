@@ -107,10 +107,12 @@ LF are valid Q07 identities that the Q09a store cannot hold: `ID NOT SUPPORTED`.
 PLAY is always disabled with `NO EMULATOR ADAPTER YET`, shown
 on the row and in the footer when focused. Save failures remain visible as
 `FAVORITES NOT SAVED (<STATUS>)`. FAVORITE never becomes more available than it was
-on entry: another store, a store that failed Q09a validation on entry, or a store
-changed elsewhere through the gaming-state API shows `FAVORITES UNAVAILABLE` until
-re-entry. Details compares the store revision even when two API calls between frames
-restore the original count and membership. Its own successful toggle refreshes the
+on entry. With a configured store and a supported game ID,
+FAVORITE shows `FAVORITES UNAVAILABLE` until re-entry if the store failed Q09a
+validation on entry, was replaced, or changed through an outside gaming-state API call.
+For a configured store with an unsupported ID, `ID NOT SUPPORTED` takes precedence
+even after a revision change. Details compares the store revision even when two API calls
+between frames restore the original count and membership. Its own successful toggle refreshes the
 snapshot so FAVORITE can be used again in the same visit. Callers report store
 replacement or direct field edits with `pf_launcher_gaming_changed()` before the next
 input or draw and before freeing a replaced store. `FAVORITES FULL` blocks only adding: at full

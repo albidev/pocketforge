@@ -2630,6 +2630,18 @@ static void test_details_crlf_ids_disabled(void){
         CHECK(state.gaming_action_status==PF_GS_OK);
         CHECK(state.gaming_dirty==(unsupported?0:1));
         CHECK(gaming->favorite_count==(unsupported?0u:1u));
+        if(unsupported){
+            CHECK(pf_gs_record_play(gaming,"game:v1:main:7:a.nes",PF_GS_SUCCESS)==PF_GS_OK);
+            uint64_t after_play=gaming->revision;
+            CHECK(after_play!=state.details_revision);
+            draw(&state);
+            CHECK(favorite_reason_is("ID NOT SUPPORTED"));
+            CHECK(footer_is("ADD",0,"ID NOT SUPPORTED"));
+            pf_launcher_input(&state,PF_ACCEPT);
+            CHECK(state.gaming_action_status==PF_GS_OK);
+            CHECK(state.gaming_dirty==0&&gaming->favorite_count==0u);
+            CHECK(gaming->revision==after_play);
+        }
         pf_gs_init(gaming);
     }
     free(matches);
