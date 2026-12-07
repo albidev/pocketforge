@@ -75,8 +75,7 @@ static void normalize(pf_launcher *s){
     if(s->opened==3&&s->global_scope){
         s->opened=0;
     }
-    if(s->opened!=4&&s->opened!=5
-       &&!(s->opened==2&&s->global_parent)){
+    if(s->opened!=4&&s->opened!=5){
         s->global_scope=0;
     }
     if(s->opened!=2&&s->opened!=3){
@@ -121,7 +120,7 @@ static void normalize(pf_launcher *s){
     }
     if(s->opened==2){
         uint32_t limit=s->counts[s->platform];
-        if(!s->global_parent&&s->matches&&s->match_capacity>=limit){
+        if(s->matches&&s->match_capacity>=limit){
             limit=s->match_count;
         }
         if(s->game_index>limit){

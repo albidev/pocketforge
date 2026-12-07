@@ -1167,6 +1167,38 @@ static void test_global_capacity_platform_row(void){
     pf_catalog_close(&catalog);
 }
 
+static void test_result_games_normalization(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher state={0};
+    state.catalog=&catalog;
+    state.matches=matches;
+    state.match_capacity=catalog.count;
+    press(&state,"A");
+    state.opened=2;
+    state.global_parent=1;
+    state.global_scope=0;
+    state.game_index=15;
+    state.query[0]='Z';
+    state.query[1]='\0';
+    state.query_length=1;
+    state.match_count=0;
+    pf_launcher_input(&state,PF_DOWN);
+    CHECK(state.opened==2&&state.global_parent&&state.game_index==0);
+    state.global_scope=1;
+    state.game_index=15;
+    pf_launcher_input(&state,PF_DOWN);
+    CHECK(state.opened==2&&!state.global_scope&&state.game_index==0);
+    free(matches);
+    pf_catalog_close(&catalog);
+}
+
 static void test_global_query_survives_platform_search(void){
     pf_catalog catalog;
     open_catalog(&catalog,"browser.pfc");
@@ -2072,6 +2104,7 @@ int main(int argc,char **argv){
     test_global_buffer_and_shortcuts();
     test_global_capacity_platform_row();
     test_global_query_survives_platform_search();
+    test_result_games_normalization();
     test_platform_page_prev_tool_row();
     test_search_shortcut_noops_keep_query();
     test_global_search_shortcut_noops_keep_query();

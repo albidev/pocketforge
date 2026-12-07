@@ -134,6 +134,15 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   search like Y, and B returns to the saved global results
   (`test_global_query_survives_platform_search`, second leg). Y on Games is a no-op
   when the platform buffer is short, matching A.
+- Independent review round 2 (Codex gpt-6.1-sol on `22ad2a1`, REQUEST_CHANGES with minors
+  only): all round-1 findings and the maintainer fix verified FIXED. (1) Result Games
+  skipped clamping focus to the filtered count; (2) normalization kept `global_scope` on
+  Games opened from a result. Focus now clamps to the visible count and global scope is
+  cleared outside levels 4/5 (`test_result_games_normalization`, RED on `22ad2a1`). The
+  reviewer's normalization matrix (55,296 cases per catalog) went from 864 scope and 576
+  focus violations to 0. The surviving mutant `results_y_no_reload` removes a reload that
+  is redundant on reachable paths. The desktop key-switch nit is kept to match the
+  existing one-line `case ...:action=...;break;` style of that switch.
 - Frame updates for review round 1: `global_result_opened_game`
   e9423f13->6661e823 (the unfiltered platform Games screen now matches the ordinary
   first-game rendering); added `platforms_tools_capacity_disabled` 26816d37,
