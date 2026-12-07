@@ -126,14 +126,14 @@ static void finish(pf_runtime_status status, pf_runtime_result result) {
 static void test_exits(void) {
     char *codes[] = {"0", "1", "127", "255"};
     for (unsigned i = 0; i < sizeof codes / sizeof codes[0]; i++) {
-        char *args[] = {"synthetic", "exit", codes[i], NULL};
+        char *args[] = {"/synthetic", "exit", codes[i], NULL};
         setup("exit", args);
         finish(PF_RUNTIME_OK, i ? PF_RUNTIME_RESULT_FAILED : PF_RUNTIME_RESULT_EXITED);
         CHECK(WIFEXITED(process.wait_status));
         CHECK(WEXITSTATUS(process.wait_status) == atoi(codes[i]));
         CHECK(process.exec_errno == 0);
     }
-    char *args[] = {"synthetic", "abort", NULL};
+    char *args[] = {"/synthetic", "abort", NULL};
     setup("abort", args);
     finish(PF_RUNTIME_ERR_ADAPTER, PF_RUNTIME_RESULT_CRASHED);
     CHECK(WIFSIGNALED(process.wait_status));
@@ -147,7 +147,7 @@ static void expect_string(FILE *file, const char *s) {
 }
 
 static void test_transport(void) {
-    char *args[] = {"alias name", "record", output, "two words", "'quoted\"", ";", "$(false)",
+    char *args[] = {"/alias name", "record", output, "two words", "'quoted\"", ";", "$(false)",
                     "`false`", "*", "星", "", NULL};
     char *env[] = {"PF_EMPTY=", "PF_LITERAL=a=b $HOME", NULL};
     for (int i = 0; i < 2; i++) {
@@ -188,7 +188,7 @@ static void test_transport(void) {
     int fd = open(work, O_RDONLY | O_CLOEXEC);
     CHECK(fd >= 0);
     snprintf(descriptor, sizeof descriptor, "%d", fd);
-    char *check[] = {"alias", "cloexec", descriptor, NULL};
+    char *check[] = {"/alias", "cloexec", descriptor, NULL};
     process.request.argv = check;
     finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
     CHECK(close(fd) == 0);
@@ -201,7 +201,7 @@ static void rejected(void) {
 }
 
 static void test_validation(void) {
-    char *args[] = {"alias", "exit", "0", NULL};
+    char *args[] = {"/alias", "exit", "0", NULL};
     FILE *file = fopen(output, "wb");
     CHECK(file);
     CHECK(fputs("exit 0\n", file) >= 0);
@@ -253,6 +253,9 @@ static void test_validation(void) {
     setup("empty argv zero", args);
     rejected();
     args[0] = "alias";
+    setup("relative argv zero", args);
+    rejected();
+    args[0] = "/alias";
     setup("null envp", args);
     process.request.envp = NULL;
     rejected();
@@ -296,7 +299,7 @@ static void test_start_races(void) {
     } races[] = {{REMOVE, ENOENT}, {DISABLE, EACCES}, {DIRECTORY, EACCES}, {STOP, ETIMEDOUT}};
     CHECK(pthread_atfork(change_file, NULL, stop_before_group) == 0);
     for (unsigned i = 0; i < sizeof races / sizeof races[0]; i++) {
-        char *args[] = {"alias", "exit", "0", NULL};
+        char *args[] = {"/alias", "exit", "0", NULL};
         int fd = open(output, O_WRONLY | O_CREAT | O_EXCL, 0700);
         CHECK(fd >= 0);
         CHECK(close(fd) == 0);
@@ -317,7 +320,7 @@ static void test_start_races(void) {
 }
 
 static void test_child_ownership(void) {
-    char *args[] = {"alias", "exit", "0", NULL};
+    char *args[] = {"/alias", "exit", "0", NULL};
     struct sigaction old;
     struct sigaction policy = {.sa_handler = SIG_IGN};
     sigemptyset(&policy.sa_mask);
@@ -366,12 +369,13 @@ static void test_child_ownership(void) {
 static void test_bounds(void) {
     char bytes[PF_PROCESS_STRING_MAX + 1];
     char *vector[PF_PROCESS_VECTOR_MAX + 1];
-    char *args[] = {"alias", "exit", "0", NULL};
+    char *args[] = {"/alias", "exit", "0", NULL};
     for (int env = 0; env < 2; env++) {
         for (unsigned i = 0; i < PF_PROCESS_VECTOR_MAX; i++) {
             vector[i] = env ? "A=b" : "arg";
         }
         if (!env) {
+            vector[0] = "/arg";
             vector[1] = "exit";
             vector[2] = "0";
         }
@@ -385,8 +389,10 @@ static void test_bounds(void) {
         rejected();
         for (int index = 0; index < 2; index++) {
             memset(bytes, 'x', sizeof bytes);
+            bytes[0] = env ? 'x' : '/';
             bytes[1] = '=';
             char *items[] = {"A=x", "B=x", NULL};
+            items[0] = env ? "A=x" : "/alias";
             items[index] = bytes;
             for (int over = 0; over < 2; over++) {
                 bytes[PF_PROCESS_STRING_MAX] = over ? 'y' : 0;
@@ -439,7 +445,7 @@ static void test_cancel(void) {
     CHECK(pthread_sigmask(SIG_BLOCK, &blocked, &previous) == 0);
     char *modes[] = {"sleep", "ignore", "grandchild", "ignore"};
     for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++) {
-        char *args[] = {"alias", modes[i], output, NULL};
+        char *args[] = {"/alias", modes[i], output, NULL};
         setup(modes[i], args);
         start();
         wait_lock(1);
@@ -471,7 +477,7 @@ static void test_cancel(void) {
     }
     CHECK(pthread_sigmask(SIG_SETMASK, &previous, NULL) == 0);
     CHECK(sigaction(SIGTERM, &old, NULL) == 0);
-    char *args[] = {"alias", "orphan", output, NULL};
+    char *args[] = {"/alias", "orphan", output, NULL};
     setup("descendant after exit", args);
     finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
     CHECK(access(output, F_OK) == 0);
@@ -481,7 +487,7 @@ static void test_cancel(void) {
 
 static void test_grace_edge(void) {
     for (unsigned delta = 0; delta <= 1; delta++) {
-        char *args[] = {"alias", "ignore", output, NULL};
+        char *args[] = {"/alias", "ignore", output, NULL};
         setup("grace edge", args);
         start();
         wait_lock(1);
@@ -496,7 +502,7 @@ static void test_grace_edge(void) {
 }
 
 static void test_fast_cancel(void) {
-    char *args[] = {"alias", "sleep", output, NULL};
+    char *args[] = {"/alias", "sleep", output, NULL};
     setup("immediate deadline", args);
     for (unsigned i = 0; i < 32; i++) {
         if (i) {
@@ -552,7 +558,7 @@ pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
 static void test_deferred_reap(void) {
     scenario = "deferred reap";
     scenarios++;
-    char *args[] = {"alias", "ignore", output, NULL};
+    char *args[] = {"/alias", "ignore", output, NULL};
     pf_process_request req = {executable, work, args, empty_env};
     pf_test_process_init(&rt, &process, &req, clock_ms, &now, 0);
     CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);

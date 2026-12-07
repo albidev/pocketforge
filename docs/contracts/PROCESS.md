@@ -19,7 +19,7 @@ host no-ops. The frontend observes the Q10 restoration result.
 - Supply separate, non-null, NULL-terminated `argv` and `envp` vectors. Each allows at most
   64 entries. Each entry allows at most 1,023 bytes before its terminating NUL. The caller
   must provide readable storage through the terminator or the first byte/entry over the limit.
-  `argv[0]` must be nonempty and may differ from the executable path. Later arguments may be
+  `argv[0]` must be absolute and may differ from the executable path. Later arguments may be
   empty. The adapter passes the bytes and order directly to `execve`.
 - The minimal environment is caller-selected. Use `{NULL}` for an empty environment. Otherwise
   each element needs a nonempty name followed by `=` and a possibly empty value. The adapter
@@ -33,7 +33,8 @@ host no-ops. The frontend observes the Q10 restoration result.
 
 After fork, the child creates a process group with its own PID, restores the default SIGTERM
 action, clears its signal mask, enters the requested cwd and opens `/dev/null` on stdin.
-Stdout and stderr retain their caller settings. Exec inherits only descriptors 0 through 2. The adapter performs no PATH search, quoting, expansion, shell
+Stdout and stderr retain their caller settings. Exec inherits only descriptors 0 through 2.
+The adapter performs no PATH search, quoting, expansion, shell
 fallback or emulator-map lookup.
 
 A private pipe carries a setup or exec errno. Its writer closes on successful exec. The parent

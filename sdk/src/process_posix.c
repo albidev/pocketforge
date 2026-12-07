@@ -82,7 +82,7 @@ static struct pf_process_reaper *reserve_waiter(int *error) {
 }
 
 static int valid_vector(char *const *items, int env) {
-    if (!items || (!env && (!items[0] || !items[0][0]))) {
+    if (!items || (!env && (!items[0] || items[0][0] != '/'))) {
         return 0;
     }
     for (size_t i = 0; items[i]; i++) {
