@@ -4,6 +4,7 @@
 #include "pf_catalog.h"
 #include "pf_input.h"
 #include "pf_theme.h"
+#include "pf_connected.h"
 /* Visible screen derived from the state; stable values. */
 typedef enum {
     PF_SCREEN_HOME,
@@ -23,6 +24,7 @@ typedef enum {
  * entries. Missing/undersized storage disables search and leaves lists usable.
  * Out-of-range fields are normalized before use; selected > 3 is ignored. */
 typedef struct {
+    pf_connected connected;
     unsigned selected;
     int opened;
     pf_catalog *catalog;
