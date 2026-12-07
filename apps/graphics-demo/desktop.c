@@ -3,6 +3,9 @@
 #include <stdlib.h>
 #include "pf_graphics.h"
 #include "pf_launcher.h"
+#include "io_worker.h"
+#include "serial_transport.h"
+#include <string.h>
 static uint32_t pixels[640*480];
 /* Optional e2e trace (PF_DESKTOP_TRACE=path): one line per handled action with
  * the resulting launcher state and frame hash. Desktop adapter only; off by default. */
@@ -14,6 +17,14 @@ static void trace(FILE *f,unsigned long seq,const char *action,const pf_launcher
     fflush(f);
 }
 int main(int argc,char **argv) {
+    pf_serial serial={.fd=-1};
+    pf_client client={pf_serial_exchange,&serial,0,0};
+    pf_io_worker worker;
+    int worker_ready=0, serial_ready=0, pending=0;
+    unsigned long generation=0, submitted=0;
+    Uint32 next_poll=0;
+    pf_connected_menu snapshot={0};
+    const char *device=getenv("PF_GATEWAY_DEVICE");
     pf_catalog catalog={0};
     uint32_t *matches=NULL;
     int rc=1, running=1;
@@ -33,6 +44,11 @@ int main(int argc,char **argv) {
     texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB888,SDL_TEXTUREACCESS_STATIC,640,480);
     if (!texture) goto done;
     pf_launcher state={0};
+    /* Explicit lab opt-in; handshake is bounded and occurs before event loop. */
+    if(device&&*device&&pf_serial_open(&serial,device,1000)==0){
+        serial_ready=1;
+        if(pf_client_hello(&client)==0&&pf_io_worker_init(&worker,&client)==0)worker_ready=1;
+    }
     if(argc>1){
         pf_catalog_status status=pf_catalog_open_status(&catalog,argv[1]);
         if(status!=PF_CATALOG_OK){fprintf(stderr,"Invalid catalog (%s): %s\n",pf_catalog_status_name(status),argv[1]);goto done;}
@@ -84,10 +100,29 @@ int main(int argc,char **argv) {
                 }
             }
             if(action>=0){
-                pf_launcher_input(&state,(pf_action)action);
+                if(!(pending&&state.selected==PF_MODE_CONNECTED&&state.opened&&state.connected_menu.page==1&&action!=PF_BACK)){
+                    generation++;
+                    pf_launcher_input(&state,(pf_action)action);
+                }
                 pf_launcher_draw(&surface,&state);
                 trace(trace_file,seq++,pf_launcher_action_name((pf_action)action),&state,&surface);
                 if(SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0){if(pad)SDL_GameControllerClose(pad);goto done;}
+            }
+        }
+        if(worker_ready){
+            if(pending&&pf_io_worker_take(&worker,&snapshot)==1){
+                pending=0;
+                if(generation==submitted&&state.selected==PF_MODE_CONNECTED&&state.opened&&state.connected_menu.page==1){
+                    state.connected_menu=snapshot;
+                    pf_launcher_draw(&surface,&state);
+                    if(SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0)goto done;
+                }
+                volatile unsigned char *p=(volatile unsigned char*)&snapshot;
+                for(size_t i=0;i<sizeof snapshot;i++)p[i]=0;
+            }
+            Uint32 now=SDL_GetTicks();
+            if(!pending&&(Sint32)(now-next_poll)>=0&&state.selected==PF_MODE_CONNECTED&&state.opened&&state.connected_menu.page==1&&state.connected_menu.wifi_editor!=1&&state.connected_menu.wifi_editor!=2){
+                if(pf_io_worker_submit(&worker,&state.connected_menu)==1){pending=1;submitted=generation;next_poll=now+250;}
             }
         }
         if (SDL_RenderClear(renderer)!=0 || SDL_RenderCopy(renderer,texture,NULL,NULL)!=0) {if(pad)SDL_GameControllerClose(pad);goto done;}
@@ -97,6 +132,8 @@ int main(int argc,char **argv) {
     if(pad)SDL_GameControllerClose(pad);
     rc=0;
 done:
+    if(worker_ready)pf_io_worker_destroy(&worker);
+    if(serial_ready)pf_serial_close(&serial);
     if (trace_file) fclose(trace_file);
     free(matches);
     pf_catalog_close(&catalog);
