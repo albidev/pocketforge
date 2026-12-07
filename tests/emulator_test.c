@@ -56,6 +56,7 @@ static void test_bad_rows(void)
 {
     const char *bad[] = {
         "nes\t../e\t\t{rom}\n", "nes\te\tbad//core\t{rom}\n", "nes\te\t\t\t{rom}\n",
+        "nes\te\tbad//core\t{rom}\t{core}\n",
         "nes\te\t\t{rom}\t\n", "nes\te\t\t{core}\t{rom}\n", "nes\te\tc\t{rom}\n",
         "nes\te\t\tpre{rom}\n", "nes\te\t\t{rom}", "nes\te\t\t{rom}\r\n",
         "nes\te\t\t{rom}\t\xc0\xaf\n", "\n"
