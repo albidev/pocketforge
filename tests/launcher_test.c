@@ -755,14 +755,15 @@ static void test_navigation_backstack_differential(void){
         uint32_t head_hash;
         int same_logical_frame;
     } case_entry;
-    /* Frozen be26ea1 launcher-snap results for the same key scripts. */
+    /* Frozen be26ea1 launcher-snap results for the same key scripts. Head hash of the
+     * Games case refreshed in Q09b: the Games footer now offers DETAILS. */
     static const case_entry cases[]={
         {"AAUABDBBA",PF_SCREEN_PLATFORMS,0,1,0,0x30fde6ed,
          PF_SCREEN_PLATFORMS,0,0,0,0x5a221578,0},
         {"AAUABBDB",PF_SCREEN_HOME,2,0,0,0xe7c810f7,
          PF_SCREEN_HOME,0,1,0,0x3266a369,0},
         {"AAUABDBBAA",PF_SCREEN_GAMES,0,1,0,0x44f22273,
-         PF_SCREEN_GAMES,0,0,1,0x9216b5b4,0},
+         PF_SCREEN_GAMES,0,0,1,0x58c4e134,0},
         {"AAUABDBBD",PF_SCREEN_HOME,2,1,0,0xe7c810f7,
          PF_SCREEN_HOME,2,0,0,0xe7c810f7,1}
     };
@@ -2403,6 +2404,296 @@ static void test_details_invalid_index_normalizes_to_games(void){
     CHECK(pf_surface_hash(&surface)==want);
     stale.game_index=0;
     CHECK(pf_launcher_screen(&stale)==PF_SCREEN_GAMES);
+    /* Filtered list: an index past match_count but within the platform total. */
+    pf_launcher filtered=games;
+    filtered.match_count=1u;
+    filtered.game_index=1u;
+    draw(&filtered);
+    uint32_t want_filtered=pf_surface_hash(&surface);
+    stale=filtered;
+    stale.opened=6;
+    stale.game_index=2u;
+    CHECK(stale.game_index<=stale.counts[stale.platform]);
+    CHECK(pf_launcher_screen(&stale)==PF_SCREEN_GAMES);
+    draw(&stale);
+    CHECK(pf_surface_hash(&surface)==want_filtered);
+    free(matches);
+    pf_catalog_close(&catalog);
+}
+
+/* Exact text checks: compare against the reference widget/text rendering. */
+static uint32_t ref_pixels[W*H];
+static pf_surface ref_surface={ref_pixels,W,H,W};
+static int footer_is(const char *label,int enabled,const char *reason){
+    for(int i=0;i<W*H;i++)ref_pixels[i]=PF_COLOR_BG;
+    pf_footer(&ref_surface,label,enabled,PF_COLOR_GAMING,reason);
+    for(int y=PF_FOOTER_RULE_Y;y<H;y++){
+        for(int x=0;x<W;x++){
+            if(ref_pixels[y*W+x]!=pixels[y*W+x])return 0;
+        }
+    }
+    return 1;
+}
+#define DETAILS_REASON_Y 350
+static int favorite_reason_is(const char *reason){
+    for(int i=0;i<W*H;i++)ref_pixels[i]=0;
+    if(reason)pf_text_draw_right(&ref_surface,604,DETAILS_REASON_Y,reason,1,PF_COLOR_MUTED);
+    for(int y=DETAILS_REASON_Y;y<DETAILS_REASON_Y+PF_GLYPH_H;y++){
+        for(int x=300;x<=604;x++){
+            if((ref_pixels[y*W+x]==PF_COLOR_MUTED)!=(pixels[y*W+x]==PF_COLOR_MUTED))return 0;
+        }
+    }
+    return 1;
+}
+static int catalog_game_id(pf_catalog *catalog,uint32_t record,char *id,size_t size){
+    pf_game game;
+    char path[PF_CATALOG_MAX_STRING+1u];
+    return pf_catalog_get(catalog,record,&game)
+        &&pf_catalog_string(catalog,game.path,path,sizeof path)
+        &&pf_storage_game_id("main",game.system,path,strlen(path),id,size)==PF_STORAGE_OK;
+}
+static void fill_favorites(pf_gaming_state *gaming,unsigned count){
+    char id[64];
+    for(unsigned i=0;i<count;i++){
+        snprintf(id,sizeof id,"game:v1:main:0:fill/%04u.zip",i);
+        CHECK(pf_gs_set_favorite(gaming,id,1)==PF_GS_OK);
+    }
+}
+
+static void test_details_reason_text(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher state;
+    char id[PF_GS_MAX_GAME_ID+1u];
+
+    open_first_game(&catalog,&state,matches,NULL);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_focus==1);
+    draw(&state);
+    CHECK(favorite_reason_is("FAVORITES NOT CONFIGURED"));
+    CHECK(footer_is("PLAY",0,"NO EMULATOR ADAPTER YET"));
+
+    pf_gs_init(gaming);
+    open_first_game(&catalog,&state,matches,gaming);
+    CHECK(catalog_game_id(&catalog,state.matches[0],id,sizeof id));
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.details_focus==0);
+    draw(&state);
+    CHECK(favorite_reason_is(NULL));
+    CHECK(footer_is("ADD",1,NULL));
+    gaming->next_seq=0;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.gaming_action_status==PF_GS_INVALID);
+    draw(&state);
+    CHECK(favorite_reason_is("FAVORITES UNAVAILABLE"));
+    CHECK(footer_is("ADD",0,"FAVORITES UNAVAILABLE"));
+    /* The row is drawn disabled: A must not act even if the store recovers. */
+    gaming->next_seq=1;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(gaming->favorite_count==0&&state.gaming_dirty==0&&!pf_gs_is_favorite(gaming,id));
+
+    pf_gs_init(gaming);
+    fill_favorites(gaming,PF_GS_MAX_FAVORITES);
+    open_first_game(&catalog,&state,matches,gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.details_focus==1);
+    draw(&state);
+    CHECK(favorite_reason_is("FAVORITES FULL"));
+    pf_launcher_input(&state,PF_UP);
+    draw(&state);
+    CHECK(footer_is("ADD",0,"FAVORITES FULL"));
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(gaming->favorite_count==PF_GS_MAX_FAVORITES&&state.gaming_dirty==0);
+
+    /* Removing still works when the store is at capacity. */
+    pf_gs_init(gaming);
+    fill_favorites(gaming,PF_GS_MAX_FAVORITES-1u);
+    CHECK(pf_gs_set_favorite(gaming,id,1)==PF_GS_OK);
+    CHECK(gaming->favorite_count==PF_GS_MAX_FAVORITES);
+    open_first_game(&catalog,&state,matches,gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.details_focus==0);
+    draw(&state);
+    CHECK(favorite_reason_is(NULL));
+    CHECK(footer_is("REMOVE",1,NULL));
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.gaming_action_status==PF_GS_OK&&state.gaming_dirty==1);
+    CHECK(gaming->favorite_count==PF_GS_MAX_FAVORITES-1u&&!pf_gs_is_favorite(gaming,id));
+
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_save_error_text(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_gs_init(gaming);
+    pf_launcher state;
+    open_first_game(&catalog,&state,matches,gaming);
+    state.gaming_save_status=PF_GS_READ_ONLY;
+    pf_launcher_input(&state,PF_ACCEPT);
+    draw(&state);
+    for(int i=0;i<W*H;i++)ref_pixels[i]=0;
+    pf_text_draw(&ref_surface,34,306,"FAVORITES NOT SAVED (READ_ONLY)",1,PF_COLOR_MUTED);
+    int same=1;
+    for(int y=306;y<306+PF_GLYPH_H;y++){
+        for(int x=34;x<=604;x++){
+            same&=(ref_pixels[y*W+x]==PF_COLOR_MUTED)==(pixels[y*W+x]==PF_COLOR_MUTED);
+        }
+    }
+    CHECK(same);
+    CHECK(!pf_text_is_fallback('_'));
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_filtered_list_uses_match(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"search-many.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_gs_init(gaming);
+    pf_launcher state;
+    open_first_game(&catalog,&state,matches,gaming);
+    uint32_t first=state.matches[0];
+    /* Independent walk: first record of the platform whose title contains 'b'. */
+    uint32_t expected=catalog.count;
+    for(uint32_t i=0;i<catalog.count&&expected==catalog.count;i++){
+        pf_game game;
+        char title[PF_CATALOG_MAX_STRING+1u];
+        if(pf_catalog_get(&catalog,i,&game)&&game.system==state.platform
+           &&pf_catalog_string(&catalog,game.title,title,sizeof title)
+           &&(strchr(title,'b')||strchr(title,'B'))){
+            expected=i;
+        }
+    }
+    CHECK(expected<catalog.count&&expected!=first);
+    pf_launcher_input(&state,PF_UP);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_SEARCH);
+    pf_launcher_input(&state,PF_RIGHT);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.query_length==1&&state.query[0]=='B');
+    state.search_index=43;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==1);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS);
+    pf_launcher_input(&state,PF_ACCEPT);
+    char want[PF_GS_MAX_GAME_ID+1u];
+    char other[PF_GS_MAX_GAME_ID+1u];
+    CHECK(catalog_game_id(&catalog,expected,want,sizeof want));
+    CHECK(catalog_game_id(&catalog,first,other,sizeof other));
+    CHECK(gaming->favorite_count==1&&pf_gs_is_favorite(gaming,want));
+    CHECK(!pf_gs_is_favorite(gaming,other));
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_crlf_ids_disabled(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"details-ids.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL&&catalog.count==3);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_gs_init(gaming);
+    for(uint32_t row=1;row<=3;row++){
+        pf_launcher state;
+        char id[PF_GS_MAX_GAME_ID+1u];
+        open_first_game(&catalog,&state,matches,gaming);
+        state.game_index=row;
+        CHECK(catalog_game_id(&catalog,state.matches[row-1u],id,sizeof id));
+        int unsupported=strpbrk(id,"\r\n")!=NULL;
+        CHECK(unsupported==(row<3u));
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS);
+        CHECK(state.details_focus==(unsupported?1u:0u));
+        draw(&state);
+        CHECK(favorite_reason_is(unsupported?"ID NOT SUPPORTED":NULL));
+        pf_launcher_input(&state,PF_UP);
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(state.gaming_action_status==PF_GS_OK);
+        CHECK(state.gaming_dirty==(unsupported?0:1));
+        CHECK(gaming->favorite_count==(unsupported?0u:1u));
+        pf_gs_init(gaming);
+    }
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_stale_empty_catalog_agrees(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"empty.pfc");
+    pf_launcher stale={0};
+    stale.catalog=&catalog;
+    pf_launcher_input(&stale,PF_ACCEPT);
+    draw(&stale);
+    pf_launcher platforms=stale;
+    draw(&platforms);
+    uint32_t want=pf_surface_hash(&surface);
+    CHECK(pf_launcher_screen(&platforms)==PF_SCREEN_PLATFORMS);
+    stale.opened=6;
+    stale.game_index=0;
+    CHECK(pf_launcher_screen(&stale)==PF_SCREEN_PLATFORMS);
+    draw(&stale);
+    CHECK(pf_surface_hash(&surface)==want);
+    stale.game_index=1;
+    CHECK(pf_launcher_screen(&stale)==PF_SCREEN_PLATFORMS);
+    draw(&stale);
+    CHECK(pf_surface_hash(&surface)==want);
+    pf_catalog_close(&catalog);
+}
+
+static void test_games_footer_offers_details(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    CHECK(matches!=NULL);
+    if(!matches){
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_launcher state;
+    open_first_game(&catalog,&state,matches,NULL);
+    draw(&state);
+    CHECK(footer_is("DETAILS",1,NULL));
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS);
     free(matches);
     pf_catalog_close(&catalog);
 }
@@ -2512,6 +2803,12 @@ int main(int argc,char **argv){
     test_details_title_fits();
     test_details_action_status_resets_on_entry();
     test_details_invalid_index_normalizes_to_games();
+    test_details_reason_text();
+    test_details_save_error_text();
+    test_details_filtered_list_uses_match();
+    test_details_crlf_ids_disabled();
+    test_details_stale_empty_catalog_agrees();
+    test_games_footer_offers_details();
     test_frames(0);
     CHECK(checks_frames>=12);
     printf("launcher-search-coverage: query/filter cases=%lu keyboard/action cases=%lu "

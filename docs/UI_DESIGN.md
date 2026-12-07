@@ -74,9 +74,10 @@ Global search needs a caller-owned match buffer with capacity for the catalog.
 Without it or with insufficient capacity, the tools row explains the disabled
 search and A and Y do nothing. A Games list opened from a global result keeps
 platform scope: its tools row and Y both open that platform's search, and B still
-returns to the saved global results. No catalog data is changed. No details
-screen exists and Play remains
-disabled until an emulator adapter exists.
+returns to the saved global results. No catalog data is changed. A global result
+reaches Details in two steps: A opens the focused Games row, A again opens Details
+(Q09b); B walks back the same way. Play remains disabled until an emulator
+adapter exists.
 
 ### Gaming search and language filter (Q08a)
 The Games screen begins with a reachable `SEARCH AND FILTER` tools row followed by the current platform's games. The tools row uses the same list-row geometry; its muted summary is `ALL TITLES`, the quoted query, `NO OTHER LANG`, or the query and filter joined by two spaces. Counts cover the filtered set while retaining the platform total (`N OF M ROMS`). The D-pad virtual-keyboard screen has a 592×38 query field in list slot 0, four rows of ten 55×38 keys at 59-pixel pitch in slots 1–4, SPACE/DELETE/CLEAR/DONE wide keys in slot 5, and a 592×38 language row in slot 6. The character rows are `ABCDEFGHIJ`, `KLMNOPQRST`, `UVWXYZ0123`, and `456789.-'&`. Focus is visible through a 2-pixel gaming-accent outline versus an unfocused 1-pixel border, not color alone. A accepts the focused key/action; B keeps the query/filter and returns one level. D-pad navigation clamps at the keyboard edges; the language row ignores left/right and returns to the action covering the remembered character column. Matching is ASCII case-insensitive substring matching, preserves catalog order, and leaves unknown-language records visible when other languages are hidden. Search/filter state is scoped to one platform and clears on return to Platforms; no catalog records are modified. The portable core uses caller-provided match-index storage; if absent or too small, search is disabled with an explanation and the unfiltered list remains usable. Unreadable records remain visible when the query is empty but do not match a non-empty query. Non-ASCII title bytes do not fold to ASCII keyboard characters; diacritic folding remains open. Region/clone filtering awaits Q08b metadata. Physical-key typing is not included in Q08a.
@@ -92,9 +93,12 @@ CORE reads `NOT CONFIGURED` until an explicit adapter choice exists.
 
 FAVORITE and PLAY are focusable rows. Focus starts on FAVORITE only when its
 store and game ID are usable, otherwise on PLAY. UP/DOWN clamp between the two.
+The Games footer offers `A DETAILS` on a game row.
 The focused row supplies the footer A label/reason; disabled favorite states
 explain missing configuration, unsupported ID, full storage or unavailable
-state on the row. PLAY is always disabled with `NO EMULATOR ADAPTER YET`, shown
+state on the row, and A on a disabled row changes nothing. Game IDs with CR or
+LF are valid Q07 identities that the Q09a store cannot hold: `ID NOT SUPPORTED`.
+PLAY is always disabled with `NO EMULATOR ADAPTER YET`, shown
 on the row and in the footer when focused. Save failures remain visible as
 `FAVORITES NOT SAVED (<STATUS>)`. Re-entering Details clears the last favorite
 action error. Details uses only the Q09a in-memory gaming

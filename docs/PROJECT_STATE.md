@@ -58,7 +58,18 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 | boards/ | Board evidence and profiles |
 
 ## Known gaps
-PFC1 C reader tolerates title-order and duplicate-path violations by design (documented in PFC1.md; host validator rejects them). Launcher relies on contiguous groups, now guaranteed by open-time validation. G01 host gate passed on the real catalog (Q03); device read not done. UI font covers ASCII letters, digits and common punctuation; other characters render as a visible box (no Unicode font). Long titles are truncated with `...` (no marquee or details view yet). Desktop e2e runs only on macOS with cua-driver, not in CI. No real app lifecycle adapter, emulator adapter, HAL or connected services; Q10's fake coordinator is portable-state-machine evidence only and does not restore physical input/display/audio. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (docs/CI.md); not required in branch protection yet. Toolchain pinned by image digest and Debian snapshot with a verified lock and byte-repeatable cross builds (Q11, docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while device FPU presence (74Kc) is unverified. No physical deployment approval implied.
+PFC1 C reader tolerates title-order and duplicate-path violations by design (documented in PFC1.md;
+host validator rejects them). Launcher relies on contiguous groups, now guaranteed by open-time
+validation. G01 host gate passed on the real catalog (Q03); device read not done. UI font covers
+ASCII letters, digits and common punctuation; other characters render as a visible box (no Unicode
+font). Long list titles are truncated with `...` (no marquee); Details (Q09b) shows the full scale-3
+title only when it fits, otherwise the same ellipsis. Desktop e2e runs only on macOS with
+cua-driver, not in CI. No real app lifecycle adapter, emulator adapter, HAL or connected services;
+Q10's fake coordinator is portable-state-machine evidence only and does not restore physical
+input/display/audio. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (docs/CI.md); not
+required in branch protection yet. Toolchain pinned by image digest and Debian snapshot with a
+verified lock and byte-repeatable cross builds (Q11, docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while
+device FPU presence (74Kc) is unverified. No physical deployment approval implied.
 
 ## Next
 See EXECUTION_QUEUE.md. Host tasks can proceed without device. Update this document with evidence after each completed slice; do not erase unresolved risks.

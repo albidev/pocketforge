@@ -102,6 +102,20 @@ static void normalize(pf_launcher *s){
         s->remembered_col=9;
     }
     s->hide_other_languages=!!s->hide_other_languages;
+    /* Details first: a stale Details state falls back to Games, and the Games checks
+     * below then apply to it in the same pass (normalize stays idempotent). */
+    if(s->opened==6){
+        uint32_t count=s->counts[s->platform];
+        if(s->matches&&s->match_capacity>=count&&s->match_count<count){
+            count=s->match_count;
+        }
+        if(!s->game_index||s->game_index>count){
+            s->opened=2;
+        }
+        if(s->details_focus>1u){
+            s->details_focus=1u;
+        }
+    }
     if(s->opened>=2&&s->opened<=3
        &&(s->selected!=0||!s->catalog||!s->counts[s->platform])){
         s->opened=1;
@@ -121,15 +135,6 @@ static void normalize(pf_launcher *s){
     }
     if(!s->matches){
         s->match_count=0;
-    }
-    if(s->opened==6){
-        uint32_t count=visible_game_count(s);
-        if(!s->game_index||s->game_index>count){
-            s->opened=2;
-        }
-        if(s->details_focus>1u){
-            s->details_focus=1u;
-        }
     }
     if(s->opened==2){
         uint32_t limit=s->counts[s->platform];
@@ -167,17 +172,40 @@ static int details_game_id(const pf_launcher *s,const pf_game *game,const char *
     return pf_storage_game_id(root,game->system,path,strlen(path),id,size)
         ==PF_STORAGE_OK;
 }
-static int details_favorite_enabled(const pf_launcher *s){
+/* One eligibility rule for focus, drawing and input. Returns the disabled reason or NULL.
+ * id_out, when not NULL, holds PF_GS_MAX_GAME_ID + 1 bytes. */
+static const char *details_favorite_eval(const pf_launcher *s,char *id_out,
+                                         int *favorite,int *enabled){
     pf_game game;
     char path[PF_CATALOG_MAX_STRING+1u];
-    char id[PF_GS_MAX_GAME_ID+1u];
-    int is_favorite;
-    if(!s->gaming||!details_game(s,&game,path,sizeof path)
-       ||!details_game_id(s,&game,path,id,sizeof id)){
-        return 0;
+    char local[PF_GS_MAX_GAME_ID+1u];
+    char *id=id_out?id_out:local;
+    *favorite=0;
+    *enabled=0;
+    if(!s->gaming){
+        return "FAVORITES NOT CONFIGURED";
     }
-    is_favorite=pf_gs_is_favorite(s->gaming,id);
-    return is_favorite||s->gaming->favorite_count<PF_GS_MAX_FAVORITES;
+    /* Q07 IDs may contain CR/LF; the Q09a store cannot hold them (GAMING_STATE.md). */
+    if(!details_game(s,&game,path,sizeof path)
+       ||!details_game_id(s,&game,path,id,PF_GS_MAX_GAME_ID+1u)
+       ||strpbrk(id,"\r\n")){
+        return "ID NOT SUPPORTED";
+    }
+    *favorite=pf_gs_is_favorite(s->gaming,id);
+    if(s->gaming_action_status!=PF_GS_OK){
+        return "FAVORITES UNAVAILABLE";
+    }
+    if(!*favorite&&s->gaming->favorite_count>=PF_GS_MAX_FAVORITES){
+        return "FAVORITES FULL";
+    }
+    *enabled=1;
+    return NULL;
+}
+static int details_favorite_enabled(const pf_launcher *s){
+    int favorite;
+    int enabled;
+    (void)details_favorite_eval(s,NULL,&favorite,&enabled);
+    return enabled;
 }
 static void index_catalog(pf_launcher *s){
     if(s->indexed)return;
@@ -590,17 +618,12 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             s->details_focus=0;
         }else if(a==PF_DOWN){
             s->details_focus=1;
-        }else if(a==PF_ACCEPT&&s->details_focus==0&&s->gaming){
-            pf_game game;
-            char path[PF_CATALOG_MAX_STRING+1u];
+        }else if(a==PF_ACCEPT&&s->details_focus==0){
             char id[PF_GS_MAX_GAME_ID+1u];
-            if(details_game(s,&game,path,sizeof path)
-               &&details_game_id(s,&game,path,id,sizeof id)){
-                int favorite=pf_gs_is_favorite(s->gaming,id);
-                if(!favorite&&s->gaming->favorite_count>=PF_GS_MAX_FAVORITES){
-                    s->gaming_action_status=PF_GS_OK;
-                    return;
-                }
+            int favorite;
+            int enabled;
+            (void)details_favorite_eval(s,id,&favorite,&enabled);
+            if(enabled){
                 pf_gs_status status=pf_gs_set_favorite(s->gaming,id,!favorite);
                 s->gaming_action_status=status;
                 if(status==PF_GS_OK){
@@ -878,9 +901,9 @@ static void draw_games(pf_surface *s,const pf_launcher *st){
         pf_footer_launcher(s,"SEARCH",match_buffer_available(st),
                            match_buffer_available(st)?NULL:"SEARCH NEEDS A MATCH BUFFER");
     }else if(!count){
-        pf_footer_launcher(s,"PLAY",0,"NO MATCHING TITLES");
+        pf_footer_launcher(s,"DETAILS",0,"NO MATCHING TITLES");
     }else{
-        pf_footer_launcher(s,"PLAY",0,"PLAY NEEDS AN EMULATOR ADAPTER");
+        pf_footer_launcher(s,"DETAILS",1,NULL);
     }
 }
 static void draw_search_key(pf_surface *s,int x,int y,int width,const char *label,
@@ -983,7 +1006,6 @@ static void draw_detail_value(pf_surface *s,int y,const char *label,const char *
 static void draw_details(pf_surface *s,const pf_launcher *st){
     pf_game game;
     char path[PF_CATALOG_MAX_STRING+1u];
-    char id[PF_GS_MAX_GAME_ID+1u];
     char title[PF_CATALOG_MAX_STRING+1u];
     char *base;
     int readable=details_game(st,&game,path,sizeof path)
@@ -1008,22 +1030,9 @@ static void draw_details(pf_surface *s,const pf_launcher *st){
                  pf_gs_status_name(st->gaming_save_status));
         pf_text_draw_fit(s,34,306,status,1,PF_COLOR_MUTED,71);
     }
-    int has_id=readable&&details_game_id(st,&game,path,id,sizeof id);
-    int favorite=has_id&&st->gaming&&pf_gs_is_favorite(st->gaming,id);
-    int favorite_enabled=has_id&&st->gaming;
-    const char *favorite_reason=NULL;
-    if(!st->gaming){
-        favorite_reason="FAVORITES NOT CONFIGURED";
-    }else if(!has_id){
-        favorite_reason="ID NOT SUPPORTED";
-        favorite_enabled=0;
-    }else if(st->gaming_action_status!=PF_GS_OK){
-        favorite_reason="FAVORITES UNAVAILABLE";
-        favorite_enabled=0;
-    }else if(!favorite&&st->gaming->favorite_count>=PF_GS_MAX_FAVORITES){
-        favorite_reason="FAVORITES FULL";
-        favorite_enabled=0;
-    }
+    int favorite=0;
+    int favorite_enabled=0;
+    const char *favorite_reason=details_favorite_eval(st,NULL,&favorite,&favorite_enabled);
     int favorite_y=336;
     pf_list_row(s,5,st->details_focus==0);
     draw_favorite_star(s,38,favorite_y+10,favorite);

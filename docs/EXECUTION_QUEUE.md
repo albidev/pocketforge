@@ -70,6 +70,25 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   device validation.
 - Open (G05/G06 not complete): favorites and recent list views, star markers in lists, device
   metadata reader, emulator adapter and Play (G07), history recording after a real launch.
+- Review round 1 (Codex `gpt-6.2-sol`, high, on `1a979ee`): REQUEST_CHANGES, 3 major + 5 minor.
+  Fixed test-first (RED on `1a979ee`, `~/.hermes` scratch `r1-red.txt`):
+  - major: CR/LF Q07 IDs started enabled with the wrong reason (RED `:2597`, `:2599`,
+    `:2602`); major: a disabled FAVORITE row still mutated the store after the caller repaired
+    it (RED `:2488`). One `details_favorite_eval` now drives focus, row, footer and input.
+  - minor: stale Details on an empty catalog reported Games but drew Platforms (RED `:2625`,
+    `:2629`); the Details check now runs first in `normalize`, then the Games checks.
+  - minor: no `_` glyph, so `READ_ONLY` drew a box (RED `ui_test.c:63`); glyph added.
+  - minor: the Games footer still read `PLAY NEEDS AN EMULATOR ADAPTER` while A opens Details
+    (RED `:2647`); footer is now `A DETAILS`. 11 Games/save-error frame rows and one frozen
+    differential head hash re-frozen; the other 35 rows are byte-identical.
+  - minor: tests now assert exact reasons, the filtered-match ID, removal at capacity and a
+    save error surviving a clean action (the last two had no code defect).
+  - minor: UI_DESIGN/PROJECT_STATE no longer say Details does not exist.
+  - Not changed, for owner decision: the reviewer's major asks A on a global result to open
+    Details directly. Q08d (UI_DESIGN, merged) and the Q09b brief both specify the Games hop,
+    so this is a navigation change, not a slice defect.
+  Mutation round 1: 20 killed by a FAIL line, 1 by `-Werror`, 1 equivalent (dead
+  `!s->catalog` check, removed). Fixture: `details-ids.pfc` (156 bytes, synthetic CR/LF paths).
 
 ### Q09a — Favorites and history store (2026-12-07, PR #25 merged `18945be`, status DONE)
 - Added `docs/contracts/GAMING_STATE.md`, fixed-capacity C SDK state, stdlib Python mirror,

@@ -30,6 +30,24 @@ def make_catalog():
         table.extend(struct.pack("<IIII", system, rank, t, p))
     return struct.pack("<4sIII", b"PFC1", len(records), 16 + len(table), len(pool)) + table + pool
 
+DETAILS_OUT = OUT.with_name("details-ids.pfc")
+
+
+def make_details_catalog():
+    """Q07 IDs with CR or LF are valid identities the Q09a store cannot hold."""
+    records = [
+        (0, 0, "Carriage Return", "ARCADE/cr\rpath.zip"),
+        (0, 0, "Line Feed", "ARCADE/lf\npath.zip"),
+        (0, 0, "Plain Path", "ARCADE/plain.zip"),
+    ]
+    table = bytearray(); pool = bytearray()
+    for system, rank, title, path in records:
+        t = len(pool); pool.extend(title.encode("utf-8") + b"\0")
+        p = len(pool); pool.extend(path.encode("utf-8") + b"\0")
+        table.extend(struct.pack("<IIII", system, rank, t, p))
+    return struct.pack("<4sIII", b"PFC1", len(records), 16 + len(table), len(pool)) + table + pool
+
+
 def main():
     data = make_catalog()
     if "--check" in sys.argv:
@@ -38,6 +56,13 @@ def main():
     else:
         OUT.write_bytes(data)
     print(f"search fixture: {len(data)} bytes")
+    details = make_details_catalog()
+    if "--check" in sys.argv:
+        if not DETAILS_OUT.exists() or DETAILS_OUT.read_bytes() != details:
+            print("details fixture is stale", file=sys.stderr); return 1
+    else:
+        DETAILS_OUT.write_bytes(details)
+    print(f"details fixture: {len(details)} bytes")
     return 0
 
 if __name__ == "__main__":

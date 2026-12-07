@@ -76,6 +76,9 @@ int main(void){
         pf_desktop_save_gaming_if_dirty(&launcher,root);
         CHECK(launcher.gaming_dirty==0);
         CHECK(launcher.gaming_save_status==PF_GS_READ_ONLY);
+        /* A clean action must not hide the previous save failure. */
+        pf_desktop_save_gaming_if_dirty(&launcher,root);
+        CHECK(launcher.gaming_save_status==PF_GS_READ_ONLY);
         CHECK(chmod(root,0755)==0);
     }
 
