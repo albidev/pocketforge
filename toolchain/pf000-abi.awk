@@ -70,6 +70,8 @@ in_needs {
     if (getline > 0) {
         abi = ($2 == "00002001" && $3 == "01010001" && $4 == "00000000" && $5 == "00000000")
     }
+    # The last eight bytes contain flags1 (only ODDSPREG is defined) and flags2.
+    if (abi) abi = (getline > 0 && ($2 == "00000000" || $2 == "01000000") && $3 == "00000000")
 }
 END {
     if (!class32) reject("ELF32")

@@ -48,6 +48,16 @@ class ElfGate(unittest.TestCase):
         self.check_report(report(), True, "exports=25")
         self.check_report(report(), True, "sin@GLIBC_2.2")
 
+    def test_export_count(self):
+        data = report()
+        required = "1: 00001234 24 FUNC GLOBAL DEFAULT 7 retro_api_version"
+        for symbol in ("extra", "retro_extension"):
+            row = f"28: 00001234 24 OBJECT WEAK DEFAULT 7 {symbol}"
+            for pair in ((row, required), (required, row)):
+                with self.subTest(pair=pair):
+                    self.check_report(data.replace(required, "\n".join(pair)), False, symbol)
+        self.check_report(data.replace(required, ""), False, "missing export retro_api_version")
+
     def test_reject(self):
         cases = [
             ("ELF32", "ELF64", "ELF32"), ("little endian", "big endian", "little endian"),
@@ -59,6 +69,7 @@ class ElfGate(unittest.TestCase):
             ("00002001", "00002002", ".MIPS.abiflags"),
             ("01010001", "01020001", ".MIPS.abiflags"),
             ("01010001", "01010003", ".MIPS.abiflags"),
+            ("01000000 00000000", "", ".MIPS.abiflags"),
             ("retro_api_version", "other", "other"),
             ("retro_set_environment", "another", "another"),
             ("retro_cheat_set", "retro_cheat_reset", "retro_cheat_set"),
