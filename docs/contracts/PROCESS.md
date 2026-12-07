@@ -118,6 +118,8 @@ The OS or the descendants' parents reap descendant statuses.
 `make test-process` drives synthetic host executables through Q10. It checks exact bytes,
 resource restoration, post-validation file changes, exec errors, exit signals, unrelated
 children and ECHILD. A grandchild records receipt of SIGTERM and holds a file lock until death.
+The test signal hook waits for the grandchild's TERM acknowledgement before allowing KILL.
+Virtual wall time and injected Q10 samples exercise grace edges and cancellation budgets.
 A second adapter build injects EINTR during exec and wait to exercise deferred reaping.
 `make test-sdk-mipsel` cross-builds the adapter with the frame limit and probes nested exec.
 The supervising probe reserves skip status 77 for a child-reported execve ENOEXEC. An executed

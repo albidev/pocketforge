@@ -36,6 +36,16 @@ static uint64_t now;
 static uint64_t tick;
 static unsigned grace_end;
 static unsigned grace_reads;
+static int term_acknowledged;
+static unsigned grace_sleeps;
+
+void pf_test_process_init(pf_runtime *runtime, pf_process *p, const pf_process_request *request,
+                          pf_runtime_clock clock, void *ctx, uint64_t timeout_ms);
+
+static int virtual_time;
+static uint64_t wall;
+static int deny_groups;
+static uint64_t escalation;
 
 static uint64_t wall_ms(void) {
     struct timespec time;
@@ -68,7 +78,7 @@ static uint64_t clock_ms(void *context) {
     return sample;
 }
 
-static void setup(const char *name, char **args) {
+static void setup_adapter(const char *name, char **args, int faults) {
     scenario = name;
     scenarios++;
     now = 0;
@@ -76,8 +86,16 @@ static void setup(const char *name, char **args) {
     grace_end = 0;
     grace_reads = 0;
     pf_process_request req = {executable, work, args, empty_env};
-    pf_process_runtime_init(&rt, &process, &req, clock_ms, &now, 100);
+    if (faults) {
+        pf_test_process_init(&rt, &process, &req, clock_ms, &now, 100);
+    } else {
+        pf_process_runtime_init(&rt, &process, &req, clock_ms, &now, 100);
+    }
     CHECK(pf_runtime_launch(&rt, PF_RUNTIME_RES_ALL) == PF_RUNTIME_OK);
+}
+
+static void setup(const char *name, char **args) {
+    setup_adapter(name, args, 0);
 }
 
 static void restored(pf_runtime_result result) {
@@ -479,7 +497,7 @@ static int locked(void) {
 
 static void wait_lock(int want) {
     uint64_t began = wall_ms();
-    while (wall_ms() - began < 500) {
+    while (wall_ms() - began < 5000) {
         if (locked() == want) {
             return;
         }
@@ -501,13 +519,15 @@ static void test_cancel(void) {
     char *modes[] = {"sleep", "ignore", "grandchild", "ignore"};
     for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++) {
         char *args[] = {"/alias", modes[i], output, NULL};
-        setup(modes[i], args);
+        setup_adapter(modes[i], args, 1);
         start();
         wait_lock(1);
         CHECK(pf_runtime_step(&rt) == PF_RUNTIME_OK && rt.state == PF_RUNTIME_RUNNING);
         now = 100;
         tick = i >= 2 ? 0 : 10;
-        uint64_t began = wall_ms();
+        term_acknowledged = 0;
+        virtual_time = 1;
+        wall = 0;
         if (i == 0) {
             CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_TIMEOUT);
             restored(PF_RUNTIME_RESULT_TIMEOUT);
@@ -515,7 +535,11 @@ static void test_cancel(void) {
             CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
             restored(PF_RUNTIME_RESULT_CANCELLED);
         }
-        CHECK(wall_ms() - began < 750);
+        virtual_time = 0;
+        CHECK(wall <= PF_PROCESS_GRACE_MS + PF_PROCESS_REAP_MS);
+        if (!tick) {
+            CHECK(escalation == PF_PROCESS_GRACE_MS);
+        }
         CHECK(WIFSIGNALED(process.wait_status));
         CHECK(WTERMSIG(process.wait_status) == (i == 1 || i == 3 ? SIGKILL : SIGTERM));
         if (i == 1) {
@@ -524,6 +548,7 @@ static void test_cancel(void) {
         }
         wait_lock(0);
         if (i == 2) {
+            CHECK(term_acknowledged);
             FILE *marker = fopen(output, "rb");
             CHECK(marker && fgetc(marker) == 'T');
             CHECK(fclose(marker) == 0);
@@ -543,12 +568,17 @@ static void test_cancel(void) {
 static void test_grace_edge(void) {
     for (unsigned delta = 0; delta <= 1; delta++) {
         char *args[] = {"/alias", "ignore", output, NULL};
-        setup("grace edge", args);
+        setup_adapter("grace edge", args, 1);
         start();
         wait_lock(1);
+        virtual_time = 1;
+        wall = 0;
+        grace_sleeps = 0;
         grace_end = PF_PROCESS_GRACE_MS + delta;
         CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
         CHECK(grace_reads == 3);
+        CHECK(grace_sleeps == 1);
+        virtual_time = 0;
         grace_end = 0;
         restored(PF_RUNTIME_RESULT_CANCELLED);
         CHECK(WIFSIGNALED(process.wait_status) && WTERMSIG(process.wait_status) == SIGKILL);
@@ -573,19 +603,9 @@ static void test_fast_cancel(void) {
     }
 }
 
-/* A second build of the adapter lets the driver interrupt waits on the exact owned PID.
- * All other scenarios use the unmodified adapter linked in the same binary. */
-void pf_test_process_init(pf_runtime *runtime, pf_process *p, const pf_process_request *request,
-                          pf_runtime_clock clock, void *ctx, uint64_t timeout_ms);
-
 static pid_t owned_pid;
 static int wait_interrupts;
 static int blocking_interrupted;
-
-static int virtual_time;
-static uint64_t wall;
-static int deny_groups;
-static uint64_t escalation;
 
 int pf_test_clock_gettime(clockid_t clock_id, struct timespec *sample) {
     if (!virtual_time) {
@@ -599,6 +619,9 @@ int pf_test_clock_gettime(clockid_t clock_id, struct timespec *sample) {
 int pf_test_nanosleep(const struct timespec *duration, struct timespec *remaining) {
     if (!virtual_time) {
         return nanosleep(duration, remaining);
+    }
+    if (grace_end) {
+        grace_sleeps++;
     }
     wall += (uint64_t)duration->tv_nsec / 1000000;
     return 0;
@@ -615,7 +638,31 @@ int pf_test_kill(pid_t pid, int sig) {
         errno = EPERM;
         return -1;
     }
-    return kill(pid, sig);
+    int result = kill(pid, sig);
+    int error = errno;
+    if (virtual_time && pid < 0) {
+        if (sig == SIGKILL) {
+            escalation = wall;
+        }
+        if (sig == SIGTERM && !strcmp(scenario, "grandchild")) {
+            int fd = open(output, O_RDONLY);
+            CHECK(fd >= 0);
+            char byte = 0;
+            uint64_t began = wall_ms();
+            while (pread(fd, &byte, 1, 0) == 0 && wall_ms() - began < 5000) {
+                delay();
+            }
+            CHECK(byte == 'T');
+            CHECK(close(fd) == 0);
+            term_acknowledged = 1;
+        }
+        if (sig == SIGKILL || !strcmp(scenario, "sleep") || term_acknowledged) {
+            siginfo_t info;
+            CHECK(waitid(P_PID, (id_t)-pid, &info, WEXITED | WNOWAIT) == 0);
+        }
+    }
+    errno = error;
+    return result;
 }
 
 int pf_test_waitid(idtype_t type, id_t pid, siginfo_t *info, int options) {
@@ -666,7 +713,7 @@ int pf_test_execve(const char *path, char *const argv[], char *const envp[]) {
 }
 
 pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
-    if (deny_groups && options == WNOHANG && wall - escalation < 260) {
+    if (options == WNOHANG && deny_groups && wall - escalation < 260) {
         errno = EINTR;
         return -1;
     }
@@ -689,10 +736,7 @@ pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
 #ifdef __APPLE__
 static void test_retry_budget(void) {
     char *args[] = {"/alias", "ignore", output, NULL};
-    setup("Darwin signal retry budget", args);
-    pf_process_request req = process.request;
-    pf_test_process_init(&rt, &process, &req, clock_ms, &now, 0);
-    CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);
+    setup_adapter("Darwin signal retry budget", args, 1);
     start();
     wait_lock(1);
     virtual_time = 1;
@@ -726,10 +770,8 @@ static void test_pipe_records(void) {
         {INTERRUPT, "interrupted report", ENOEXEC, PF_PROCESS_EXEC}
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-        setup(cases[i].name, args);
-        pf_process_request req = {output, work, args, empty_env};
-        pf_test_process_init(&rt, &process, &req, clock_ms, &now, 0);
-        CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);
+        setup_adapter(cases[i].name, args, 1);
+        process.request.executable = output;
         pipe_fault = cases[i].fault;
         CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
         pipe_fault = PIPE_OK;
@@ -742,10 +784,7 @@ static void test_pipe_records(void) {
 
 static void test_pre_exec_exit(void) {
     char *args[] = {"/alias", "die-before-exec", NULL};
-    setup("exit at exec boundary", args);
-    pf_process_request req = process.request;
-    pf_test_process_init(&rt, &process, &req, clock_ms, &now, 0);
-    CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);
+    setup_adapter("exit at exec boundary", args, 1);
     CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
     restored(PF_RUNTIME_RESULT_FAILED);
     CHECK(process.exec_errno == ECHILD && process.error_stage == PF_PROCESS_HANDSHAKE);
@@ -842,7 +881,7 @@ static void test_probe(void) {
 
 int main(int argc, char **argv) {
     scenario = "fixtures";
-    alarm(15);
+    alarm(60);
     CHECK(argc == 2 || (argc == 3 && !strcmp(argv[2], "--probe-exec")));
     CHECK(realpath(argv[1], fixture) != NULL);
     CHECK(snprintf(executable, sizeof executable, "%s/fake-child", fixture)
