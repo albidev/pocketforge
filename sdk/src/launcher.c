@@ -1,4 +1,5 @@
 #include "pf_launcher.h"
+#include "launcher_saved.h"
 #include "gaming_state_internal.h"
 #include "pf_text.h"
 #include "pf_theme.h"
@@ -13,13 +14,20 @@ static const char *names[]={"GAMING","APPLICATIONS","DEVELOPER","CONNECTED"};
 static const char *desc[]={"RETRO COLLECTION","NATIVE APPS","TOOLS AND TERMINAL","AI AND IOT"};
 static const char *const systems[PF_CATALOG_SYSTEM_COUNT]={"ARCADE","ATARI","GAME GEAR","GAME BOY","GAME BOY ADVANCE","GAME BOY COLOR","MEGA DRIVE","NES","NEO GEO POCKET","PC ENGINE","PLAYSTATION","MASTER SYSTEM","SUPER NINTENDO","WONDERSWAN"};
 static const char *const screen_names[]={
-    "home","mode","platforms","games","search","global-results","details"
+    "home","mode","platforms","games","search","global-results","details","favorites","recent"
 };
 const char *pf_launcher_screen_name(pf_screen screen){
-    return (unsigned)screen<7u?screen_names[screen]:"unknown";
+    return (unsigned)screen<sizeof screen_names/sizeof screen_names[0]
+        ?screen_names[screen]:"unknown";
 }
 const char *pf_launcher_action_name(pf_action action){
     return pf_action_name(action);
+}
+static unsigned first_platform(const pf_launcher *s){
+    return s->gaming&&s->saved_list?3u:1u;
+}
+static int details_parent(const pf_launcher *s){
+    return saved_screen(s->saved_parent)?s->saved_parent:s->global_parent?4:2;
 }
 static void normalize(pf_launcher *s);
 static uint32_t visible_game_count(const pf_launcher *s);
@@ -53,6 +61,17 @@ static int readable_game(pf_catalog *catalog,uint32_t record,pf_game *game,char 
  * normalized list (1..match_count, or 1..visible_game_count), which bounds every read. */
 static int row_game(const pf_launcher *s,int global,uint32_t row,uint32_t *record,
                     pf_game *game,char *text,int keep_path){
+    if(saved_screen(s->opened)){
+        const char *id=pf_saved_id(s,row);
+        if(!id){
+            return 0;
+        }
+        *record=s->saved_list->records[row];
+        char key[PF_GS_MAX_GAME_ID+1u];
+        return readable_game(s->catalog,*record,game,text,1)
+            &&details_key(s,game,text,key,sizeof key)&&!strcmp(key,id)
+            &&(keep_path||pf_catalog_string(s->catalog,game->title,text,PF_CATALOG_MAX_STRING+1u));
+    }
     if(global){
         *record=s->matches[row-1u];
     }else{
@@ -90,6 +109,9 @@ pf_screen pf_launcher_screen(const pf_launcher *state){
     normalize(&s);
     if(!s.opened)return PF_SCREEN_HOME;
     if(s.selected!=0||!s.catalog)return PF_SCREEN_MODE;
+    if(saved_screen(s.opened)){
+        return (pf_screen)s.opened;
+    }
     if(s.opened==5){
         return s.global_scope?PF_SCREEN_SEARCH:PF_SCREEN_HOME;
     }
@@ -110,14 +132,16 @@ pf_screen pf_launcher_screen(const pf_launcher *state){
 /* Brings any field combination back into range so input and drawing never index
  * past the platform tables or a platform's game range. */
 static void normalize(pf_launcher *s){
-    if(s->opened<0||s->opened>6){
+    if(s->opened<0||s->opened>8
+       ||(saved_screen(s->opened)&&first_platform(s)==1u)){
         s->opened=0;
     }
     if(s->platform>=PF_CATALOG_SYSTEM_COUNT){
         s->platform=PF_CATALOG_SYSTEM_COUNT-1;
     }
-    if(s->platform_index>PF_CATALOG_SYSTEM_COUNT){
-        s->platform_index=PF_CATALOG_SYSTEM_COUNT;
+    unsigned last=first_platform(s)+PF_CATALOG_SYSTEM_COUNT-1u;
+    if(s->platform_index>last){
+        s->platform_index=last;
     }
     s->global_scope=!!s->global_scope;
     s->global_parent=!!s->global_parent;
@@ -128,8 +152,18 @@ static void normalize(pf_launcher *s){
     /* Details first: a stale Details falls back to its parent list, and the checks below
      * then apply to that list in the same pass (normalize stays idempotent). */
     if(s->opened==6&&!details_valid(s)){
-        s->opened=s->global_parent?4:2;
+        s->opened=details_parent(s);
         s->global_scope=s->global_parent;
+    }
+    if(saved_screen(s->opened)){
+        if(s->selected||!s->catalog||first_platform(s)==1u){
+            s->opened=1;
+        }else{
+            uint32_t count=pf_saved_count(s);
+            if(s->saved_index>=count){
+                s->saved_index=count?count-1u:0;
+            }
+        }
     }
     if(s->global_query_length>PF_LAUNCHER_QUERY_MAX){
         s->global_query_length=PF_LAUNCHER_QUERY_MAX;
@@ -177,7 +211,7 @@ static void normalize(pf_launcher *s){
     if(s->opened>=2&&s->opened<=3
        &&(s->selected!=0||!s->catalog||!s->counts[s->platform])){
         s->opened=1;
-        s->platform_index=s->platform+1u;
+        s->platform_index=s->platform+first_platform(s);
         s->global_parent=0;
         s->global_scope=0;
     }
@@ -517,6 +551,7 @@ static void open_details(pf_launcher *s,int global,uint32_t row){
     if(!row_game(s,global,row,&record,&game,path,1)){
         return;
     }
+    s->saved_parent=saved_screen(s->opened)?s->opened:0;
     s->global_parent=global;
     s->details_row=row;
     s->details_platform=s->platform;
@@ -524,7 +559,7 @@ static void open_details(pf_launcher *s,int global,uint32_t row){
     s->details_query_length=s->query_length;
     s->details_hide_other_languages=s->hide_other_languages;
     s->platform=game.system;
-    s->platform_index=game.system+1u;
+    s->platform_index=game.system+first_platform(s);
     s->details_record=record;
     s->details_id_ok=details_key(s,&game,path,s->details_id,sizeof s->details_id);
     s->details_store=s->gaming;
@@ -545,13 +580,24 @@ static int row_bound(const pf_launcher *s,int global,uint32_t row,uint32_t *reco
  * the list and focus the row Details came from while it holds the bound record and key,
  * else the first row with the bound key, else the first readable row, else the tools row. */
 static void restore_parent(pf_launcher *s){
+    if(saved_screen(s->opened)){
+        if(first_platform(s)==1u){
+            s->opened=1;
+            return;
+        }
+        s->platform_index=s->opened==PF_SCREEN_RECENT?2u:1u;
+        s->platform=0;
+        s->saved_index=s->details_row;
+        pf_saved_refresh(s,s->details_id);
+        return;
+    }
     if(s->opened==4){
         s->global_scope=1;
         load_global_query(s);
     }else if(s->opened==2){
         /* global_scope is already global_parent (0) on both routes here. */
         s->platform=s->details_platform;
-        s->platform_index=s->details_platform+1u;
+        s->platform_index=s->details_platform+first_platform(s);
         memcpy(s->query,s->details_query,sizeof s->query);
         s->query[sizeof s->query-1u]='\0';
         s->query_length=s->details_query_length;
@@ -595,6 +641,57 @@ void pf_launcher_gaming_changed(pf_launcher *s){
      * only reference to a store the caller may free next. Entering Details sets it again. */
     if(s){
         s->details_store=NULL;
+        if(saved_screen(s->opened)){
+            if(!s->catalog||first_platform(s)==1u){
+                s->opened=1;
+                s->platform_index=s->platform+first_platform(s);
+            }else{
+                pf_saved_refresh(s,s->saved_list->focus_id);
+            }
+        }
+    }
+}
+static void saved_input(pf_launcher *s,pf_action a){
+    uint32_t row=s->saved_index;
+    const char *id=pf_saved_id(s,row);
+    if(s->confirm_remove){
+        if(a==PF_ACCEPT){
+            /* Validate the store, catalog and exact ID again before deleting. */
+            char confirmed[PF_GS_MAX_GAME_ID+1u];
+            memcpy(confirmed,s->saved_list->focus_id,sizeof confirmed);
+            confirmed[sizeof confirmed-1u]='\0';
+            pf_saved_refresh(s,confirmed);
+            row=s->saved_index;
+            id=pf_saved_id(s,row);
+            if(s->opened==PF_SCREEN_FAVORITES&&id&&!strcmp(id,confirmed)
+               &&s->saved_list->records[row]==UINT32_MAX
+               &&pf_gs_set_favorite(s->gaming,confirmed,0)==PF_GS_OK){
+                s->gaming_dirty=1;
+                pf_saved_refresh(s,NULL);
+            }
+        }else if(a==PF_BACK){
+            s->confirm_remove=0;
+        }
+        return;
+    }
+    if(a==PF_BACK){
+        s->platform_index=s->opened==PF_SCREEN_RECENT?2u:1u;
+        s->platform=0;
+        s->opened=1;
+    }else if(a==PF_ACCEPT&&id){
+        if(s->opened==PF_SCREEN_FAVORITES&&s->saved_list->records[row]==UINT32_MAX){
+            pf_saved_focus(s,row);
+            s->confirm_remove=1;
+        }else{
+            open_details(s,0,row);
+        }
+    }else{
+        uint32_t count=pf_saved_count(s);
+        if(a==PF_PAGE_NEXT||a==PF_RIGHT||a==PF_PAGE_PREV||a==PF_LEFT){
+            pf_saved_focus(s,page_move(row,count,a==PF_PAGE_NEXT||a==PF_RIGHT?1:-1));
+        }else if(pf_list_move(&row,count,a)){
+            pf_saved_focus(s,row);
+        }
     }
 }
 void pf_launcher_input(pf_launcher *s,pf_action a){
@@ -622,7 +719,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             s->opened=1;
             if(s->selected==0&&s->catalog){
                 index_catalog(s);
-                s->platform_index=s->platform+1u;
+                s->platform_index=s->platform+first_platform(s);
             }
             break;
         case PF_BACK: case PF_SEARCH: case PF_PAGE_PREV: case PF_PAGE_NEXT: break;
@@ -635,10 +732,18 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
         }
         return;
     }
+    int refresh_saved=saved_screen(s->opened)&&!s->indexed;
     index_catalog(s);
+    if(refresh_saved){
+        pf_saved_refresh(s,s->saved_list->focus_id);
+    }
     normalize(s);
+    if(saved_screen(s->opened)&&(a!=PF_SEARCH||s->confirm_remove)){
+        saved_input(s,a);
+        return;
+    }
     if(a==PF_SEARCH){
-        if(s->opened==1&&global_match_buffer_available(s)){
+        if((s->opened==1||saved_screen(s->opened))&&global_match_buffer_available(s)){
             s->global_query[0]='\0';
             s->global_query_length=0;
             s->global_hide_other_languages=0;
@@ -655,10 +760,11 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
         return;
     }
     if(s->opened==1){
-        uint32_t count=PF_CATALOG_SYSTEM_COUNT+1u;
+        unsigned first=first_platform(s);
+        uint32_t count=PF_CATALOG_SYSTEM_COUNT+first;
         uint32_t index=s->platform_index;
         if(!index&&s->platform){
-            index=s->platform+1u;
+            index=s->platform+first_platform(s);
         }
         if(a==PF_BACK){
             s->opened=0;
@@ -670,16 +776,16 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             }else if(a==PF_DOWN&&index+1<count){
                 index++;
             }
-        }else if(a==PF_LEFT||a==PF_RIGHT){
+        }else if(first==1u&&(a==PF_LEFT||a==PF_RIGHT)){
             uint32_t platform_index=index?index-1u:0;
             pf_list_move(&platform_index,PF_CATALOG_SYSTEM_COUNT,a);
             index=platform_index+1u;
-        }else if(a==PF_PAGE_PREV||a==PF_PAGE_NEXT){
-            int direction=a==PF_PAGE_PREV?-1:1;
+        }else if(a==PF_PAGE_PREV||a==PF_PAGE_NEXT||a==PF_LEFT||a==PF_RIGHT){
+            int direction=a==PF_PAGE_PREV||a==PF_LEFT?-1:1;
             index=page_move(index,count,direction);
         }
         s->platform_index=(unsigned)index;
-        s->platform=index?(unsigned)(index-1u):0;
+        s->platform=index>=first?index-first:0;
         if(a==PF_ACCEPT){
             if(!index){
                 if(global_match_buffer_available(s)){
@@ -691,7 +797,11 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
                     s->global_hide_other_languages=0;
                     open_global_search(s);
                 }
-            }else if(s->counts[index-1]){
+            }else if(index<first){
+                s->opened=index==1?PF_SCREEN_FAVORITES:PF_SCREEN_RECENT;
+                s->saved_index=0;
+                pf_saved_refresh(s,NULL);
+            }else if(s->counts[index-first]){
                 s->opened=2;
                 s->global_scope=0;
                 s->global_parent=0;
@@ -720,7 +830,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             s->search_index=0;
             s->remembered_col=0;
             s->game_index=0;
-            s->platform_index=s->platform+1u;
+            s->platform_index=s->platform+first_platform(s);
             rebuild_matches(s);
             return;
         }
@@ -752,7 +862,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
     }
     if(s->opened==6){
         if(a==PF_BACK){
-            s->opened=s->global_parent?4:2;
+            s->opened=details_parent(s);
             s->global_parent=0;
             restore_parent(s);
             return;
@@ -905,10 +1015,11 @@ static void draw_platforms(pf_surface *s,const pf_launcher *st){
     pf_text_draw_right(s,604,88,info,2,PF_COLOR_MUTED);
     unsigned focus=st->platform_index;
     if(!focus&&st->platform){
-        focus=st->platform+1u;
+        focus=st->platform+first_platform(st);
     }
     unsigned start=pf_list_page_start(focus);
-    unsigned total=PF_CATALOG_SYSTEM_COUNT+1u;
+    unsigned first=first_platform(st);
+    unsigned total=PF_CATALOG_SYSTEM_COUNT+first;
     for(unsigned slot=0;slot<PF_LIST_PAGE_ROWS&&start+slot<total;slot++){
         unsigned index=start+slot;
         int y=pf_list_row(s,slot,index==focus);
@@ -930,7 +1041,10 @@ static void draw_platforms(pf_surface *s,const pf_launcher *st){
             draw_tools_summary_text(s,y,summary);
             continue;
         }
-        unsigned platform=index-1u;
+        if(index<first){
+            continue;
+        }
+        unsigned platform=index-first;
         platform_icon(s,platform,y,index==focus?PF_COLOR_GAMING:PF_COLOR_MUTED);
         pf_text_draw(s,65,y+10,systems[platform],2,PF_COLOR_TEXT);
         rom_count(info,sizeof info,st->counts[platform]);
@@ -942,7 +1056,7 @@ static void draw_platforms(pf_surface *s,const pf_launcher *st){
         pf_footer_launcher(s,"SEARCH",
                            global_match_buffer_available(st),
                            global_match_buffer_available(st)?NULL:"SEARCH NEEDS A MATCH BUFFER");
-    }else if(st->counts[focus-1u]){
+    }else if(focus<first||st->counts[focus-first]){
         pf_footer_launcher(s,"SELECT",1,NULL);
     }else{
         pf_footer_launcher(s,"SELECT",0,"NO GAMES ON THIS PLATFORM");
@@ -1274,6 +1388,9 @@ void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
     pf_clear(s,PF_COLOR_BG);
     pf_header(s,"DESKTOP");
     switch(pf_launcher_screen(&st)){
+    case PF_SCREEN_FAVORITES:
+    case PF_SCREEN_RECENT:
+        break;
     case PF_SCREEN_PLATFORMS: draw_platforms(s,&st);break;
     case PF_SCREEN_GAMES: draw_games(s,&st);break;
     case PF_SCREEN_SEARCH:

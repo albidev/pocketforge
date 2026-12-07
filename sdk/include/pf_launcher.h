@@ -13,14 +13,24 @@ typedef enum {
     PF_SCREEN_GAMES,
     PF_SCREEN_SEARCH,
     PF_SCREEN_GLOBAL_RESULTS,
-    PF_SCREEN_DETAILS
+    PF_SCREEN_DETAILS,
+    PF_SCREEN_FAVORITES,
+    PF_SCREEN_RECENT
 } pf_screen;
 /* Rows per page in the platform and game lists; LEFT/RIGHT move by one page. */
 #define PF_LAUNCHER_PAGE_ROWS PF_LIST_PAGE_ROWS
 #define PF_LAUNCHER_QUERY_MAX 32u
+/* Caller-owned scratch for one launcher's saved lists. Allocate statically or on the heap.
+ * Zero-initialize before attaching it. The launcher owns the contents while attached. */
+typedef struct {
+    uint32_t records[PF_GS_MAX_FAVORITES];
+    uint32_t count;
+    int valid;
+    char focus_id[PF_GS_MAX_GAME_ID+1u];
+} pf_launcher_saved_list;
 /* selected: home card (0 Gaming, 1 Applications, 2 Developer, 3 Connected).
  * opened: 0 home, 1 mode/platforms, 2 games, 3 platform search, 4 global results,
- * 5 global search, 6 game details. Zero-initialize, then set catalog to a validated pf_catalog.
+ * 5 global search, 6 game details, 7 favorites, 8 recent. Zero-initialize before use.
  * matches is caller-owned storage for catalog record indices; set capacity in
  * entries. Missing/undersized storage disables search and leaves lists usable.
  * Out-of-range fields are normalized before use; selected > 3 is ignored. */
@@ -50,6 +60,10 @@ typedef struct {
     uint32_t global_query_length; /* Saved global query length. */
     int global_hide_other_languages; /* Saved global language filter. */
     pf_gaming_state *gaming; /* Caller-owned; NULL disables favorites. */
+    pf_launcher_saved_list *saved_list; /* Both scratch and gaming enable the Platforms links. */
+    uint32_t saved_index; /* Zero-based, also zero when empty. */
+    int saved_parent; /* Favorites or Recent when Details came from a saved list. */
+    int confirm_remove; /* Confirming removal of the focused missing favorite. */
     const char *rom_root_id; /* NULL selects the STORAGE contract default, "main". */
     int gaming_dirty; /* App clears after attempting persistence. */
     pf_gs_status gaming_save_status; /* App supplies last save result; zero is OK. */
