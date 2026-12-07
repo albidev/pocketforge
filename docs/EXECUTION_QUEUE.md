@@ -25,7 +25,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q17 | C01/C02/C03 | BLOCKED | Q12 + approval | Physical transport capability validation |
 | Q18 | C05–C09/A07 | WAITING | Q10,Q16,Q17 | Optional connected services, gaming isolation |
 | Q19 | D08 | BLOCKED | physical access + approval | Isolated SD-only experimental Linux; not stable release dependency |
-| Q20 | G07/W04 | READY | Q09,Q10 | Versioned platform-to-core map, explicit argv/cwd; no shell |
+| Q20 | G07/W04 | REVIEW (q20-emulator-map) | Q09,Q10 | PFEM v1 map and explicit argv/cwd |
 | Q21 | G07/W04 | READY | Q10 | Host POSIX process adapter for the runtime; synthetic child only |
 | Q22 | G05 | READY | Q09 | Favorites and Recent lists in the launcher; missing games shown |
 | Q23 | G05/W03 | READY | Q09 | Gaming-state revision for change detection without notification |
@@ -45,6 +45,20 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q20 — Emulator launch map (2026-12-08, branch `q20-emulator-map`, REVIEW)
+
+- PFEM v1 maps PFC1 keys to relative executable/core paths and whole argument fields.
+  The pure C builder and Python mirror expand explicit roots into argv and cwd.
+  `pf emulator-check` validates the map and lists configured systems in PFC1 order.
+- Host gates passed. `make check` included 123 emulator C checks, seven emulator Python tests,
+  46 launcher frame hashes and the portable link. ASan/UBSan repeated all 123 C checks.
+  GCC 15 syntax checks and the SDL desktop build passed.
+- Mutation result: 25/25 killed by runtime assertions. One survived the initial 24/25 run.
+  A split CR followed by another digit now tests preservation of malformed future headers.
+- Docker socket access was denied (exit 126). The mipsel/QEMU and target frame gates remain open.
+  The shared Git index lock was also denied. Local commits are in `build/q20-emulator-map.bundle`
+  against `0e28adc` for parent integration. Physical launch, Q21, Q24 and G07/W04 remain open.
 
 ### Q09b — Game details and favorite toggle (2026-12-07, PR #26 merged `8f7c1d9`, status DONE)
 
