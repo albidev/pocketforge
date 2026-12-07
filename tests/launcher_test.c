@@ -2765,6 +2765,15 @@ static void test_details_focus_out_of_range(void){
     pf_launcher_input(&state,PF_ACCEPT);
     CHECK(state.details_focus==1u);
     CHECK(gaming->favorite_count==0u&&state.gaming_dirty==0);
+    /* A caller-set row past the match buffer is never read (ASan in test-sanitize). */
+    pf_launcher_input(&state,PF_BACK);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS);
+    state.game_index=catalog.count*4u;
+    CHECK(pf_launcher_screen(&state)!=PF_SCREEN_DETAILS);
+    pf_launcher_input(&state,PF_UP);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(gaming->favorite_count==0u&&state.gaming_dirty==0);
     free(matches);
     free(gaming);
     pf_catalog_close(&catalog);
@@ -2796,6 +2805,243 @@ static void test_details_invalid_count_unavailable(void){
     free(matches);
     free(gaming);
     pf_catalog_close(&catalog);
+}
+
+/* Round 3: Details is bound to the record captured on entry and to the store validity seen
+ * then; caller changes during the visit never let A act on something not displayed. */
+static void test_details_buffer_removed_mid_visit(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"search-many.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    for(int variant=0;variant<2;variant++){
+        pf_gs_init(gaming);
+        pf_launcher state;
+        open_first_game(&catalog,&state,matches,gaming);
+        uint32_t unfiltered_first=state.matches[0];
+        pf_launcher_input(&state,PF_UP);
+        pf_launcher_input(&state,PF_ACCEPT);
+        pf_launcher_input(&state,PF_RIGHT);
+        pf_launcher_input(&state,PF_ACCEPT);
+        state.search_index=43;
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==1);
+        uint32_t shown=state.matches[0];
+        CHECK(shown!=unfiltered_first);
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_focus==0);
+        if(variant==0){
+            state.matches=NULL;
+        }else{
+            state.match_capacity=1u;
+        }
+        pf_launcher_input(&state,PF_ACCEPT);
+        char other[PF_GS_MAX_GAME_ID+1u];
+        CHECK(catalog_game_id(&catalog,unfiltered_first,other,sizeof other));
+        CHECK(!pf_gs_is_favorite(gaming,other));
+        CHECK(gaming->favorite_count==0u&&state.gaming_dirty==0);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+    }
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_store_repair_mid_visit(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_gs_init(gaming);
+    gaming->favorite_count=PF_GS_MAX_FAVORITES+1u;
+    pf_launcher state;
+    open_first_game(&catalog,&state,matches,gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.details_focus==1u);
+    pf_launcher_input(&state,PF_UP);
+    gaming->favorite_count=0u;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(gaming->favorite_count==0u&&state.gaming_dirty==0);
+    draw(&state);
+    CHECK(favorite_reason_is("FAVORITES UNAVAILABLE"));
+    /* Re-entry re-evaluates the repaired store. */
+    pf_launcher_input(&state,PF_BACK);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.details_focus==0u);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(gaming->favorite_count==1u&&state.gaming_dirty==1);
+    /* A store that turns invalid during the visit stays latched after the caller repairs it. */
+    pf_gs_init(gaming);
+    open_first_game(&catalog,&state,matches,gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.details_focus==0u);
+    gaming->favorite_count=PF_GS_MAX_FAVORITES+1u;
+    draw(&state);
+    CHECK(favorite_reason_is("FAVORITES UNAVAILABLE"));
+    CHECK(footer_is("ADD",0,"FAVORITES UNAVAILABLE"));
+    pf_launcher_input(&state,PF_ACCEPT);
+    gaming->favorite_count=0u;
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(gaming->favorite_count==0u&&state.gaming_dirty==0);
+    draw(&state);
+    CHECK(favorite_reason_is("FAVORITES UNAVAILABLE"));
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_stale_recovers_to_games(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    const pf_action actions[]={PF_BACK,PF_ACCEPT,PF_UP};
+    for(size_t i=0;i<sizeof actions/sizeof actions[0];i++){
+        pf_gs_init(gaming);
+        pf_launcher state;
+        open_first_game(&catalog,&state,matches,gaming);
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS);
+        state.platform=4u;
+        /* The first action on a stale Details only performs the fallback to Games and
+         * repairs the rows for the current platform. */
+        pf_launcher_input(&state,actions[i]);
+        CHECK(state.opened==2&&pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+        CHECK(state.platform==4u&&state.game_index>=1u);
+        CHECK(gaming->favorite_count==0u&&state.gaming_dirty==0);
+        CHECK(state.game_index<=state.match_count);
+        uint32_t record=state.matches[state.game_index-1u];
+        pf_game game;
+        CHECK(pf_catalog_get(&catalog,record,&game)&&game.system==4u);
+        /* The repaired row opens Details on that same record. */
+        pf_launcher_input(&state,PF_ACCEPT);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS);
+        pf_launcher_input(&state,PF_UP);
+        pf_launcher_input(&state,PF_ACCEPT);
+        char want[PF_GS_MAX_GAME_ID+1u];
+        CHECK(catalog_game_id(&catalog,record,want,sizeof want));
+        CHECK(gaming->favorite_count==1u&&pf_gs_is_favorite(gaming,want));
+    }
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_latched_error_at_capacity(void){
+    pf_catalog catalog;
+    open_catalog(&catalog,"browser.pfc");
+    uint32_t *matches=calloc(catalog.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&catalog);
+        return;
+    }
+    pf_gs_init(gaming);
+    fill_favorites(gaming,PF_GS_MAX_FAVORITES);
+    pf_launcher state;
+    open_first_game(&catalog,&state,matches,gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    state.gaming_action_status=PF_GS_INVALID;
+    draw(&state);
+    CHECK(favorite_reason_is("FAVORITES UNAVAILABLE"));
+    /* LEFT/RIGHT are not Details actions. */
+    pf_gs_init(gaming);
+    open_first_game(&catalog,&state,matches,gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    pf_launcher before=state;
+    pf_launcher_input(&state,PF_LEFT);
+    pf_launcher_input(&state,PF_RIGHT);
+    CHECK(gaming->favorite_count==0u&&state.gaming_dirty==0);
+    CHECK(state.details_focus==before.details_focus&&state.opened==before.opened);
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&catalog);
+}
+
+static void test_details_catalog_refresh(void){
+    pf_catalog browser;
+    pf_catalog golden;
+    open_catalog(&browser,"browser.pfc");
+    open_catalog(&golden,"golden.pfc");
+    uint32_t *matches=calloc(browser.count,sizeof *matches);
+    pf_gaming_state *gaming=malloc(sizeof *gaming);
+    CHECK(matches!=NULL&&gaming!=NULL&&golden.count<=browser.count);
+    if(!matches||!gaming){
+        free(matches);
+        free(gaming);
+        pf_catalog_close(&golden);
+        pf_catalog_close(&browser);
+        return;
+    }
+    pf_gs_init(gaming);
+    pf_launcher state;
+    open_first_game(&browser,&state,matches,gaming);
+    pf_launcher_input(&state,PF_BACK);
+    for(int i=0;i<4;i++){
+        pf_launcher_input(&state,PF_DOWN);
+    }
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.platform==4u);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==15u);
+    /* The caller swaps in a catalog where the platform starts at another record. */
+    state.catalog=&golden;
+    state.indexed=0;
+    pf_launcher_input(&state,PF_BACK);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+    CHECK(state.platform==4u&&state.game_index==1u);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==5u);
+    /* Same record index, different game: the swap is caught by the path, not the index. */
+    open_first_game(&browser,&state,matches,gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==0u);
+    char shown[PF_GS_MAX_GAME_ID+1u];
+    char swapped[PF_GS_MAX_GAME_ID+1u];
+    CHECK(catalog_game_id(&browser,0u,shown,sizeof shown));
+    CHECK(catalog_game_id(&golden,0u,swapped,sizeof swapped));
+    CHECK(strcmp(shown,swapped)!=0);
+    state.catalog=&golden;
+    state.indexed=0;
+    CHECK(pf_launcher_screen(&state)!=PF_SCREEN_DETAILS);
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(gaming->favorite_count==0u&&state.gaming_dirty==0);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+    /* A Games row that no longer maps to this platform offers no Details. */
+    open_first_game(&browser,&state,matches,gaming);
+    state.platform=4u;
+    draw(&state);
+    CHECK(footer_is("DETAILS",0,"UNREADABLE ENTRY"));
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(state.opened==2&&pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+    free(matches);
+    free(gaming);
+    pf_catalog_close(&golden);
+    pf_catalog_close(&browser);
 }
 
 static void test_games_footer_offers_details(void){
@@ -2932,6 +3178,11 @@ int main(int argc,char **argv){
     test_details_bufferless_later_record();
     test_details_focus_out_of_range();
     test_details_invalid_count_unavailable();
+    test_details_buffer_removed_mid_visit();
+    test_details_store_repair_mid_visit();
+    test_details_stale_recovers_to_games();
+    test_details_latched_error_at_capacity();
+    test_details_catalog_refresh();
     test_frames(0);
     CHECK(checks_frames>=12);
     printf("launcher-search-coverage: query/filter cases=%lu keyboard/action cases=%lu "

@@ -24,7 +24,8 @@ def build_library(directory):
         return None
     output = Path(directory) / "libpfstorage.so"
     subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
-                    "-I", str(REPO / "sdk/include"), str(REPO / "sdk/src/storage.c"), "-o", str(output)],
+                    "-I", str(REPO / "sdk/include"), str(REPO / "sdk/src/storage.c"),
+                    str(REPO / "sdk/src/storage_id.c"), "-o", str(output)],
                    check=True, capture_output=True)
     library = ctypes.CDLL(str(output))
     library.pf_storage_join.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t,

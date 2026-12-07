@@ -93,7 +93,8 @@ CORE reads `NOT CONFIGURED` until an explicit adapter choice exists.
 
 FAVORITE and PLAY are focusable rows. Focus starts on FAVORITE only when its
 store and game ID are usable, otherwise on PLAY. UP/DOWN clamp between the two.
-The Games footer offers `A DETAILS` on a game row.
+The Games footer offers `A DETAILS` on a game row; a row that does not map to a readable
+record of the platform shows it disabled with `UNREADABLE ENTRY`.
 The focused row supplies the footer A label/reason; disabled favorite states
 explain missing configuration, unsupported ID, full storage or unavailable
 state on the row, and A on a disabled row changes nothing. Game IDs with CR or

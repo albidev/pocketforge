@@ -108,6 +108,38 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   2 by `-Werror`; two redundant guards removed as equivalent (record-range check implied
   by the system check on contiguous groups, and a NULL-catalog check already done by
   `pf_catalog_get`).
+- Review round 3 (same reviewer, on `dc5508d`): REQUEST_CHANGES, 2 major + 2 minor, plus
+  5 surviving reviewer mutants. Fixed test-first (RED on `dc5508d`, scratch `r3-red.txt`):
+  - major: removing or shrinking the match buffer during a filtered Details visit toggled
+    the unfiltered first game (RED `:2839-2841`). Details now binds the record index and an
+    FNV-1a hash of its path on entry; A, drawing and normalize act only while the focused
+    row maps to that record and path. The only undetected case is another game at the same
+    index with the same 32-bit path hash.
+  - major: an over-capacity store repaired by the caller during the visit enabled FAVORITE
+    (RED `:2869-2877`). Entry latches `INVALID` for a count above 1000, as does A on a
+    store that turned invalid mid-visit; re-entry clears it.
+  - minor: stale Details recovery (RED `:2905`, `:2909`). The first action on a stale
+    Details only falls back, rebuilds the rows of the current platform and is consumed;
+    a refreshed catalog is indexed before the Details check, so B lands in Games on row 1;
+    Games opens Details only on a readable row of its platform and otherwise shows
+    `A DETAILS` disabled with `UNREADABLE ENTRY`.
+  - minor: the portable launcher linked the persistence code (`fsync`, `mkstemp`, `lstat`,
+    `realpath`). Split into `storage_id.c` + `gaming_state_core.c` (pure C11, linked by
+    the launcher) and `storage.c` + `gaming_state.c` (filesystem, linked by apps).
+    `make test-launcher-portable` (in `check`) links the launcher without them and fails
+    on any imported file call; `test-sdk-mipsel` links the same set for MIPS.
+  - surviving mutants: latched error masked at exact capacity and RIGHT toggling FAVORITE
+    are killed by `test_details_latched_error_at_capacity`; the three desktop ROM-root
+    mutants by `pf_desktop_parse_args`/`pf_desktop_open_gaming` (moved from `desktop.c`
+    into `gaming_store.h`) and `desktop_gaming_test.c`.
+  Mutation round 3 (round 1-3 sets re-run on the final code, `r3-mutants.txt`): 35 killed
+  by a FAIL line, 3 only by `-Werror`, 1 by ASan `heap-buffer-overflow` and two FAIL lines
+  (the `game_index` bound); 18 earlier mutants target code since rewritten. One survivor
+  kept on purpose:
+  ignoring the record index is equivalent while path hashes differ; it remains to make a
+  hash collision also need the same index. Removed as equivalent: the `indexed` guards on
+  the binding and the Details fallback, opened 6 in the Games bounce check, and the
+  `match_count` bound in `details_record`.
 
 ### Q09a — Favorites and history store (2026-12-07, PR #25 merged `18945be`, status DONE)
 - Added `docs/contracts/GAMING_STATE.md`, fixed-capacity C SDK state, stdlib Python mirror,

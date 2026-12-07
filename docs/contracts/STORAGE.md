@@ -199,8 +199,10 @@ favorites/history, logs, or save states; it does not perform migrations.
 
 ## 7. Implementation boundary
 
-`sdk/include/pf_storage.h` and `sdk/src/storage.c` are the on-device portable
-POSIX C11 primitives; they do not depend on SDL or host libraries. The
+`sdk/include/pf_storage.h` with `sdk/src/storage_id.c` (pure C11 ID derivation
+and path validation, linked by the portable launcher) and `sdk/src/storage.c` (POSIX
+file primitives, linked by apps) are the on-device primitives; they do not depend
+on SDL or host libraries. The
 stdlib-only `src/pocketforge/storage.py` mirror serves host tooling;
 `tests/test_storage_parity.py` loads the C code through `ctypes` and compares
 both on the shared vectors, about a thousand seeded random paths over a tree

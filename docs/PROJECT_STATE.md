@@ -54,7 +54,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 | tests/ | Python and C tests (including `tests/runtime_test.c`); tests/fixtures/catalog holds synthetic PFC1 fixtures, tests/fixtures/launcher frame hashes |
 | tests/tools/launcher_snap.c, tests/e2e/launcher_cua.py | Launcher state renderer (PPM, e2e oracle) and cua-driver desktop e2e (local, macOS) |
 | docs/contracts/PFC1.md | Normative catalog wire contract and validation status |
-| docs/contracts/STORAGE.md, sdk/include/pf_storage.h, sdk/src/storage.c, src/pocketforge/storage.py | Q07 storage contract and portable/host primitives |
+| docs/contracts/STORAGE.md, sdk/include/pf_storage.h, sdk/src/storage_id.c, sdk/src/storage.c, src/pocketforge/storage.py | Q07 storage contract: pure C11 ID derivation (`storage_id.c`), POSIX file primitives (`storage.c`), host mirror |
 | boards/ | Board evidence and profiles |
 
 ## Known gaps

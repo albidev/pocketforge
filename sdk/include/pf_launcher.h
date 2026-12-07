@@ -54,7 +54,10 @@ typedef struct {
     int gaming_dirty; /* App clears after attempting persistence. */
     pf_gs_status gaming_save_status; /* App supplies last save result; zero is OK. */
     unsigned details_focus; /* 0 Favorite, 1 Play. */
-    pf_gs_status gaming_action_status; /* Last favorite mutation result. */
+    /* Last favorite result; Details entry latches INVALID for an over-capacity store. */
+    pf_gs_status gaming_action_status;
+    uint32_t details_record; /* Catalog record Details was opened on. */
+    uint32_t details_path_hash; /* FNV-1a of that record's path, checked with the index. */
 } pf_launcher;
 void pf_launcher_input(pf_launcher *state, pf_action action);
 void pf_launcher_draw(pf_surface *surface, const pf_launcher *state);

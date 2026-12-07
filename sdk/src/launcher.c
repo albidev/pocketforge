@@ -27,18 +27,14 @@ static uint32_t visible_game_count(const pf_launcher *s);
 static int details_record(const pf_launcher *s,uint32_t *record,pf_game *game){
     uint32_t count=s->counts[s->platform];
     uint32_t index;
-    if(!s->game_index||!count){
+    /* Bounds the match buffer read and the bufferless sum; Games also clamps game_index to
+     * match_count, and Details is bound to record and path. */
+    if(!s->game_index||!count||s->game_index>count){
         return 0;
     }
     if(s->matches&&s->match_capacity>=count){
-        if(s->game_index>s->match_count||s->game_index>count){
-            return 0;
-        }
         index=s->matches[s->game_index-1u];
     }else{
-        if(s->game_index>count){
-            return 0;
-        }
         index=s->first[s->platform]+s->game_index-1u;
     }
     if(!pf_catalog_get(s->catalog,index,game)||game->system!=s->platform){
@@ -51,6 +47,29 @@ static int details_record_matches(const pf_launcher *s){
     uint32_t record;
     pf_game game;
     return details_record(s,&record,&game);
+}
+static uint32_t path_hash(const char *path){
+    uint32_t hash=2166136261u;
+    for(;*path;path++){
+        hash^=(unsigned char)*path;
+        hash*=16777619u;
+    }
+    return hash;
+}
+/* Details acts only on the record it was opened on: the focused row must still map to the
+ * same record index, and that record to the same path hash, so a caller change to the
+ * buffer, catalog or platform during the visit cannot redirect A to a game not on screen.
+ * Undetected only: another game at the same index whose path has the same 32-bit hash. */
+static int details_bound(const pf_launcher *s,pf_game *game,char *path,size_t size){
+    uint32_t record;
+    return details_record(s,&record,game)&&record==s->details_record
+        &&pf_catalog_string(s->catalog,game->path,path,size)
+        &&path_hash(path)==s->details_path_hash;
+}
+static int details_bound_matches(const pf_launcher *s){
+    pf_game game;
+    char path[PF_CATALOG_MAX_STRING+1u];
+    return details_bound(s,&game,path,sizeof path);
 }
 pf_screen pf_launcher_screen(const pf_launcher *state){
     if(!state||state->selected>3)return PF_SCREEN_HOME;
@@ -135,7 +154,7 @@ static void normalize(pf_launcher *s){
     /* Details first: a stale Details state falls back to Games, and the Games checks
      * below then apply to it in the same pass (normalize stays idempotent). */
     if(s->opened==6){
-        if(!details_record_matches(s)){
+        if(!details_bound_matches(s)){
             s->opened=2;
         }
         if(s->details_focus>1u){
@@ -184,11 +203,7 @@ static void normalize(pf_launcher *s){
 static void rebuild_matches(pf_launcher *s);
 static uint32_t visible_game_count(const pf_launcher *s);
 static int details_game(const pf_launcher *s,pf_game *game,char *path,size_t size){
-    uint32_t record;
-    if(!details_record(s,&record,game)){
-        return 0;
-    }
-    return pf_catalog_string(s->catalog,game->path,path,size);
+    return details_bound(s,game,path,size);
 }
 static int details_game_id(const pf_launcher *s,const pf_game *game,const char *path,
                            char *id,size_t size){
@@ -488,6 +503,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
     if(!s||s->selected>3){
         return;
     }
+    const int was_details=s->opened==6;
     normalize(s);
     if(!s->opened){
         switch(a){
@@ -514,6 +530,13 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
     }
     index_catalog(s);
     normalize(s);
+    if(was_details&&s->opened!=6){
+        /* A stale Details only falls back: rebuild the rows of the current platform and
+         * consume the action, so it never acts on a row the user has not seen. */
+        rebuild_matches(s);
+        normalize(s);
+        return;
+    }
     if(a==PF_SEARCH){
         if(s->opened==1&&global_match_buffer_available(s)){
             s->global_query[0]='\0';
@@ -584,9 +607,20 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
     }
     if(s->opened==2){
         uint32_t total=visible_game_count(s);
+        uint32_t record;
+        pf_game game;
+        char path[PF_CATALOG_MAX_STRING+1u];
         if(a==PF_ACCEPT&&s->game_index>0&&s->game_index<=total){
+            /* Only a readable row of this platform opens Details, bound to its record. */
+            if(!details_record(s,&record,&game)
+               ||!pf_catalog_string(s->catalog,game.path,path,sizeof path)){
+                return;
+            }
             s->opened=6;
-            s->gaming_action_status=PF_GS_OK;
+            s->details_record=record;
+            s->details_path_hash=path_hash(path);
+            s->gaming_action_status=s->gaming&&s->gaming->favorite_count>PF_GS_MAX_FAVORITES
+                ?PF_GS_INVALID:PF_GS_OK;
             s->details_focus=details_favorite_enabled(s)?0u:1u;
             return;
         }
@@ -657,6 +691,9 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
                 if(status==PF_GS_OK){
                     s->gaming_dirty=1;
                 }
+            }else if(s->gaming&&s->gaming->favorite_count>PF_GS_MAX_FAVORITES){
+                /* Preflight failure stays latched for the visit, like a rejected toggle. */
+                s->gaming_action_status=PF_GS_INVALID;
             }
         }
         return;
@@ -930,6 +967,8 @@ static void draw_games(pf_surface *s,const pf_launcher *st){
                            match_buffer_available(st)?NULL:"SEARCH NEEDS A MATCH BUFFER");
     }else if(!count){
         pf_footer_launcher(s,"DETAILS",0,"NO MATCHING TITLES");
+    }else if(!details_record_matches(st)){
+        pf_footer_launcher(s,"DETAILS",0,"UNREADABLE ENTRY");
     }else{
         pf_footer_launcher(s,"DETAILS",1,NULL);
     }

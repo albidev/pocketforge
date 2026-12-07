@@ -24,9 +24,23 @@ test-probe: probe
 
 HOST_CC ?= cc
 UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
-GRAPHICS_SRC = $(UI_SRC) sdk/src/launcher.c sdk/src/catalog.c \
-	sdk/src/storage.c sdk/src/gaming_state.c
+# In-memory ID and favorite routines; no filesystem calls (portable launcher core).
+GS_CORE_SRC = sdk/src/storage_id.c sdk/src/gaming_state_core.c
+# Persistence: atomic writes, slots, realpath/lstat. Apps link it; the launcher does not.
+GS_FS_SRC = sdk/src/storage.c sdk/src/gaming_state.c
+LAUNCHER_SRC = $(UI_SRC) sdk/src/launcher.c sdk/src/catalog.c $(GS_CORE_SRC)
+GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
+# The launcher links without the persistence sources and imports no POSIX file calls.
+PERSISTENCE_SYMBOLS = '(^|[ _])(fsync|mkstemp|lstat|realpath|rename|mkdir|unlink|open|stat)(@|$$)'
+.PHONY: test-launcher-portable
+test-launcher-portable:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(LAUNCHER_SRC) tests/tools/launcher_snap.c \
+		-o build/launcher-portable
+	@if nm -u build/launcher-portable | grep -E $(PERSISTENCE_SYMBOLS); then \
+		echo "launcher-portable: persistence symbols imported"; exit 1; fi
+	@echo "launcher-portable: ok"
 .PHONY: desktop test-graphics
 desktop:
 	mkdir -p build
@@ -68,7 +82,7 @@ PYTHON ?= python3
 CATALOG_FIXTURES = tests/fixtures/catalog
 STORAGE_FIXTURES = tests/fixtures/storage
 GAMING_STATE_FIXTURES = tests/fixtures/gaming_state
-GAMING_STATE_SRC = sdk/src/storage.c sdk/src/gaming_state.c tests/gaming_state_test.c
+GAMING_STATE_SRC = $(GS_CORE_SRC) $(GS_FS_SRC) tests/gaming_state_test.c
 .PHONY: test-catalog test-catalog-c test-catalog-python test-storage test-storage-c
 .PHONY: test-storage-python test-gaming-state test-gaming-state-c test-gaming-state-python
 test-catalog: test-catalog-c test-catalog-python
@@ -83,7 +97,8 @@ test-catalog-python:
 test-storage: test-storage-c test-storage-python
 test-storage-c:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test
+	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/storage.c sdk/src/storage_id.c tests/storage_test.c \
+		-o build/storage-test
 	./build/storage-test $(STORAGE_FIXTURES)
 test-storage-python:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_storage*.py' -v
@@ -100,7 +115,7 @@ test-gaming-state-python:
 .PHONY: test-desktop-gaming
 test-desktop-gaming:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/storage.c sdk/src/gaming_state.c \
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GS_CORE_SRC) $(GS_FS_SRC) \
 		tests/desktop_gaming_test.c -o build/desktop-gaming-test
 	./build/desktop-gaming-test
 
@@ -125,9 +140,12 @@ test-sdk-mipsel:
 	mkdir -p build
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(LAUNCHER_SRC) tests/tools/launcher_snap.c \
+		-o build/launcher-portable-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-mipsel
-	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/storage.c sdk/src/storage_id.c \
+		tests/storage_test.c -o build/storage-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-mipsel
@@ -148,10 +166,11 @@ test-sanitize: test-search-fixture
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-san
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c tests/storage_test.c -o build/storage-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c sdk/src/storage_id.c \
+		tests/storage_test.c -o build/storage-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-san
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c sdk/src/gaming_state.c \
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GS_CORE_SRC) $(GS_FS_SRC) \
 		tests/desktop_gaming_test.c -o build/desktop-gaming-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/transport.c \
 		tests/transport_test.c -o build/transport-test-san
@@ -189,7 +208,7 @@ test-metadata:
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
 CHECK_TARGETS = test-graphics test-launcher test-catalog test-storage test-gaming-state
-CHECK_TARGETS += test-runtime test-transport test-desktop-gaming
+CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
 CHECK_TARGETS += test-e2e-oracle test-ui-tokens
 CHECK_TARGETS += test-manifest test-deploy test-metadata
 check: $(CHECK_TARGETS)
