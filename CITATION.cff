@@ -1,0 +1,8 @@
+cff-version: 1.2.0
+message: "If you use PocketForge in research, please cite this software."
+title: PocketForge
+type: software
+authors:
+  - name: PocketForge contributors
+repository-code: https://github.com/albidev/pocketforge
+license: Apache-2.0
