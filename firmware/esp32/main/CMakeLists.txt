@@ -1,0 +1,1 @@
+idf_component_register(SRCS "main.c" "../gateway/protocol.c" INCLUDE_DIRS "../gateway" REQUIRES driver)
