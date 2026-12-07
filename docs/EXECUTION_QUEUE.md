@@ -51,7 +51,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   states with identical save bytes, and 500 seeded single-byte mutations with identical
   statuses. Output: `gaming-state parity: vectors=35, valid_states=500, mutations=500`.
 - Gates: `make check PYTHON=<project venv>` passed; final Python tail `Ran 28 tests in
-  0.476s` / `OK`. `make test-sanitize` passed (gaming-state C: 3,067 assertions; final
+  0.507s` / `OK`. `make test-sanitize` passed (gaming-state C: 3,067 assertions; final
   `transport-test: 0 failures, 2588 assertions, 29 scenarios`). Pinned MIPS QEMU passed
   (gaming-state C: 3,067 assertions; final `transport-test: 0 failures, 2588 assertions,
   29 scenarios`). GCC 15 syntax-only checks on both C files and header self-containment passed.
@@ -66,28 +66,28 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 | Accept duplicate favorite in C | `gaming_state.c:224` | KILLED | `test_shared_cases` |
 | Record failed play | `gaming_state.py:87` | KILLED | `test_roundtrip_success_and_non_success` |
 | Record cancelled play | `gaming_state.py:87` | KILLED | `test_roundtrip_success_and_non_success` |
-| Record failed play in C | `gaming_state.c:448` | KILLED | `test_restart_outcomes_and_rom` |
-| Record cancelled play in C | `gaming_state.c:448` | KILLED | `test_restart_outcomes_and_rom` |
+| Record failed play in C | `gaming_state.c:450` | KILLED | `test_restart_outcomes_and_rom` |
+| Record cancelled play in C | `gaming_state.c:450` | KILLED | `test_restart_outcomes_and_rom` |
 | Overwrite selected slot | `gaming_state.py:122` | KILLED | `test_save_avoids_selected_slot_even_if_generation_parity_is_unusual` |
-| Overwrite selected C slot | `gaming_state.c:594` | KILLED | `test_generations_and_corruption` |
+| Overwrite selected C slot | `gaming_state.c:599` | KILLED | `test_generations_and_corruption` |
 | Drop unmatched report | `gaming_state.py:106` | KILLED | `test_eviction_and_missing_ids_retained` |
 | Discard unmatched Python IDs | `gaming_state.py:103` | KILLED | `test_eviction_and_missing_ids_retained` |
 | Favorite bound +1 | `gaming_state.py:77` | KILLED | `test_favorite_capacity_is_exact` |
-| Favorite bound +1 in C | `gaming_state.c:424` | KILLED | `test_favorite_and_id_bounds` |
+| Favorite bound +1 in C | `gaming_state.c:426` | KILLED | `test_favorite_and_id_bounds` |
 | History bound +1 | `gaming_state.py:99` | KILLED | `test_eviction_and_missing_ids_retained` |
-| History bound +1 in C | `gaming_state.c:459` | KILLED | `test_history_eviction_and_overflow` |
+| History bound +1 in C | `gaming_state.c:461` | KILLED | `test_history_eviction_and_overflow` |
 | Accept CR | `gaming_state.py:180` | KILLED | `test_shared_case_statuses_python` |
 | Accept CR in C | `gaming_state.c:150` | KILLED | `test_shared_cases` |
 | Accept schema 2 | `gaming_state.py:190` | KILLED | `test_shared_case_statuses_python` |
 | Accept schema 2 in C | `gaming_state.c:178` | KILLED | `test_shared_cases` |
 | Ignore sequence overflow | `gaming_state.py:89` | KILLED | `test_overflow_is_nonmutating` |
-| Ignore sequence overflow in C | `gaming_state.c:451` | KILLED | `test_history_eviction_and_overflow` |
+| Ignore sequence overflow in C | `gaming_state.c:453` | KILLED | `test_history_eviction_and_overflow` |
 | Evict newest history item | `gaming_state.py:100` | KILLED | `test_eviction_and_missing_ids_retained` |
-| Evict newest history item in C | `gaming_state.c:460` | KILLED | `test_history_eviction_and_overflow` |
+| Evict newest history item in C | `gaming_state.c:462` | KILLED | `test_history_eviction_and_overflow` |
 | Accept leading-zero generation | `gaming_state.py:196` | KILLED | `test_shared_case_statuses_python` |
 | Ignore unknown Python tag | `gaming_state.py:224` | KILLED | `test_shared_case_statuses_python` |
-| Ignore C unmatched counts | `gaming_state.c:506` | KILLED | `test_unmatched_and_argument_validation` |
-| Discard unmatched C IDs | `gaming_state.c:501` | KILLED | `test_unmatched_and_argument_validation` |
+| Ignore C unmatched counts | `gaming_state.c:508` | KILLED | `test_unmatched_and_argument_validation` |
+| Discard unmatched C IDs | `gaming_state.c:503` | KILLED | `test_unmatched_and_argument_validation` |
 
 - Open: independent review remains pending. Q09b details/UI and G05/G06 parent acceptance
   remain open. No physical validation.
