@@ -9,6 +9,8 @@ static void *run(void *arg){
         if(w->stopping)break;
         w->state=2;
         pthread_mutex_unlock(&w->lock);
+        if(!w->client->ready && !w->mailbox.wifi_save_requested && w->mailbox.page==1)
+            pf_client_hello(w->client);
         pf_wifi_adapter_step(&w->adapter,w->client,&w->mailbox);
         pthread_mutex_lock(&w->lock);
         w->state=3;
