@@ -10,6 +10,7 @@
 #include <stdatomic.h>
 #include <string.h>
 #include "lwip/inet.h"
+#include "lwip/sockets.h"
 
 static atomic_bool wifi_ready;
 static microlink_t *ml;
@@ -49,7 +50,7 @@ static esp_err_t network_init(void) {
 static const char *probe(bool online) {
     if (!online) return "ERR OFFLINE\n";
     struct in_addr addr;
-    if (inet_pton(AF_INET, CONFIG_PF_PROBE_IP, &addr) != 1 ||
+    if (lwip_inet_pton(AF_INET, CONFIG_PF_PROBE_IP, &addr) != 1 ||
         (ntohl(addr.s_addr) & 0xffc00000u) != 0x64400000u)
         return "ERR PROBE_DISABLED\n";
     uint32_t ip = microlink_parse_ip(CONFIG_PF_PROBE_IP);
@@ -77,7 +78,7 @@ static const char *stream_command(const char *cmd, bool online, char *out) {
     if (strcmp(cmd, "OPEN") == 0) {
         if (stream) return "ERR BUSY\n";
         struct in_addr addr;
-        if (inet_pton(AF_INET, CONFIG_PF_PROBE_IP, &addr) != 1 ||
+        if (lwip_inet_pton(AF_INET, CONFIG_PF_PROBE_IP, &addr) != 1 ||
             (ntohl(addr.s_addr) & 0xffc00000u) != 0x64400000u)
             return "ERR PROBE_DISABLED\n";
         stream = microlink_tcp_connect(ml, microlink_parse_ip(CONFIG_PF_PROBE_IP), CONFIG_PF_PROBE_PORT, 2000);
