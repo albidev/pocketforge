@@ -4,6 +4,7 @@ Mirror of sdk/src/storage.c (contract: docs/contracts/STORAGE.md). Every failure
 raises StorageError whose ``status`` equals the C status name, so that both
 implementations make the same decisions for the same inputs
 (tests/test_storage_parity.py checks this through ctypes)."""
+from contextlib import suppress
 import errno
 import os
 from pathlib import Path
@@ -129,7 +130,24 @@ def atomic_write_at(parent_fd, name, data, protected):
     """Q07 replacement at a pinned directory, excluding observed input (device, inode) pairs."""
     if len(_relative_path(name)) != 1:
         raise StorageError(INVALID, "output must be a single filename")
-    if not os.fstat(parent_fd).st_mode & 0o222:
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        raise StorageError(INVALID, "data must be bytes-like")
+    try:
+        _replace_at(parent_fd, name, data, protected)
+    except OSError as error:
+        raise _from_os_error(error) from error
+
+
+def _replace_at(parent_fd, name, data, protected):
+    if type(parent_fd) is not int:
+        raise StorageError(INVALID, "output parent must be an integer descriptor")
+    try:
+        parent_mode = os.fstat(parent_fd).st_mode
+    except OverflowError as error:
+        raise StorageError(INVALID, "output descriptor outside the host range") from error
+    if not stat.S_ISDIR(parent_mode):
+        raise StorageError(INVALID, "output parent is not a directory")
+    if not parent_mode & 0o222:
         raise StorageError(READ_ONLY, "output parent is read-only")
 
     def check_target():
@@ -155,7 +173,8 @@ def atomic_write_at(parent_fd, name, data, protected):
         check_target()
         os.replace(temporary, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
     except BaseException:
-        os.unlink(temporary, dir_fd=parent_fd)
+        with suppress(OSError):
+            os.unlink(temporary, dir_fd=parent_fd)
         raise
     os.fsync(parent_fd)
 

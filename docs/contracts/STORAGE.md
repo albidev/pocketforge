@@ -156,6 +156,15 @@ retained valid generation. Never overwrite the sole valid generation before
 its replacement commits. Q07 provides bytes-level atomic replacement, not a
 multi-file transaction or a generation manager.
 
+The Python `atomic_write_at(parent_fd, name, data, protected)` entry point accepts a borrowed
+integer directory descriptor suitable for `fsync`, one safe basename, bytes-like data and a set
+of protected (device, inode) pairs. It checks the destination type and identity before creating
+a temporary file and again before replacement. A descriptor for a regular file returns
+`invalid`. OS failures use section 5's errno mapping, including an invalidated descriptor
+(`EBADF` → `io`). After exclusive creation succeeds, cleanup on failure is best effort.
+If unlink also fails, the primary error is reported and the temporary file may remain.
+See the [app registry contract](APP_REGISTRY.md) for directory traversal and listing semantics.
+
 ## 5. Missing, read-only, and ownership behavior
 
 Both implementations report the same five outcomes (`PF_STORAGE_*` in C,
