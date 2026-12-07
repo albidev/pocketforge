@@ -92,7 +92,8 @@ static void poll(void)
 
 static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id)
 {
-    CHECK(port == 0 && device == RETRO_DEVICE_JOYPAD && index == 0 && id < 16);
+    CHECK(port == 0 && device == RETRO_DEVICE_JOYPAD && index == 0);
+    CHECK(id <= RETRO_DEVICE_ID_JOYPAD_R3);
     CHECK(polls == videos + 1);
     CHECK(!(queried & (1u << id)));
     queried |= 1u << id;
@@ -186,7 +187,8 @@ static void metadata(void)
     CHECK(av.geometry.aspect_ratio == 4.0f / 3.0f);
     CHECK(av.timing.fps == 60.0 && av.timing.sample_rate == 48000.0);
     CHECK(API(serialize_size)() == 0 && !API(serialize)(NULL, 0) && !API(unserialize)(NULL, 0));
-    CHECK(API(get_memory_data)(0) == NULL && API(get_memory_size)(0) == 0);
+    CHECK(API(get_memory_data)(RETRO_MEMORY_SAVE_RAM) == NULL);
+    CHECK(API(get_memory_size)(RETRO_MEMORY_SAVE_RAM) == 0);
     API(cheat_reset)();
     API(cheat_set)(0, true, "synthetic");
 }
