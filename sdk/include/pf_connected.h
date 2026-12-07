@@ -4,7 +4,14 @@
 #include "pf_input.h"
 typedef enum { PF_CONN_UNKNOWN, PF_CONN_DOWN, PF_CONN_UP } pf_conn_state;
 typedef struct { pf_conn_state gateway, tailnet, endpoint, service; } pf_connected;
-typedef struct { unsigned page, focus; } pf_connected_menu;
+#define PF_CONNECTED_AP_MAX 12u
+typedef struct { char ssid[33]; int rssi; unsigned auth; } pf_connected_ap;
+typedef struct {
+    unsigned page, focus;
+    unsigned wifi_count, wifi_focus;
+    int wifi_ready, wifi_busy, wifi_scan_requested, wifi_selected;
+    pf_connected_ap aps[PF_CONNECTED_AP_MAX];
+} pf_connected_menu;
 void pf_connected_menu_input(pf_connected_menu *menu, pf_action action);
 void pf_connected_menu_draw(pf_surface *surface, const pf_connected_menu *menu, const pf_connected *state);
 void pf_connected_draw(pf_surface *surface, const pf_connected *state);
