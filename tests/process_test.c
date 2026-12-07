@@ -34,6 +34,8 @@ static char output[PATH_MAX];
 static char *empty_env[] = {NULL};
 static uint64_t now;
 static uint64_t tick;
+static unsigned grace_end;
+static unsigned grace_reads;
 
 static uint64_t wall_ms(void) {
     struct timespec time;
@@ -51,6 +53,16 @@ static uint64_t clock_ms(void *context) {
     CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_ERR_REENTRANT);
     CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_REENTRANT);
     CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_REENTRANT);
+    if (grace_end) {
+        grace_reads++;
+        if (grace_reads == 1) {
+            return 0;
+        }
+        if (grace_reads == 2) {
+            return PF_PROCESS_GRACE_MS - 1;
+        }
+        return grace_end + (grace_reads - 3);
+    }
     uint64_t sample = now;
     now += tick;
     return sample;
@@ -61,6 +73,8 @@ static void setup(const char *name, char **args) {
     scenarios++;
     now = 0;
     tick = 0;
+    grace_end = 0;
+    grace_reads = 0;
     pf_process_request req = {executable, work, args, empty_env};
     pf_process_runtime_init(&rt, &process, &req, clock_ms, &now, 100);
     CHECK(pf_runtime_launch(&rt, PF_RUNTIME_RES_ALL) == PF_RUNTIME_OK);
@@ -449,6 +463,22 @@ static void test_cancel(void) {
     CHECK(unlink(output) == 0);
 }
 
+static void test_grace_edge(void) {
+    for (unsigned delta = 0; delta <= 1; delta++) {
+        char *args[] = {"alias", "ignore", output, NULL};
+        setup("grace edge", args);
+        start();
+        wait_lock(1);
+        grace_end = PF_PROCESS_GRACE_MS + delta;
+        CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
+        CHECK(grace_reads == 3);
+        grace_end = 0;
+        restored(PF_RUNTIME_RESULT_CANCELLED);
+        CHECK(WIFSIGNALED(process.wait_status) && WTERMSIG(process.wait_status) == SIGKILL);
+        CHECK(unlink(output) == 0);
+    }
+}
+
 /* A second build of the adapter lets the driver interrupt waits on the exact owned PID.
  * All other scenarios use the unmodified adapter linked in the same binary. */
 void pf_test_process_init(pf_runtime *runtime, pf_process *p, const pf_process_request *request,
@@ -527,6 +557,7 @@ int main(int argc, char **argv) {
     test_child_ownership();
     test_bounds();
     test_cancel();
+    test_grace_edge();
     test_deferred_reap();
     CHECK(rmdir(work) == 0);
     printf("process-test: %u scenarios passed\n", scenarios);
