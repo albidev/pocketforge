@@ -92,7 +92,10 @@ def build_cases():
     case("trailing_space", with_crc(encoded_body([
         "PFGS 1", "generation 1", "next_seq 1 "])))
     case("missing_trailer", with_crc(body, trailer=False))
-    case("bad_crc", valid[:-3] + b"00000000\n")
+    bad_crc = bytearray(valid)
+    checksum_start = valid.rfind(b"crc32 ") + 6
+    bad_crc[checksum_start] = ord("0") if bad_crc[checksum_start] != ord("0") else ord("1")
+    case("bad_crc", bytes(bad_crc))
     case("uppercase_crc", with_crc(encoded_body([
         "PFGS 1", "generation 7", "next_seq 1"
     ]), uppercase=True))
