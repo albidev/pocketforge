@@ -262,3 +262,25 @@ test-pf000-sanitize:
 
 check: test-pf000
 test-sanitize: test-pf000-sanitize
+
+PF000_MIPS = -march=mips32 -mabi=32 -EL -mhard-float -mfp32
+PF000_SO = build/pf000_libretro.so
+.PHONY: pf000-mipsel test-pf000-mipsel test-pf000-elf
+pf000-mipsel:
+	mkdir -p build
+	$(CROSS_CC) $(GRAPHICS_FLAGS) $(PF000_MIPS) -Wframe-larger-than=4096 -fPIC -shared -Os \
+		-ffreestanding -nostdlib -Wl,-z,defs,--version-script=cores/pf000/exports.map \
+		$(PF000_CORE) -o $(PF000_SO)
+	LC_ALL=C $(READELF) -W -h -d --dyn-syms -V -x .MIPS.abiflags $(PF000_SO) \
+		> build/pf000.readelf
+	LC_ALL=C awk -f toolchain/pf000-abi.awk build/pf000.readelf
+
+test-pf000-mipsel: pf000-mipsel
+	$(CROSS_CC) $(GRAPHICS_FLAGS) $(PF000_MIPS) -DPF000_DLOPEN $(PF000_TEST) \
+		-ldl -o build/pf000-test-mipsel
+	$(QEMU) -L /usr/mipsel-linux-gnu build/pf000-test-mipsel $(PF000_FIXTURES) ./$(PF000_SO)
+
+test-sdk-mipsel: test-pf000-mipsel
+test-pf000-elf:
+	$(PYTHON) -m unittest discover -s tests -p test_pf000_elf.py
+test-pf000: test-pf000-elf
