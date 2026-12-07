@@ -46,6 +46,25 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q23 — Review round 1 (2026-12-08, `q23-gaming-revision`, REVIEW)
+
+- Python stores copy input lists and mutable history entries. Four ownership subcases failed
+  before the fix, including `dataclasses.replace` and separate lists holding the same entry.
+  Two independent loads also passed the isolation check. PFGS 1 bytes are unchanged.
+- The seeded C test exercises UINT64_MAX, zero and one through store operations. C and Python
+  check fresh tokens after dual-valid loads and eviction, and stable tokens on rejected adds
+  and sequence overflow. All seven review mutants passed the prior tests in scratch copies.
+  Replaying each with the new tests killed 7/7 at runtime.
+- Details documents configured-store and supported-ID precedence. An outside play while viewing
+  a CR or LF ID preserves the row and footer reason and leaves A inert. Checking the revision
+  before the ID failed six assertions across those two IDs.
+- Host `make check` and ASan/UBSan passed with 7,037 C store assertions, 46 frozen launcher
+  hashes, 63/63 launcher state/event pairs and 12,000 actions. The Python store suite passed
+  34 tests, including 45 parity vectors, 500 valid stores and 500 byte mutations. The portable
+  launcher link, desktop build and GCC 15 syntax checks passed.
+- Handoff uses the local bundle because the linked index lock was denied. Mipsel/QEMU remains
+  open because Docker socket access was denied. Physical validation and G05/W03 remain open.
+
 ### Q23 — Gaming-state revision (2026-12-08, `q23-gaming-revision`, REVIEW)
 
 - C and Python assign a 64-bit in-memory revision on resets, loads that replace state, and
