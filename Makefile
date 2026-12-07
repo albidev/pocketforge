@@ -31,22 +31,32 @@ GS_FS_SRC = sdk/src/storage.c sdk/src/gaming_state.c
 LAUNCHER_SRC = $(UI_SRC) sdk/src/launcher.c sdk/src/catalog.c $(GS_CORE_SRC)
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
-# The launcher links without the persistence sources and imports no POSIX file calls.
-# Write-side file calls the portable launcher objects must never import; the catalog
-# reader's read-only stdio (fopen/fread/fseek/ftell/fgetc/fclose) is allowed.
-PERSISTENCE_CALLS := fsync|mkstemp|lstat|realpath|rename|mkdir|unlink|remove|open|stat
-PERSISTENCE_CALLS := $(PERSISTENCE_CALLS)|fdopen|ftruncate|write|fwrite|fputc|fputs|fprintf
-PERSISTENCE_SYMBOLS = '(^|[ _])($(PERSISTENCE_CALLS))(@|$$)'
+# The launcher links without the persistence sources. No portable object imports a file
+# call, except that catalog.o may import the read-only stdio of the catalog reader; its one
+# fopen must use mode "rb" (nm cannot see the mode, so the source is checked).
+FILE_CALLS := fopen|freopen|fdopen|tmpfile|fread|fwrite|fseek|fseeko|ftell|ftello|fgetc
+FILE_CALLS := $(FILE_CALLS)|getc|fgets|fputc|putc|fputs|fprintf|vfprintf|fscanf|fflush
+FILE_CALLS := $(FILE_CALLS)|fclose|open|openat|read|write|close|lseek|stat|lstat|fstat
+FILE_CALLS := $(FILE_CALLS)|fsync|mkstemp|realpath|rename|mkdir|unlink|remove|ftruncate
+FILE_CALLS := $(FILE_CALLS)|opendir|readdir|closedir
+FILE_SYMBOLS = '(^|[ _])($(FILE_CALLS))(@|$$)'
+CATALOG_READ_SYMBOLS = '(^|[ _])(fopen|fread|fseek|ftell|fgetc|fclose)(@|$$)'
 .PHONY: test-launcher-portable
 test-launcher-portable:
 	mkdir -p build/launcher-portable-objs
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(LAUNCHER_SRC) tests/tools/launcher_snap.c \
 		-o build/launcher-portable
 	@for src in $(LAUNCHER_SRC); do \
-		$(HOST_CC) $(GRAPHICS_FLAGS) -c $$src \
-			-o build/launcher-portable-objs/$$(basename $$src .c).o || exit 1; done
-	@if nm -u build/launcher-portable-objs/*.o | grep -E $(PERSISTENCE_SYMBOLS); then \
-		echo "launcher-portable: persistence symbols imported"; exit 1; fi
+		obj=build/launcher-portable-objs/$$(basename $$src .c).o; \
+		$(HOST_CC) $(GRAPHICS_FLAGS) -c $$src -o $$obj || exit 1; \
+		nm -u $$obj > $$obj.syms || { echo "launcher-portable: nm failed: $$obj"; exit 1; }; \
+		allow='^$$'; \
+		if [ "$$src" = sdk/src/catalog.c ]; then allow=$(CATALOG_READ_SYMBOLS); fi; \
+		if grep -E $(FILE_SYMBOLS) $$obj.syms | grep -Ev "$$allow"; then \
+			echo "launcher-portable: $$src imports file calls"; exit 1; fi; \
+	done
+	@if grep -n 'fopen(' sdk/src/catalog.c | grep -v '"rb")'; then \
+		echo "launcher-portable: catalog.c fopen not read-only"; exit 1; fi
 	@echo "launcher-portable: ok"
 .PHONY: desktop test-graphics
 desktop:

@@ -57,15 +57,25 @@ typedef struct {
     /* Last favorite result; A on a FAVORITE shown unavailable latches INVALID. */
     pf_gs_status gaming_action_status;
     uint32_t details_record; /* Catalog record Details was opened on. */
-    /* Q07 ID of that record on entry ("" without one): Details stays open, and acts, only
-     * while the record still has exactly this ID, whatever happens to the parent list. */
+    /* Identity of that record on entry: its Q07 ID, or "-:<system>:<path>" when it has none.
+     * Details stays open, and acts, only while the record still has exactly this identity,
+     * whatever happens to the parent list. */
     char details_id[PF_GS_MAX_GAME_ID+1u];
+    int details_id_ok; /* details_id is a Q07 ID, else the key "-:<system>:<path>". */
+    /* Store attached on entry and whether it validated then; another store, or one invalid
+     * on entry, keeps FAVORITE unavailable for the visit. */
+    const pf_gaming_state *details_store;
+    int details_store_ok;
     /* Store as seen on entry or after Details' own toggle; a change made elsewhere during
      * the visit keeps FAVORITE unavailable until re-entry. */
     uint32_t details_favorites;
     int details_favorite;
 } pf_launcher;
 void pf_launcher_input(pf_launcher *state, pf_action action);
+/* Report a gaming-store change made outside pf_launcher_input (load, repair, another
+ * writer). An open Details then keeps FAVORITE unavailable until it is re-entered; a
+ * change that restores the entry count and membership is detectable only this way. */
+void pf_launcher_gaming_changed(pf_launcher *state);
 void pf_launcher_draw(pf_surface *surface, const pf_launcher *state);
 pf_screen pf_launcher_screen(const pf_launcher *state);
 /* Lowercase stable names for traces and tests ("home", "games", "accept", ...). */

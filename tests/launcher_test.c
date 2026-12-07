@@ -3101,7 +3101,8 @@ static void test_details_identity_root_swap(void){
     CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
     pf_launcher_input(&state,PF_ACCEPT);
     CHECK(e.gaming->favorite_count==0u&&state.gaming_dirty==0);
-    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==3u);
+    /* The bound game is gone (no row has its identity): the first readable row. */
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==1u);
     details_env_close(&e);
 }
 
@@ -3236,40 +3237,63 @@ static void test_details_caller_state(void){
     details_env_close(&e);
 }
 
+/* Catalog patching for tests: copy the open file's bytes, patch the copy, then swap it in
+ * under the open handle (the reader validated only at open). Header 16 bytes, then 16 per
+ * record: system, rank, title, path (u32 LE). */
+enum { REC_TITLE=2u, REC_PATH=3u };
+static size_t catalog_bytes(details_env *e,unsigned char *bytes,size_t capacity){
+    CHECK(fseek(e->catalog.file,0,SEEK_SET)==0);
+    size_t size=fread(bytes,1,capacity,e->catalog.file);
+    CHECK(size==(size_t)e->catalog.pool+e->catalog.size&&size<capacity);
+    return size;
+}
+static void set_record_field(unsigned char *bytes,uint32_t record,unsigned field,
+                             uint32_t value){
+    for(unsigned k=0;k<4u;k++){
+        bytes[16u+record*16u+field*4u+k]=(unsigned char)(value>>(8u*k));
+    }
+}
+static int install_catalog_bytes(details_env *e,const unsigned char *bytes,size_t size){
+    FILE *swapped=tmpfile();
+    CHECK(swapped&&fwrite(bytes,1,size,swapped)==size);
+    if(!swapped){
+        return 0;
+    }
+    fclose(e->catalog.file);
+    e->catalog.file=swapped;
+    return 1;
+}
+
 /* A record whose title no longer reads (catalog file swapped under the open handle) is
- * unreadable even though its path reads: footer off, A inert, Details never opens. */
+ * unreadable even though its path reads: footer off, A inert, Details never opens, in
+ * Games and in Global Results; an open Details on it falls back. */
 static void test_details_unreadable_title_row(void){
     details_env e;
     if(!details_env_open(&e,"details-ids.pfc")){
         return;
     }
+    pf_launcher state;
+    open_first_game(&e.catalog,&state,e.matches,e.gaming);
+    press(&state,"DDA");
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==2u);
     unsigned char bytes[256];
-    CHECK(fseek(e.catalog.file,0,SEEK_SET)==0);
-    size_t size=fread(bytes,1,sizeof bytes,e.catalog.file);
-    CHECK(size==(size_t)e.catalog.pool+e.catalog.size);
-    /* Record 2 (header 16 bytes, 16 per record): title -> last pool byte, now not NUL;
-     * path -> record 1's path. */
+    size_t size=catalog_bytes(&e,bytes,sizeof bytes);
+    /* Record 2: title -> last pool byte, now not NUL; path -> record 1's path. */
     uint32_t title=e.catalog.size-1u;
     uint32_t path=45u;
-    for(unsigned k=0;k<4u;k++){
-        bytes[16u+2u*16u+8u+k]=(unsigned char)(title>>(8u*k));
-        bytes[16u+2u*16u+12u+k]=(unsigned char)(path>>(8u*k));
-    }
+    set_record_field(bytes,2u,REC_TITLE,title);
+    set_record_field(bytes,2u,REC_PATH,path);
     bytes[e.catalog.pool+title]='x';
-    FILE *swapped=tmpfile();
-    CHECK(swapped&&fwrite(bytes,1,size,swapped)==size);
-    if(!swapped){
+    if(!install_catalog_bytes(&e,bytes,size)){
         details_env_close(&e);
         return;
     }
-    fclose(e.catalog.file);
-    e.catalog.file=swapped;
     pf_game game;
     char text[PF_CATALOG_MAX_STRING+1u];
     CHECK(pf_catalog_get(&e.catalog,2u,&game)&&game.title==title&&game.path==path);
     CHECK(!pf_catalog_string(&e.catalog,game.title,text,sizeof text));
     CHECK(pf_catalog_string(&e.catalog,game.path,text,sizeof text));
-    pf_launcher state;
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
     open_first_game(&e.catalog,&state,e.matches,e.gaming);
     press(&state,"DD");
     CHECK(state.game_index==3u);
@@ -3277,6 +3301,225 @@ static void test_details_unreadable_title_row(void){
     CHECK(footer_is("DETAILS",0,"UNREADABLE ENTRY"));
     pf_launcher_input(&state,PF_ACCEPT);
     CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+    open_global_results(&e,&state);
+    press(&state,"DDD");
+    CHECK(state.global_index==3u);
+    draw(&state);
+    CHECK(footer_is("DETAILS",0,"UNREADABLE ENTRY"));
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GLOBAL_RESULTS&&state.opened==4);
+    /* No hidden Details swallows the next action. */
+    pf_launcher_input(&state,PF_UP);
+    CHECK(state.global_index==2u);
+    details_env_close(&e);
+}
+
+/* B finds the bound game by identity in the refreshed parent list: the row it moved to,
+ * else the first readable row - never the row of its old record index. */
+static void test_details_back_finds_bound_game(void){
+    for(int global=0;global<=1;global++){
+        for(int gone=0;gone<=1;gone++){
+            details_env e;
+            if(!details_env_open(&e,"details-ids.pfc")){
+                return;
+            }
+            pf_launcher state;
+            if(global){
+                open_global_results(&e,&state);
+                press(&state,"DDD");
+            }else{
+                open_first_game(&e.catalog,&state,e.matches,e.gaming);
+                press(&state,"DD");
+            }
+            pf_launcher_input(&state,PF_ACCEPT);
+            CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==2u);
+            char bound[PF_GS_MAX_GAME_ID+1u];
+            memcpy(bound,state.details_id,sizeof bound);
+            unsigned char bytes[256];
+            size_t size=catalog_bytes(&e,bytes,sizeof bytes);
+            if(gone){
+                /* Record 2 now names record 0's title as its path: the game is gone. */
+                set_record_field(bytes,2u,REC_PATH,0u);
+            }else{
+                /* Records 1 and 2 trade places: the bound game is now row 2. */
+                unsigned char swap[16];
+                memcpy(swap,bytes+16u+16u,16u);
+                memcpy(bytes+16u+16u,bytes+16u+32u,16u);
+                memcpy(bytes+16u+32u,swap,16u);
+            }
+            if(!install_catalog_bytes(&e,bytes,size)){
+                details_env_close(&e);
+                return;
+            }
+            pf_launcher_input(&state,PF_BACK);
+            const uint32_t want=gone?1u:2u;
+            if(global){
+                CHECK(pf_launcher_screen(&state)==PF_SCREEN_GLOBAL_RESULTS);
+                CHECK(state.global_index==want);
+            }else{
+                CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.game_index==want);
+            }
+            pf_launcher_input(&state,PF_ACCEPT);
+            CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS);
+            if(!gone){
+                CHECK(state.details_record==1u&&!strcmp(state.details_id,bound));
+            }
+            details_env_close(&e);
+        }
+    }
+}
+
+/* B matches the bound game by system and path: the same path on another system is a
+ * different game and never takes the focus. */
+static void test_details_back_ignores_other_system(void){
+    details_env e;
+    if(!details_env_open(&e,"details-ids.pfc")){
+        return;
+    }
+    pf_launcher state;
+    open_global_results(&e,&state);
+    press(&state,"DDDA");
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==2u);
+    unsigned char bytes[256];
+    size_t size=catalog_bytes(&e,bytes,sizeof bytes);
+    set_record_field(bytes,2u,REC_PATH,0u);
+    set_record_field(bytes,1u,0u,1u);
+    set_record_field(bytes,1u,REC_PATH,75u);
+    if(install_catalog_bytes(&e,bytes,size)){
+        pf_launcher_input(&state,PF_BACK);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_GLOBAL_RESULTS&&state.global_index==1u);
+    }
+    details_env_close(&e);
+}
+
+/* An ID the store cannot represent (invalid ROM root) still binds Details to its game:
+ * another game at the bound record makes Details stale. */
+static void test_details_unrepresentable_identity(void){
+    details_env e;
+    if(!details_env_open(&e,"details-ids.pfc")){
+        return;
+    }
+    pf_launcher state;
+    open_first_game(&e.catalog,&state,e.matches,e.gaming);
+    state.rom_root_id="bad:root";
+    press(&state,"DDA");
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==2u);
+    draw(&state);
+    CHECK(favorite_reason_is("ID NOT SUPPORTED"));
+    unsigned char bytes[256];
+    size_t size=catalog_bytes(&e,bytes,sizeof bytes);
+    unsigned char original[256];
+    memcpy(original,bytes,size);
+    set_record_field(bytes,2u,REC_PATH,45u);
+    if(install_catalog_bytes(&e,bytes,size)){
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES);
+        pf_launcher_input(&state,PF_DOWN);
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_GAMES&&state.gaming_dirty==0);
+    }
+    /* Same path on another system is another game too. */
+    if(install_catalog_bytes(&e,original,size)){
+        CHECK(state.game_index==1u);
+        press(&state,"DDA");
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_record==2u);
+        memcpy(bytes,original,size);
+        set_record_field(bytes,2u,0u,1u);
+        if(install_catalog_bytes(&e,bytes,size)){
+            CHECK(pf_launcher_screen(&state)!=PF_SCREEN_DETAILS);
+        }
+    }
+    details_env_close(&e);
+}
+
+/* FAVORITE is never more available than on entry: a store attached, invalid on entry, or
+ * changed and restored during the visit (reported with pf_launcher_gaming_changed) stays
+ * unavailable until re-entry. */
+static void test_details_store_identity(void){
+    details_env e;
+    if(!details_env_open(&e,"details-ids.pfc")){
+        return;
+    }
+    pf_launcher state;
+    for(int c=0;c<3;c++){
+        pf_gs_init(e.gaming);
+        open_first_game(&e.catalog,&state,e.matches,c?e.gaming:NULL);
+        if(c==1){
+            e.gaming->next_seq=0u;
+        }
+        press(&state,"DDA");
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS);
+        if(c==0){
+            draw(&state);
+            CHECK(favorite_reason_is("FAVORITES NOT CONFIGURED")&&state.details_focus==1u);
+            state.gaming=e.gaming;
+        }else if(c==1){
+            CHECK(state.details_focus==1u);
+            e.gaming->next_seq=1u;
+        }else{
+            CHECK(state.details_focus==0u);
+            e.gaming->favorite_count=PF_GS_MAX_FAVORITES+1u;
+            e.gaming->favorite_count=0u;
+            pf_launcher_gaming_changed(&state);
+        }
+        draw(&state);
+        CHECK(favorite_reason_is("FAVORITES UNAVAILABLE"));
+        press(&state,"UA");
+        CHECK(e.gaming->favorite_count==0u&&state.gaming_dirty==0);
+        press(&state,"BA");
+        CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_focus==0u);
+        draw(&state);
+        CHECK(favorite_reason_is(NULL));
+    }
+    /* Another valid store, identical to the entry one, is still not the store shown. */
+    pf_gaming_state *other=malloc(sizeof *other);
+    CHECK(other!=NULL);
+    if(other){
+        pf_gs_init(e.gaming);
+        pf_gs_init(other);
+        open_first_game(&e.catalog,&state,e.matches,e.gaming);
+        press(&state,"DDA");
+        CHECK(state.details_focus==0u);
+        state.gaming=other;
+        draw(&state);
+        CHECK(favorite_reason_is("FAVORITES UNAVAILABLE"));
+        press(&state,"UA");
+        CHECK(other->favorite_count==0u&&state.gaming_dirty==0);
+        free(other);
+    }
+    /* Outside Details the notification changes nothing. */
+    pf_gs_init(e.gaming);
+    open_first_game(&e.catalog,&state,e.matches,e.gaming);
+    pf_launcher_gaming_changed(&state);
+    press(&state,"DDA");
+    CHECK(state.details_focus==0u);
+    details_env_close(&e);
+}
+
+/* A Details that turns stale while the catalog is detached consumes the action before any
+ * dispatch: nothing moves on Home, Mode or a list. */
+static void test_details_stale_consumes_before_dispatch(void){
+    details_env e;
+    if(!details_env_open(&e,"browser.pfc")){
+        return;
+    }
+    static const pf_action actions[]={PF_ACCEPT,PF_BACK,PF_DOWN,PF_RIGHT};
+    for(int global=0;global<=1;global++){
+        for(size_t i=0;i<sizeof actions/sizeof actions[0];i++){
+            pf_launcher state;
+            if(global){
+                open_global_results(&e,&state);
+                press(&state,"D");
+            }else{
+                open_first_game(&e.catalog,&state,e.matches,e.gaming);
+            }
+            pf_launcher_input(&state,PF_ACCEPT);
+            CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS);
+            state.catalog=NULL;
+            const pf_screen pre=pf_launcher_screen(&state);
+            const unsigned selected=state.selected;
+            pf_launcher_input(&state,actions[i]);
+            CHECK(pf_launcher_screen(&state)==pre&&state.selected==selected);
+        }
+    }
     details_env_close(&e);
 }
 
@@ -3310,7 +3553,7 @@ static void test_global_result_opens_details(void){
     state.rom_root_id="sd2";
     CHECK(pf_launcher_screen(&state)==PF_SCREEN_GLOBAL_RESULTS);
     pf_launcher_input(&state,PF_ACCEPT);
-    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GLOBAL_RESULTS&&state.global_index==2u);
+    CHECK(pf_launcher_screen(&state)==PF_SCREEN_GLOBAL_RESULTS&&state.global_index==1u);
     CHECK(pf_gs_is_favorite(e.gaming,id)&&e.gaming->favorite_count==1u);
     details_env_close(&e);
 }
@@ -3431,6 +3674,11 @@ int main(int argc,char **argv){
     test_details_back_restores_bound_row();
     test_details_unreadable_path_row();
     test_details_unreadable_title_row();
+    test_details_back_finds_bound_game();
+    test_details_back_ignores_other_system();
+    test_details_unrepresentable_identity();
+    test_details_store_identity();
+    test_details_stale_consumes_before_dispatch();
     test_details_caller_state();
     test_global_result_opens_details();
     test_details_stale_platform_rejected();

@@ -82,11 +82,12 @@ Search queries are ASCII-only and capped at exactly 32 characters (`PF_LAUNCHER_
 ### Game details (Q09b)
 
 Selecting a game row, or a global result, opens Details; B returns to that parent
-list with its route, query, filter and the same game's row (else its first readable
-row). Details is bound on entry to its game's Q07 ID (ROM root, system, path): while
-the catalog record still has exactly that ID, Details shows and acts on it whatever
-happens to the parent list; otherwise the first action only falls back to the parent
-list. The title uses scale 3 when it fits and
+list with its route, query, filter and the row holding the same game in the rebuilt
+list, else its first readable row. Details is bound on entry to its record's identity:
+the Q07 ID (ROM root, system, path), or system and path when no Q07 ID exists. While
+the record keeps that identity, Details shows and acts on it whatever happens to the
+parent list; otherwise the first action only falls back to the parent list and is
+consumed, whatever screen the fallback leaves. The title uses scale 3 when it fits and
 ellipsis within the content width otherwise; unsupported UTF-8 glyphs use the
 visible fallback box. Show PLATFORM and the catalog FILE basename, plus
 LANGUAGE and REGION as UNKNOWN with `NO DEVICE METADATA`; rank is not evidence.
@@ -104,8 +105,11 @@ LF are valid Q07 identities that the Q09a store cannot hold: `ID NOT SUPPORTED`.
 PLAY is always disabled with `NO EMULATOR ADAPTER YET`, shown
 on the row and in the footer when focused. Save failures remain visible as
 `FAVORITES NOT SAVED (<STATUS>)`. FAVORITE never becomes more available than it was
-on entry: a store changed elsewhere during the visit, including a repair, shows
-`FAVORITES UNAVAILABLE` until re-entry. `FAVORITES FULL` blocks only adding: at full
+on entry: another store, a store that failed Q09a validation on entry, or a store
+changed elsewhere during the visit (count or this game's membership, or any change the
+caller reports with `pf_launcher_gaming_changed`) shows `FAVORITES UNAVAILABLE` until
+re-entry. A change that restores the entry count and membership is visible to the
+launcher only through that call. `FAVORITES FULL` blocks only adding: at full
 capacity a favorite can still be removed.
 Re-entering Details clears the last favorite action error. Details uses only the
 Q09a in-memory gaming store; the desktop adapter persists only after a successful

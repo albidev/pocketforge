@@ -1,4 +1,5 @@
 #include "pf_launcher.h"
+#include "gaming_state_internal.h"
 #include "pf_text.h"
 #include "pf_theme.h"
 #include "pf_widgets.h"
@@ -22,11 +23,16 @@ const char *pf_launcher_action_name(pf_action action){
 }
 static void normalize(pf_launcher *s);
 static uint32_t visible_game_count(const pf_launcher *s);
-static int details_game_id(const pf_launcher *s,const pf_game *game,const char *path,
-                           char *id,size_t size){
+/* Identity key of a record: its Q07 ID (returns 1), else "-:<system>:<path>", which no Q07
+ * ID can equal (returns 0). key holds PF_GS_MAX_GAME_ID + 1 bytes. */
+static int details_key(const pf_launcher *s,const pf_game *game,const char *path,
+                       char *key,size_t size){
     const char *root=s->rom_root_id?s->rom_root_id:"main";
-    return pf_storage_game_id(root,game->system,path,strlen(path),id,size)
-        ==PF_STORAGE_OK;
+    if(pf_storage_game_id(root,game->system,path,strlen(path),key,size)==PF_STORAGE_OK){
+        return 1;
+    }
+    snprintf(key,size,"-:%u:%s",(unsigned)game->system,path);
+    return 0;
 }
 /* A record reads only when its title and path both decode; lists, footers, entry and
  * Details share this check. One buffer of PF_CATALOG_MAX_STRING + 1 bytes ends up holding
@@ -63,14 +69,12 @@ static int row_openable(const pf_launcher *s,int global,uint32_t row){
 /* Details acts only on the game it was opened on: details_record must still read, with
  * exactly the Q07 ID (ROM root, system, path) bound on entry. path ends up holding it. */
 static int details_game(const pf_launcher *s,pf_game *game,char *path){
-    char id[PF_GS_MAX_GAME_ID+1u];
+    char key[PF_GS_MAX_GAME_ID+1u];
     if(!readable_game(s->catalog,s->details_record,game,path,1)){
         return 0;
     }
-    if(!details_game_id(s,game,path,id,sizeof id)){
-        id[0]='\0';
-    }
-    return !strcmp(id,s->details_id);
+    details_key(s,game,path,key,sizeof key);
+    return !strcmp(key,s->details_id);
 }
 static int details_valid(const pf_launcher *s){
     pf_game game;
@@ -220,14 +224,15 @@ static const char *details_favorite_eval(const pf_launcher *s,char *id_out,
     }
     /* Q07 IDs may contain CR/LF; the Q09a store cannot hold them (GAMING_STATE.md). */
     /* Callers pass a normalized state, so Details is valid here. */
-    if(!s->details_id[0]||strpbrk(s->details_id,"\r\n")){
+    if(!s->details_id_ok||strpbrk(s->details_id,"\r\n")){
         return "ID NOT SUPPORTED";
     }
     if(id_out){
         memcpy(id_out,s->details_id,sizeof s->details_id);
     }
     *favorite=pf_gs_is_favorite(s->gaming,s->details_id)!=0;
-    if(s->gaming_action_status!=PF_GS_OK){
+    if(s->gaming!=s->details_store||!s->details_store_ok
+       ||s->gaming_action_status!=PF_GS_OK){
         return favorites_unavailable;
     }
     /* Above capacity the store is invalid (Q09a), not merely full. */
@@ -513,12 +518,11 @@ static void open_details(pf_launcher *s,int global,uint32_t row){
     s->platform=game.system;
     s->platform_index=game.system+1u;
     s->details_record=record;
-    if(!details_game_id(s,&game,path,s->details_id,sizeof s->details_id)){
-        s->details_id[0]='\0';
-    }
+    s->details_id_ok=details_key(s,&game,path,s->details_id,sizeof s->details_id);
+    s->details_store=s->gaming;
+    s->details_store_ok=s->gaming&&pf_gs_validate_state(s->gaming)==PF_GS_OK;
     s->details_favorites=s->gaming?s->gaming->favorite_count:0u;
-    s->details_favorite=s->gaming&&s->details_id[0]
-        &&pf_gs_is_favorite(s->gaming,s->details_id);
+    s->details_favorite=s->gaming&&pf_gs_is_favorite(s->gaming,s->details_id);
     s->gaming_action_status=PF_GS_OK;
     s->opened=6;
     s->details_focus=details_favorite_enabled(s)?0u:1u;
@@ -540,9 +544,11 @@ static void restore_parent(pf_launcher *s){
     uint32_t pick=0;
     pf_game game;
     char text[PF_CATALOG_MAX_STRING+1u];
+    char key[PF_GS_MAX_GAME_ID+1u];
     for(uint32_t row=1;row<=rows&&!pick;row++){
         uint32_t record;
-        if(row_game(s,global,row,&record,&game,text,0)&&record==s->details_record){
+        if(row_game(s,global,row,&record,&game,text,1)
+           &&(details_key(s,&game,text,key,sizeof key),!strcmp(key,s->details_id))){
             pick=row;
         }
     }
@@ -557,12 +563,27 @@ static void restore_parent(pf_launcher *s){
         s->game_index=pick;
     }
 }
+void pf_launcher_gaming_changed(pf_launcher *s){
+    /* Outside Details this is harmless: entering Details clears the status. */
+    if(s){
+        s->gaming_action_status=PF_GS_INVALID;
+    }
+}
 void pf_launcher_input(pf_launcher *s,pf_action a){
     if(!s||s->selected>3){
         return;
     }
     const int was_details=s->opened==6;
     normalize(s);
+    if(was_details&&s->opened!=6){
+        /* A stale Details only falls back to its parent list and consumes the action, so
+         * it never acts on a row, or a screen, the user has not seen. */
+        if(s->selected==0&&s->catalog){
+            index_catalog(s);
+            restore_parent(s);
+        }
+        return;
+    }
     if(!s->opened){
         switch(a){
         case PF_UP: if(s->selected>=2)s->selected-=2;break;
@@ -588,12 +609,6 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
     }
     index_catalog(s);
     normalize(s);
-    if(was_details&&s->opened!=6){
-        /* A stale Details only falls back to its parent list and consumes the action, so
-         * it never acts on a row the user has not seen. */
-        restore_parent(s);
-        return;
-    }
     if(a==PF_SEARCH){
         if(s->opened==1&&global_match_buffer_available(s)){
             s->global_query[0]='\0';

@@ -177,6 +177,41 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   Mutation round 4 (`r4-mutants.txt`): 46 mutants of the new code, all killed by a FAIL line
   (two `-Werror`-only kills were rerun as compiling variants, both killed by a FAIL). Removed as
   redundant: the row bounds in `row_game`, whose callers pass normalized rows.
+- Review round 5 (same reviewer, on `8d2fb55`): REQUEST_CHANGES, 2 major + 4 minor, plus
+  3 surviving reviewer mutants (one equivalent). Fixed test-first (RED on `8d2fb55`: 19
+  launcher failures, scratch `r5-red.txt`); the reviewer's probes replayed on the fix:
+  - major: FAVORITE became actionable after it was shown disabled: a store attached after
+    entry (NULL snapshot equal to an empty store), and a store changed and then restored to
+    the entry count and membership. Entry now records the store pointer and whether it
+    passed Q09a validation; another store keeps FAVORITE unavailable. A restored store is
+    indistinguishable without a revision, so callers report outside changes with the new
+    `pf_launcher_gaming_changed()`, which latches `FAVORITES UNAVAILABLE` until re-entry.
+    Residual, by contract: the reviewer's probe that corrupts and restores the store between
+    frames without that call still toggles on A (the store is identical to entry, and the
+    `const` draw cannot record what it showed); the only caller, the desktop app, changes
+    the store only through launcher input. A store revision counter would close it (Q09a).
+  - major: after a catalog refresh B focused the bound record's old row (another game).
+    B finds the bound identity in the rebuilt list, else the first readable row (so a ROM
+    root swap, which changes every ID, now lands on row 1, where round 4 kept the old row).
+  - minor: a store invalid on entry (`next_seq=0`) started on an enabled FAVORITE. Entry
+    runs the Q09a validator (`pf_gs_validate_state`, shared via the internal header).
+  - minor: unrepresentable IDs (invalid ROM root) compared equal as `""` across games.
+    Without a Q07 ID the identity key is `-:<system>:<path>`, which no Q07 ID can equal;
+    `details_id_ok` keeps FAVORITE off for it.
+  - minor: a stale Details with the catalog detached dispatched its first action to Home
+    or Mode. The stale check now runs right after the first normalize, before dispatch.
+  - minor: the portable gate allowed write-mode `fopen` anywhere. Only `catalog.o` may
+    import read-only stdio, its `fopen` must use `"rb"` (source check), every other object
+    imports no file call, and an `nm` failure fails the gate (each negative probe run).
+  - surviving mutants: title loss during Details and the title check on Global A are now
+    killed by `test_details_unreadable_title_row`; the save-call ROM-root fallback is
+    equivalent (the outer guard requires a gaming root), as the reviewer noted.
+  Mutation round 5 (`r5-mutants.txt`): 57 mutants (the round 4 set re-run, adapted where the
+  lines were rewritten, plus 16 new), all killed by a FAIL line; two `-Werror`-only kills
+  also have compiling variants killed by a FAIL. Removed as equivalent: the `opened==6` guard
+  in `pf_launcher_gaming_changed` (entering Details clears the status) and the ID check
+  before reading entry membership (eligibility stops at `ID NOT SUPPORTED` first).
+  MIPS GCC frames after the fix: `pf_launcher_draw` 3664 B at `-O2`, `restore_parent` 3248.
 
 ### Q09a — Favorites and history store (2026-12-07, PR #25 merged `18945be`, status DONE)
 - Added `docs/contracts/GAMING_STATE.md`, fixed-capacity C SDK state, stdlib Python mirror,
