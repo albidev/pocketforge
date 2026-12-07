@@ -24,7 +24,7 @@ int pf_service_validate(const pf_service_profile *p){
        !memchr(p->name,0,sizeof p->name)||!p->name[0]||
        !memchr(p->path,0,sizeof p->path)||p->path[0]!='/'||p->path[1]=='/'||
        !memchr(p->credential_ref,0,sizeof p->credential_ref))return -1;
-    if(p->credential_ref[0]&&!token(p->credential_ref,sizeof p->credential_ref,0))return -1;
+    if(p->credential_ref[0]&&!token(p->credential_ref,16,0))return -1;
     for(const char *s=p->name;*s;s++)if((unsigned char)*s<32||(unsigned char)*s>126)return -1;
     for(const char *s=p->path;*s;s++)if((unsigned char)*s<=32||(unsigned char)*s>=127||*s=='?'||*s=='#'||*s=='\\')return -1;
     return 0;
