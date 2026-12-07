@@ -4,7 +4,7 @@ import os
 import re
 import stat
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import count
 from pathlib import Path
 
@@ -79,6 +79,19 @@ class GamingState:
     favorites: list = field(default_factory=list)
     history: list = field(default_factory=list)
     revision: int = field(default_factory=_next_revision, init=False, compare=False, repr=False)
+
+    def __post_init__(self):
+        # Leave malformed inputs for the existing INVALID checks on store operations.
+        if isinstance(self.favorites, list):
+            self.favorites = list(self.favorites)
+        if isinstance(self.history, list):
+            self.history = [
+                replace(entry) if isinstance(entry, HistoryEntry) else entry
+                for entry in self.history
+            ]
+
+    def __copy__(self):
+        return replace(self)
 
     def is_favorite(self, game_id):
         favorites = self.favorites

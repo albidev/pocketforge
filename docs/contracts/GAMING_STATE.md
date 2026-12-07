@@ -28,7 +28,9 @@ requires a full cycle, over 584 years even at one billion allocations per second
   Repeating a favorite setting, a failed or cancelled play, and rejected calls preserve it.
 - A load returning OK, EMPTY or FALLBACK assigns a fresh revision even if the payload is
   identical or the load repairs an invalid state. Other load statuses preserve the state.
-  Python construction and load return freshly stamped objects.
+  Python construction and load return freshly stamped objects. Each store owns its favorites
+  list, history list and mutable history entries. Construction copies these inputs so callers
+  can keep or reuse them. `dataclasses.replace` and `copy.copy` also construct independent stores.
 - Queries and save preserve the caller's revision. PFGS 1 encodes only the persistent payload.
   Rebuilding C consumers is required because the public struct grew.
 

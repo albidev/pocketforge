@@ -1,5 +1,6 @@
 import copy
 import ctypes
+import dataclasses
 import errno
 import os
 import random
@@ -196,6 +197,50 @@ class GamingStateTests(unittest.TestCase):
         )
         with self.assertRaises(gs.GamingStateError):
             gs._parse(unknown)
+
+    def test_replaced_store_owns_favorites(self):
+        for clone in (dataclasses.replace, copy.copy):
+            with self.subTest(clone=clone.__name__):
+                original = gs.GamingState()
+                before = original.revision
+                other = clone(original)
+                other.set_favorite(A, True)
+                self.assertFalse(original.is_favorite(A))
+                self.assertTrue(other.is_favorite(A))
+                self.assertEqual(original.revision, before)
+
+    def test_constructor_owns_history_and_lists(self):
+        for same_list in (False, True):
+            with self.subTest(same_list=same_list):
+                history = [gs.HistoryEntry(1, 1, A)]
+                favorites = [A]
+                first = gs.GamingState(0, 2, favorites, history)
+                second = gs.GamingState(0, 2, favorites, history if same_list else history[:])
+                before = first.revision
+                second.record_play(A, "SUCCESS")
+                second.record_play(B, "SUCCESS")
+                second.set_favorite(A, False)
+                self.assertEqual(first.history, [gs.HistoryEntry(1, 1, A)])
+                self.assertEqual(first.next_seq, 2)
+                self.assertEqual(first.favorites, [A])
+                self.assertEqual(first.revision, before)
+                self.assertEqual((favorites, history), ([A], [gs.HistoryEntry(1, 1, A)]))
+                self.assertEqual(second.history,
+                                 [gs.HistoryEntry(1, 3, B), gs.HistoryEntry(2, 2, A)])
+
+    def test_loaded_stores_own_payload(self):
+        with tempfile.TemporaryDirectory() as root:
+            gs.GamingState(0, 2, [A], [gs.HistoryEntry(1, 1, B)]).save(root)
+            first, status = gs.load(root)
+            self.assertEqual(status, gs.OK)
+            second, status = gs.load(root)
+            self.assertEqual(status, gs.OK)
+            before = first.revision
+            second.record_play(B, "SUCCESS")
+            second.set_favorite(A, False)
+            self.assertEqual(first, gs.GamingState(1, 2, [A], [gs.HistoryEntry(1, 1, B)]))
+            self.assertEqual(first.revision, before)
+            self.assertNotEqual(second.revision, before)
 
     def test_revision_parity(self):
         api, State = _c_api()
