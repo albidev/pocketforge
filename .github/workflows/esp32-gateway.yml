@@ -23,7 +23,7 @@ jobs:
           /tmp/pf-service-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined wifi_scan.c test_wifi_scan.c -o /tmp/pf-scan-test
           /tmp/pf-scan-test
-          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -I../../../sdk/include wifi_scan.c wifi_adapter.c test_wifi_adapter.c -o /tmp/pf-adapter-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -I../../../sdk/include wifi_scan.c provision.c wifi_adapter.c test_wifi_adapter.c -o /tmp/pf-adapter-test
           /tmp/pf-adapter-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined provision.c test_provision.c -o /tmp/pf-provision-test
           /tmp/pf-provision-test
@@ -47,7 +47,7 @@ jobs:
             QEMU_CPU=74Kf qemu-mipsel /tmp/service-test
             mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror wifi_scan.c test_wifi_scan.c -o /tmp/scan-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/scan-test
-            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror -I../../../sdk/include wifi_scan.c wifi_adapter.c test_wifi_adapter.c -o /tmp/adapter-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror -I../../../sdk/include wifi_scan.c provision.c wifi_adapter.c test_wifi_adapter.c -o /tmp/adapter-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/adapter-test
             mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror provision.c test_provision.c -o /tmp/provision-test
             QEMU_CPU=74Kf qemu-mipsel /tmp/provision-test
