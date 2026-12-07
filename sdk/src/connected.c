@@ -26,6 +26,66 @@ void pf_connected_draw(pf_surface *s,const pf_connected *state){
 }
 
 static const char *sections[]={"WI-FI NETWORKS","TAILSCALE","REMOTE SERVICES","SECURITY","DIAGNOSTICS"};
+static const char *service_labels[]={"ID","NAME","TLS HOST","TAILNET IP","PORT","PATH","CREDENTIAL REF","SAVE"};
+static char *service_value(pf_connected_menu *m,unsigned i,size_t *cap){
+    switch(i){
+    case 0:*cap=sizeof m->service_edit.id;return m->service_edit.id;
+    case 1:*cap=sizeof m->service_edit.name;return m->service_edit.name;
+    case 2:*cap=sizeof m->service_edit.host;return m->service_edit.host;
+    case 3:*cap=sizeof m->service_edit.ip;return m->service_edit.ip;
+    case 5:*cap=sizeof m->service_edit.path;return m->service_edit.path;
+    case 6:*cap=sizeof m->service_edit.credential_ref;return m->service_edit.credential_ref;
+    default:*cap=0;return NULL;
+    }
+}
+static void service_input(pf_connected_menu *m,pf_action a){
+    if(m->service_request)return;
+    if(m->service_mode==2){
+        pf_keyboard_input(&m->service_keyboard,a);
+        if(m->service_keyboard.result>0){
+            size_t cap;char *v=service_value(m,m->service_field,&cap);
+            if(v&&m->service_keyboard.length<cap){memset(v,0,cap);memcpy(v,m->service_keyboard.value,m->service_keyboard.length);}
+            else if(m->service_field==4){
+                unsigned port=0;int valid=m->service_keyboard.length>0;
+                for(unsigned i=0;i<m->service_keyboard.length;i++){char ch=m->service_keyboard.value[i];if(ch<'0'||ch>'9'){valid=0;break;}port=port*10+(unsigned)(ch-'0');}
+                if(valid&&port&&port<=65535)m->service_edit.port=port;
+            }
+        }
+        if(m->service_keyboard.result){pf_keyboard_clear(&m->service_keyboard);m->service_mode=1;}
+        return;
+    }
+    if(m->service_mode==3){
+        if(a==PF_BACK)m->service_mode=0;
+        else if(a==PF_ACCEPT){m->service_mode=0;m->service_request=4;m->service_result=0;}
+        return;
+    }
+    if(m->service_mode==1){
+        if(a==PF_BACK){m->service_mode=0;return;}
+        if(a==PF_UP&&m->service_field)m->service_field--;
+        if(a==PF_DOWN&&m->service_field<7)m->service_field++;
+        if(a==PF_ACCEPT){
+            if(m->service_field==7){m->service_request=3;m->service_result=0;m->service_mode=0;return;}
+            size_t cap;char *v=service_value(m,m->service_field,&cap);
+            if(m->service_field==0&&m->service_edit.id[0])return;
+            if(v&&strlen(v)>63)return;
+            unsigned limit=v?(unsigned)(cap-1):5;if(limit>63)limit=63;
+            pf_keyboard_init(&m->service_keyboard,limit,0);
+            char port[6];if(!v){snprintf(port,sizeof port,"%u",m->service_edit.port%100000);v=port;}
+            for(size_t i=0;v[i];i++)pf_keyboard_insert(&m->service_keyboard,v[i]);
+            m->service_mode=2;
+        }
+        return;
+    }
+    if(a==PF_BACK){m->page=0;return;}
+    if(a==PF_UP&&m->service_focus)m->service_focus--;
+    if(a==PF_DOWN&&m->service_focus<m->service_count)m->service_focus++;
+    if(!m->service_valid)return;
+    if(a==PF_ACCEPT){
+        if(m->service_focus==m->service_count&&m->service_count<8){memset(&m->service_edit,0,sizeof m->service_edit);m->service_edit.port=443;strcpy(m->service_edit.path,"/");m->service_field=0;m->service_mode=1;}
+        else if(m->service_focus<m->service_count){m->service_request=2;m->service_result=0;}
+    }
+    if(a==PF_SEARCH&&m->service_focus<m->service_count)m->service_mode=3;
+}
 void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
     if(m->page>6)m->page=0;
     if(m->focus>4)m->focus=0;
@@ -83,6 +143,7 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
         }
         return;
     }
+    if(m->page==3){service_input(m,a);return;}
     if(m->page==2){
         if(a==PF_BACK){
             volatile char *p=m->pairing_url;for(unsigned i=0;i<sizeof m->pairing_url;i++)p[i]=0;
@@ -190,6 +251,34 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
         }else pf_text_draw(s,PF_MARGIN,PF_LIST_Y,m->pairing_result<0?"LOGIN UNAVAILABLE":"REQUEST LOGIN",2,PF_COLOR_MUTED);
         pf_footer(s,"LOGIN",m->wifi_ready&&!m->pairing_request&&!(m->wifi_net_valid&&m->wifi_tailnet),PF_COLOR_CONNECTED,0);
         return;
+    }
+    if(m->page==3){
+        if(m->service_mode==2){pf_keyboard_draw(s,&m->service_keyboard);return;}
+        pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,m->service_mode==1?"EDIT SERVICE":"REMOTE SERVICES",3,PF_COLOR_CONNECTED);
+        if(m->service_mode==3){
+            pf_text_draw(s,PF_MARGIN,PF_LIST_Y,"DELETE SERVICE?",2,PF_COLOR_TEXT);
+            pf_footer(s,"DELETE",1,PF_COLOR_CONNECTED,0);return;
+        }
+        if(m->service_mode==1){
+            const char *values[]={m->service_edit.id,m->service_edit.name,m->service_edit.host,m->service_edit.ip,"",m->service_edit.path,m->service_edit.credential_ref,""};
+            char port[12];snprintf(port,sizeof port,"%u",m->service_edit.port);values[4]=port;
+            unsigned start=pf_list_page_start(m->service_field);
+            for(unsigned slot=0;slot<PF_LIST_PAGE_ROWS&&start+slot<8;slot++){
+                unsigned i=start+slot;int y=pf_list_row(s,slot,i==m->service_field);
+                pf_text_draw(s,PF_MARGIN+12,y+5,service_labels[i],2,PF_COLOR_TEXT);
+                pf_text_draw_fit(s,PF_MARGIN+12,y+23,values[i],1,PF_COLOR_MUTED,48);
+            }
+            pf_footer(s,"EDIT",1,PF_COLOR_CONNECTED,0);return;
+        }
+        if(!m->service_valid)pf_text_draw(s,PF_MARGIN,PF_LIST_Y,"LOADING / UNAVAILABLE",2,PF_COLOR_MUTED);
+        else{
+            unsigned start=pf_list_page_start(m->service_focus);
+            for(unsigned slot=0;slot<PF_LIST_PAGE_ROWS&&start+slot<=m->service_count;slot++){
+                unsigned i=start+slot;if(i==8)break;int y=pf_list_row(s,slot,i==m->service_focus);
+                pf_text_draw_fit(s,PF_MARGIN+12,y+12,i==m->service_count?"ADD SERVICE":m->service_names[i],2,PF_COLOR_TEXT,32);
+            }
+        }
+        pf_footer(s,"SELECT",m->service_valid&&!m->service_request,PF_COLOR_CONNECTED,m->service_result==-2?"OUTCOME UNKNOWN":m->service_result==-1?"REQUEST REFUSED":"Y DELETE");return;
     }
     if(m->page>=2&&m->page<=4){
         pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,sections[m->page-1],3,PF_COLOR_CONNECTED);
