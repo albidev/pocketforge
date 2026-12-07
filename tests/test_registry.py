@@ -97,6 +97,23 @@ class Discovery(unittest.TestCase):
             if row["directory"] != "org.ok":
                 self.assertEqual((row["state"], row["reason"]), ("INVALID", "FILE_READ"))
 
+    def test_unreadable_is_rejected_before_open(self):
+        path = self.app("org.demo")
+        with path.open("rb") as readable:
+            # Model a privileged reader. The mode policy must still produce FILE_READ.
+            path.chmod(0)
+            original_open = os.open
+
+            def privileged_open(name, *args, **kwargs):
+                if name == "manifest.json":
+                    return os.dup(readable.fileno())
+                return original_open(name, *args, **kwargs)
+
+            with mock.patch("os.open", side_effect=privileged_open):
+                self.build()
+        row, = self.cli("apps-list", self.output)["entries"]
+        self.assertEqual((row["state"], row["reason"]), ("INVALID", "FILE_READ"))
+
     def test_protect_inputs(self):
         source = self.app("org.a")
         marker = source.with_name(".disabled")

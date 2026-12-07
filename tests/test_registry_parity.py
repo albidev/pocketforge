@@ -77,6 +77,8 @@ class Parity(unittest.TestCase):
             self.agree(GOLDEN[:size], "INVALID")
         self.agree(GOLDEN, "OK")
         self.agree(index(), "OK")
+        for count in (256, 65536, 1 << 29, 0xffffffff):
+            self.agree(struct.pack("<3sBI", b"PFA", 1, count), "INVALID")
         self.agree(GOLDEN + b"x", "INVALID")
         self.agree(b"bad\x02", "INVALID")
         for version in (0, 2, 255):
@@ -138,6 +140,7 @@ class Parity(unittest.TestCase):
     def test_duplicate_and_order(self):
         a = record(b"a.x", state=5, reason=19)
         b = record(b"b.x", app_id=b"a.x", state=5, reason=19)
+        self.agree(index(a), "INVALID")
         self.agree(index(a, b), "OK")
         self.agree(index(b, a), "INVALID")
         self.agree(index(a, a), "INVALID")
