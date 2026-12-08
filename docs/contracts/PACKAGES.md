@@ -72,7 +72,12 @@ pf apps-recover --target DIR --target-id ID
   must fit the Q15a limit of 128, including other participating directories.
 - Remove detaches the active package and retains it for rollback. By default it leaves the
   entire data tree untouched. Only `--purge-data` on removal authorizes deleting that ID's
-  data after detachment. Rolling back such a removal restores software only.
+  data after detachment. Both dry run and apply check directory traversal and removal access
+  throughout that tree and at its parent. A detected permission failure returns `IO_ERROR`
+  before detachment. A later reclamation failure can leave partially deleted data and a
+  committed removal journal. Recovery retries deletion. Rollback of the same ID can instead
+  finish software cleanup, cancel the pending purge and restore the retained package.
+  Already deleted data stays deleted.
 - Dry run performs input, installed-state and policy checks without creating directories,
   lock files, staging or journal records. It returns `writes: 0` for `DRY_RUN`. It cannot
   predict a subsequent filesystem write or exchange failure.

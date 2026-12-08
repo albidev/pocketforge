@@ -740,6 +740,50 @@ class Transactions(Fixture):
             self.assertEqual(0, stat.S_IMODE(neighbor.stat().st_mode))
             self.assertEqual(b"persist", self.save.read_bytes())
 
+    def test_purge_permission_preflight(self):
+        self.success("install", self.src)
+        nested = self.save.parent / "nested"
+        nested.mkdir()
+        (nested / "data").write_bytes(b"keep")
+        for blocked in (self.save.parent.parent, self.save.parent, nested):
+            blocked.chmod(0o500)
+            try:
+                tree = snapshot(self.target)
+                for dry in (["--dry-run"], []):
+                    with self.subTest(blocked=blocked.name, dry=dry):
+                        self.error("IO_ERROR", "remove", ID, "--purge-data", *dry)
+                        self.assertEqual(tree, snapshot(self.target))
+            finally:
+                blocked.chmod(0o700)
+
+    def test_rollback_after_failed_purge(self):
+        self.success("install", self.src)
+        self.success("install", self.update)
+
+        def deny_purge(event):
+            if event == "backup_saved":
+                self.save.parent.chmod(0o500)
+
+        self.addCleanup(self.save.parent.chmod, 0o700)
+        real_remove = shutil.rmtree
+        with mock.patch.object(shutil, "rmtree") as rm:
+            # Allow the prior software backup to be reclaimed normally.
+
+            def reclaim(path):
+                if path == self.save.parent:
+                    raise PermissionError("busy data")
+                real_remove(path)
+
+            rm.side_effect = reclaim
+            self.rejected("IO_ERROR", packages.remove, self.target, "host", ID,
+                          purge_data=True, hook=deny_purge)
+            self.error("IO_ERROR", "recover")
+            self.error("RECOVERY_REQUIRED", "rollback", "other.app")
+            self.assertEqual("ROLLED_BACK", self.success("rollback", ID))
+        self.assertEqual([(ID, "2.0.0", "OK")], self.indexed())
+        self.assertEqual(b"persist", self.save.read_bytes())
+        self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
+
     def test_wire_widths(self):
         descriptor = self.src / "package.json"
         for digits in (10, 11):

@@ -305,12 +305,19 @@ def _data(root, app_id):
     return parent
 
 
-def _reject_mounts(path, *, aborted_stage=False):
+def _require_removal_access(directory):
+    if not os.stat(directory).st_mode & 0o222 or not os.access(directory, os.W_OK | os.X_OK):
+        raise PermissionError(f"cannot remove entries in {directory}")
+
+
+def _inspect_removal(path, *, aborted_stage=False, preflight=False):
     pending = [path]
     while pending:
         directory = pending.pop()
         if os.path.ismount(directory):
             _bad_state("refusing to traverse a mounted directory")
+        if preflight:
+            _require_removal_access(directory)
         if aborted_stage and stat.S_IMODE(os.lstat(directory).st_mode) == 0:
             # mkdir under umask 0777 can stop before the staging chmod.
             os.chmod(directory, 0o700)
@@ -320,7 +327,7 @@ def _reject_mounts(path, *, aborted_stage=False):
 
 def _discard(path, *, aborted_stage=False):
     if path is not None:
-        _reject_mounts(path, aborted_stage=aborted_stage)
+        _inspect_removal(path, aborted_stage=aborted_stage)
         try:
             shutil.rmtree(path)
         except RecursionError as exc:
@@ -442,7 +449,8 @@ def remove(target, target_id, app_id, *, purge_data=False, dry_run=False, hook=N
         if purge_data:
             data = _data(root, app_id)
             if data:
-                _reject_mounts(data)
+                _require_removal_access(data.parent)
+                _inspect_removal(data, preflight=True)
         if dry_run:
             return dict(_report("DRY_RUN", target_id, app_id), writes=0)
         _transact(root, target_id, app_id, old, None, prior, purge_data, hook)
@@ -452,7 +460,15 @@ def remove(target, target_id, app_id, *, purge_data=False, dry_run=False, hook=N
 @deploy._public
 def rollback(target, target_id, app_id, *, hook=None):
     with _locked(target, target_id) as root:
-        directory = _idle(root, target_id)
+        directory = _dir(root, "packages")
+        journal = _journal(directory, target_id)
+        if journal:
+            if journal["id"] != app_id or journal["state"] != "committed" or not journal["purge"]:
+                deploy._fail("RECOVERY_REQUIRED", "run apps-recover before rollback")
+            if _dir(directory, app_id) is not None:
+                _bad_state("committed removal still has an active package")
+            # Finish software cleanup while preserving whatever data remains.
+            _finish(directory, journal | {"purge": False}, hook)
         _check_id(app_id, "APP_ID_INVALID")
         backup = _state_package(directory, "." + app_id + ".previous", app_id)
         if not backup:
