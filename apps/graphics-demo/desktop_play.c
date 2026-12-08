@@ -5,9 +5,11 @@
 #include "desktop_play.h"
 #include "pf_play.h"
 #include "pf_process.h"
+#include <fcntl.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 static pf_emulator_status read_map(pf_desktop_emulators *storage, FILE *input)
 {
@@ -36,6 +38,27 @@ static pf_emulator_status read_map(pf_desktop_emulators *storage, FILE *input)
     return ch == '\n' ? status : PF_EMULATOR_CORRUPT;
 }
 
+static FILE *open_regular_map(const char *file)
+{
+    int flags = O_RDONLY | O_NONBLOCK;
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
+#endif
+    int fd = open(file, flags);
+    if (fd < 0) {
+        return NULL;
+    }
+    struct stat info;
+    FILE *input = NULL;
+    if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && fcntl(fd, F_SETFL, 0) == 0) {
+        input = fdopen(fd, "rb");
+    }
+    if (!input) {
+        close(fd);
+    }
+    return input;
+}
+
 const pf_emulator_map *pf_desktop_load_emulators(pf_desktop_emulators *storage,
                                                  const char *file, FILE *err)
 {
@@ -47,7 +70,7 @@ const pf_emulator_map *pf_desktop_load_emulators(pf_desktop_emulators *storage,
         return NULL;
     }
     const char *failure = "IO";
-    FILE *input = fopen(file, "rb");
+    FILE *input = open_regular_map(file);
     if (input) {
         pf_emulator_status status = read_map(storage, input);
         int failed = ferror(input);

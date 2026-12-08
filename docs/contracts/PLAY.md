@@ -79,7 +79,9 @@ build/graphics-desktop games.pfc --emulators example.pfem \
 
 Select absolute emulator and ROM directories. Select a separate writable gaming directory to
 persist history. The ROM root ID defaults to `main` and can be set with `--rom-root-id`.
-The desktop dispatches the PFEM envelope before applying the 4,096-byte v1 limit.
+Both host map readers open the path without waiting for a FIFO writer and check the open
+descriptor. A non-regular file reports IO. The desktop dispatches the PFEM envelope before
+applying the 4,096-byte v1 limit.
 An oversized v1 file reports LIMIT, a valid future version reports UNSUPPORTED and a malformed
 envelope reports CORRUPT. The loader reads an initial 4,097 bytes at most. If a future version
 number continues beyond that prefix, it scans its remaining digits and line ending with bounded

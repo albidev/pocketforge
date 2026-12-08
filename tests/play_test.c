@@ -466,7 +466,11 @@ static void test_maps(void)
         int valid = !strcmp(status, "OK");
         FILE *log = tmpfile();
         CHECK(log != NULL);
+        if (!strcmp(name, "fifo.pfem")) {
+            alarm(3);
+        }
         CHECK(!!pf_desktop_load_emulators(&emulators, name, log) == valid);
+        alarm(0);
         rewind(log);
         if (!valid) {
             char line[128];
@@ -482,7 +486,7 @@ static void test_maps(void)
         }
         CHECK(fclose(log) == 0);
     }
-    CHECK(feof(vectors) && !ferror(vectors) && cases == 13);
+    CHECK(feof(vectors) && !ferror(vectors) && cases == 15);
     CHECK(fclose(vectors) == 0);
     printf("desktop PFEM: %u file status vectors agree with Python\n", cases);
 }
