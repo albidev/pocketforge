@@ -88,10 +88,16 @@ exec. The ROM is an input path. The adapter does not open it for writing. The ch
 exactly `LANG=C`. Q21 checks the executable and cwd and executes the PFEM vector directly.
 
 The SDL thread owns the foreground run and Q10 acquires all three host no-op resource leases.
-While the child runs, the desktop pumps events and discards launcher input. SDL_QUIT or Escape
-requests synchronous Q10 cancellation. After restoration the desktop records the result, saves
-dirty gaming state and exits without dispatching further actions. On normal return it discards
-input queued through the final poll and cleanup before resuming the launcher.
+While Q10 is RUNNING, the desktop consumes launcher input. SDL_QUIT or Escape seen in this
+phase requests synchronous Q10 cancellation. Q10 returns ERR_CANCELLED/CANCELLED and reaches
+IDLE before the launcher finishes Play. The successful-play history stays unchanged. Q21
+allows 250 ms for synchronous reaping during cleanup. If the PID is still outstanding, Q21
+may transfer it to its detached waiter. Q10 restoration therefore permits reaping to continue.
+
+After the terminal poll and cleanup, the desktop drains pending input once more. Quit or Escape
+first seen in this drain preserves the committed Q10 result. After EXITED, the launcher records
+success and the desktop saves dirty history to the selected gaming root before exiting. Otherwise
+a normal exit from Play resumes Details. Both SDL loops release owned drop and editing text.
 
 Production uses a monotonic millisecond clock. The desktop polls immediately after startup, then
 delays 10 ms between continuing polls. The six-hour timeout (21,600,000 ms from start) includes

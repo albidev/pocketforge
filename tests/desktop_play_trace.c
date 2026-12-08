@@ -17,7 +17,7 @@
     } \
 } while (0)
 
-enum input { NORMAL, DISCARD, QUIT, ESCAPE, FINAL_POLL, EXIT_BACK };
+enum input { NORMAL, DISCARD, QUIT, ESCAPE, FINAL_POLL, EXIT_BACK, EXIT_QUIT };
 static enum input input;
 static long elapsed_ms;
 static unsigned samples;
@@ -91,8 +91,12 @@ void pf_test_present(SDL_Renderer *renderer)
 pf_runtime_status pf_test_step(pf_runtime *runtime)
 {
     pf_runtime_status status = pf_runtime_step(runtime);
-    if (runtime->last_result == PF_RUNTIME_RESULT_EXITED && input == EXIT_BACK) {
-        push(SDL_KEYDOWN, SDLK_BACKSPACE);
+    if (runtime->last_result == PF_RUNTIME_RESULT_EXITED) {
+        if (input == EXIT_BACK) {
+            push(SDL_KEYDOWN, SDLK_BACKSPACE);
+        } else if (input == EXIT_QUIT) {
+            push(SDL_QUIT, 0);
+        }
     }
     return status;
 }
@@ -101,7 +105,8 @@ static uint64_t trace_clock(void *context)
 {
     samples++;
     unsigned inject_at = input == FINAL_POLL ? 2 : 1;
-    if (samples == inject_at && input != NORMAL && input != EXIT_BACK) {
+    if (samples == inject_at && (input == DISCARD || input == QUIT ||
+                                 input == ESCAPE || input == FINAL_POLL)) {
         if (input == DISCARD) {
             SDL_Event event = {0};
             event.type = SDL_CONTROLLERBUTTONDOWN;
@@ -157,9 +162,10 @@ static void run(char *map, long elapsed, enum input events, const char *expected
     char line[256];
     int plays = 0;
     int details = 0;
+    int exits = events == QUIT || events == ESCAPE || events == EXIT_QUIT;
     while (fgets(line, sizeof line, trace)) {
         CHECK(!strstr(line, "action=back"));
-        if (plays && (events == QUIT || events == ESCAPE)) {
+        if (plays && exits) {
             CHECK(!strstr(line, "action="));
         }
         if (strstr(line, "action=play")) {
@@ -174,7 +180,7 @@ static void run(char *map, long elapsed, enum input events, const char *expected
         }
     }
     CHECK(plays == !!expected);
-    CHECK(details == (events == QUIT || events == ESCAPE ? 2 : 3));
+    CHECK(details == (exits ? 2 : 3));
     if (elapsed >= 0) {
         CHECK(samples >= 2 && poll_sample - start_sample == (uint64_t)elapsed);
         printf("Q10 first poll elapsed: %" PRIu64 " ms\n", poll_sample - start_sample);
@@ -201,6 +207,7 @@ int main(int argc, char **argv)
     run("valid.pfem", 21600000, FINAL_POLL, timeout, 3);
     run("valid.pfem", 21600001, NORMAL, timeout, 3);
     run("valid.pfem", -1, EXIT_BACK, ok, 4);
-    puts("desktop-play-trace: 9 SDL dummy runs, 4 successes, 2 cancels, 2 timeouts, 1 invalid");
+    run("valid.pfem", -1, EXIT_QUIT, ok, 5);
+    puts("desktop-play-trace: 10 SDL dummy runs, 5 successes, 2 cancels, 2 timeouts, 1 invalid");
     return 0;
 }
