@@ -58,6 +58,25 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15c fix round 7 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- Eight real v2 to v3 update interruptions covered both journal phases (`ready`, `committed`),
+  both hidden generations (displaced v2, retained v1) and both faults (extra file, mode 0600
+  on `package.json`). Each recovery returned `STATE_INVALID` and preserved the full tree,
+  including the journal, index and save. Repair allowed recovery and rollback to indexed v2.
+  [Recovery guards](Q15C_RECOVERY_TESTS.md)
+- Both reviewer mutants returned `RECOVERED` on damaged displaced packages. Each failed two
+  assertions on the package target (exit 2). The early journal write separately failed all four
+  ready-phase snapshot comparisons. Production code at `cb90817` passed all eight rows.
+- Of 27 mutants replayed, 26 failed runtime assertions. Only `r2-eager-packages-in-cli`
+  survived (package exit 0). Moving the import to CLI startup still passed the missing-fcntl
+  check because the package manager imports fcntl when taking the target lock.
+- macOS check and sanitizer exited 0 with 63 frame hashes, 1,090 Play checks and 18 SDL runs
+  each. Check ran 336 Python tests with two Linux skips. Package exited 0 with 80 passes,
+  two skips and 9/9 phase and live-generation pairs. Deploy exited 0 with 49 passes.
+  Current-head Ubuntu ext4 and pinned MIPS/QEMU await CI. Local Docker denied socket access.
+  FAT/exFAT, device storage strategy, Q10/Q21 coordination and physical durability remain open.
+
 ### Q15c fix round 6 (2026-12-08, `q15c-package-manager`, REVIEW)
 
 - At `eaf9291`, the maintainer reported strict ext4 green on Ubuntu push run 48079840260,
