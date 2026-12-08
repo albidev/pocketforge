@@ -346,6 +346,25 @@ bits and held raw axis values, then verify stock Quit/relaunch. Preserve the
 working DIAG-004 artifact and import its original source/tests in a separate
 reviewed change. No further SD writes required for these checks.
 
+
+### REA-053 — Integrated thumbstick alias observation
+
+Maintainer reports a lower-right thumbstick position activates B+A in
+DIAG-004. Stick identity and held raw axis values were not explicitly
+recorded. This supports a digital alias hypothesis, not a confirmed full
+stick map. Reinspection of the actual cubevol joystick_key_task export
+shows the panel serial GPIO path assembling digital bits, followed by
+OR of ReadUSBJoy(0) into word 0; word 1 holds the second joystick mask.
+There is no proportional axis field in this producer layout. The supplied
+factory DTS disables all six key_adc nodes; enabled check_adc1/5 are
+referenced for battery/charging. This does not exclude other hardware or
+AVP paths. DIAG-004 renders native decoded digital controls and separately
+queries Libretro raw axes. Do not fabricate stick positions from ABXY/D-pad
+bits, as physical button presses would be indistinguishable. Next compare
+held word 0/1 and LX/LY/RX/RY at center, half and full travel; inspect
+live Linux input capabilities only through an approved bounded read-only
+probe if proportional values remain unavailable. No deployment or SD writes.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are
