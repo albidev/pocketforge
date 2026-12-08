@@ -108,7 +108,7 @@ def safe_join(root, relative):
 
 
 def _write_all(fd, data):
-    view = memoryview(data)
+    view = memoryview(data).cast("B")
     while view:
         written = os.write(fd, view)
         if written <= 0:

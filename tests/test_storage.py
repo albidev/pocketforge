@@ -3,6 +3,7 @@ import os
 import stat
 import tempfile
 import unittest
+from array import array
 from pathlib import Path
 from unittest import mock
 
@@ -129,6 +130,22 @@ class PinnedWriteTests(unittest.TestCase):
 
     def write(self):
         storage.atomic_write_at(self.parent, "index", b"new", set())
+
+    def test_typed_buffer_short_write(self):
+        data = memoryview(array("I", [1, 2]))
+        write = os.write
+
+        def limited_write(fd, view):
+            if os.lseek(fd, 0, os.SEEK_CUR):
+                raise OSError(errno.EFBIG, "file size limit")
+            return write(fd, memoryview(view).cast("B")[:data.itemsize])
+
+        with mock.patch.object(os, "write", side_effect=limited_write):
+            with self.assertRaises(StorageError) as caught:
+                storage.atomic_write_at(self.parent, "index", data, set())
+        self.assertEqual(caught.exception.status, storage.IO)
+        self.assertEqual(self.target.read_bytes(), b"old")
+        self.assertEqual(list(self.root.glob(".pf-tmp-*")), [])
 
     def test_parent_descriptor(self):
         with self.target.open("rb") as stream:
