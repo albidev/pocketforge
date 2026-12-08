@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q27 fix round 3 (REVIEW, `q27-sample-app`) checks all 35 delivered actions at presentation.
+  Three boundary mutants failed the new assertion. On PR merge `bd87256`, run 48068273447
+  passed the pinned QEMU and SDL jobs. Physical execution and the wider D03 workflow remain open.
+  [Queue evidence](EXECUTION_QUEUE.md#q27-fix-round-3-2026-12-08-q27-sample-app-review)
 - Q27 fix round 2 (REVIEW, `q27-sample-app`) covers 35 actions, SDL expose and wait failure,
   and a failed final flush. At `acbb4da` [CI][q27-mips] verified all 13 toolchain lock entries,
   ran both static mipsel sample binaries under `qemu-mipsel` and matched the shared 16-frame

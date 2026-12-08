@@ -58,6 +58,24 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q27 fix round 3 (2026-12-08, `q27-sample-app`, REVIEW)
+
+- The 35-action test checks each handled action at its presentation, with five distinct
+  actions at polls 31–35. Replaying poll 32 at poll 33 passed the old test and failed the new
+  assertion. Reusing the first action at poll 32 and truncating the action at poll 34 also
+  failed that assertion. All three mutants compiled and failed at runtime.
+- Host check passed 246 Python tests, 16 sample frames, 63 launcher hashes and 12/12 lifecycle
+  phase/events. The SDL suite matched the 16 frames at both sizes and passed all 14 bindings.
+  ASan/UBSan passed the same frame, lifecycle and SDL checks. The desktop build and GCC 15
+  syntax check passed. Both frame fixtures match `4d6b69e`.
+- CI run 48068273447 passed on `bd87256`, the PR merge of `4d6b69e` into `97f7d40`.
+  [QEMU job 147483956520][q27-r3-qemu] passed the pinned SDK gate.
+  [SDL job 147483956328][q27-r3-sdl] passed the sample with and without sanitizers.
+  Local Docker socket access exited 126. Physical execution and the wider D03 workflow remain open.
+
+[q27-r3-qemu]: https://github.com/albidev/pocketforge/actions/runs/48068273447/job/147483956520
+[q27-r3-sdl]: https://github.com/albidev/pocketforge/actions/runs/48068273447/job/147483956328
+
 ### Q27 fix round 2 (2026-12-08, `q27-sample-app`, REVIEW)
 
 - The SDK test dispatches 35 actions and checks 36 presentations, 36 polls and STOPPED.
@@ -72,8 +90,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   both static mipsel binaries, `headless` and `sample-test`, under `qemu-mipsel`. The shared
   16-frame fixture matched. The lifecycle suite passed 12/12 phase/events.
 - The round-2 MIPS dry run includes the scoreboard in the 4 KiB frame sweep at all three
-  optimization levels. Docker exited 126 on socket access. The round-2 pinned run, physical
-  execution and wider D03 remain open.
+  optimization levels. Docker exited 126 on socket access. The [pinned CI job][q27-r3-qemu]
+  subsequently passed on `bd87256`. Physical execution and wider D03 remain open.
 
 [q27-mips]: https://github.com/albidev/pocketforge/actions/runs/48065347856/job/147473845595
 
