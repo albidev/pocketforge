@@ -65,9 +65,13 @@ int pf_list_row(pf_surface *s,unsigned slot,int focused){
     return y;
 }
 void pf_list_hint(pf_surface *s,uint32_t index,uint32_t count,const char *empty_label){
+    pf_list_hint_text(s, index, count, empty_label, "L1 R1 PAGE  Y SEARCH  B BACK");
+}
+void pf_list_hint_text(pf_surface *s, uint32_t index, uint32_t count, const char *empty_label,
+                       const char *hint){
     char page[48];
     pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,
-                 "L1 R1 PAGE  Y SEARCH  B BACK",1,PF_COLOR_MUTED);
+                 hint,1,PF_COLOR_MUTED);
     if(!count){
         if(empty_label){
             pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN,PF_LIST_HINT_Y,empty_label,1,
@@ -80,6 +84,9 @@ void pf_list_hint(pf_surface *s,uint32_t index,uint32_t count,const char *empty_
     pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN,PF_LIST_HINT_Y,page,1,PF_COLOR_MUTED);
 }
 void pf_list_page_indicator(pf_surface *s,uint32_t index,uint32_t count){
+    pf_list_indicator_accent(s, index, count, PF_COLOR_GAMING);
+}
+void pf_list_indicator_accent(pf_surface *s, uint32_t index, uint32_t count, uint32_t accent){
     if(!count){
         return;
     }
@@ -97,7 +104,7 @@ void pf_list_page_indicator(pf_surface *s,uint32_t index,uint32_t count){
     uint32_t page=index/PF_LIST_PAGE_ROWS;
     int y=top+(int)((uint64_t)travel*page/(pages-1));
     pf_round_rect(s,608,top,4,height,2,PF_COLOR_BORDER);
-    pf_round_rect(s,606,y,8,thumb,4,PF_COLOR_GAMING);
+    pf_round_rect(s,606,y,8,thumb,4,accent);
 }
 uint32_t pf_list_page_start(uint32_t index){
     return index/PF_LIST_PAGE_ROWS*PF_LIST_PAGE_ROWS;
@@ -112,4 +119,21 @@ int pf_list_move(uint32_t *index,uint32_t count,pf_action action){
     case PF_RIGHT: *index=count-1-*index>PF_LIST_PAGE_ROWS?*index+PF_LIST_PAGE_ROWS:count-1; return 1;
     default: return 0;
     }
+}
+
+uint32_t pf_list_page_move(uint32_t index, uint32_t count, int direction){
+    if (!count) {
+        return 0;
+    }
+    if (index >= count) {
+        index = count - 1;
+    }
+    uint32_t start = pf_list_page_start(index);
+    uint32_t slot = index - start;
+    if (direction < 0 && start) {
+        start -= PF_LIST_PAGE_ROWS;
+    } else if (direction > 0 && count - start > PF_LIST_PAGE_ROWS) {
+        start += PF_LIST_PAGE_ROWS;
+    }
+    return slot < count - start ? start + slot : count - 1;
 }

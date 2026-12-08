@@ -152,3 +152,78 @@ does not establish HC1600 compatibility, device timing, physical mounts or durab
 
 Package installation and updates, reference apps, launcher integration, execution, grants,
 signatures, physical deployment and the Q13 activation protocol are outside Q15a.
+
+## Launcher consumption (Q15b)
+
+`pf_launcher_set_registry(state, status, view)` attaches or replaces an index synchronously.
+For `PF_APPS_READY`, pass a view successfully opened by `pf_registry_open`. The launcher copies
+the view descriptor. Keep its backing bytes immutable and alive until replacement or detachment.
+A null launcher is a no-op. A null or cleared READY view or an unknown status selects INVALID.
+The setter returns void. These statuses describe presentation and do not change PFA1 wire codes.
+
+| Attachment | Applications card destination |
+|---|---|
+| PF_APPS_OFF (zero initialization or detach) | Existing Mode screen |
+| PF_APPS_READY | Ordered list, including INVALID rows and the valid zero-entry state |
+| PF_APPS_UNAVAILABLE | APP INDEX UNAVAILABLE |
+| PF_APPS_INVALID | INVALID APP INDEX |
+| PF_APPS_VERSION | UNSUPPORTED APP INDEX VERSION |
+
+The list visits only the visible page of the validated 0–128 rows. Details binds the full raw
+directory basename (up to 255 bytes), including for invalid rows or multiple claims on one ID.
+On replacement, a matching directory keeps Details open at its new position. If the key is gone,
+return to the first row. Replacing the list while browsing clamps the current slot to the new
+range. B from Details restores the bound directory. Attaching an error discards the old view.
+Trace screen values append `apps` (9), `app-details` (10) and `apps-error` (11).
+
+The desktop accepts `--apps-index PATH` independently of a games catalog or gaming storage.
+It follows parent symlinks, opens the selected leaf with nonblocking I/O, refuses a leaf symlink
+and checks that the descriptor is a regular file. It reads through short reads until EOF or
+107,529 bytes, retrying interrupted reads. The initial file size does not limit the read.
+An open, type or read failure selects UNAVAILABLE. The portable reader classifies the captured
+prefix. A trailing byte appended to a complete v1 index during the read makes it INVALID.
+A future PFA envelope is VERSION even if oversized. Omitting the flag selects OFF.
+The portable launcher performs no index file operations.
+
+`make test-apps-list` exercises the portable screens, directory identity, all 20 PFA1 reasons
+and 128 corruption attempts producing 94 distinct malformed indexes in the two-row golden.
+Reload tests compare the Details title, ID, version, entrypoint, state, reason and required
+capabilities before and after replacement. B returns to the focused row with the current title
+and state. These checks cover an unchanged slot, a move and changes in list size. An INVALID
+row uses the directory as its title. Replacing just that directory removes the binding and
+returns to the first row. The replacement can then be opened by its new key.
+
+The host loader tests use a CLI-built index. SDL dummy-driver sessions exercise all five
+attachment states through the desktop entry point, alone and with a populated games catalog.
+Each combined session visits Applications, returns Home and opens Gaming Platforms. The catalog
+precedes and follows the index option in separate runs. OFF omits the option and uses the
+default ROM root ID to exercise both catalog positions.
+
+At `a1bd7f1`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,512
+Applications checks. [Run 48065875660][q15b-mips]
+
+At the round-2 tip `1bf999a`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and
+passed the same 10,545 checks as the host, including 255-byte directory identity and focus
+after a list shrinks. [Run 48068478948, job 147484674564][q15b-r2-mips]
+
+At the round-3 tip `8df409f`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and
+passed 10,554 Applications checks, including focus at an in-range slot after a shrink.
+[Run 48070649737, job 147492305103][q15b-r3-mips]
+
+At the round-4 tip `dc3480e`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and
+passed 10,554 Applications checks. [Run 48072748607, job 147499634420][q15b-r4-mips]
+
+At the round-5 tip `953864f`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and
+passed 10,669 Applications checks. [Run 48075609903, job 147510711588][q15b-r5-mips]
+
+At the round-6 tip `02afc32`, the maintainer reported 10,956 Applications checks and 72 frame
+hashes in pinned QEMU, with Ubuntu host and SDL green. [Run 48078148811][q15b-r6-mips]
+
+Device validation remains open. App execution, grants, install/remove and search are outside Q15b.
+
+[q15b-mips]: https://github.com/albidev/pocketforge/actions/runs/48065875660/job/147475638864
+[q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
+[q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103
+[q15b-r4-mips]: https://github.com/albidev/pocketforge/actions/runs/48072748607/job/147499634420
+[q15b-r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48075609903/job/147510711588
+[q15b-r6-mips]: https://github.com/albidev/pocketforge/actions/runs/48078148811/job/147518583111

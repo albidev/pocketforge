@@ -832,7 +832,7 @@ class MetadataProviderTests(unittest.TestCase):
             (safe / ".pf-tmp-fixed").symlink_to(catalog_path)
             stdout = io.StringIO()
             with (
-                patch("pocketforge.metadata.secrets.token_hex", return_value="fixed"),
+                patch("pocketforge.storage.secrets.token_hex", return_value="fixed"),
                 redirect_stdout(stdout),
             ):
                 code = main(

@@ -22,13 +22,20 @@ All objects reject unknown fields. Input encoding is strict UTF-8; duplicate key
 
 Every `read_catalog()` PFC1 record is emitted exactly once, including records without metadata. Stable game ID is `storage.game_id(root_id, PFC1 system ID, path)` and records are sorted by ID. Sidecar JSON uses UTF-8, sorted object keys, compact separators, deterministic arrays, and one trailing LF. Filename evidence is derived from the catalog ROM path basename (without extension), not the PFC1 display title, because the catalog compiler may strip language/region tags from the title. Rank is never treated as proof or converted to English; absent evidence is emitted explicitly as `{ "value": "unknown", "confidence": "unknown" }`.
 
+For filename evidence and arcade short names, take the basename after the last PFC1 slash.
+Remove the last dot and everything after it only if that dot is neither first nor last.
+Preserve case. For example, `Base.v2.zip` yields `Base.v2`, while `parent.`, `.base` and
+`base` each keep their entire basename.
+
 The sidecar has a top-level `providers` registry containing each distinct complete provenance block (`provider_name`, `version`, `license`, `source_description`, `date`), sorted by canonical JSON serialization. Each declared metadata value and both sides of each conflict reference this registry with `provenance: { "provider_index": N }`; the index always addresses the exact full provenance object, so providers with the same name but different versions/licenses remain distinct. The stable registry order preserves byte determinism when conflict-free providers are supplied in a different order. CLI provider order still controls precedence: earliest differing declaration wins and both conflict values reference their full provenance.
 
-Example sidecar fragment:
+Example v1 sidecar fragment for a synthetic one-game catalog. The complete file also carries
+the root ID, conflicts, warnings and all metadata fields.
 
 ```json
 {
   "format_version": 1,
+  "catalog_sha256": "047e7bea37de7dfd1fb56f5398365cca45cce212e34304f511e18ff212a66132",
   "providers": [{"date":"2026-12-06","license":"CC0-1.0","provider_name":"Synthetic Gazetteer","source_description":"Synthetic data","version":"1"}],
   "games": [{"game_id":"game:v1:main:7:FC/pixel.nes","system":"nes","title":"Pixel Run","metadata":{"languages":[{"value":"fr","confidence":"declared","provenance":{"provider_index":0}}]}}]
 }
@@ -42,15 +49,27 @@ The writer resolves the parent once, opens that canonical directory with directo
 
 This guarantees that retargeting the selected parent symlink after the path check cannot redirect the write into a protected input: a retarget observed before writing is refused, and operations after opening remain bound to the checked directory. Protected input identities are snapshots; a hostile process replacing an input file itself after its snapshot is out of scope, as are hostile concurrent directory-entry races beyond the final destination identity check and physical power-loss durability (see Q07 [STORAGE.md](STORAGE.md)). If directory `fsync` fails after replacement, the new sidecar may already be visible; reread and validate the target, as Q07 requires for post-rename durability errors. A valid existing regular output is replaced atomically; catalog, provider files and ROMs remain read-only. No output is written on validation failure.
 
+A `mame_short_name` declaration matches only the exact arcade filename stem. File-key
+entries cannot declare this field. All matching declarations therefore agree on its value,
+and `mame_short_name` is invalid as a sidecar conflict field.
+
 Each optional `sha1`/`crc32` attached to a matching entry is retained under the game's metadata with declared confidence and a full provenance reference; PocketForge does not read or hash ROM bytes. Differing provider checksum declarations follow the same earlier-provider conflict rule as other fields.
 
 ## CLI result and stable codes
+
+`catalog_sha256` is an additive v1 sidecar field. Compiling a sidecar built before Q26
+returns SIDECAR_UNBOUND. Regenerate it with the original catalog, root ID and providers
+in their original order, then compile it. The check command accepts provider inputs.
+See [build and compile commands](PFM1.md#host-compilation).
 
 Both subcommands print one JSON result to stdout. `metadata check` exits 0 valid, 1 invalid provider, 2 I/O failure. `metadata build` exits 0 success and 2 for invalid catalog/provider/output or I/O errors. Argument errors print JSON `USAGE_INVALID` and exit 2. Empty catalog/provider path strings are rejected as `IO_ERROR` (they never mean the current directory); empty output is `OUTPUT_INVALID`. JSON CLI output uses ASCII escapes for diagnostics, so lone-surrogate text in rejected provider keys is still one valid UTF-8 JSON result. Result errors use these stable codes: `PROVIDER_JSON_INVALID`, `PROVIDER_SCHEMA_INVALID`, `PROVENANCE_MISSING`, `LIMIT_EXCEEDED`, `VOCABULARY_UNKNOWN`, `KEY_DUPLICATE`, `CATALOG_INVALID`, `OUTPUT_INVALID`, `IO_ERROR`, and `USAGE_INVALID`. Duplicate entry match keys report `KEY_DUPLICATE`; JSON member duplicates report the same code. A malformed provider schema has no special guessed defaults. Provider validation and building are read-only except the explicitly selected output sidecar.
 
 ## Explicitly undecided
 
-The compiled device-side representation (sidecar binary, PFC2, or other) and its parser are **undecided and out of scope**. G04 region/clone filters on device must wait for that representation. Real licensed DAT converters, provider authenticity/trust, checksums over ROM contents, metadata refresh/migration, search ranking/UI, physical validation, and conflict UX are also undecided. Q08b is a review draft and does not mark G03 complete.
+Q26 defines the compiled index, catalog binding and portable reader in [PFM1.md](PFM1.md).
+New sidecars include `catalog_sha256` for compilation. G04 region/clone filter UI, licensed DAT
+converters, provider authenticity/trust, checksums over ROM contents, metadata refresh/migration,
+search ranking/UI, physical validation and conflict UX remain open. G03 remains open.
 
 ## Synthetic coverage
 

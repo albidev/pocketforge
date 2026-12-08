@@ -30,6 +30,11 @@ int pf_list_row(pf_surface *s, unsigned slot, int focused);
  * The indicator is drawn only when the list spans multiple pages. */
 void pf_list_hint(pf_surface *s, uint32_t index, uint32_t count, const char *empty_label);
 void pf_list_page_indicator(pf_surface *s, uint32_t index, uint32_t count);
+void pf_list_hint_text(pf_surface *surface, uint32_t index, uint32_t count, const char *empty_label,
+                       const char *hint);
+void pf_list_indicator_accent(pf_surface *surface, uint32_t index, uint32_t count, uint32_t accent);
+/* Move a page toward direction (-1 or +1), retaining the row slot when possible. */
+uint32_t pf_list_page_move(uint32_t index, uint32_t count, int direction);
 /* First index of the page that contains index. */
 uint32_t pf_list_page_start(uint32_t index);
 /* Moves *index within [0, count) for UP/DOWN (one row) and LEFT/RIGHT (one page,

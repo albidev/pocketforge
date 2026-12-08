@@ -3,6 +3,84 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q26 (DONE, PR #42 `0a675a8`) merged after review approved fix round 9. Host, sanitizer and
+  pinned QEMU evidence is recorded below; the sidecar format stays `format_version: 1` and is
+  frozen at the first release (a v2 needs a new contract). No UI consumes PFM1 yet.
+- Q26 fix round 9 (REVIEW, `q26-metadata-index`) rejects four malformed sidecars. Public
+  compiler tests killed 44/44 compound-condition mutants and 43/43 caller and field-kind mutants.
+  Six conditions admit only constrained truth pairs. Host and sanitizer suites passed 417,465
+  PFM1 checks each. Round-9 QEMU and physical validation remain open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 8 (REVIEW, `q26-metadata-index`) covers provider and catalog cycles, registry
+  references and malformed sidecars. Public CLI tests killed 96/96 guard mutations across
+  77 source locations. All 28 earlier and current review replays failed at runtime. Host
+  and sanitizer gates passed 417,465 PFM1 checks each. Round-8 QEMU and physical validation
+  remain open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 7 (REVIEW, `q26-metadata-index`) covers six builder-generated cycle shapes,
+  region and language set validation, and exact catalog digest binding. Host and sanitizer
+  gates passed 417,465 PFM1 checks each. The maintainer accepted the bounded host compiler's
+  depth-test memory profile. Round-7 QEMU and physical validation remain open.
+  [PFM1](contracts/PFM1.md)
+- Q26 fix round 6 (REVIEW, `q26-metadata-index`) covers all 12 region-source/cardinality
+  and eight parent-candidate/child-count combinations. All 17 mutants failed at runtime.
+  Host and sanitizer suites passed 417,465 PFM1 checks each. The 65,535-record depth test
+  still exceeds 256 MiB with the full JSON decoder. Round-6 QEMU and physical validation
+  remain open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 5 (REVIEW, `q26-metadata-index`) covers all six region bits, combined masks,
+  arcade-only parent resolution and the depth-65,534 boundary at the compiler entry point.
+  All ten replayed mutants failed at runtime. Host and sanitizer gates passed 417,465 PFM1
+  checks each. Round-5 QEMU and physical validation remain open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 4 (REVIEW, `q26-metadata-index`) preserves quoted host compiler arguments.
+  Conflict tests check complete PFM1 records and sidecar provenance. All six replayed
+  mutants failed at runtime. Both host compiler invocations passed 417,465 PFM1 checks.
+  The round-4 QEMU run and physical validation remain open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 3 (REVIEW, `q26-metadata-index`) covers both MAME provenance tie orders and
+  parent-only and language-only conflict flags. All three mutants failed runtime assertions.
+  The depth test passed with the selected Clang on a PATH without `cc`. Pinned QEMU at
+  `df197d7` passed 417,465 checks. Round-2 and round-3 reruns and physical validation remain
+  open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 2 (REVIEW, `q26-metadata-index`) rejects impossible MAME short-name conflicts.
+  The host C reader verified a Python-compiled chain of depth 299. All nine round-2 mutants
+  failed runtime tests. The maintainer passed 417,465 checks in pinned QEMU at `df197d7`.
+  The round-2 QEMU run and physical validation remain open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 1 (REVIEW, `q26-metadata-index`) freezes filename stems across Python versions
+  and rejects contradictory filename/conflict evidence. Host and sanitizer suites passed 417,465
+  PFM1 checks. All 39 mutants failed at runtime. The maintainer passed 417,339 checks in pinned
+  QEMU at `3225810`. The expanded QEMU suite and hardware validation remain open.
+  [PFM1](contracts/PFM1.md)
+- Q26 (REVIEW, `q26-metadata-index`) compiles Q08b sidecars and binds the portable PFM1 reader
+  to exact catalog bytes. Host and sanitizer suites passed 417,339 checks, including 4,000
+  seeded mutations. All 23 mutants failed runtime tests. MIPS/QEMU, region/clone UI and
+  physical validation remain open. [PFM1](contracts/PFM1.md)
+- Q15b (DONE, PR #40 `79d8b04`) merged after review round 9 approved fix round 8. Host,
+  sanitizer and pinned QEMU evidence is recorded below; device rendering and input remain open.
+- Q15b fix round 8 (REVIEW, `q15b-apps-list`) checks all nine Details capability slots for
+  four sparse masks. Host and sanitizers passed 15,840 Applications checks and 72 frame hashes.
+  All 25 mutations failed at runtime. Pinned QEMU at `abba28d` passed 15,294 checks and
+  72 hashes per the maintainer. [Run 48081095845, job 147529051387][q15b-r7-mips]
+- Q15b fix round 7 (REVIEW, `q15b-apps-list`) covers all eight displayed registry fields
+  on reload. Host tests passed 15,294 Applications checks and killed all 16 runtime mutants.
+  The maintainer reported 10,956 Applications checks and 72 frame hashes in pinned QEMU at
+  `02afc32`. [Run 48078148811, job 147518583111][q15b-r6-mips]
+- Q15b fix round 6 (REVIEW, `q15b-apps-list`) covers six Details reload transitions and all
+  five index states alone and in both catalog argument orders. Round-5 pinned QEMU passed
+  10,669 Applications checks at `953864f`. [Run 48075609903, job 147510711588][q15b-r5-mips]
+- Q15b (REVIEW, `q15b-apps-list`) passed 10,512 Applications checks under QEMU at `a1bd7f1`
+  in pinned run 48065875660. Round 2 passed 10,545 on host and caught all four reviewer mutants
+  covering catalog and index coexistence, directory identity, focus and read-error cleanup.
+  At `1bf999a`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,545
+  checks. [Run 48068478948, job 147484674564][q15b-r2-mips]
+  Round 3 covers both catalog/index argument orders and in-range focus after a list shrinks.
+  At `8df409f`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,554
+  Applications checks. [Run 48070649737, job 147492305103][q15b-r3-mips]
+  Round 4 host tests cover a new directory at the retained slot and Gaming with a missing index.
+  At `dc3480e`, pinned QEMU passed 10,554 Applications checks. [Round-4 job][q15b-r4-mips]
+  Round 5 checks each replacement row's directory and label and exercises both catalog argument
+  orders with a selected or missing index. Host tests passed 10,669 Applications checks and all
+  seven Applications SDL sessions. Physical validation and app execution remain open.
+  [Registry and launcher](contracts/APP_REGISTRY.md)
+- Q27 (DONE, PR #39 `40005db`) merged after review round 9 approved fix round 8 and the
+  maintainer's SDK wording fix. Host, sanitizer and pinned QEMU evidence is recorded below;
+  device execution remains open. [SDK](SDK.md)
 - Q27 fix round 7 (REVIEW, `q27-sample-app`) tests immediate stdout write failure and both
   final-flush paths. All 25 mutants failed runtime assertions. The maintainer reported a
   pinned QEMU pass at `7f94d27`. Round-seven QEMU and physical execution remain open.
@@ -219,6 +297,12 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Q13 host-only deploy transaction (PR #16 merged `15ad760`): `docs/contracts/DEPLOY.md`, stdlib `src/pocketforge/deploy.py`, explicit marked host-directory target and target ID, manifest SHA-256/size validation, dry-run, immutable generations, retained backup, journaled activation and rollback/recovery. `make check` passed including 41 deploy tests (after five independent review rounds: state-tree symlink escape, strict JSON and complete record schemas, payload namespace, case/Unicode-aliased names (canonical caseless matching), record sizes within read limits, overlap and protected mount roots compared by file-system identity (case/NFC aliases), exact verify that fails on unlistable directories, and recovery that never reports success without a verified generation; `plan_id` binds apply to the reviewed plan). Every apply and rollback seam interruption recovers to whole-old or whole-new state; unrelated synthetic saves remain byte-identical. Mutation checks: 21/22 (round 1, one equivalent), 22/22 (round 2), 16/16 (round 3), 7/7 (round 4) and 5/5 (round 5) reintroduced defects caught. Host software evidence only; no physical SD/NOR writes or hardware validation, and HC1600 mount mapping remains unconfirmed.
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
 
+[q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
+[q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103
+[q15b-r4-mips]: https://github.com/albidev/pocketforge/actions/runs/48072748607/job/147499634420
+[q15b-r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48075609903/job/147510711588
+[q15b-r6-mips]: https://github.com/albidev/pocketforge/actions/runs/48078148811/job/147518583111
+[q15b-r7-mips]: https://github.com/albidev/pocketforge/actions/runs/48081095845/job/147529051387
 [q15c-ci]: https://github.com/albidev/pocketforge/actions/runs/48067329540
 [q15c-r2-host]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492887774
 [q15c-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492888184
@@ -259,6 +343,8 @@ input/display/audio. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (d
 required in branch protection yet. Toolchain pinned by image digest and Debian snapshot with a
 verified lock and byte-repeatable cross builds (Q11, docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while
 device FPU presence (74Kc) is unverified. No physical deployment approval implied.
+Package store placement is a hypothesis until device logs exist: packages and rollback need a
+filesystem with atomic rename (ext4); FAT/exFAT is treated as an import inbox only (Q15c).
 
 ## Next
 See EXECUTION_QUEUE.md. Host tasks can proceed without device. Update this document with evidence after each completed slice; do not erase unresolved risks.

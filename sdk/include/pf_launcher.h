@@ -5,6 +5,7 @@
 #include "pf_input.h"
 #include "pf_emulator.h"
 #include "pf_runtime.h"
+#include "pf_registry.h"
 #include "pf_theme.h"
 #include "pf_gaming_state.h"
 /* Visible screen derived from the state; stable values. */
@@ -17,8 +18,14 @@ typedef enum {
     PF_SCREEN_GLOBAL_RESULTS,
     PF_SCREEN_DETAILS,
     PF_SCREEN_FAVORITES,
-    PF_SCREEN_RECENT
+    PF_SCREEN_RECENT,
+    PF_SCREEN_APPS,
+    PF_SCREEN_APP_DETAILS,
+    PF_SCREEN_APPS_ERROR
 } pf_screen;
+typedef enum {
+    PF_APPS_OFF, PF_APPS_READY, PF_APPS_UNAVAILABLE, PF_APPS_INVALID, PF_APPS_VERSION
+} pf_apps_status;
 /* Rows per page in the platform and game lists; LEFT/RIGHT move by one page. */
 #define PF_LAUNCHER_PAGE_ROWS PF_LIST_PAGE_ROWS
 #define PF_LAUNCHER_QUERY_MAX 32u
@@ -31,7 +38,7 @@ typedef struct {
 } pf_launcher_saved_list;
 /* selected: home card (0 Gaming, 1 Applications, 2 Developer, 3 Connected).
  * opened: 0 home, 1 mode/platforms, 2 games, 3 platform search, 4 global results,
- * 5 global search, 6 game details, 7 favorites, 8 recent. Zero-initialize before use.
+ * 5 global search, 6 game details, 7 favorites, 8 recent, 10 app details. Zero-initialize.
  * matches is caller-owned storage for catalog record indices; set capacity in
  * entries. Missing/undersized storage disables search and leaves lists usable.
  * Out-of-range fields are normalized before use; selected > 3 is ignored. */
@@ -78,6 +85,7 @@ typedef struct {
      * this identity, whatever happens to the parent list. */
     union {
         char details_id[PF_GS_MAX_GAME_ID+1u];
+        char app_directory[256]; /* Raw PFA1 identity while app Details is open. */
         char saved_focus_id[PF_GS_MAX_GAME_ID+1u]; /* Active on Favorites and Recent. */
     };
     int details_id_ok; /* details_id is a Q07 ID, else the fallback key above. */
@@ -107,7 +115,13 @@ typedef struct {
     char play_reason[48]; /* Reason latched by the last disabled A in this visit. */
     char last_play_id[PF_GS_MAX_GAME_ID + 1u];
     pf_gs_outcome last_play_outcome;
+    pf_apps_status apps_status;
+    pf_registry registry;
+    uint32_t app_index;
 } pf_launcher;
+/* READY copies an opened view. Keep its bytes immutable and alive until replacement.
+ * OFF detaches. The other statuses explain an unsuccessful open on the Applications card. */
+void pf_launcher_set_registry(pf_launcher *state, pf_apps_status status, const pf_registry *view);
 void pf_launcher_play_finished(pf_launcher *state, pf_runtime_status status,
                                pf_runtime_result result);
 void pf_launcher_input(pf_launcher *state, pf_action action);
