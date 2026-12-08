@@ -30,6 +30,17 @@ static void test_options(void){
     CHECK(options.gaming_root==NULL);
     CHECK(pf_desktop_parse_args(2,unknown,&options,NULL)==2);
     CHECK(pf_desktop_parse_args(3,extra,&options,NULL)==2);
+    char *play[] = {"desk", "--emulators=map", "--emulator-root=emu", "--rom-root=rom"};
+    for (unsigned mask = 0; mask < 8; mask++) {
+        char *args[5] = {"desk"};
+        int count = 1;
+        for (unsigned bit = 0; bit < 3; bit++) {
+            if (mask & (1u << bit)) {
+                args[count++] = play[bit + 1];
+            }
+        }
+        CHECK(pf_desktop_parse_args(count,args,&options,NULL) == (mask == 0 || mask == 7 ? 0 : 2));
+    }
     /* A value may be the last argument. */
     char *last[]={"desk","cat.pfc","--rom-root-id","xtra",NULL};
     CHECK(pf_desktop_parse_args(4,last,&options,NULL)==0);
@@ -186,7 +197,7 @@ static void test_open_fallback_store(const char *root){
         CHECK(fclose(file)==0);
     }
     CHECK(pf_gs_load(gaming,dir)==PF_GS_FALLBACK);
-    pf_desktop_options options={NULL,dir,"main"};
+    pf_desktop_options options={.gaming_root=dir,.rom_root_id="main"};
     pf_launcher launcher={0};
     pf_gaming_state *opened=pf_desktop_open_gaming(&launcher,&options,NULL);
     CHECK(opened!=NULL&&launcher.gaming==opened);
@@ -205,7 +216,7 @@ static void test_no_gaming_root(const char *root){
     CHECK(mkdir(dir,0755)==0);
     CHECK(getcwd(cwd,sizeof cwd)!=NULL);
     CHECK(chdir(root)==0);
-    pf_desktop_options options={NULL,NULL,"xtra"};
+    pf_desktop_options options={.gaming_root=NULL,.rom_root_id="xtra"};
     pf_launcher launcher={0};
     pf_gaming_state *gaming=pf_desktop_open_gaming(&launcher,&options,NULL);
     CHECK(gaming==NULL&&launcher.gaming==NULL);
@@ -220,7 +231,7 @@ static void test_no_gaming_root(const char *root){
 
 /* A non-default ROM root ID is kept and its favorites persist across a restart. */
 static void test_other_rom_root(const char *root){
-    pf_desktop_options options={NULL,root,"xtra"};
+    pf_desktop_options options={.gaming_root=root,.rom_root_id="xtra"};
     pf_launcher launcher={0};
     pf_gaming_state *gaming=pf_desktop_open_gaming(&launcher,&options,NULL);
     CHECK(gaming!=NULL&&launcher.gaming==gaming);

@@ -10,6 +10,9 @@ typedef struct {
     const char *catalog_path; /* NULL starts without a catalog. */
     const char *gaming_root;  /* NULL disables favorites; never derived from other options. */
     const char *rom_root_id;  /* STORAGE contract default "main". */
+    const char *emulator_file;
+    const char *emulator_root;
+    const char *rom_root;
 } pf_desktop_options;
 
 /* Matches "--name VALUE" or "--name=VALUE". A separate VALUE must not start with '-'
@@ -37,20 +40,29 @@ static int pf_desktop_option_value(int argc,char **argv,int *i,const char *name,
 
 /* Returns 0 on success, 2 on a usage error (reported on err when not NULL). */
 static int pf_desktop_parse_args(int argc,char **argv,pf_desktop_options *options,FILE *err){
-    options->catalog_path=NULL;
-    options->gaming_root=NULL;
-    options->rom_root_id="main";
+    *options = (pf_desktop_options){.rom_root_id = "main"};
+    const struct {
+        const char *name;
+        const char **value;
+    } flags[] = {
+        {"--gaming-root", &options->gaming_root},
+        {"--rom-root-id", &options->rom_root_id},
+        {"--emulators", &options->emulator_file},
+        {"--emulator-root", &options->emulator_root},
+        {"--rom-root", &options->rom_root}
+    };
     for(int i=1;i<argc;i++){
-        int root=pf_desktop_option_value(argc,argv,&i,"--gaming-root",&options->gaming_root);
-        int id=root?0:pf_desktop_option_value(argc,argv,&i,"--rom-root-id",
-                                              &options->rom_root_id);
-        if(root<0||id<0){
-            if(err){
+        int matched = 0;
+        for (size_t j = 0; j < sizeof flags / sizeof *flags && !matched; j++) {
+            matched = pf_desktop_option_value(argc,argv,&i,flags[j].name,flags[j].value);
+        }
+        if (matched < 0) {
+            if (err) {
                 fprintf(err,"Missing value for %s\n",argv[i]);
             }
             return 2;
         }
-        if(root||id){
+        if (matched) {
             continue;
         }
         if(argv[i][0]=='-'){
@@ -67,6 +79,14 @@ static int pf_desktop_parse_args(int argc,char **argv,pf_desktop_options *option
             }
             return 2;
         }
+    }
+    unsigned supplied = !!options->emulator_file + !!options->emulator_root + !!options->rom_root;
+    if (supplied && supplied != 3) {
+        if (err) {
+            fputs("Supply --emulators FILE, --emulator-root DIR and --rom-root DIR together.\n",
+                  err);
+        }
+        return 2;
     }
     return 0;
 }

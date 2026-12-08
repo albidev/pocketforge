@@ -29,7 +29,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q21 | G07/W04 | DONE (PR #34 `e988a8d`) | Q10 | Host POSIX adapter and synthetic child |
 | Q22 | G05 | DONE (PR #32 `a7451c4`) | Q09 | Favorites, Recent and missing games |
 | Q23 | G05/W03 | DONE (PR #29 `f32ef39`) | Q09 | Detect gaming-state changes in Details |
-| Q24 | G06/G07 | READY | Q20,Q21,Q22 | Play in Details via runtime; history only after a clean exit |
+| Q24 | G06/G07 | REVIEW (q24-play-details) | Q20,Q21,Q22 | Details Play and clean-exit history |
 | Q25 | D01/D04 | DONE host (PR #31 `c04c037`; stock/physical open) | Q11 | PF-000 diagnostic core and host ABI checks |
 
 ## First task specification: Q01
@@ -44,7 +44,218 @@ emulator handoff, and Q25 stops before PF-000 gate 3 (replacement SD, approval).
 Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after the other.
 
 ## Progress log
+
+### Q24 — fix round 4 (2026-12-08, `q24-play-details`, REVIEW)
+
+- Both PFEM readers open without waiting for a FIFO writer, check the descriptor type and
+  report IO for non-regular files. Before the fix each reader hit the three-second FIFO alarm.
+  With the fix, desktop startup logs IO for FIFO and directory arguments. [Play](contracts/PLAY.md)
+- A close for the launcher window cancels active Play and exits the main loop. With synthesized
+  Quit disabled, the old Play loop timed out and the old main loop presented another frame.
+  A foreign window close during Play preserves the running game.
+- The cancellation clock queues owned input at its second sample. The trace checks release
+  before launcher completion, the full sequence of lines through EOF and persisted history.
+  The portable launcher test checks the exact nested UTF-8 ROM path for SNES system ID 12.
+- Host check and ASan/UBSan each exited 0 with 1,090 Play checks, 15 PFEM parity vectors,
+  72 status/result pairs, 8/8 state/events, 20/20 disabled routes and four direct Q21 cases.
+  The 18 SDL sessions covered six successes, three cancellations, four timeouts, one failed exit,
+  three rejected maps and one main-loop close. Both suites passed 63 launcher hashes,
+  9,022 Q10 assertions and 106 Q21 scenarios. Host check passed 246 Python tests, six desktop
+  frame compilations and the portable launcher link. Portable mode on host passed 646 checks.
+  Desktop and GCC 15 syntax on all four changed C files exited 0.
+- Ten distinct scratch mutants failed at runtime. The blocking C open was tested twice.
+
+| Mutant | Source line | Killed by |
+|---|---|---|
+| Blocking C open | desktop_play.c:43 | test_maps and SDL FIFO alarms |
+| Blocking Python open | emulator.py:132 | play_fixture.generate FIFO alarm |
+| Skip regular-file check in C | desktop_play.c:53 | test_maps, CORRUPT for FIFO |
+| Skip regular-file check in Python | emulator.py:133 | play_fixture.generate, CORRUPT for FIFO |
+| Ignore launcher close in Play | desktop.c:56 | SDL PLAY_CLOSE, TIMEOUT |
+| Ignore launcher close in main loop | desktop.c:132 | SDL MAIN_CLOSE, unexpected present |
+| Accept a foreign window ID | desktop.c:30 | SDL DISCARD, CANCELLED |
+| Skip final drain after CANCELLED | desktop_play.c:179 | pf_test_play_finished release count |
+| Shift path offset for two-digit IDs | launcher.c:146 | test_two_digit_path exact path |
+| Append a record after FAILED | desktop_play.c:187 | SDL failing.pfem, expect_line |
+
+- Docker socket access exited 126 before the pinned MIPS/QEMU gate ran. Ubuntu CI, stock
+  arguments, physical launch/return and save compatibility remain open.
+
+### Q24 — fix round 3 (2026-12-08, `q24-play-details`, REVIEW)
+
+- Normal desktop shutdown frees payloads queued behind Quit. The terminal Play trace queues
+  payloads after Quit and checks their release before Play completion and history persistence.
+  Drop text is compiled from SDL 2.0.5 onward in the app and trace. [Play](contracts/PLAY.md)
+- The two cancellation traces advance the injected clock to the six-hour deadline at its
+  second sample. The Escape-suppression mutant took 122.11 s and returned ADAPTER/CRASHED
+  before the fix. It returned TIMEOUT/TIMEOUT in 1.94 s afterward, including the build.
+  Q21 retains its real one-second startup handshake and the fixture retains its 120 s alarm.
+- With Play pending and the map detached, A keeps the captured ID and reports LAUNCH IN PROGRESS
+  in the latch, row and footer. The portable launcher link permits read-only PFC1 catalog access.
+- Host check and ASan/UBSan each exited 0 with 1,075 Play checks, 13 PFEM parity vectors,
+  72 status/result pairs, 8/8 state/events, 20/20 disabled routes and four direct Q21 cases.
+  Both passed 13 SDL sessions (six successes, two cancels, four timeouts, one invalid map),
+  63 frame hashes, 9,022 Q10 assertions and 106 Q21 scenarios. Host check passed 246 Python
+  tests, six desktop frame compilations and the portable link. Portable host mode passed 641
+  checks. Desktop and GCC 15 syntax on all ten Q24 C sources exited 0.
+- All five behavioral mutants failed runtime assertions. Two separate guard-removal probes
+  failed compilation on undeclared SDL_DROPTEXT without `-Werror`. The guarded trace passed
+  all 13 sessions using SDL 2.32.10 with a scratch header simulating 2.0.4 event availability.
+
+| Mutant | Source line | Killed by |
+|---|---|---|
+| Omit shutdown drain | desktop.c:184 | SDL NORMAL / release count |
+| Stop draining at Quit | desktop.c:50 | SDL EXIT_QUIT / release count before finish |
+| Suppress Escape in drain | desktop.c:49 | SDL ESCAPE / TIMEOUT instead of CANCELLED |
+| Suppress Quit in drain | desktop.c:49 | SDL QUIT / TIMEOUT instead of CANCELLED |
+| Prefer missing map while pending | launcher.c:119 | test_pending_without_map |
+
+- Docker socket access exited 126 before the pinned MIPS/QEMU gate ran. Ubuntu CI, Q14 physical
+  launch/return, stock arguments and G08 save compatibility remain open.
+
+### Q24 — fix round 2 (2026-12-08, `q24-play-details`, REVIEW)
+
+- Both SDL loops free drop-file, drop-text and extended editing payloads. The trace queues
+  controller B during Play and Back or Quit immediately after an EXITED poll. Final-drain Quit
+  preserves and persists the success before exiting. [Desktop Play contract](contracts/PLAY.md)
+- A failed monotonic clock read saturates the clock for that Play request. The trace covers a
+  transient failure at start or first poll, TIMEOUT, and a subsequent successful request.
+  Q10 restores IDLE before finish. Q21 may delegate reaping after its 250 ms cleanup budget.
+- Before their fixes, release counts disagreed and a failed clock read returned less than
+  UINT64_MAX. Scratch mutants produced RED for already-correct behavior with nonheader LIMIT,
+  replayed Back after EXITED, replayed controller B, and CANCELLED on final-drain Quit. A probe
+  observed 5 s before the fixture change and 120 s after it.
+- Host check and ASan/UBSan each exited 0 with 1,068 Play checks, 13 PFEM parity vectors,
+  72 status/result pairs, 8/8 state/events, 20/20 disabled routes and four direct Q21 cases.
+  Each SDL trace passed 13 sessions (six successes, two cancellations, four timeouts, one
+  invalid map). Both suites passed 63 launcher hashes, 9,022 Q10 checks and 106 Q21 scenarios.
+  Host check passed 246 Python tests, six frame compilations and the portable launcher link
+  with read-only PFC1 access.
+  Desktop and GCC 15 syntax (five C files) exited 0. Production nm found zero test symbols.
+- One instrumented host run measured 10/10/10/0 ms (millisecond resolution) from the first
+  Q10 step through IDLE for exit zero, exit one, signal and missing executable. Full SDL
+  sessions took 51.78–252.54 ms. The two waiting-child sessions took 132.83 and 64.74 ms.
+  Assertions use scripted Q10 time. Q21 retains its real one-second startup handshake.
+- All 11 application mutants failed runtime assertions. The short-alarm fixture mutant also
+  failed the scratch alarm probe. Scratch builds left only the intended worktree edits.
+
+| Mutant | Source line | Killed by |
+|---|---|---|
+| Omit normal-loop release | desktop.c:108 | SDL run / release count |
+| Omit foreground release | desktop.c:44 | SDL DISCARD / release count |
+| Ignore drop file | desktop.c:28 | SDL run / release count |
+| Ignore drop text | desktop.c:28 | SDL run / release count |
+| Ignore extended editing text | desktop.c:33 | SDL run / release count |
+| Return LIMIT for unfinished nonheader | desktop_play.c:25 | test_maps |
+| Skip terminal drain after EXITED | desktop_play.c:156 | SDL EXIT_BACK / action=back |
+| Leave controller button down queued | desktop.c:43 | SDL DISCARD / action=back |
+| Replace EXITED on final Quit | desktop_play.c:157 | SDL EXIT_QUIT / play result |
+| Ignore clock read error | desktop_play.c:69 | trace_clock / saturated sample |
+| Resume clock after startup failure | desktop_play.c:83 | SDL CLOCK_START / play result |
+| Restore five-second child alarm | fake_emulator.c:41 | scratch alarm probe |
+
+- Pinned MIPS/QEMU did not run. Docker exited 126 on socket access. Ubuntu CI, Q14 physical
+  launch/return, stock arguments and G08 save compatibility remain open.
+
+### Q24 — fix round 1 (2026-12-08, `q24-play-details`, REVIEW)
+
+- SDL consumes launcher input through foreground cleanup. Quit and Escape cancel Q10 and exit
+  after the single Play trace. A normal return resumes Details. Production uses a monotonic
+  clock and polls before its first delay. [Desktop Play contract](contracts/PLAY.md#sdl-desktop)
+- RED reproduced EXITED on Quit, a delay before the first poll, and LIMIT for a future PFEM.
+  GCC 15 reported frames of 12,000 bytes for main, 5,584 for Play and 4,272 for regular_input.
+  Both desktop sources now pass six frame compilations at -O0/-O2/-Os. The mipsel frame loop
+  includes desktop_play.c. desktop.c needs host SDL2. The test callers tests/play_test.c and
+  tests/desktop_play_trace.c are outside the SDK/app frame gate.
+- Host check and ASan/UBSan exited 0 with 1,063 Play checks each, 12 PFEM file-status parity
+  vectors, 72 status/result pairs, 8/8 state/events, 20/20 disabled routes and four direct Q21
+  smoke cases. Both runs passed 63 launcher hashes, 9,022 runtime checks and 106 process cases.
+  Host check ran 246 Python tests. The portable launcher linked with its read-only PFC1 reader.
+  Portable host mode passed 634 Play checks. Two scratch path lengths gave the same host count.
+- Each gate ran eight dummy-driver sessions (three successes, two cancellations, two timeouts
+  and one disabled map). First Q10 polls sampled 21,599,999, 21,600,000 and 21,600,001 ms.
+  Host check also passed with SDL2 detection forced off and printed the skip. Desktop build and
+  GCC 15 syntax on all ten Q24 C sources exited 0. Production nm found zero test symbols.
+- Direct smoke now covers exit zero, exit one, signal and missing executable. Q21 retains its
+  production one-second startup handshake. The 3 s smoke deadline and aggregate 120 s fixture
+  budget were removed. The smoke-count regression took 3.60 s before and 1.01 s after on this host.
+- All eight reviewer/maintainer mutants survived the previous assertions. All eight now fail
+  runtime checks, as do three additional SDL mutants. Each was compiled and run in scratch.
+
+| Mutant | Source line | Killed by |
+|---|---|---|
+| Accept a directory | desktop_play.c:90 | test_input_types |
+| Accept a missing file | desktop_play.c:90 | test_input_types |
+| Hide a mapped core | launcher.c:1460 | test_core_row |
+| Trap stale non-A navigation | launcher.c:790 | test_stale_navigation |
+| Retain completion reason | launcher.c:156 | test_reason_lifetime |
+| Report BUSY at preflight | desktop_play.c:116 | test_input_types |
+| Retain reason on Details re-entry | launcher.c:635 | test_reason_lifetime |
+| Adopt a different store revision | launcher.c:164 | test_replaced_store |
+| Replay input from the terminal poll | desktop_play.c:140 | desktop_play_trace/run |
+| Move the deadline one ms earlier | desktop_play.c:122 | desktop_play_trace/run |
+| Move the deadline one ms later | desktop_play.c:122 | desktop_play_trace/run |
+
+- Pinned MIPS/QEMU did not run. Docker exited 126 on socket access. Ubuntu CI, Q14 physical
+  launch/return, stock arguments and G08 save compatibility remain open.
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q24 — Play from Details (2026-12-08, `q24-play-details`, REVIEW)
+
+- A captures the record, system and Q07 ID. Desktop builds an explicit PFEM request, checks
+  the host paths, runs Q21/Q10 with all resources and persists a successful history edit.
+  The launcher renders eligibility and the last result for its game. [Play](contracts/PLAY.md)
+- Baseline passed 63 launcher frames. RED included missing `pf_play.h`, the old Play footer,
+  rejection of all three emulator options together and a detached-catalog SIGSEGV on finish.
+  The completion path now reuses the saved-list refresh that handles catalog detachment.
+- `make check` and ASan/UBSan exited 0 with 6,162 Play checks each, including 262 process
+  cases, all 72 status/result pairs, 20/20 route/disabled cases and 8/8 state/event pairs.
+  The 8 pairs cover idle and pending crossed with A, success, failure and cancellation.
+  Tests verified exit codes 0 through 255, signal, missing and non-executable files, bad cwd,
+  timeout, cancel, ROM bytes and nanosecond mtime. The 63 frame hashes passed, with eight
+  updated Details hashes. Q10 passed 9,022 assertions and Q21 passed 106 process scenarios.
+  Host check ran 246 Python tests. The portable launcher linked with only PFC1 file reads.
+- Desktop, GCC 15 syntax on all ten changed C files and nine host stack-frame checks exited 0.
+  Five SDL dummy runs traced two persisted successes, two timeouts and one invalid map.
+  The deadline was exercised at 21,599,999, 21,600,000 and 21,600,001 ms. Native and 2x
+  desktop renderings were inspected. The widest missing-system reason fits the row and footer.
+- All 27 compiled mutations below failed runtime assertions. The desktop no longer repeats
+  the system lookup after a successful PFEM build. The builder already established the entry.
+  The mutation runs used scratch copies. The worktree contained only slice files afterward.
+- The pinned Docker command exited 126 on socket access before cross-build. The Play target
+  cross-builds the suite and fake emulator and runs portable cases under QEMU. The same
+  portable mode passed 454 checks on the host. MIPS execution, physical handoff (Q14), stock
+  command lines and save compatibility (G08) remain open. G05/G06/G07 remain open.
+
+| Mutant | Source line | Killed by |
+|---|---|---|
+| Drop prior request cleanup | play.c:11 | `test_plan` |
+| Keep plan on NULL envp | play.c:13 | `test_plan` |
+| Run argv[1] | play.c:19 | `test_plan` |
+| Accept non-OK clean exit | play.c:33 | `test_outcomes` |
+| Lose Q10 cancellation | play.c:30 | `test_outcomes` |
+| Allow repeat A | launcher.c:119 | `snapshot` |
+| Accept an unbound record | launcher.c:116 | `snapshot` |
+| Ignore missing ID | launcher.c:129 | `snapshot` |
+| Ignore missing map reason | launcher.c:123 | `snapshot` |
+| Omit missing system | launcher.c:126 | `snapshot` |
+| Drop rejection latch | launcher.c:139 | `test_routes` |
+| Capture record zero | launcher.c:143 | `test_other_system` |
+| Capture system zero | launcher.c:144 | `test_other_system` |
+| Finish on current ID | launcher.c:161 | `test_saved_finish` |
+| Finish again while idle | launcher.c:152 | `test_capture` |
+| Lose dirty history | launcher.c:163 | `test_machine` |
+| Dirty on rejected history | launcher.c:162 | `test_completion_guards` |
+| Drop revision guard | launcher.c:164 | `test_completion_guards` |
+| Leave Recent stale | launcher.c:168 | `test_saved_finish` |
+| Show outcome on another ID | launcher.c:1493 | `snapshot` |
+| Disable ROM containment | desktop_play.c:66 | `test_desktop_rejections` |
+| Disable executable containment | desktop_play.c:66 | `test_desktop_rejections` |
+| Disable core containment | desktop_play.c:67 | `test_desktop_rejections` |
+| Truncate oversize PFEM | desktop_play.c:26 | `test_maps` |
+| Leak an extra env entry | desktop_play.c:82 | `test_capture` |
+| Deadline - 1 ms | desktop_play.c:92 | `desktop_play_trace/run` |
+| Deadline + 1 ms | desktop_play.c:92 | `desktop_play_trace/run` |
 
 ### Wave 1 merged (2026-12-08, `main` `e988a8d`, DONE)
 

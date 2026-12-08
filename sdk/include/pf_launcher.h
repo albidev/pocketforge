@@ -3,6 +3,8 @@
 #include "pf_graphics.h"
 #include "pf_catalog.h"
 #include "pf_input.h"
+#include "pf_emulator.h"
+#include "pf_runtime.h"
 #include "pf_theme.h"
 #include "pf_gaming_state.h"
 /* Visible screen derived from the state; stable values. */
@@ -96,7 +98,18 @@ typedef struct {
     uint64_t details_revision;
     uint32_t details_favorites;
     int details_favorite;
+    const pf_emulator_map *emulators; /* Borrowed parsed map and immutable backing bytes. */
+    int play_requested; /* Remains set until pf_launcher_play_finished. */
+    uint32_t play_record;
+    uint32_t play_system;
+    size_t play_path_offset; /* Relative ROM path within play_id. */
+    char play_id[PF_GS_MAX_GAME_ID + 1u];
+    char play_reason[48]; /* Reason latched by the last disabled A in this visit. */
+    char last_play_id[PF_GS_MAX_GAME_ID + 1u];
+    pf_gs_outcome last_play_outcome;
 } pf_launcher;
+void pf_launcher_play_finished(pf_launcher *state, pf_runtime_status status,
+                               pf_runtime_result result);
 void pf_launcher_input(pf_launcher *state, pf_action action);
 /* Report every gaming-store change made outside pf_launcher_input (API edits, load,
  * repair, another writer) before the next input or draw, and a replaced store before

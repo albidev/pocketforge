@@ -41,7 +41,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev pkg-config
       - name: SDL2 desktop adapter builds with -Werror
-        run: make desktop
+        run: make desktop test-desktop-frames
+      - name: Exercise foreground Play with the SDL dummy video driver
+        run: make test-desktop-play-trace test-desktop-play-trace-san
 
   mipsel-qemu:
     # QEMU user-mode evidence for the MIPS32r2 LE hard-float target. Not physical validation.

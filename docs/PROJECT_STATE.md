@@ -3,6 +3,27 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q24 fix round 4 (REVIEW, `q24-play-details`) rejects non-regular emulator maps promptly and
+  handles launcher-window close during Play and in the main loop. Host and sanitizer suites
+  passed 1,090 Play checks and 18 SDL sessions each. All ten mutants failed runtime checks.
+  Pinned MIPS/QEMU and physical handoff remain open. [Play](contracts/PLAY.md)
+- Q24 fix round 3 (REVIEW, `q24-play-details`) drains SDL payloads behind Quit. A missed Escape
+  timed out in 1.94 s in the scratch mutant run. Host and sanitizer suites passed 1,075 Play
+  checks and 13 SDL sessions each. All five behavioral mutants failed runtime assertions.
+  Pinned MIPS/QEMU and physical handoff remain open. [Play](contracts/PLAY.md)
+- Q24 fix round 2 (REVIEW, `q24-play-details`) frees owned SDL input and preserves history
+  when Quit arrives after EXITED. Clock read failure times out the active Play request.
+  Host and sanitizer suites passed 1,068 Play checks and 13 SDL sessions each. All 12 mutants
+  failed runtime checks. Pinned QEMU and physical handoff remain open. [Play](contracts/PLAY.md)
+- Q24 fix round 1 (REVIEW, `q24-play-details`) discards input during host Play and cancels on
+  Quit or Escape. Host and sanitizer suites passed 1,063 Play checks and eight SDL runs each.
+  Twelve PFEM file statuses agree with Python. All eight review mutants failed runtime assertions.
+  The pinned MIPS/QEMU gate and physical handoff remain open. [Play](contracts/PLAY.md)
+- Q24 (REVIEW, `q24-play-details`) runs explicitly mapped host emulators from Details.
+  Only a clean exit updates history for the captured Q07 ID. Host and sanitizer suites passed
+  262 process cases each. Five SDL dummy-driver runs covered persistence, invalid PFEM and the
+  six-hour deadline. MIPS/QEMU, physical handoff and saves remain open. [Play](contracts/PLAY.md)
+
 - Wave 1 (2026-12-08) merged Q20, Q21, Q22, Q23, Q15a and Q25 into `main` (`e988a8d`) with
   host and sanitizer gates, pinned-image `test-sdk-mipsel` and all 16 required CI rows green.
   Q21 is host-tested only (its process suite skips under QEMU). Q24 Play is READY. No physical

@@ -1,5 +1,7 @@
 """PFEM v1 map validation and lexical argv construction. See docs/contracts/EMULATOR.md."""
+import os
 import re
+import stat
 from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import Path
@@ -127,7 +129,10 @@ def build_argv(entries, system, emulator_root, rom_root, relative) -> Plan:
 def read_map(path: Path) -> dict[str, Entry]:
     """Bound memory even for an oversized file with an arbitrarily long future version."""
     try:
-        with path.open("rb") as stream:
+        with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NONBLOCK)) as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise EmulatorError(Status.IO)
+            os.set_blocking(stream.fileno(), True)
             prefix = stream.read(MAX_FILE + 1)
             while len(prefix) > MAX_FILE and re.fullmatch(_VERSION, prefix):
                 # The long decimal is certainly newer than v1. Keep only its pending CR.

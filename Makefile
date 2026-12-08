@@ -29,7 +29,7 @@ UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
 GS_CORE_SRC = sdk/src/storage_id.c sdk/src/gaming_state_core.c
 # Persistence: atomic writes, slots, realpath/lstat. Apps link it; the launcher does not.
 GS_FS_SRC = sdk/src/storage.c sdk/src/gaming_state.c
-LAUNCHER_CORE = sdk/src/launcher.c sdk/src/launcher_saved.c
+LAUNCHER_CORE = sdk/src/launcher.c sdk/src/launcher_saved.c sdk/src/launcher_view.c sdk/src/play.c
 LAUNCHER_SRC = $(UI_SRC) $(LAUNCHER_CORE) sdk/src/catalog.c $(GS_CORE_SRC)
 LAUNCHER_SRC += sdk/src/emulator.c
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
@@ -44,6 +44,20 @@ FILE_CALLS := $(FILE_CALLS)|fsync|mkstemp|realpath|rename|mkdir|unlink|remove|ft
 FILE_CALLS := $(FILE_CALLS)|opendir|readdir|closedir
 FILE_SYMBOLS = '(^|[ _])($(FILE_CALLS))(@|$$)'
 CATALOG_READ_SYMBOLS = '(^|[ _])(fopen|fread|fseek|ftell|fgetc|fclose)(@|$$)'
+PLAY_SRC = $(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c
+PLAY_SRC += apps/graphics-demo/desktop_play.c tests/play_test.c
+.PHONY: test-play
+PLAY_DRIVER = $(PYTHON) tests/tools/play_fixture.py
+PLAY_CHILD = build/play/fake-emulator
+$(PLAY_CHILD): tests/tools/fake_emulator.c
+	mkdir -p build/play
+	$(HOST_CC) $(GRAPHICS_FLAGS) $< -o $@
+
+test-play: $(PLAY_CHILD)
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) -pthread $(PLAY_SRC) -o build/play-test
+	PYTHONPATH=src $(PLAY_DRIVER) build/play-test $(PLAY_CHILD)
+
 .PHONY: test-saved-lists
 test-saved-lists:
 	mkdir -p build
@@ -70,10 +84,35 @@ test-launcher-portable:
 		|| [ "$$(grep -cF 'fopen(path,"rb")' sdk/src/catalog.c)" -ne 1 ]; then \
 		echo "launcher-portable: catalog.c needs exactly one fopen(path,\"rb\")"; exit 1; fi
 	@echo "launcher-portable: ok"
+DESKTOP_SRC = apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c
+DESKTOP_SRC += sdk/src/runtime.c sdk/src/process_posix.c
 .PHONY: desktop test-graphics
 desktop:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $(GRAPHICS_SRC) apps/graphics-demo/desktop.c -o build/graphics-desktop $$(pkg-config --libs sdl2)
+	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $(GRAPHICS_SRC) \
+		-pthread $(DESKTOP_SRC) -o build/graphics-desktop $$(pkg-config --libs sdl2)
+	@nm build/graphics-desktop > build/graphics-desktop.syms
+	@if grep pf_test_ build/graphics-desktop.syms; then exit 1; fi
+
+.PHONY: test-desktop-play-trace test-desktop-play-trace-san
+test-desktop-play-trace-san: TRACE_FLAGS = $(SANITIZE_FLAGS)
+test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD)
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) \
+		-Dmain=pf_test_desktop_main -DSDL_Init=pf_test_sdl_init \
+		-DSDL_CreateRenderer=pf_test_renderer -DSDL_RenderPresent=pf_test_present \
+		-DSDL_free=pf_test_free \
+		-c apps/graphics-demo/desktop.c -o build/$@.o
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) -Dpf_runtime_step=pf_test_step \
+		-Dpf_launcher_play_finished=pf_test_play_finished \
+		-Dclock_gettime=pf_test_clock_gettime \
+		-c apps/graphics-demo/desktop_play.c -o build/$@-play.o
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) -pthread \
+		$(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c build/$@.o \
+		build/$@-play.o tests/desktop_play_trace.c \
+		-o build/$@ $$(pkg-config --libs sdl2)
+	PYTHONPATH=src $(PLAY_DRIVER) build/$@ $(PLAY_CHILD)
+
 test-graphics:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test
@@ -116,6 +155,19 @@ GAMING_STATE_TEST = -DPF_GS_TEST_REVISION_SEED=-2 $(GAMING_STATE_SRC)
 EMULATOR_FIXTURES = tests/fixtures/emulator
 EMULATOR_SRC = sdk/src/emulator.c sdk/src/catalog.c sdk/src/storage_id.c tests/emulator_test.c
 .PHONY: test-emulator test-emulator-frames test-emulator-frames-mipsel
+SDL2_AVAILABLE := $(shell pkg-config --exists sdl2 2>/dev/null && echo yes)
+.PHONY: test-desktop-frames
+test-desktop-frames: FRAME_CC = $(HOST_CC)
+test-desktop-frames:
+	mkdir -p build
+	@for opt in -O0 -O2 -Os; do \
+		for src in apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c; do \
+			$(FRAME_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $$opt \
+				-Wframe-larger-than=4096 -c $$src -o build/$@.o || exit 1; \
+		done; \
+	done
+	@echo "desktop-frames: 6 host compilations"
+
 test-emulator-frames: FRAME_CC = $(HOST_CC)
 test-emulator-frames-mipsel: FRAME_CC = $(CROSS_CC) $(CROSS_FLAGS)
 test-emulator-frames test-emulator-frames-mipsel:
@@ -205,7 +257,7 @@ test-sdk-mipsel: test-emulator-frames-mipsel
 		-o build/launcher-portable-mipsel
 	@# 32-bit stack frames of the launcher core, unoptimized and with inlining.
 	@for opt in -O0 -O2 -Os; do \
-		for src in $(LAUNCHER_CORE); do \
+		for src in $(LAUNCHER_CORE) apps/graphics-demo/desktop_play.c; do \
 			$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
 				-c $$src -o build/launcher-frame-mipsel.o || exit 1; done; done
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(EMULATOR_SRC) -o build/emulator-test-mipsel
@@ -283,6 +335,21 @@ test-sanitize: test-search-fixture build/process/fake-child
 
 # Q21 desktop POSIX adapter. Only the test driver is instrumented across exec.
 PROCESS_SRC = sdk/src/runtime.c sdk/src/process_posix.c tests/process_test.c
+.PHONY: test-play-sanitize test-play-mipsel
+test-sanitize: test-play-sanitize
+test-play-sanitize: $(PLAY_CHILD)
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) -pthread $(PLAY_SRC) -o build/play-test-san
+	PYTHONPATH=src $(PLAY_DRIVER) build/play-test-san $(PLAY_CHILD)
+
+test-sdk-mipsel: test-play-mipsel
+test-play-mipsel:
+	mkdir -p build
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) -pthread $(PLAY_SRC) -o build/play-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) tests/tools/fake_emulator.c \
+		-o build/fake-emulator-mipsel
+	$(QEMU) build/play-test-mipsel tests/fixtures --portable
+
 # Link the production adapter plus a waitpid-interrupted copy for the deferred-reap test.
 define build_process_test
 $(1) $(GRAPHICS_FLAGS) -pthread -Dpf_process_runtime_init=pf_test_process_init \
@@ -325,11 +392,20 @@ test-metadata:
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
 CHECK_TARGETS = test-graphics test-launcher test-catalog test-storage test-gaming-state
-CHECK_TARGETS += test-saved-lists
+CHECK_TARGETS += test-saved-lists test-play
 CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
 CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator test-process
 CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
 check: $(CHECK_TARGETS)
+ifeq ($(SDL2_AVAILABLE),yes)
+check: test-desktop-frames test-desktop-play-trace
+test-sanitize: test-desktop-play-trace-san
+else
+.PHONY: skip-desktop-sdl
+check test-sanitize: skip-desktop-sdl
+skip-desktop-sdl:
+	@echo "Skipping desktop SDL2 checks (sdl2 unavailable via pkg-config)"
+endif
 
 # Toolchain identity and clean-build repeatability; run inside the toolchain image
 # (see docs/TOOLCHAIN.md). CI job "mipsel-qemu" runs both.

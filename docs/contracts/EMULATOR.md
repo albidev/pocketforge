@@ -98,7 +98,7 @@ in PFC1 ID order. Failure includes the status name. The exit code is the corresp
 | 5 | LIMIT | File size, token size, argc or expanded argv storage exceeds its limit. |
 | 6 | UNKNOWN_SYSTEM | Unknown key in a map or unknown system requested. |
 | 7 | DUPLICATE | A key appears more than once. |
-| 8 | IO | Host CLI could not open or read the requested file. |
+| 8 | IO | The host could not open or read the map, or its descriptor was not a regular file. |
 
 After version dispatch, check file size, then whole-file encoding/framing, then rows in file
 order. Thus an oversized v1 file with a BOM reports LIMIT. A CR between version digits makes

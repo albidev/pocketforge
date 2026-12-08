@@ -2,6 +2,7 @@
 #define PF_PROCESS_H
 
 #include "pf_runtime.h"
+#include "pf_process_request.h"
 #include <sys/types.h>
 
 /* Host POSIX adapter. The caller owns all request strings and both NULL-terminated vectors. */
@@ -10,13 +11,6 @@
 #define PF_PROCESS_GRACE_MS 50
 #define PF_PROCESS_REAP_MS 250
 #define PF_PROCESS_START_MS 1000
-
-typedef struct {
-    const char *executable;
-    const char *cwd;
-    char *const *argv;
-    char *const *envp;
-} pf_process_request;
 
 typedef enum {
     PF_PROCESS_NONE,

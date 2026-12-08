@@ -1,0 +1,327 @@
+#define _FILE_OFFSET_BITS 64
+#define _XOPEN_SOURCE 700
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
+#include <SDL.h>
+#include "../apps/graphics-demo/desktop_play.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <inttypes.h>
+#include <time.h>
+
+#define CHECK(test) do { \
+    if (!(test)) { \
+        fprintf(stderr, "%s:%d: %s\n", __func__, __LINE__, #test); \
+        exit(1); \
+    } \
+} while (0)
+
+enum input { NORMAL, DISCARD, QUIT, ESCAPE, FINAL_POLL, EXIT_BACK, EXIT_QUIT,
+             CLOCK_START, CLOCK_POLL, PLAY_CLOSE, MAIN_CLOSE };
+static Uint32 launcher_id;
+static enum input input;
+static const char success[] = "action=play status=OK result=EXITED\n";
+static long elapsed_ms;
+static unsigned samples;
+static uint64_t start_sample;
+static uint64_t second_sample;
+static const long deadline_ms = 21600000;
+
+static unsigned payloads_released;
+static unsigned payloads_queued;
+
+void pf_test_free(void *payload)
+{
+    CHECK(payload);
+    payloads_released++;
+    SDL_free(payload);
+}
+
+static void push_payloads(void)
+{
+    const Uint32 types[] = {
+        SDL_DROPFILE,
+#if SDL_VERSION_ATLEAST(2, 0, 5)
+        SDL_DROPTEXT,
+#endif
+#if SDL_VERSION_ATLEAST(2, 0, 22)
+        SDL_TEXTEDITING_EXT,
+#endif
+    };
+    for (size_t i = 0; i < sizeof types / sizeof *types; i++) {
+        SDL_Event event = {0};
+        event.type = types[i];
+        char *payload = SDL_strdup("synthetic text");
+        CHECK(payload);
+#if SDL_VERSION_ATLEAST(2, 0, 22)
+        if (event.type == SDL_TEXTEDITING_EXT) {
+            event.editExt.text = payload;
+        } else
+#endif
+        {
+            event.drop.file = payload;
+        }
+        CHECK(SDL_PushEvent(&event) == 1);
+        payloads_queued++;
+    }
+}
+
+static void push(Uint32 type, SDL_Keycode key)
+{
+    SDL_Event event = {0};
+    event.type = type;
+    event.key.keysym.sym = key;
+    CHECK(SDL_PushEvent(&event) == 1);
+}
+
+static void push_close(Uint32 id)
+{
+    SDL_Event event = {0};
+    event.type = SDL_WINDOWEVENT;
+    event.window.event = SDL_WINDOWEVENT_CLOSE;
+    event.window.windowID = id;
+    CHECK(SDL_PushEvent(&event) == 1);
+}
+
+SDL_Renderer *pf_test_renderer(SDL_Window *window, int index, Uint32 flags)
+{
+    launcher_id = SDL_GetWindowID(window);
+    CHECK(launcher_id != 0);
+    if (input == MAIN_CLOSE) {
+        push_close(launcher_id);
+    }
+    return SDL_CreateRenderer(window, index, flags);
+}
+
+/* Queue navigation at startup. End normal sessions after the launcher presents again. */
+int pf_test_sdl_init(Uint32 flags)
+{
+    CHECK(flags & SDL_INIT_VIDEO);
+    CHECK(SDL_Init(SDL_INIT_VIDEO) == 0);
+#ifdef SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE
+    CHECK(SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0"));
+#endif
+    if (input == MAIN_CLOSE) {
+        return 0;
+    }
+    const SDL_Keycode keys[] = {SDLK_RETURN, SDLK_RETURN, SDLK_RETURN, SDLK_DOWN, SDLK_RETURN};
+    for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {
+        push(SDL_KEYDOWN, keys[i]);
+        if (i == 0) {
+            push_payloads();
+        }
+    }
+    return 0;
+}
+
+void pf_test_present(SDL_Renderer *renderer)
+{
+    CHECK(input != MAIN_CLOSE);
+    SDL_RenderPresent(renderer);
+    push(SDL_QUIT, 0);
+    push_payloads();
+}
+
+pf_runtime_status pf_test_step(pf_runtime *runtime)
+{
+    pf_runtime_status status = pf_runtime_step(runtime);
+    if (runtime->last_result == PF_RUNTIME_RESULT_EXITED) {
+        if (input == EXIT_BACK) {
+            push(SDL_KEYDOWN, SDLK_BACKSPACE);
+        } else if (input == EXIT_QUIT) {
+            push(SDL_QUIT, 0);
+            push_payloads();
+        }
+    }
+    return status;
+}
+
+void pf_test_play_finished(pf_launcher *state, pf_runtime_status status, pf_runtime_result result)
+{
+    CHECK(payloads_released == payloads_queued);
+    pf_launcher_play_finished(state, status, result);
+}
+
+int pf_test_clock_gettime(clockid_t id, struct timespec *now)
+{
+    CHECK(id == CLOCK_MONOTONIC);
+    if ((input == CLOCK_START && samples == 1) || (input == CLOCK_POLL && samples == 2)) {
+        /* A failed syscall leaves the output unspecified. Supply deterministic poison. */
+        *now = (struct timespec){0};
+        return -1;
+    }
+    *now = (struct timespec){.tv_sec = 700};
+    return 0;
+}
+
+static int cancels_play(enum input events)
+{
+    return events == QUIT || events == ESCAPE || events == PLAY_CLOSE;
+}
+
+static uint64_t trace_clock(void *context)
+{
+    samples++;
+    if (samples == 1 && input == PLAY_CLOSE) {
+        push_close(launcher_id);
+    }
+    if (samples == 1 && input == DISCARD) {
+        push_close(launcher_id + 1);
+    }
+    unsigned inject_at = input == FINAL_POLL ? 2 : 1;
+    if (samples == inject_at && (input == DISCARD || input == QUIT ||
+                                 input == ESCAPE || input == FINAL_POLL)) {
+        if (input == DISCARD) {
+            SDL_Event event = {0};
+            event.type = SDL_CONTROLLERBUTTONDOWN;
+            event.cbutton.button = SDL_CONTROLLER_BUTTON_B;
+            CHECK(SDL_PushEvent(&event) == 1);
+            push_payloads();
+        }
+        push(SDL_KEYDOWN, SDLK_RETURN);
+        if (input == QUIT) {
+            push(SDL_QUIT, 0);
+        } else if (input == ESCAPE) {
+            push(SDL_KEYDOWN, SDLK_ESCAPE);
+        }
+        push(SDL_KEYDOWN, SDLK_BACKSPACE);
+    }
+    if (samples == 2 && cancels_play(input)) {
+        push_payloads();
+    }
+    uint64_t now;
+    if (elapsed_ms < 0) {
+        now = pf_desktop_clock(context);
+        if ((input == CLOCK_START && samples == 1) || (input == CLOCK_POLL && samples == 2)) {
+            CHECK(now == UINT64_MAX);
+        }
+    } else {
+        const uint64_t epoch = 700000;
+        now = samples == 1 ? epoch : epoch + (uint64_t)elapsed_ms;
+    }
+    if (samples == 1) {
+        start_sample = now;
+    } else if (samples == 2) {
+        second_sample = now;
+    }
+    return now;
+}
+
+static void trace_delay(void)
+{
+    CHECK(elapsed_ms < 0 || samples >= 2);
+    pf_desktop_delay();
+}
+
+static void expect_line(FILE *trace, const char *expected)
+{
+    char line[256];
+    CHECK(fgets(line, sizeof line, trace));
+    if (strcmp(line, expected)) {
+        fprintf(stderr, "expected %sreceived %s", expected, line);
+        exit(1);
+    }
+}
+
+static void expect_frame(FILE *trace, unsigned seq, const char *action, const char *screen,
+                         unsigned game, const char *hash)
+{
+    char line[128];
+    int n = snprintf(line, sizeof line,
+                     "seq=%u action=%s screen=%s selected=0 platform=0 game=%u hash=%s\n",
+                     seq, action, screen, game, hash);
+    CHECK(n > 0 && (size_t)n < sizeof line);
+    expect_line(trace, line);
+}
+
+static void check_trace(enum input events, const char *expected)
+{
+    static int has_history;
+    FILE *trace = fopen(getenv("PF_DESKTOP_TRACE"), "r");
+    CHECK(trace);
+    expect_frame(trace, 0, "start", "home", 0, "3266a369");
+    if (events != MAIN_CLOSE) {
+        expect_frame(trace, 1, "accept", "platforms", 0, has_history ? "0481ab79" : "c76bcaa1");
+        expect_frame(trace, 2, "accept", "games", 1, "bbb5c574");
+        expect_frame(trace, 3, "accept", "details", 1, expected ? "589f0b07" : "b5f45c78");
+        expect_frame(trace, 4, "down", "details", 1, expected ? "86eba771" : "d72efcf7");
+        const char *result_hash = "d72efcf7";
+        if (expected) {
+            expect_line(trace, expected);
+            if (!strcmp(expected, success)) {
+                has_history = 1;
+                result_hash = "4cb5c8da";
+            } else {
+                result_hash = "da699b7a";
+            }
+        }
+        if (!cancels_play(events) && events != EXIT_QUIT) {
+            expect_frame(trace, 5, "accept", "details", 1, result_hash);
+        }
+    }
+    CHECK(fgetc(trace) == EOF && !ferror(trace));
+    CHECK(fclose(trace) == 0);
+}
+
+static void run(char *map, long elapsed, enum input events, const char *expected, unsigned count)
+{
+    char *emu = realpath("emu", NULL);
+    char *roms = realpath("roms", NULL);
+    CHECK(emu && roms);
+    char *args[] = {"desktop", "games.pfc", "--gaming-root", "store", "--emulators", map,
+                    "--emulator-root", emu, "--rom-root", roms, NULL};
+    input = events;
+    samples = 0;
+    payloads_released = 0;
+    payloads_queued = 0;
+    elapsed_ms = elapsed;
+    CHECK(pf_desktop_run(10, args, trace_clock, trace_delay) == 0);
+    CHECK(payloads_released == payloads_queued);
+    free(roms);
+    free(emu);
+    check_trace(events, expected);
+    /* Q21 cancellation cleanup also samples this clock. */
+    long expected_elapsed = cancels_play(events) ? deadline_ms : elapsed;
+    if (expected_elapsed >= 0) {
+        CHECK(samples >= 2 && second_sample - start_sample == (uint64_t)expected_elapsed);
+        printf("Play clock advance at second sample: %" PRIu64 " ms\n",
+               second_sample - start_sample);
+    }
+    static pf_gaming_state store;
+    CHECK(pf_gs_load(&store, "store") == PF_GS_OK);
+    CHECK(store.history_count == 1 && store.history[0].play_count == count);
+    CHECK(!strcmp(store.history[0].game_id, "game:v1:main:0:- '\";$ test.zip"));
+}
+
+int main(int argc, char **argv)
+{
+    CHECK(argc == 2 && chdir(argv[1]) == 0);
+    const char *failed = "action=play status=OK result=FAILED\n";
+    const char *timeout = "action=play status=TIMEOUT result=TIMEOUT\n";
+    const char *cancel = "action=play status=CANCELLED result=CANCELLED\n";
+    run("valid.pfem", -1, NORMAL, success, 1);
+    run("failing.pfem", -1, NORMAL, failed, 1);
+    run("invalid.pfem", -1, NORMAL, NULL, 1);
+    alarm(3);
+    run("fifo.pfem", -1, NORMAL, NULL, 1);
+    alarm(0);
+    run("directory.pfem", -1, NORMAL, NULL, 1);
+    run("valid.pfem", -1, MAIN_CLOSE, NULL, 1);
+    run("waiting.pfem", deadline_ms, PLAY_CLOSE, cancel, 1);
+    run("waiting.pfem", deadline_ms, QUIT, cancel, 1);
+    run("waiting.pfem", deadline_ms, ESCAPE, cancel, 1);
+    run("valid.pfem", -1, DISCARD, success, 2);
+    run("valid.pfem", deadline_ms - 1, NORMAL, success, 3);
+    run("valid.pfem", deadline_ms, FINAL_POLL, timeout, 3);
+    run("valid.pfem", deadline_ms + 1, NORMAL, timeout, 3);
+    run("valid.pfem", -1, EXIT_BACK, success, 4);
+    run("valid.pfem", -1, EXIT_QUIT, success, 5);
+    run("valid.pfem", -1, CLOCK_START, timeout, 5);
+    run("valid.pfem", -1, CLOCK_POLL, timeout, 5);
+    run("valid.pfem", -1, NORMAL, success, 6);
+    puts("desktop-play-trace: 18 SDL dummy runs, 6 successes, 3 cancels, 4 timeouts, "
+         "1 failed exit, 3 rejected maps, 1 main close");
+    return 0;
+}
