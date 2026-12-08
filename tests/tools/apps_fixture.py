@@ -32,6 +32,8 @@ def main():
         (root / "future").write_bytes(b"PFA\xff" + b"x" * (maximum - 3))
         (root / "garbage").write_bytes(b"x" * (maximum + 1))
         (root / "empty").write_bytes(b"PFA\1" + bytes(4))
+        (root / "growing").write_bytes((root / "empty").read_bytes())
+        (root / "alias").symlink_to(".", target_is_directory=True)
         (root / "linked").symlink_to("index")
         os.mkfifo(root / "fifo")
         subprocess.run([binary, "--apps", directory], check=True, timeout=30)

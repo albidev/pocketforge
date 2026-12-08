@@ -2,6 +2,7 @@
 #define _XOPEN_SOURCE 700
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -254,6 +255,72 @@ static void test_other_rom_root(const char *root){
     free(gaming);
 }
 
+static const struct read_scenario {
+    const char *name;
+    size_t chunk;
+    ssize_t second_result;
+    int second_errno;
+    pf_apps_status expected;
+    unsigned min_calls;
+    int grow;
+} *scenario;
+static unsigned read_calls;
+static FILE *append_stream;
+
+ssize_t pf_test_apps_read(int fd, void *buffer, size_t count)
+{
+    if (!scenario) {
+        return read(fd, buffer, count);
+    }
+    ++read_calls;
+    if (read_calls == 2 && scenario->second_errno) {
+        errno = scenario->second_errno;
+        return scenario->second_result;
+    }
+    if (scenario->chunk && count > scenario->chunk) {
+        count = scenario->chunk;
+    }
+    ssize_t n = read(fd, buffer, count);
+    if (append_stream && read_calls == 1) {
+        CHECK(fputc('x', append_stream) != EOF);
+        CHECK(fflush(append_stream) == 0);
+    }
+    return n;
+}
+
+static void test_apps_reads(const char *dir, pf_launcher *launcher, unsigned char *bytes)
+{
+    static const struct read_scenario cases[] = {
+        {"short reads", 3, 0, 0, PF_APPS_READY, 4, 0},
+        {"interrupted read", 3, -1, EINTR, PF_APPS_READY, 5, 0},
+        {"failed read after valid prefix", 0, -1, EIO, PF_APPS_UNAVAILABLE, 2, 0},
+        {"out-of-range read error", 0, -2, EIO, PF_APPS_UNAVAILABLE, 2, 0},
+        {"growth after fstat", 0, 0, 0, PF_APPS_INVALID, 2, 1}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        scenario = &cases[i];
+        read_calls = 0;
+        char path[512];
+        snprintf(path, sizeof path, "%s/%s", dir, scenario->grow ? "growing" : "empty");
+        if (scenario->grow) {
+            append_stream = fopen(path, "ab");
+            CHECK(append_stream);
+        }
+        pf_desktop_attach_apps(launcher, path, bytes);
+        if (launcher->apps_status != scenario->expected || read_calls < scenario->min_calls) {
+            fprintf(stderr, "read scenario: %s (status %d, calls %u)\n",
+                    scenario->name, launcher->apps_status, read_calls);
+        }
+        CHECK(launcher->apps_status == scenario->expected);
+        CHECK(read_calls >= scenario->min_calls);
+        if (append_stream) {
+            CHECK(fclose(append_stream) == 0);
+            append_stream = NULL;
+        }
+    }
+    scenario = NULL;
+}
+
 static int test_apps_files(const char *dir)
 {
     static unsigned char bytes[PF_REGISTRY_MAX_BYTES + 1];
@@ -264,8 +331,8 @@ static int test_apps_files(const char *dir)
     } cases[] = {
         {"index", PF_APPS_READY}, {"overflow", PF_APPS_INVALID}, {"future", PF_APPS_VERSION},
         {"garbage", PF_APPS_INVALID}, {"empty", PF_APPS_READY}, {"linked", PF_APPS_UNAVAILABLE},
-        {"fifo", PF_APPS_UNAVAILABLE}, {"packages", PF_APPS_UNAVAILABLE},
-        {"missing", PF_APPS_UNAVAILABLE}
+        {"alias/index", PF_APPS_READY}, {"fifo", PF_APPS_UNAVAILABLE},
+        {"packages", PF_APPS_UNAVAILABLE}, {"missing", PF_APPS_UNAVAILABLE}
     };
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
         char path[512];
@@ -287,7 +354,9 @@ static int test_apps_files(const char *dir)
             CHECK(!strcmp(launcher.app_directory, "sample.a000"));
         }
     }
-    printf("desktop apps-index: 9 file cases, %d failures\n", failures);
+    test_apps_reads(dir, &launcher, bytes);
+    printf("desktop apps-index: %zu file cases, 5 read scenarios, %d failures\n",
+           sizeof cases / sizeof *cases, failures);
     return failures != 0;
 }
 

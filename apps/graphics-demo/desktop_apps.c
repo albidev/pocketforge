@@ -8,6 +8,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef PF_DESKTOP_APPS_READ
+ssize_t PF_DESKTOP_APPS_READ(int fd, void *buffer, size_t count);
+#else
+#define PF_DESKTOP_APPS_READ read
+#endif
+
 static pf_apps_status load_index(const char *path, unsigned char *bytes, pf_registry *view)
 {
     int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
@@ -20,7 +26,7 @@ static pf_apps_status load_index(const char *path, unsigned char *bytes, pf_regi
     if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode)) {
         const size_t limit = PF_REGISTRY_MAX_BYTES + 1;
         while (size < limit) {
-            ssize_t n = read(fd, bytes + size, limit - size);
+            ssize_t n = PF_DESKTOP_APPS_READ(fd, bytes + size, limit - size);
             if (n < 0 && errno == EINTR) {
                 continue;
             }

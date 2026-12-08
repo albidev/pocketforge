@@ -217,10 +217,13 @@ test-gaming-state-python:
 	PYTHONPATH=src $(PYTHON) $(GAMING_STATE_FIXTURES)/generate.py --check
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_gaming_state.py' -v
 
+APPS_READ_TEST = -DPF_DESKTOP_APPS_READ=pf_test_apps_read
+
 .PHONY: test-desktop-gaming
 test-desktop-gaming:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) $(DESKTOP_APPS) tests/desktop_gaming_test.c \
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) $(APPS_READ_TEST) \
+		$(DESKTOP_APPS) tests/desktop_gaming_test.c \
 		-o build/desktop-gaming-test
 	./build/desktop-gaming-test tests/fixtures
 	PYTHONPATH=src $(PYTHON) tests/tools/apps_fixture.py build/desktop-gaming-test
@@ -313,7 +316,8 @@ test-sanitize: test-search-fixture build/process/fake-child
 		-o build/gaming-state-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) \
-		$(DESKTOP_APPS) tests/desktop_gaming_test.c -o build/desktop-gaming-test-san
+		$(APPS_READ_TEST) $(DESKTOP_APPS) tests/desktop_gaming_test.c \
+		-o build/desktop-gaming-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/transport.c \
 		tests/transport_test.c -o build/transport-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(REGISTRY_SRC) -o build/registry-test-san
