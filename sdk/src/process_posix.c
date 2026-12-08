@@ -11,6 +11,7 @@
 #include <pthread.h>
 #ifdef __linux__
 #include <dirent.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <sys/syscall.h>
 #elif defined(__APPLE__)
@@ -247,7 +248,7 @@ static int child_fd_limit(void) {
     int limit = 4;
     /* getdents64 returns aligned dirent64 records. procfs names are decimal int fds
      * plus "." and "..". Avoid opendir/readdir allocations after fork. */
-    _Alignas(struct dirent64) char entries[1024];
+    char entries[1024];
     for (;;) {
         long size;
         RETRY_EINTR(size, syscall(SYS_getdents64, dir, entries, sizeof entries));
@@ -258,17 +259,20 @@ static int child_fd_limit(void) {
             return size < 0 ? -1 : limit;
         }
         for (long offset = 0; offset < size;) {
-            const struct dirent64 *entry = (const void *)(entries + offset);
-            if (entry->d_name[0] != '.') {
+            const char *entry = entries + offset;
+            unsigned short length;
+            memcpy(&length, entry + offsetof(struct dirent64, d_reclen), sizeof length);
+            const char *name = entry + offsetof(struct dirent64, d_name);
+            if (name[0] != '.') {
                 int fd = 0;
-                for (const char *p = entry->d_name; *p; p++) {
+                for (const char *p = name; *p; p++) {
                     fd = fd * 10 + (*p - '0');
                 }
                 if (fd >= limit) {
                     limit = fd + 1;
                 }
             }
-            offset += entry->d_reclen;
+            offset += length;
         }
     }
 #else
