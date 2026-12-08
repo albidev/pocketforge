@@ -58,6 +58,30 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15c fix round 6 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- At `eaf9291`, the maintainer reported strict ext4 green on Ubuntu push run 48079840260,
+  job 147524576118, and PR run 48079856825, job 147524634541. Pinned MIPS/QEMU also passed.
+  [Push job][r6-push] and [PR job][r6-pr].
+- Aborted recovery reported `IO_ERROR` after journal unlink and `NOTHING_TO_RECOVER` on retry.
+  Checksummed ABI 2.0.0 and runtime 0.1.1 packages were refused on dry run and apply.
+  Rollback refused a retained descriptor at 0600 and preserved both generations and the save.
+- A full-tree assertion exposed an early journal write on recovery of a damaged backup.
+  Recovery now checks the displaced generation and backup before promoting a ready journal.
+  The original refusal and the premature-commit mutant both failed that snapshot assertion.
+- The [guard and sync tables](Q15C_RECOVERY_TESTS.md) cover 60 package and 63 deploy guards.
+  The syscall matrix exercised 285 package transaction and 76 package recovery EIO rows,
+  plus 48 deploy apply and 22 deploy recovery rows. Another 686 rows injected EIO on each side
+  of rename, exchange, replacement or deletion. The package phase matrix passed 9/9.
+- All 11 round-four through round-six survivors failed runtime assertions on the package target.
+  Six additional mutations failed, including the early journal write, ignored journal unlink,
+  bootstrap cleanup and deploy's activation-unlink sync.
+- macOS check and sanitizer exited 0 with 63 frame hashes, 1,090 Play checks and 18 SDL runs.
+  Check ran 336 Python tests with two Linux skips. Package exited 0 with 80 passes and those
+  two skips. Deploy passed 49/49. The fixture target passed both planted-link invocations.
+  Current-head Ubuntu ext4 and pinned MIPS/QEMU await CI. Local Docker denied socket access.
+  FAT/exFAT, device storage, Q10/Q21 coordination and physical durability remain open.
+
 ### Q15c fix round 5 (2026-12-08, `q15c-package-manager`, REVIEW)
 
 - At `dfa4c6c`, the maintainer verified both strict ext4 tests with zero skips on Ubuntu for
@@ -170,6 +194,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   and macOS via `renamex_np`, plus the pinned MIPS SDK job. FAT/exFAT, device strategy and
   physical durability remain open. A05/W07 stays open. [CI run][q15c-ci]
 
+[r6-push]: https://github.com/albidev/pocketforge/actions/runs/48079840260/job/147524576118
+[r6-pr]: https://github.com/albidev/pocketforge/actions/runs/48079856825/job/147524634541
 [r5-push]: https://github.com/albidev/pocketforge/actions/runs/48076525496/job/147512870663
 [r5-pr]: https://github.com/albidev/pocketforge/actions/runs/48076539889/job/147512921820
 [r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48076539889/job/147512921111

@@ -3,6 +3,11 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q15c fix round 6 (REVIEW, `q15c-package-manager`) preserves the ready journal when a
+  displaced generation or retained backup fails recovery validation. macOS passed all 431
+  package and deploy fsync fault rows, 80 package tests and 49 deploy tests. Two Linux tests
+  skipped locally. Strict Ubuntu ext4 and pinned MIPS/QEMU passed at `eaf9291`. Round-six CI
+  and physical durability remain open. [Recovery evidence](Q15C_RECOVERY_TESTS.md)
 - Q15c fix round 5 (REVIEW, `q15c-package-manager`) isolates the CI ext4 fixture and verifies
   failure and retry for all staged-file and discard paths. macOS installed one-record and empty
   payload fixtures and passed 65 package tests with two Linux skips. At `dfa4c6c`, both Ubuntu

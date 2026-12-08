@@ -143,6 +143,9 @@ differ. The purge boolean may be true only when the new generation is absent.
 
 Recovery fully verifies the visible package before comparing its descriptor with the journal.
 An absent live directory compares as null. The rename or exchange determines the outcome.
+If the live generation matches the new digest in a ready journal, recovery checks the displaced
+generation and backup layout before persisting the committed phase. A generation refusal
+preserves the ready journal, software and saves for inspection and retry.
 
 | Durable phase | Live equals old | Live equals new | Other live generation |
 |---|---|---|---|
@@ -209,6 +212,9 @@ each fails validation. Tests also cover zero and 128/129 records, empty and 256/
 negative and 8 MiB / 8 MiB + 1 file sizes, 32 MiB / 32 MiB + 1 totals, and the 1 MiB JSON
 envelope including its first excess byte. No ten-digit integer fits a v1 size or version.
 Tests check that token width at parsing and classify wider future versions at the envelope.
+
+The [round-six guard and sync tables](../Q15C_RECOVERY_TESTS.md) map public refusals and
+injected EIO to their package and deploy callers.
 
 Host tests exercise atomic replacement, retention, recovery retries and PFA1 discovery.
 Tree snapshots include bytes, permissions, identities and modification times. At `a8247d4`,
