@@ -78,7 +78,11 @@ pf metadata compile --catalog games.pfc --sidecar games.json -o games.pfm
 and original providers. Matching Q07 IDs alone cannot detect an edit to rank or other PFC1 bytes.
 
 The compiler reads regular files through nonblocking descriptors. PFC1 retains its existing
-byte limit. The strict UTF-8 JSON sidecar limit is 67,108,864 bytes inclusive. The compiler
+byte limit of 2,147,483,647 bytes. The compile limit for strict UTF-8 JSON is 67,108,864 bytes
+inclusive. Build can emit a larger sidecar even within the 65,535-record limit: long titles,
+paths or provider evidence can push it over the byte budget. For example, 30,000 synthetic
+records with 1,023-byte titles and paths build a 79,230,180-byte sidecar without providers.
+Compile returns LIMIT_EXCEEDED before decoding an oversized sidecar. The compiler
 validates the catalog, digest, one-to-one Q07 IDs, title and system, provider references,
 evidence, conflicts and warnings. It maps games into PFC1 order regardless of JSON game order.
 It copies selected region/language evidence and resolves parents without traversing recursively.
@@ -123,7 +127,12 @@ reader. The digest identifies bytes and supplies no provider authentication.
 Both inputs can be unaligned. Output objects must be disjoint from inputs and each other.
 The PFM1 bytes must stay immutable and alive while the view is in use. The PFC1 buffer can be
 released after open. The reader performs no allocation or file I/O. Open takes time linear in
-catalog bytes plus index records. `pf_metadata_get(view, index, entry)` copies flags, masks
+catalog bytes plus index records. A valid 65,535-record PFC1 can occupy 135,264,256 bytes
+(16 header bytes plus 65,535 × (16 record bytes + two 1,024-byte terminated strings)).
+Every successful open hashes all of those bytes. Open once per immutable snapshot and reuse
+the view for lookups. Device timing is unmeasured.
+
+`pf_metadata_get(view, index, entry)` copies flags, masks
 and parent in constant time. It returns 1 for an existing record, 0 for a null argument or
 out-of-range index. A zero-initialized or failed view contains no records.
 

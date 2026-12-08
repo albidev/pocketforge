@@ -354,3 +354,14 @@ class CompileTests(unittest.TestCase):
             self.assertTrue(target.is_file())
             self.assertFalse(Path("report.json").exists())
             self.assertEqual(json.loads(buf.getvalue())["output"], str(target))
+
+    def test_build_can_exceed_compile_budget(self):
+        title = "X" * 1023
+        prefix = ("a" * 249 + "/") * 4 + "b" * 18
+        games = [dict(system="arcade", title=title, path=prefix + f"{i:05}") for i in range(30000)]
+        self.cat.write_bytes(catalog.compile_catalog(games))
+        result = metadata.build_sidecar(self.cat, "main", [], str(self.side))
+        self.assertEqual(result["games"], 30000)
+        self.assertEqual(self.side.stat().st_size, 79_230_180)
+        self.error("LIMIT_EXCEEDED")
+        self.assertFalse(self.out.exists())
