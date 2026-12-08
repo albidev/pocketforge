@@ -3,6 +3,11 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q27 fix round 6 (REVIEW, `q27-sample-app`) checks continued delivery of all nine actions
+  and documents SIGPIPE on a closed stdout pipe. Host and sanitizer suites matched 16 sample
+  and 63 launcher hashes. All 21 sampled stale replays failed at presentation. The pinned QEMU
+  job passed at `64bef38`. Round-six QEMU and physical execution remain open.
+  [Queue evidence](EXECUTION_QUEUE.md#q27-fix-round-6-2026-12-08-q27-sample-app-review)
 - Q27 fix round 5 (REVIEW, `q27-sample-app`) distinguishes all 595 earlier-poll replays.
   Every compiled replay failed at presentation. Host and sanitizer suites matched 16 sample
   and 63 launcher hashes. The pinned QEMU run for this revision remains open.

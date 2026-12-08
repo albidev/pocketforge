@@ -58,6 +58,29 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q27 fix round 6 (2026-12-08, `q27-sample-app`, REVIEW)
+
+- Each token in `UDLRABY<>` has a one-action run. For BACK the probe receives PF_BACK,
+  keeps running, presents the second draw (hash `ebee7337`) and stops on input exhaustion.
+  The early-BACK mutant passed both old sample targets and failed the new run-result check.
+  Removing B from the coverage table failed the token-list check.
+- With a closed stdout pipe, the host runner terminated by SIGPIPE (Python return code -13)
+  with empty stderr. Ignoring SIGPIPE in a scratch build failed the new assertion with exit 1.
+  The read-only stdout case still checks exit 1 when the final flush returns an error.
+- The two 35-action runs distinguished all 595 poll pairs. All 21 separately compiled
+  stale-action replays, including 9→17, failed the delivered-action assertion at presentation.
+  All 24 round-six mutants were killed at runtime.
+- `make check`, `make test-sanitize`, `make test-sample` and `make test-sample-desktop`
+  exited 0. Host check ran 246 Python unit tests. Host and sanitizer suites passed 9/9
+  continuing actions, 12/12 lifecycle phase/events, six exit scenarios and 14 SDL bindings.
+  Both fixtures (16 sample and 63 launcher hashes) match `64bef38` byte for byte.
+  The desktop build and GCC 15 syntax check exited 0.
+- At `64bef38`, CI run 48074318245 passed the pinned SDK cross-build and QEMU step in
+  [job 147505133688][q27-r5-qemu]. Local Docker socket access exited 126. Round-six QEMU,
+  physical execution and the wider D03 workflow remain open.
+
+[q27-r5-qemu]: https://github.com/albidev/pocketforge/actions/runs/48074318245/job/147505133688
+
 ### Q27 fix round 5 (2026-12-08, `q27-sample-app`, REVIEW)
 
 - Two 35-action runs send the low and high base-eight digits of each zero-based poll index.
