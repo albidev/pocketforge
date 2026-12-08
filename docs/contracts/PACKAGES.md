@@ -116,7 +116,9 @@ differ. The purge boolean may be true only when the new generation is absent.
    unsupported exchange fails and leaves the old package active. Sync the parent.
 3. Persist `committed`. Verify and rename the prior backup into `.retired-<transaction>`
    before reclamation. Rename the displaced active generation into the backup slot and sync
-   the parent. Delete retired contents and any explicitly purged data. Remove the journal
+   the parent. Delete retired contents and any explicitly purged data. Sync the existing
+   `data/apps` parent for a purge even when recovery finds the app data already absent. Remove the
+   journal
    and sync its parent. At rest there is at most one retained package per ID.
 
 Recovery fully verifies the visible package before comparing its descriptor with the journal.
@@ -138,7 +140,7 @@ process exit. A file-sync or directory-sync error can be reported after visibili
 Run recovery before starting another operation. The test hook receives an event name, may
 raise to simulate interruption, and has no return-value protocol. The optional Python
 `sync_dir(path)` callback performs the parent directory sync after activation and backup renames.
-Its default calls fsync. Tests can interrupt the call immediately after the rename.
+It also syncs the purge parent and the journal parent after unlink. Its default calls fsync.
 
 ## Results and errors
 

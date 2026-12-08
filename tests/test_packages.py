@@ -408,8 +408,14 @@ class Transactions(Fixture):
                     hook(label)
 
                 def sync(path):
-                    self.assertEqual(self.live.parent, path)
-                    observe("sync:" + events_seen[-1])
+                    if path == self.save.parent.parent:
+                        observe("sync:purge")
+                    else:
+                        self.assertEqual(self.live.parent, path)
+                        if (path / packages.JOURNAL).exists():
+                            observe("sync:" + events_seen[-1])
+                        else:
+                            observe("sync:forgotten")
                     deploy._fsync_dir(path)
 
                 options = {"hook": observe, "sync_dir": sync}
@@ -432,8 +438,8 @@ class Transactions(Fixture):
             if verb not in ("first", "restore"):
                 expected.extend(("sync:" + expected[-1], "backup_saved"))
             if verb == "purge":
-                expected.append("purged")
-            expected.append("finished")
+                expected.extend(("sync:purge", "purged"))
+            expected.extend(("sync:forgotten", "finished"))
             self.assertEqual(expected, events)
             total += len(events)
             for event in events:
@@ -457,7 +463,7 @@ class Transactions(Fixture):
                         previous = old
                     live = new if active else old
                     hidden = set()
-                    if event not in ("staging:before", "finished"):
+                    if event not in ("staging:before", "sync:forgotten", "finished"):
                         hidden.add(packages.JOURNAL)
                         journal = json.loads((self.live.parent / packages.JOURNAL).read_bytes())
                         stage = "." + journal["transaction"]
@@ -470,13 +476,13 @@ class Transactions(Fixture):
                             if "ready:before" in reached:
                                 files.append("package.json")
                             self.assert_generation(self.live.parent / stage, new, files)
-                        if retired and "purged" not in reached:
+                        if retired and "sync:purge" not in reached:
                             name = ".retired-" + journal["transaction"]
                             hidden.add(name)
                             self.assert_generation(self.live.parent / name, prior)
                         self.error("RECOVERY_REQUIRED", "install", self.update, "--dry-run")
                     self.assert_package_state(live, previous, hidden=hidden,
-                                              purged="purged" in reached)
+                                              purged="sync:purge" in reached)
                     self.success("recover")
                     self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
                     self.assert_package_state(live, old if active else prior,
@@ -557,13 +563,13 @@ class Transactions(Fixture):
         def recover(hook):
             def sync(path):
                 self.assertEqual(self.live.parent, path)
-                hook("backup:before-sync")
+                hook("backup:before-sync" if (path / packages.JOURNAL).exists() else "forgotten")
                 deploy._fsync_dir(path)
             packages.recover(self.target, "host", hook=hook, sync_dir=sync)
 
         recover(events.append)
         self.assertEqual(["committed:before", "committed", "backup:before-sync", "backup_saved",
-                          "finished"], events)
+                          "forgotten", "finished"], events)
         print(f"Package interruptions: {len(events)} additional recovery seams")
         for event in events:
             with self.subTest(event=event):
@@ -572,7 +578,7 @@ class Transactions(Fixture):
                 with self.assertRaises(RuntimeError):
                     recover(stop(event))
                 hidden = set()
-                if event != "finished":
+                if event not in ("forgotten", "finished"):
                     hidden.add(packages.JOURNAL)
                 previous = "1.0.0"
                 if event in ("committed:before", "committed"):
@@ -966,6 +972,28 @@ class Transactions(Fixture):
                 self.assertEqual(2, result.returncode, result.stderr)
                 reply = json.loads(result.stdout)
                 self.assertEqual(("ERROR", "HOST_UNSUPPORTED"), (reply["status"], reply["code"]))
+
+    def test_committed_purge_syncs_absent_data_before_forget(self):
+        self.success("install", self.src)
+        journal = self.live.parent / packages.JOURNAL
+        parent = self.save.parent.parent
+
+        def stop(event):
+            if event == "backup_saved":
+                raise RuntimeError("before purge")
+
+        with self.assertRaisesRegex(RuntimeError, "before purge"):
+            packages.remove(self.target, "host", ID, purge_data=True, hook=stop)
+        shutil.rmtree(self.save.parent)
+        syncs = []
+
+        def observe(path):
+            syncs.append((path, journal.exists()))
+            deploy._fsync_dir(path)
+
+        packages.recover(self.target, "host", sync_dir=observe)
+        self.assertEqual([(parent, True), (self.live.parent, False)], syncs)
+        self.assert_package_state(None, "1.0.0", purged=True)
 
     def test_wire_widths(self):
         descriptor = self.src / "package.json"

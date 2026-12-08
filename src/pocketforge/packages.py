@@ -309,9 +309,9 @@ def _write_file(stage, path, data, mode):
         os.close(fd)
 
 
-def _data(root, app_id):
+def _data_parent(root):
     parent = root
-    for name in ("data", "apps", app_id):
+    for name in ("data", "apps"):
         parent = _dir(parent, name)
         if parent is None:
             break
@@ -338,19 +338,19 @@ def _inspect_removal(path, *, aborted_stage=False, preflight=False):
             pending.extend(entry.path for entry in entries if entry.is_dir(follow_symlinks=False))
 
 
-def _discard(path, *, aborted_stage=False):
+def _discard(path, *, aborted_stage=False, sync_dir=deploy._fsync_dir):
     if path is not None:
         _inspect_removal(path, aborted_stage=aborted_stage)
         try:
             shutil.rmtree(path)
         except RecursionError as exc:
             raise OSError("directory exceeds the host removal depth") from exc
-        deploy._fsync_dir(path.parent)
+        sync_dir(path.parent)
 
 
-def _forget(directory, hook):
+def _forget(directory, hook, sync_dir):
     (directory / JOURNAL).unlink()
-    deploy._fsync_dir(directory)
+    sync_dir(directory)
     deploy._event(hook, "finished")
 
 
@@ -384,9 +384,15 @@ def _finish(directory, journal, hook, sync_dir):
         _bad_state("missing displaced generation")
     _discard(_dir(directory, retired_name))
     if journal["purge"]:
-        _discard(_data(directory.parent, app_id))
+        parent = _data_parent(directory.parent)
+        if parent:
+            data = _dir(parent, app_id)
+            if data:
+                _discard(data, sync_dir=sync_dir)
+            else:
+                sync_dir(parent)
         deploy._event(hook, "purged")
-    _forget(directory, hook)
+    _forget(directory, hook, sync_dir)
 
 
 def _transact(root, target_id, app_id, old, new, prior, purge, hook, sync_dir):
@@ -461,7 +467,8 @@ def remove(target, target_id, app_id, *, purge_data=False, dry_run=False, hook=N
             deploy._fail("NOT_INSTALLED", "no active package for this ID")
         prior = _digest(_state_package(directory, "." + app_id + ".previous", app_id))
         if purge_data:
-            data = _data(root, app_id)
+            parent = _data_parent(root)
+            data = _dir(parent, app_id) if parent else None
             if data:
                 _require_removal_access(data.parent)
                 _inspect_removal(data, preflight=True)
@@ -507,7 +514,7 @@ def recover(target, target_id, *, hook=None, sync_dir=deploy._fsync_dir):
         phase = journal["state"]
         if phase != "committed" and live == journal["old"]:
             _discard(_dir(directory, "." + journal["transaction"]), aborted_stage=True)
-            _forget(directory, hook)
+            _forget(directory, hook, sync_dir)
         elif phase != "staging" and live == journal["new"]:
             if phase == "ready":
                 _phase(directory, journal, "committed", hook)
