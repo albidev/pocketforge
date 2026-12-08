@@ -117,3 +117,100 @@ class CompileTests(unittest.TestCase):
         self.build()
         self.assertEqual(self.compile()[0], 0)
         self.assertEqual(len(self.out.read_bytes()), 41)
+
+    def test_conflict_and_ambiguous_parent(self):
+        self.games.append(dict(system="arcade", title="other base", path="sub/pxbase.zip"))
+        self.games.append(dict(system="nes", title="pxbase", path="FC/pxbase.nes"))
+        self.build()
+        other = self.root / "other.json"
+        self.spec["entries"][0]["regions"][0]["value"] = "Europe"
+        other.write_text(json.dumps(self.spec))
+        metadata.build_sidecar(self.cat, "main", [self.provider, other], str(self.side))
+        self.assertEqual(self.compile()[0], 0)
+        rows = list(struct.iter_unpack("<BB23sHH", self.out.read_bytes()[41:]))
+        self.assertEqual(len(rows), len(self.games))
+        self.assertEqual(sum(bool(r[0] & 16) for r in rows), 1)
+        clone = next(r for r in rows if r[0] & 16)
+        self.assertEqual((clone[0], clone[1], clone[3], clone[4]), (28, 16, 65535, 0))
+
+    def test_catalog_parent_without_provider_entry(self):
+        self.spec["entries"].pop(1)
+        self.build()
+        self.assertEqual(self.compile()[0], 0)
+        rows = list(struct.iter_unpack("<BB23sHH", self.out.read_bytes()[41:]))
+        self.assertEqual((rows[2][0], rows[2][3]), (4, 1))
+
+    def test_output_path_traversal(self):
+        nested = self.root / "deep" / "inside"
+        nested.mkdir(parents=True)
+        link = self.root / "link"
+        link.symlink_to(nested)
+        target = self.root / "deep" / "index"
+        target.hardlink_to(self.cat)
+        self.error("OUTPUT_INVALID", "-o", str(link / ".." / "index"))
+        self.assertFalse(self.out.exists())
+
+    def test_sidecar_structures(self):
+        baseline = json.loads(self.side.read_bytes())
+        edits = [
+            (lambda s: s.update(format_version=2), "SIDECAR_VERSION"),
+            (lambda s: s.update(extra=True), "SIDECAR_INVALID"),
+            (lambda s: s["games"].pop(), "CATALOG_MISMATCH"),
+            (lambda s: s["games"][1].update(title="different"), "CATALOG_MISMATCH"),
+            (lambda s: s["providers"][0].update(date="bad"), "SIDECAR_INVALID"),
+            (lambda s: s.update(conflicts=[{}]), "SIDECAR_INVALID"),
+            (lambda s: s["warnings"][0].update(provider_index=True), "SIDECAR_INVALID"),
+            (lambda s: s["games"][1]["metadata"].update(sha1=[]), "SIDECAR_INVALID"),
+            (lambda s: s.update(catalog_sha256="\ud800"), "SIDECAR_INVALID"),
+        ]
+        for change, code in edits:
+            side = json.loads(json.dumps(baseline))
+            change(side)
+            self.side.write_text(json.dumps(side))
+            self.error(code)
+
+    def test_input_byte_limits(self):
+        from pocketforge.metadata_index import MAX_SIDECAR_BYTES
+
+        original = self.side.read_bytes()
+        with self.side.open("ab") as stream:
+            block = b" " * 65536
+            remaining = MAX_SIDECAR_BYTES - len(original)
+            for _ in range(remaining // len(block)):
+                stream.write(block)
+            stream.write(block[:remaining % len(block)])
+        self.assertEqual(self.compile()[0], 0)
+        # Fill the over-limit input through EOF with non-NUL bytes.
+        with self.side.open("ab") as stream:
+            stream.write(b"x")
+        self.error("LIMIT_EXCEEDED")
+
+    def test_all_vocabulary_bits(self):
+        import string
+
+        # ISO codes are a closed 184-bit table. Independent wire order is frozen below.
+        codes = (
+            "aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce ch co cr cs "
+            "cu cv cy da de dv dz ee el en eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha "
+            "he hi ho hr ht hu hy hz ia id ie ig ii ik io is it iu ja jv ka kg ki kj kk kl km kn "
+            "ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mr ms mt my na nb "
+            "nd ne ng nl nn no nr nv ny oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd "
+            "se sg si sk sl sm sn so sq sr ss st su sv sw ta te tg th ti tk tl tn to tr ts tt tw "
+            "ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu"
+        ).split()
+        regions = ["Asia", "China", "Europe", "Japan", "USA", "World"]
+        self.spec["entries"] = []
+        self.games = []
+        for i, code in enumerate(codes):
+            name = string.ascii_lowercase[i // 26] + string.ascii_lowercase[i % 26]
+            self.games.append(dict(system="arcade", title=name, path=name + ".zip"))
+            self.spec["entries"].append(dict(
+                mame_short_name=name, languages=[dict(value=code, confidence="declared")],
+                regions=[dict(value=regions[i % 6], confidence="declared")],
+            ))
+        self.build()
+        self.assertEqual(self.compile()[0], 0)
+        rows = struct.iter_unpack("<BB23sHH", self.out.read_bytes()[41:])
+        for i, (flags, mask, langs, parent, depth) in enumerate(rows):
+            self.assertEqual((flags, mask, parent, depth), (0, 1 << (i % 6), 65535, 0))
+            self.assertEqual(int.from_bytes(langs, "little"), 1 << i)

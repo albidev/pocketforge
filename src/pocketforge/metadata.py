@@ -283,8 +283,8 @@ def read_regular(path, limit):
             if info.st_size > limit:
                 _fail("LIMIT_EXCEEDED", "input exceeds byte limit")
             with os.fdopen(fd, "rb", closefd=False) as stream:
-                data = stream.read(min(info.st_size, limit) + 1)
-                if len(data) > info.st_size:
+                data = stream.read(info.st_size + 1)
+                if len(data) != info.st_size:
                     _fail("IO_ERROR", "input changed while reading")
                 return data
         finally:
@@ -316,7 +316,7 @@ def validate_provider_file(path):
 def _atomic_sidecar(output, data, protected):
     if not isinstance(output, str) or not output:
         _fail("OUTPUT_INVALID", "output path must be non-empty")
-    absolute = Path(os.path.abspath(output))
+    absolute = Path(output).absolute()
     try:
         canonical_parent = Path(os.path.realpath(absolute.parent, strict=True))
         canonical_target = canonical_parent / absolute.name
