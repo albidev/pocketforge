@@ -79,6 +79,9 @@ def _reject_constant(name):
 
 def _read_regular(path, limit, *, parent=None, mode=None):
     """Read a bounded ordinary file without following its leaf or waiting on a FIFO."""
+    info = os.stat(path, dir_fd=parent, follow_symlinks=False)
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"{path} is not a regular file")
     flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
     fd = os.open(path, flags, dir_fd=parent)
     try:
@@ -240,7 +243,7 @@ def _check_names(names, code="MANIFEST_INVALID", reserved=RESERVED_FIRST_SEGMENT
             _fail(code, f"payload path {name} is also a directory of another path")
 
 
-def _manifest(source, target_id, root):
+def _source_directory(source, root):
     if not isinstance(source, (str, os.PathLike)) or not os.fspath(source):
         _fail("SOURCE_INVALID", "an explicitly selected source directory is required")
     try:
@@ -259,6 +262,11 @@ def _manifest(source, target_id, root):
         _fail("SOURCE_INVALID", f"source directory is unavailable: {exc}")
     if overlap:
         _fail("SOURCE_INVALID", "source and target directories must not overlap")
+    return source
+
+
+def _manifest(source, target_id, root):
+    source = _source_directory(source, root)
     data = _read_json(source / SOURCE_MANIFEST, "MANIFEST_INVALID")
     if not isinstance(data, dict) or not _is_v1(data.get("format_version")):
         _fail("MANIFEST_INVALID", "deploy manifest format_version must be the integer 1")

@@ -1,12 +1,18 @@
 """Generate disposable package directories and exercise the real host entry points."""
+from contextlib import redirect_stdout
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import shutil
+import stat
 import tempfile
 import unittest
 
-from pocketforge import deploy, packages
+from unittest import mock
+
+from pocketforge import cli, deploy, packages
 
 
 ID = "org.pocketforge.demo"
@@ -174,3 +180,257 @@ class PackageFormat(Fixture):
                 self.rejected("PACKAGE_INVALID", packages._load, root)
             else:
                 packages._load(root)
+
+
+def snapshot(root):
+    tree = {}
+    for path in [root, *root.rglob("*")]:
+        info = path.lstat()
+        tree[str(path.relative_to(root))] = (
+            info.st_ino, info.st_mtime_ns, info.st_mode,
+            path.read_bytes() if stat.S_ISREG(info.st_mode) else None)
+    return tree
+
+
+def command(*args):
+    with redirect_stdout(io.StringIO()) as output:
+        status = cli.main(list(map(str, args)))
+    return status, json.loads(output.getvalue())
+
+
+class Transactions(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.target = self.base / "target"
+        self.target.mkdir()
+        self.marker = self.target / deploy.MARKER
+        self.marker.write_bytes(encoded({"format_version": 1, "kind": "host-directory",
+                                         "target_id": "host", "label": "Synthetic"}))
+        self.save = self.target / "data/apps" / ID / "save"
+        self.save.parent.mkdir(parents=True)
+        self.save.write_bytes(b"persist")
+        self.opts = ["--target", self.target, "--target-id", "host"]
+        self.live = self.target / "packages" / ID
+        self.update = self.base / "update"
+        package(self.update, "2.0.0")
+
+    def do(self, verb, *args):
+        return command("apps-" + verb, *self.opts, *args)
+
+    def success(self, verb, *args):
+        status, result = self.do(verb, *args)
+        self.assertEqual(0, status, result)
+        return result["status"]
+
+    def indexed(self):
+        output = self.base / "index"
+        status, report = command("apps-index", self.live.parent, "-o", output)
+        self.assertEqual(0, status, report)
+        return [(row["id"], row["version"], row["state"])
+                for row in command("apps-list", output)[1]["entries"]]
+
+    def error(self, code, verb, *args):
+        status, result = self.do(verb, *args)
+        self.assertEqual((2, code), (status, result["code"]))
+
+    def test_explicit_target_all_commands(self):
+        for verb, arguments in (("install", [self.src]), ("remove", [ID]),
+                                ("rollback", [ID]), ("recover", [])):
+            with self.subTest(verb=verb):
+                self.assertEqual(command("apps-" + verb)[1]["code"], "USAGE_INVALID")
+                self.error("TARGET_MISMATCH", verb, *arguments, "--target-id", "other")
+                with mock.patch.object(deploy, "REMOVABLE_ROOTS", (self.base,)):
+                    self.error("TARGET_MOUNT", verb, *arguments)
+                with mock.patch.object(deploy, "_protected_identities",
+                                       return_value={deploy._identity(self.base)}):
+                    self.error("TARGET_MOUNT", verb, *arguments)
+                self.marker.rename(self.base / "marker")
+                self.error("TARGET_MARKER", verb, *arguments)
+                (self.base / "marker").rename(self.marker)
+
+    def test_target_kinds_and_types(self):
+        for code, args in (("TARGET_INVALID", ["--target", ""]),
+                           ("TARGET_TYPE", ["--target", self.marker]),
+                           ("TARGET_ID", ["--target-id", "/"])):
+            self.error(code, "recover", *args)
+        link = self.base / "link"
+        link.symlink_to(self.target)
+        self.error("TARGET_SYMLINK", "recover", "--target", link)
+        marker = json.loads(self.marker.read_bytes())
+        for kind, code in (("stock", "TARGET_PROTECTED"), ("unknown", "TARGET_KIND")):
+            marker["kind"] = kind
+            self.marker.write_bytes(encoded(marker))
+            self.error(code, "recover")
+
+    def test_target_and_source_are_disjoint(self):
+        for path in (self.base, self.target, self.save.parent, "", self.base / "absent"):
+            self.error("SOURCE_INVALID", "install", path)
+        self.src.rename(self.base / "real")
+        self.src.symlink_to(self.base / "real")
+        self.error("SOURCE_INVALID", "install", self.src)
+
+    def test_dry_runs_and_invalid_bytes_write_nothing(self):
+        tree = snapshot(self.target)
+        self.assertEqual("DRY_RUN", self.success("install", self.src, "--dry-run"))
+        self.assertEqual(tree, snapshot(self.target))
+        (self.src / "manifest.json").write_bytes(b"broken")
+        self.error("CHECKSUM_MISMATCH", "install", self.src)
+        self.assertEqual(tree, snapshot(self.target))
+        self.success("install", self.update)
+        tree = snapshot(self.target)
+        self.assertEqual("DRY_RUN", self.success("remove", ID, "--purge-data", "--dry-run"))
+        self.assertEqual(tree, snapshot(self.target))
+
+    def test_update_rollback_remove_and_purge(self):
+        self.assertEqual("INSTALLED", self.success("install", self.src))
+        self.assertEqual(0o755, stat.S_IMODE((self.live / "bin/demo.pfapp").stat().st_mode))
+        self.assertEqual(0o644, stat.S_IMODE((self.live / "manifest.json").stat().st_mode))
+        self.assertEqual("UPDATED", self.success("install", self.update))
+        self.assertEqual("ROLLED_BACK", self.success("rollback", ID))
+        self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
+        self.assertEqual(b"inert:1.0.0", (self.live / "bin/demo.pfapp").read_bytes())
+        self.assertEqual("REMOVED", self.success("remove", ID))
+        self.assertEqual([], self.indexed())
+        self.assertEqual(b"persist", self.save.read_bytes())
+        self.success("rollback", ID)
+        self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
+        neighbor = self.save.parent.parent / "other.app"
+        neighbor.mkdir()
+        self.success("remove", ID, "--purge-data")
+        self.assertFalse(self.save.parent.exists())
+        self.assertTrue(neighbor.is_dir())
+
+    def test_semver_order_and_noop(self):
+        versions = ["1.0.0-alpha", "1.0.0-alpha.2", "1.0.0-alpha.10", "1.0.0-alpha.a",
+                    "1.0.0-beta", "1.0.0", "1.0.10", "1.10.0", "10.0.0"]
+        for version in versions:
+            folder = self.base / version
+            package(folder, version)
+            self.success("install", folder)
+        tree = snapshot(self.target)
+        folder = self.base / "build"
+        package(folder, "10.0.0+build")
+        self.assertEqual("ALREADY_INSTALLED", self.success("install", folder))
+        self.error("DOWNGRADE_REFUSED", "install", self.src)
+        self.assertEqual(tree, snapshot(self.target))
+        self.success("install", self.src, "--allow-downgrade")
+        self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
+
+    def test_invalid_state_and_ids(self):
+        for verb in ("remove", "rollback"):
+            for name in ("../escape", "con.app", "a" * 64 + ".demo", "\ud800"):
+                self.error("APP_ID_INVALID", verb, name)
+        self.error("NOT_INSTALLED", "remove", ID)
+        self.error("NO_BACKUP", "rollback", ID)
+        self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
+        self.live.parent.symlink_to(self.base)
+        self.error("STATE_INVALID", "install", self.src)
+        self.live.parent.unlink()
+        self.success("install", self.src)
+        (self.live / "bin/demo.pfapp").chmod(0o644)
+        self.error("STATE_INVALID", "install", self.update)
+
+    def test_purge_refuses_data_symlink(self):
+        self.success("install", self.src)
+        original = self.base / "saved"
+        self.save.parent.rename(original)
+        self.save.parent.symlink_to(original)
+        self.error("STATE_INVALID", "remove", ID, "--purge-data")
+        self.assertTrue(self.live.is_dir())
+        self.assertEqual(b"persist", (original / "save").read_bytes())
+
+    def test_all_crash_seams(self):
+        self.success("install", self.src)
+        saved = self.base / "baseline"
+        shutil.copytree(self.target, saved)
+        for verb in ("update", "rollback", "remove", "purge", "first", "restore"):
+            if verb in ("rollback", "purge", "restore"):
+                self.success("install", self.update)
+            if verb in ("first", "restore"):
+                self.success("remove", ID)
+            if verb == "first":
+                shutil.rmtree(self.live.parent)
+            baseline = self.base / ("base-" + verb)
+            shutil.copytree(self.target, baseline)
+
+            def run(hook):
+                args = (self.target, "host")
+                if verb in ("first", "update"):
+                    return packages.install(*args, self.update, hook=hook)
+                if verb in ("rollback", "restore"):
+                    return packages.rollback(*args, ID, hook=hook)
+                return packages.remove(*args, ID, purge_data=verb == "purge", hook=hook)
+
+            events = []
+            run(events.append)
+            for phase in ("staging", "ready", "committed"):
+                self.assertIn(phase, events)
+                self.assertIn(phase + ":before", events)
+            self.assertIn("activated", events)
+            for event in events:
+                with self.subTest(verb=verb, event=event):
+                    shutil.rmtree(self.target)
+                    shutil.copytree(baseline, self.target)
+
+                    def crash(name):
+                        if name == event:
+                            raise RuntimeError("interruption")
+
+                    with self.assertRaisesRegex(RuntimeError, "interruption"):
+                        run(crash)
+                    if self.live.exists():
+                        before = json.loads((self.live / "manifest.json").read_bytes())["version"]
+                        self.assertEqual(b"inert:" + before.encode(),
+                                         (self.live / "bin/demo.pfapp").read_bytes())
+                    elif verb in ("update", "rollback"):
+                        self.fail("public directory disappeared during replacement")
+                    if self.do("install", self.update, "--dry-run")[0]:
+                        self.error("RECOVERY_REQUIRED", "install", self.update, "--dry-run")
+                    self.success("recover")
+                    self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
+                    rows = self.indexed()
+                    if self.live.exists():
+                        self.assertEqual([(ID, before, "OK")], rows)
+                        self.assertEqual(b"inert:" + before.encode(),
+                                         (self.live / "bin/demo.pfapp").read_bytes())
+                    else:
+                        self.assertIn(verb, ("remove", "purge", "first", "restore"))
+                        self.assertEqual([], rows)
+                    if verb == "purge" and not rows:
+                        self.assertFalse(self.save.parent.exists())
+                    else:
+                        self.assertEqual(b"persist", self.save.read_bytes())
+            shutil.rmtree(self.target)
+            shutil.copytree(saved, self.target)
+
+    def test_refused_exchange_and_busy_target(self):
+        self.success("install", self.src)
+        with mock.patch.object(packages, "_exchange", side_effect=OSError("unsupported")):
+            self.error("IO_ERROR", "install", self.update)
+        self.success("recover")
+        self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
+        with packages._locked(self.target, "host"):
+            self.error("TARGET_BUSY", "remove", ID)
+
+    def test_corrupt_journal(self):
+        self.success("install", self.src)
+
+        def stop(phase):
+            if phase == "ready":
+                raise RuntimeError("stop")
+
+        with self.assertRaises(RuntimeError):
+            packages.install(self.target, "host", self.update, hook=stop)
+        for verb, args in (("install", [self.src]), ("remove", [ID]), ("rollback", [ID])):
+            self.error("RECOVERY_REQUIRED", verb, *args)
+        journal = self.live.parent / packages.JOURNAL
+        original = json.loads(journal.read_bytes())
+        for changes in ({"id": "../escape"}, {"target_id": "wrong"}, {"state": ["ready"]},
+                        {"transaction": "../bad"}, {"old": True}, {"extra": 1},
+                        {"purge": True}, {"format_version": True}):
+            journal.write_bytes(encoded(original | changes))
+            tree = snapshot(self.target)
+            self.error("STATE_INVALID", "recover")
+            self.assertEqual(tree, snapshot(self.target))
+        journal.write_bytes(encoded(original))
+        self.success("recover")

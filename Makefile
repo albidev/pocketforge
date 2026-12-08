@@ -396,7 +396,11 @@ CHECK_TARGETS += test-saved-lists test-play
 CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
 CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator test-process
 CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
-check: $(CHECK_TARGETS)
+.PHONY: test-packages
+test-packages:
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p test_packages.py -v
+
+check: $(CHECK_TARGETS) test-packages
 ifeq ($(SDL2_AVAILABLE),yes)
 check: test-desktop-frames test-desktop-play-trace
 test-sanitize: test-desktop-play-trace-san

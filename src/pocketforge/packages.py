@@ -1,12 +1,17 @@
 """Offline v1 app packages for an explicitly marked host target."""
+from contextlib import contextmanager
+import ctypes
 from dataclasses import dataclass
+import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
-import stat
+import shutil
+import sys
+import uuid
 
-from . import deploy, manifest
+from . import deploy, manifest, storage
 from .registry import _directory
 
 MAX_FILES = 128
@@ -128,3 +133,298 @@ def _load(path, *, installed=False):
         return Package(raw, record, payload)
     except (OSError, ValueError, RecursionError) as exc:
         _invalid(str(exc))
+
+
+JOURNAL = ".package-journal.json"
+PHASES = ("staging", "ready", "committed")
+
+
+def _bad_state(message):
+    deploy._fail("STATE_INVALID", message)
+
+
+def _check_id(app_id, code):
+    try:
+        manifest._app_id(app_id)
+    except manifest._ManifestError as exc:
+        deploy._fail(code, exc.message)
+
+
+@contextmanager
+def _locked(target, target_id):
+    root, _ = deploy._target(target, target_id)
+    with _directory(root) as fd:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            deploy._fail("TARGET_BUSY", "another package command holds this target")
+        yield root
+
+
+def _dir(parent, name, **options):
+    path = deploy._plain_dir(parent, name, **options)
+    if path and os.path.ismount(path):
+        _bad_state(f"unexpected mount: {name}")
+    return path
+
+
+def _state_package(directory, name, app_id):
+    path = _dir(directory, name) if directory else None
+    if path is None:
+        return None
+    try:
+        package = _load(path, installed=True)
+    except deploy.DeployError as exc:
+        _bad_state(f"{name}: {exc}")
+    if package.record["id"] != app_id:
+        _bad_state(f"wrong installed package: {name}")
+    return package
+
+
+def _digest(package):
+    return hashlib.sha256(package.descriptor).hexdigest() if package else None
+
+
+def _version_key(version):
+    match = manifest._SEMVER.fullmatch(version)
+    prerelease = match[4]
+    identifiers = [(0, int(part)) if part.isdigit() else (1, part)
+                   for part in prerelease.split(".")] if prerelease else []
+    return (int(match[1]), int(match[2]), int(match[3]), prerelease is None, identifiers)
+
+
+def _journal(directory, target_id):
+    if directory is None or not os.path.lexists(directory / JOURNAL):
+        return None
+    value = deploy._read_json(directory / JOURNAL, "STATE_INVALID")
+    keys = {"format_version", "target_id", "transaction", "state", "id", "old", "new", "purge"}
+    if not isinstance(value, dict) or set(value) != keys:
+        _bad_state("invalid package journal fields")
+    if (not deploy._is_v1(value["format_version"]) or value["target_id"] != target_id
+            or not deploy._generation_id(value["transaction"]) or value["state"] not in PHASES):
+        _bad_state("invalid package journal envelope")
+    _check_id(value["id"], "STATE_INVALID")
+    for field in ("old", "new"):
+        digest = value[field]
+        if digest is not None and not (isinstance(digest, str) and deploy.SHA256_RE.fullmatch(
+                digest)):
+            _bad_state("invalid package digest in journal")
+    if (value["old"] == value["new"] or type(value["purge"]) is not bool
+            or (value["purge"] and value["new"] is not None)):
+        _bad_state("inconsistent package transaction")
+    return value
+
+
+def _idle(root, target_id):
+    directory = _dir(root, "packages")
+    if _journal(directory, target_id):
+        deploy._fail("RECOVERY_REQUIRED", "run apps-recover before starting a transaction")
+    return directory
+
+
+def _phase(directory, journal, phase, hook):
+    journal["state"] = phase
+    deploy._atomic_json(directory, JOURNAL, journal, hook, phase)
+
+
+def _exchange(left, right):
+    """Atomically exchange two populated directories. POSIX rename alone cannot do this."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    a, b = os.fsencode(left), os.fsencode(right)
+    if sys.platform == "darwin" and hasattr(libc, "renamex_np"):
+        rc = libc.renamex_np(a, b, 2)  # RENAME_SWAP
+    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+        rc = libc.renameat2(-100, a, -100, b, 2)  # AT_FDCWD, RENAME_EXCHANGE
+    else:
+        raise OSError("host lacks atomic directory exchange")
+    if rc:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+
+
+def _stage(directory, name, package, hook):
+    stage = _dir(directory, name, create=True, exclusive=True)
+    for row in package.record["files"]:
+        path = row["path"]
+        parent = stage
+        for part in path.split("/")[:-1]:
+            parent = _dir(parent, part, create=True)
+        _write_file(stage, path, package.payload[path], int(row["mode"], 8))
+        deploy._event(hook, "file:" + path)
+    _write_file(stage, DESCRIPTOR, package.descriptor, 0o644)
+    if _digest(_state_package(directory, name, package.record["id"])) != _digest(package):
+        _bad_state("staged generation differs from verified input")
+
+
+def _write_file(stage, path, data, mode):
+    leaf = storage.atomic_write(stage, path, data)
+    fd = os.open(leaf, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    try:
+        os.fchmod(fd, mode)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _data(root, app_id):
+    parent = root
+    for name in ("data", "apps", app_id):
+        parent = _dir(parent, name)
+        if parent is None:
+            break
+    return parent
+
+
+def _reject_mounts(path):
+    if os.path.ismount(path):
+        _bad_state("refusing to traverse a mounted directory")
+    with os.scandir(path) as entries:
+        for entry in entries:
+            if entry.is_dir(follow_symlinks=False):
+                _reject_mounts(entry.path)
+
+
+def _discard(path):
+    if path is not None:
+        _reject_mounts(path)
+        shutil.rmtree(path)
+        deploy._fsync_dir(path.parent)
+
+
+def _forget(directory, hook):
+    (directory / JOURNAL).unlink()
+    deploy._fsync_dir(directory)
+    deploy._event(hook, "finished")
+
+
+def _finish(directory, journal, hook):
+    """Finish an activated transaction. The old tree moves intact into the backup slot."""
+    app_id = journal["id"]
+    backup_name = "." + app_id + ".previous"
+    stage_name = "." + journal["transaction"]
+    stage = _dir(directory, stage_name)
+    if stage or journal["old"] is None:
+        if _digest(_state_package(directory, stage_name, app_id)) != journal["old"]:
+            _bad_state("unexpected displaced generation")
+        _discard(_dir(directory, backup_name))
+        deploy._event(hook, "prior_retired")
+        if stage:
+            stage.rename(directory / backup_name)
+            deploy._fsync_dir(directory)
+            deploy._event(hook, "backup_saved")
+    elif _digest(_state_package(directory, backup_name, app_id)) != journal["old"]:
+        _bad_state("missing displaced generation")
+    if journal["purge"]:
+        _discard(_data(directory.parent, app_id))
+        deploy._event(hook, "purged")
+    _forget(directory, hook)
+
+
+def _transact(root, target_id, app_id, old, new, purge, hook):
+    directory = _dir(root, "packages", create=True)
+    txid = "g-" + uuid.uuid4().hex
+    stage_name = "." + txid
+    if os.path.lexists(directory / stage_name):
+        _bad_state("stage already exists")
+    journal = {"format_version": 1, "target_id": target_id, "id": app_id, "transaction": txid,
+               "old": _digest(old), "new": _digest(new), "purge": purge}
+    _phase(directory, journal, "staging", hook)
+    if new:
+        _stage(directory, stage_name, new, hook)
+    _phase(directory, journal, "ready", hook)
+    live, stage = directory / app_id, directory / stage_name
+    if old and new:
+        _exchange(live, stage)
+    elif new:
+        stage.rename(live)
+    else:
+        live.rename(stage)
+    deploy._fsync_dir(directory)
+    deploy._event(hook, "activated")
+    _phase(directory, journal, "committed", hook)
+    _finish(directory, journal, hook)
+
+
+def _report(status, target_id, app_id):
+    return {"status": status, "target_id": target_id, "id": app_id}
+
+
+@deploy._public
+def install(target, target_id, source, *, dry_run=False, allow_downgrade=False, hook=None):
+    with _locked(target, target_id) as root:
+        directory = _idle(root, target_id)
+        source = deploy._source_directory(source, root)
+        if (source == Path("/") or os.path.ismount(source)
+                or deploy._protected_identities() & deploy._chain_identities(source)):
+            deploy._fail("SOURCE_INVALID", "source must be an ordinary host directory")
+        new = _load(source)
+        app_id = new.record["id"]
+        old = _state_package(directory, app_id, app_id)
+        if old:
+            incoming = _version_key(new.record["version"])
+            current = _version_key(old.record["version"])
+            if incoming == current:
+                return _report("ALREADY_INSTALLED", target_id, app_id)
+            if incoming < current and not allow_downgrade:
+                deploy._fail("DOWNGRADE_REFUSED", "use --allow-downgrade for an older version")
+        _state_package(directory, "." + app_id + ".previous", app_id)
+        if dry_run:
+            return dict(_report("DRY_RUN", target_id, app_id), writes=0)
+        _transact(root, target_id, app_id, old, new, False, hook)
+        return _report("UPDATED" if old else "INSTALLED", target_id, app_id)
+
+
+@deploy._public
+def remove(target, target_id, app_id, *, purge_data=False, dry_run=False, hook=None):
+    with _locked(target, target_id) as root:
+        directory = _idle(root, target_id)
+        _check_id(app_id, "APP_ID_INVALID")
+        old = _state_package(directory, app_id, app_id)
+        if not old:
+            deploy._fail("NOT_INSTALLED", "no active package for this ID")
+        _state_package(directory, "." + app_id + ".previous", app_id)
+        if purge_data:
+            data = _data(root, app_id)
+            if data:
+                _reject_mounts(data)
+        if dry_run:
+            return dict(_report("DRY_RUN", target_id, app_id), writes=0)
+        _transact(root, target_id, app_id, old, None, purge_data, hook)
+        return _report("REMOVED", target_id, app_id)
+
+
+@deploy._public
+def rollback(target, target_id, app_id, *, hook=None):
+    with _locked(target, target_id) as root:
+        directory = _idle(root, target_id)
+        _check_id(app_id, "APP_ID_INVALID")
+        backup = _state_package(directory, "." + app_id + ".previous", app_id)
+        if not backup:
+            deploy._fail("NO_BACKUP", "no retained generation for this ID")
+        old = _state_package(directory, app_id, app_id)
+        if _digest(old) == _digest(backup):
+            _bad_state("backup and active generations are identical")
+        _transact(root, target_id, app_id, old, backup, False, hook)
+        return _report("ROLLED_BACK", target_id, app_id)
+
+
+@deploy._public
+def recover(target, target_id, *, hook=None):
+    with _locked(target, target_id) as root:
+        directory = _dir(root, "packages")
+        journal = _journal(directory, target_id)
+        if journal is None:
+            return {"status": "NOTHING_TO_RECOVER", "target_id": target_id}
+        app_id = journal["id"]
+        live = _digest(_state_package(directory, app_id, app_id))
+        phase = journal["state"]
+        if phase != "committed" and live == journal["old"]:
+            _discard(_dir(directory, "." + journal["transaction"]))
+            _forget(directory, hook)
+        elif phase != "staging" and live == journal["new"]:
+            if phase == "ready":
+                _phase(directory, journal, "committed", hook)
+            _finish(directory, journal, hook)
+        else:
+            _bad_state("active generation disagrees with journal")
+        return _report("RECOVERED", target_id, app_id)
