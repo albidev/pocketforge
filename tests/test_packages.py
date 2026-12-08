@@ -827,6 +827,36 @@ class Transactions(Fixture):
             packages.install(self.target, "host", self.src, hook=journal)
         self.assertIn("journal", events)
 
+    def test_retry_syncs_published_root_before_journal(self):
+        root = self.live.parent
+        fsync = os.fsync
+        events = []
+
+        def fail_target(fd):
+            if os.path.samestat(os.fstat(fd), self.target.stat()):
+                self.assertTrue(root.is_dir())
+                raise OSError(errno.EIO, "target sync failed")
+            fsync(fd)
+
+        with mock.patch.object(os, "fsync", fail_target):
+            self.error("IO_ERROR", "install", self.src)
+        self.assertEqual([], list(root.iterdir()))
+
+        def observe(fd):
+            fsync(fd)
+            if os.path.samestat(os.fstat(fd), self.target.stat()):
+                events.append("synced target")
+
+        def journal(event):
+            if event == "staging:before":
+                events.append("journal")
+
+        with mock.patch.object(os, "fsync", observe):
+            result = packages.install(self.target, "host", self.src, hook=journal)
+        self.assertEqual(["synced target", "journal"], events)
+        self.assertEqual("INSTALLED", result["status"])
+        self.assert_package_state("1.0.0", None)
+
     def test_first_install_mkdir_interruptions(self):
         source = self.base / "nested"
         package(source, extra={"a/b/c": b"nested"})

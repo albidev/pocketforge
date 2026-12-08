@@ -449,6 +449,9 @@ def _transact(root, target_id, app_id, old, new, prior, purge, hook, sync_dir):
             # Only an empty bootstrap directory can be left by interrupted publication.
             unfinished.rmdir()
         directory = _dir(root, "packages", create=True, temporary=temporary)
+    elif new is not None:
+        # A previous install may have published packages/ and failed to sync its parent.
+        deploy._fsync_dir(root)
     txid = "g-" + uuid.uuid4().hex
     stage_name = "." + txid
     if any(os.path.lexists(directory / name) for name in (stage_name, ".retired-" + txid)):

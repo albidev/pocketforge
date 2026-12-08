@@ -108,7 +108,9 @@ a same-directory temporary file, file sync, replacement and parent sync. Staging
 declared mode and syncs the file again. New directories and their parents are synced.
 The first install creates the reserved, empty `.pocketforge-packages.new` in the locked target,
 sets mode 0700, then renames it to `packages`. A retry removes an interrupted, empty bootstrap
-directory before recreating it. An inaccessible journal lookup returns `IO_ERROR`.
+directory before recreating it. Every install transaction syncs the target before journaling,
+including retries that find `packages/` already published. An inaccessible journal lookup
+returns `IO_ERROR`.
 If a legacy `packages/` root is inaccessible, first confirm it is a manager-owned directory
 in the selected target. Restore owner access with `chmod 700` on that directory, run
 `pf apps-recover` with the same target and target ID, then retry the install.
