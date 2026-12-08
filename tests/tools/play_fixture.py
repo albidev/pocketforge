@@ -28,6 +28,7 @@ def generate(root, child):
         games.append(dict(system=system, title=system, path=path))
         (roms / path).write_bytes(b"synthetic ROM\n")
         (roms / path).chmod(0o444)
+    games.append(dict(system="snes", title="龍の峠", path="SFC/龍の峠 (China) (Zh).sfc"))
     (root / "games.pfc").write_bytes(compile_catalog(games))
     (root / "replaced.pfc").write_bytes(compile_catalog(games[1:]))
     (root / "valid.pfem").write_text("PFEM 1\narcade\tfake\t\trecord\t{rom}\n")

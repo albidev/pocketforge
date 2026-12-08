@@ -506,6 +506,20 @@ static void test_other_system(void)
     snapshot(NULL, "LAST PLAY SUCCESS");
 }
 
+static void test_two_digit_path(void)
+{
+    static const char bytes[] = "PFEM 1\nsnes\tfake\t\t{rom}\n";
+    const char *path = "SFC/龍の峠 (China) (Zh).sfc";
+    const char *id = "game:v1:main:12:SFC/龍の峠 (China) (Zh).sfc";
+    start();
+    CHECK(pf_emulator_parse(&emulators.map, bytes, sizeof bytes - 1) == PF_EMULATOR_OK);
+    CHECK(pf_gs_set_favorite(&store, id, 1) == PF_GS_OK);
+    press("AUUAADA");
+    CHECK(launcher.play_requested && launcher.play_system == 12);
+    CHECK(!strcmp(launcher.play_id, id));
+    CHECK(!strcmp(launcher.play_id + launcher.play_path_offset, path));
+}
+
 static void test_longest_reason(void)
 {
     start();
@@ -696,6 +710,7 @@ int main(int argc, char **argv)
     test_routes();
     test_machine();
     test_other_system();
+    test_two_digit_path();
     test_longest_reason();
     test_completion_guards();
     test_saved_finish();
