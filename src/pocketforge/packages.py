@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import sys
 import uuid
 
@@ -287,6 +288,8 @@ def _write_file(stage, path, data, mode):
     leaf = storage.atomic_write(stage, path, data)
     fd = os.open(leaf, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            _bad_state("staged output must be a regular file")
         os.fchmod(fd, mode)
         os.fsync(fd)
     finally:
@@ -303,18 +306,22 @@ def _data(root, app_id):
 
 
 def _reject_mounts(path):
-    if os.path.ismount(path):
-        _bad_state("refusing to traverse a mounted directory")
-    with os.scandir(path) as entries:
-        for entry in entries:
-            if entry.is_dir(follow_symlinks=False):
-                _reject_mounts(entry.path)
+    pending = [path]
+    while pending:
+        directory = pending.pop()
+        if os.path.ismount(directory):
+            _bad_state("refusing to traverse a mounted directory")
+        with os.scandir(directory) as entries:
+            pending.extend(entry.path for entry in entries if entry.is_dir(follow_symlinks=False))
 
 
 def _discard(path):
     if path is not None:
         _reject_mounts(path)
-        shutil.rmtree(path)
+        try:
+            shutil.rmtree(path)
+        except RecursionError as exc:
+            raise OSError("directory exceeds the host removal depth") from exc
         deploy._fsync_dir(path.parent)
 
 
@@ -422,6 +429,8 @@ def install(target, target_id, source, *, dry_run=False, allow_downgrade=False, 
 def remove(target, target_id, app_id, *, purge_data=False, dry_run=False, hook=None):
     with _locked(target, target_id) as root:
         directory = _idle(root, target_id)
+        if type(purge_data) is not bool:
+            deploy._fail("USAGE_INVALID", "purge_data must be boolean")
         _check_id(app_id, "APP_ID_INVALID")
         old = _state_package(directory, app_id, app_id)
         if not old:

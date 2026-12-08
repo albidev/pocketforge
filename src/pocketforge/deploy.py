@@ -128,6 +128,8 @@ def _plain_dir(parent, name, *, create=False, exclusive=False):
         if not create:
             return None
         os.mkdir(path, 0o700)
+        os.chmod(path, 0o700)
+        _fsync_dir(path)
         _fsync_dir(parent)
         return path
     if exclusive:

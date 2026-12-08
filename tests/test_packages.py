@@ -101,7 +101,10 @@ class PackageFormat(Fixture):
             else:
                 leaf.write_bytes(b"extra")
             self.rejected("PACKAGE_INVALID", packages._load, self.src)
-            leaf.rmdir() if name == "dir" else leaf.unlink()
+            if name == "dir":
+                leaf.rmdir()
+            else:
+                leaf.unlink()
         (self.src / "bin/demo.pfapp").unlink()
         self.rejected("PACKAGE_INVALID", packages._load, self.src)
         os.mkfifo(self.src / "bin/demo.pfapp")
@@ -344,6 +347,7 @@ class Transactions(Fixture):
         self.success("install", self.src)
         saved = self.base / "baseline"
         shutil.copytree(self.target, saved)
+        total = 0
         for verb in ("update", "rollback", "remove", "purge", "first", "restore"):
             if verb in ("rollback", "purge", "restore"):
                 self.success("install", self.update)
@@ -364,10 +368,19 @@ class Transactions(Fixture):
 
             events = []
             run(events.append)
-            for phase in ("staging", "ready", "committed"):
-                self.assertIn(phase, events)
-                self.assertIn(phase + ":before", events)
-            self.assertIn("activated", events)
+            expected = ["staging:before", "staging"]
+            if verb in ("update", "first", "restore", "rollback"):
+                expected.extend(("file:bin/demo.pfapp", "file:manifest.json"))
+            expected.extend(("ready:before", "ready", "activated", "committed:before", "committed"))
+            if verb in ("rollback", "purge", "restore"):
+                expected.append("prior_retired")
+            if verb not in ("first", "restore"):
+                expected.append("backup_saved")
+            if verb == "purge":
+                expected.append("purged")
+            expected.append("finished")
+            self.assertEqual(expected, events)
+            total += len(events)
             for event in events:
                 with self.subTest(verb=verb, event=event):
                     shutil.rmtree(self.target)
@@ -403,6 +416,7 @@ class Transactions(Fixture):
                         self.assertEqual(b"persist", self.save.read_bytes())
             shutil.rmtree(self.target)
             shutil.copytree(saved, self.target)
+        print(f"Package interruptions: {total} transaction seams across six operations")
 
     def test_refused_exchange_and_busy_target(self):
         self.success("install", self.src)
@@ -473,6 +487,8 @@ class Transactions(Fixture):
         shutil.copytree(self.target, saved)
         events = []
         packages.recover(self.target, "host", hook=events.append)
+        self.assertEqual(["committed:before", "committed", "backup_saved", "finished"], events)
+        print(f"Package interruptions: {len(events)} additional recovery seams")
         for event in events:
             with self.subTest(event=event):
                 shutil.rmtree(self.target)
@@ -588,3 +604,32 @@ class Transactions(Fixture):
         (second / "package.json").write_bytes(encoded(record))
         self.error("REGISTRY_FULL", "install", second)
         self.assertFalse((self.live.parent / "second.app").exists())
+
+    def test_only_literal_purge_authorizes_data_removal(self):
+        self.success("install", self.src)
+        for flag in (1, "false", None):
+            self.rejected("USAGE_INVALID", packages.remove, self.target, "host", ID,
+                          purge_data=flag)
+            self.assertTrue(self.live.is_dir())
+            self.assertEqual(b"persist", self.save.read_bytes())
+
+    def test_notification_returns_are_ignored(self):
+        for version, value in enumerate((None, False, True, 0, 1, -999, object())):
+            folder = self.base / str(version)
+            package(folder, f"{version}.0.0")
+            result = packages.install(self.target, "host", folder, hook=lambda event: value)
+            self.assertEqual("UPDATED" if version else "INSTALLED", result["status"])
+        self.assertEqual(sorted([ID, "." + ID + ".previous"]),
+                         sorted(path.name for path in self.live.parent.iterdir()))
+
+    def test_restrictive_umask(self):
+        mask = os.umask(0o777)
+        try:
+            self.success("install", self.src)
+        finally:
+            os.umask(mask)
+            # Restore traversal even when testing a broken directory creator.
+            for parent, directories, _ in os.walk(self.target):
+                for name in directories:
+                    (Path(parent) / name).chmod(0o700)
+        self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
