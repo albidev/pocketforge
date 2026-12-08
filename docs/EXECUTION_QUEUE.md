@@ -58,6 +58,24 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q27 fix round 5 (2026-12-08, `q27-sample-app`, REVIEW)
+
+- Two 35-action runs send the low and high base-eight digits of each zero-based poll index.
+  The self-check compares all 595 pairs. Both runs check the delivered action at presentation,
+  reach poll 36 and finish STOPPED after input ends.
+- The round-four test accepted a 9→17 replay. The revised test failed at `present:187`
+  with that mutant. Making polls 9 and 17 identical in both sequences failed the pair check
+  at `test_long_runs:299` in scratch. Each binary exited 1 and `make test-sample` exited 2.
+- All seven named replays (24→33, 1→33, 9→34, 16→32, 18→34, 20→35 and 9→17) failed
+  at `present:187`. The exhaustive sweep separately compiled and ran all 595 substitutions at
+  `sdk/src/app.c:60`. All 595 binaries exited 1 at that same presentation check.
+- At `a55b835`, `make test-sample`, `make check` and `make test-sanitize` exited 0.
+  Host check ran 246 Python tests. Host and sanitizer suites passed 12/12 lifecycle phase/events,
+  nine actions, six exit scenarios and 14 SDL key bindings. All 16 sample and 63 launcher hashes
+  matched. Both fixture files are byte-identical to `3da9719`.
+- The desktop build and GCC 15 syntax check exited 0. Docker socket access exited 126.
+  The pinned MIPS/QEMU run for this revision, physical execution and wider D03 remain open.
+
 ### Q27 fix round 4 (2026-12-08, `q27-sample-app`, REVIEW)
 
 - The 35-poll sample test uses five actions in polls 1–31. Polls 32–35 each introduce one of
