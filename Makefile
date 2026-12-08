@@ -392,11 +392,42 @@ test-transport:
 	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test
 	./build/transport-test tests/fixtures
 
-# Q08b offline metadata provider contract: synthetic provider fixtures + validator/build tests.
-.PHONY: test-metadata
-test-metadata:
+# Q08b provider and Q26 PFM1 share this host gate and synthetic data.
+METADATA_SRC = sdk/src/metadata.c tests/metadata_test.c
+METADATA_FIX = tests/fixtures/pfm1
+.PHONY: test-metadata metadata-fixtures test-metadata-san test-metadata-mipsel
+metadata-fixtures:
+	PYTHONPATH=src $(PYTHON) tests/tools/metadata_vectors.py $(METADATA_FIX) --check
+
+.PHONY: test-metadata-python
+test-metadata-python:
 	$(PYTHON) tests/fixtures/metadata/generate.py --check
-	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_metadata.py' -v
+	HOST_CC='$(subst ','"'"',$(HOST_CC))' PYTHONPATH=src $(PYTHON) -m unittest discover \
+		-s tests -p 'test_metadata*.py' -v
+
+test-metadata: test-metadata-python metadata-fixtures
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(METADATA_SRC) -o build/metadata-test
+	./build/metadata-test $(METADATA_FIX)
+
+.PHONY: test-metadata-host-cc
+test-metadata-host-cc:
+	$(PYTHON) -m unittest discover -s tests -p test_make_metadata.py -v
+
+test-sanitize: test-metadata-san
+test-metadata-san: metadata-fixtures
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(METADATA_SRC) -o build/metadata-test-san
+	./build/metadata-test-san $(METADATA_FIX)
+
+test-sdk-mipsel: test-metadata-mipsel
+test-metadata-mipsel:
+	mkdir -p build
+	@for opt in -O0 -Os; do \
+		$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
+			-c sdk/src/metadata.c -o build/metadata-frame-mipsel.o || exit 1; done
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(METADATA_SRC) -o build/metadata-test-mipsel
+	$(QEMU) build/metadata-test-mipsel $(METADATA_FIX)
 
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
@@ -405,6 +436,7 @@ CHECK_TARGETS += test-saved-lists test-play
 CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
 CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator test-process
 CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
+CHECK_TARGETS += test-metadata-host-cc
 .PHONY: test-packages
 test-packages:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p test_packages.py -v

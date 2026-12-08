@@ -3,6 +3,53 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q26 fix round 9 (REVIEW, `q26-metadata-index`) rejects four malformed sidecars. Public
+  compiler tests killed 44/44 compound-condition mutants and 43/43 caller and field-kind mutants.
+  Six conditions admit only constrained truth pairs. Host and sanitizer suites passed 417,465
+  PFM1 checks each. Round-9 QEMU and physical validation remain open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 8 (REVIEW, `q26-metadata-index`) covers provider and catalog cycles, registry
+  references and malformed sidecars. Public CLI tests killed 96/96 guard mutations across
+  77 source locations. All 28 earlier and current review replays failed at runtime. Host
+  and sanitizer gates passed 417,465 PFM1 checks each. Round-8 QEMU and physical validation
+  remain open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 7 (REVIEW, `q26-metadata-index`) covers six builder-generated cycle shapes,
+  region and language set validation, and exact catalog digest binding. Host and sanitizer
+  gates passed 417,465 PFM1 checks each. The maintainer accepted the bounded host compiler's
+  depth-test memory profile. Round-7 QEMU and physical validation remain open.
+  [PFM1](contracts/PFM1.md)
+- Q26 fix round 6 (REVIEW, `q26-metadata-index`) covers all 12 region-source/cardinality
+  and eight parent-candidate/child-count combinations. All 17 mutants failed at runtime.
+  Host and sanitizer suites passed 417,465 PFM1 checks each. The 65,535-record depth test
+  still exceeds 256 MiB with the full JSON decoder. Round-6 QEMU and physical validation
+  remain open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 5 (REVIEW, `q26-metadata-index`) covers all six region bits, combined masks,
+  arcade-only parent resolution and the depth-65,534 boundary at the compiler entry point.
+  All ten replayed mutants failed at runtime. Host and sanitizer gates passed 417,465 PFM1
+  checks each. Round-5 QEMU and physical validation remain open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 4 (REVIEW, `q26-metadata-index`) preserves quoted host compiler arguments.
+  Conflict tests check complete PFM1 records and sidecar provenance. All six replayed
+  mutants failed at runtime. Both host compiler invocations passed 417,465 PFM1 checks.
+  The round-4 QEMU run and physical validation remain open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 3 (REVIEW, `q26-metadata-index`) covers both MAME provenance tie orders and
+  parent-only and language-only conflict flags. All three mutants failed runtime assertions.
+  The depth test passed with the selected Clang on a PATH without `cc`. Pinned QEMU at
+  `df197d7` passed 417,465 checks. Round-2 and round-3 reruns and physical validation remain
+  open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 2 (REVIEW, `q26-metadata-index`) rejects impossible MAME short-name conflicts.
+  The host C reader verified a Python-compiled chain of depth 299. All nine round-2 mutants
+  failed runtime tests. The maintainer passed 417,465 checks in pinned QEMU at `df197d7`.
+  The round-2 QEMU run and physical validation remain open. [PFM1](contracts/PFM1.md)
+- Q26 fix round 1 (REVIEW, `q26-metadata-index`) freezes filename stems across Python versions
+  and rejects contradictory filename/conflict evidence. Host and sanitizer suites passed 417,465
+  PFM1 checks. All 39 mutants failed at runtime. The maintainer passed 417,339 checks in pinned
+  QEMU at `3225810`. The expanded QEMU suite and hardware validation remain open.
+  [PFM1](contracts/PFM1.md)
+- Q26 (REVIEW, `q26-metadata-index`) compiles Q08b sidecars and binds the portable PFM1 reader
+  to exact catalog bytes. Host and sanitizer suites passed 417,339 checks, including 4,000
+  seeded mutations. All 23 mutants failed runtime tests. MIPS/QEMU, region/clone UI and
+  physical validation remain open. [PFM1](contracts/PFM1.md)
+- Q15b (DONE, PR #40 `79d8b04`) merged after review round 9 approved fix round 8. Host,
+  sanitizer and pinned QEMU evidence is recorded below; device rendering and input remain open.
 - Q15b fix round 8 (REVIEW, `q15b-apps-list`) checks all nine Details capability slots for
   four sparse masks. Host and sanitizers passed 15,840 Applications checks and 72 frame hashes.
   All 25 mutations failed at runtime. Pinned QEMU at `abba28d` passed 15,294 checks and

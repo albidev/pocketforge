@@ -1,9 +1,9 @@
 """Offline, user-supplied metadata provider validation and deterministic sidecars."""
 
+import hashlib
 import json
 import os
 import re
-import secrets
 import stat
 from pathlib import Path
 
@@ -13,7 +13,7 @@ MAX_PROVIDER_BYTES = 1_048_576
 MAX_ENTRIES = 20_000
 MAX_STRING_BYTES = 1024
 MAX_LIST_ITEMS = 32
-LANGUAGES = frozenset(
+LANGUAGES = tuple(
     """
     aa ab ae af ak am an ar as av ay az ba be
     bg bh bi bm bn bo br bs ca ce ch co cr cs
@@ -59,11 +59,11 @@ def _constant(value):
     _fail("PROVIDER_JSON_INVALID", f"non-standard JSON constant: {value}")
 
 
-def _read_json(data):
+def _read_json(data, max_bytes=MAX_PROVIDER_BYTES, max_string=MAX_STRING_BYTES):
     if not isinstance(data, bytes):
         _fail("PROVIDER_JSON_INVALID", "provider input must be bytes")
-    if len(data) > MAX_PROVIDER_BYTES:
-        _fail("LIMIT_EXCEEDED", f"provider exceeds {MAX_PROVIDER_BYTES} bytes")
+    if len(data) > max_bytes:
+        _fail("LIMIT_EXCEEDED", f"JSON exceeds {max_bytes} bytes")
     try:
         text = data.decode("utf-8", "strict")
         value = json.loads(text, object_pairs_hook=_pairs, parse_constant=_constant)
@@ -79,7 +79,7 @@ def _read_json(data):
                 encoded = item.encode("utf-8", "strict")
             except UnicodeEncodeError:
                 _fail("PROVIDER_JSON_INVALID", "provider contains a lone surrogate")
-            if len(encoded) > MAX_STRING_BYTES:
+            if len(encoded) > max_string:
                 _fail("LIMIT_EXCEEDED", "provider string exceeds byte limit")
         elif isinstance(item, dict):
             stack.extend(item.keys())
@@ -185,6 +185,27 @@ def _validate_entry(entry):
     return entry
 
 
+def _validate_provenance(value):
+    provenance = _obj(value, "provenance")
+    required = ("provider_name", "version", "license", "source_description", "date")
+    missing_provenance = set(required) - set(provenance)
+    if missing_provenance:
+        _fail(
+            "PROVENANCE_MISSING", f"missing provenance field: {sorted(missing_provenance)[0]}"
+        )
+    _fields(provenance, set(required), required)
+    for key in required:
+        _text(provenance[key], key)
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", provenance["date"]):
+        _fail("PROVIDER_SCHEMA_INVALID", "date must be ISO 8601 date")
+    import datetime
+
+    try:
+        datetime.date.fromisoformat(provenance["date"])
+    except ValueError:
+        _fail("PROVIDER_SCHEMA_INVALID", "date must be a valid ISO 8601 date")
+
+
 def validate_provider_bytes(data):
     """Return a JSON-serializable validation result; never throw for invalid input."""
     try:
@@ -195,24 +216,7 @@ def validate_provider_bytes(data):
             _fail("PROVENANCE_MISSING", "provider requires provenance")
         if type(root["format_version"]) is not int or root["format_version"] != 1:
             _fail("PROVIDER_SCHEMA_INVALID", "format_version must be integer 1")
-        provenance = _obj(root["provenance"], "provenance")
-        required = ("provider_name", "version", "license", "source_description", "date")
-        missing_provenance = set(required) - set(provenance)
-        if missing_provenance:
-            _fail(
-                "PROVENANCE_MISSING", f"missing provenance field: {sorted(missing_provenance)[0]}"
-            )
-        _fields(provenance, set(required), required)
-        for key in required:
-            _text(provenance[key], key)
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", provenance["date"]):
-            _fail("PROVIDER_SCHEMA_INVALID", "date must be ISO 8601 date")
-        import datetime
-
-        try:
-            datetime.date.fromisoformat(provenance["date"])
-        except ValueError:
-            _fail("PROVIDER_SCHEMA_INVALID", "date must be a valid ISO 8601 date")
+        _validate_provenance(root["provenance"])
         entries = root["entries"]
         if not isinstance(entries, list):
             _fail("PROVIDER_SCHEMA_INVALID", "entries must be an array")
@@ -268,6 +272,27 @@ def validate_provider_bytes(data):
         }
 
 
+def read_regular(path, limit):
+    """Read one bounded snapshot. Opening a FIFO must never wait for its writer."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                _fail("IO_ERROR", "input must be a regular file")
+            if info.st_size > limit:
+                _fail("LIMIT_EXCEEDED", "input exceeds byte limit")
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                data = stream.read(info.st_size + 1)
+                if len(data) != info.st_size:
+                    _fail("IO_ERROR", "input changed while reading")
+                return data
+        finally:
+            os.close(fd)
+    except (OSError, ValueError) as exc:
+        _fail("IO_ERROR", str(exc))
+
+
 def validate_provider_file(path):
     if not isinstance(path, (str, os.PathLike)) or not os.fspath(path):
         return {
@@ -277,14 +302,13 @@ def validate_provider_file(path):
             "errors": [{"code": "IO_ERROR", "message": "provider path must be non-empty"}],
         }
     try:
-        with open(path, "rb") as stream:
-            data = stream.read(MAX_PROVIDER_BYTES + 1)
-    except OSError as exc:
+        data = read_regular(path, MAX_PROVIDER_BYTES)
+    except MetadataError as exc:
         return {
             "valid": False,
             "provider": None,
             "warnings": [],
-            "errors": [{"code": "IO_ERROR", "message": str(exc)}],
+            "errors": [{"code": exc.code, "message": str(exc)}],
         }
     return validate_provider_bytes(data)
 
@@ -292,7 +316,7 @@ def validate_provider_file(path):
 def _atomic_sidecar(output, data, protected):
     if not isinstance(output, str) or not output:
         _fail("OUTPUT_INVALID", "output path must be non-empty")
-    absolute = Path(os.path.abspath(output))
+    absolute = Path(output).absolute()
     try:
         canonical_parent = Path(os.path.realpath(absolute.parent, strict=True))
         canonical_target = canonical_parent / absolute.name
@@ -324,7 +348,7 @@ def _atomic_sidecar(output, data, protected):
             _fail("OUTPUT_INVALID", "output must be a regular, non-symlink file")
     except MetadataError:
         raise
-    except (OSError, RuntimeError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         _fail("OUTPUT_INVALID", f"cannot identify output, parent, or inputs: {exc}")
 
     required_dir_fd = (os.open, os.stat, os.unlink, os.rename)
@@ -334,8 +358,6 @@ def _atomic_sidecar(output, data, protected):
         _fail("OUTPUT_INVALID", "platform lacks safe directory-relative file operations")
 
     directory_fd = None
-    file_fd = None
-    temporary_name = None
     try:
         directory_flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
         directory_fd = os.open(canonical_parent, directory_flags)
@@ -350,64 +372,31 @@ def _atomic_sidecar(output, data, protected):
         if (selected_parent.st_dev, selected_parent.st_ino) != parent_identity:
             _fail("OUTPUT_INVALID", "output parent path changed during validation")
 
-        for _ in range(32):
-            candidate_name = ".pf-tmp-" + secrets.token_hex(8)
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-            try:
-                file_fd = os.open(candidate_name, flags, 0o600, dir_fd=directory_fd)
-            except FileExistsError:
-                continue
-            temporary_name = candidate_name
-            break
-        if file_fd is None or temporary_name is None:
-            _fail("OUTPUT_INVALID", "unable to allocate a unique sidecar temporary file")
-
-        view = memoryview(data)
-        while view:
-            written = os.write(file_fd, view)
-            if written <= 0:
-                raise OSError("short sidecar write")
-            view = view[written:]
-        os.fsync(file_fd)
-        os.close(file_fd)
-        file_fd = None
-
-        try:
-            destination = os.stat(absolute.name, dir_fd=directory_fd, follow_symlinks=False)
-        except FileNotFoundError:
-            destination = None
-        if destination is not None:
-            if not stat.S_ISREG(destination.st_mode):
-                _fail("OUTPUT_INVALID", "output destination must be a regular, non-symlink file")
-            if (destination.st_dev, destination.st_ino) in input_identities:
-                _fail("OUTPUT_INVALID", "output destination aliases an input file")
-        # If dir_fd replacement is unsupported, the call raises and we fail closed;
-        # there is deliberately no path-based fallback.
-        os.replace(temporary_name, absolute.name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
-        temporary_name = None
-        os.fsync(directory_fd)
-    except MetadataError:
-        raise
-    except (OSError, TypeError, NotImplementedError, ValueError) as exc:
+        # Path.name is already a single host basename. Q07 game-ID path grammar would
+        # also reject legal host output names such as "games:metadata.json".
+        storage._replace_at(directory_fd, absolute.name, memoryview(data), input_identities,
+                            require_single_link=False)
+        return str(canonical_target)
+    except (storage.StorageError, OSError, TypeError, NotImplementedError, ValueError) as exc:
         _fail("OUTPUT_INVALID", f"atomic sidecar write failed: {exc}")
     finally:
-        if file_fd is not None:
-            try:
-                os.close(file_fd)
-            except OSError:
-                pass
         if directory_fd is not None:
-            if temporary_name is not None:
-                try:
-                    os.unlink(temporary_name, dir_fd=directory_fd)
-                except FileNotFoundError:
-                    pass
-                except OSError:
-                    pass
             try:
                 os.close(directory_fd)
             except OSError:
                 pass
+
+
+def filename_stem(path):
+    basename = path.rsplit("/", 1)[-1]
+    dot = basename.rfind(".")
+    return basename[:dot] if 0 < dot < len(basename) - 1 else basename
+
+
+def filename_values(stem):
+    tags = gaming.metadata(stem)
+    codes = {label: code for code, label in gaming.LANGUAGES.items() if len(code) == 2}
+    return {"regions": tags["regions"], "languages": [codes[label] for label in tags["languages"]]}
 
 
 def build_sidecar(catalog_path, root_id, provider_paths, output):
@@ -420,10 +409,8 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
     if not isinstance(root_id, str) or not _ROOT_ID.fullmatch(root_id):
         _fail("OUTPUT_INVALID", "invalid ROM root ID")
     try:
-        catalog_data = Path(catalog_path).read_bytes()
+        catalog_data = read_regular(catalog_path, catalog.MAX_CATALOG_BYTES)
         games = catalog.read_catalog(catalog_data)
-    except OSError as exc:
-        _fail("IO_ERROR", str(exc))
     except ValueError as exc:
         _fail("CATALOG_INVALID", str(exc))
     protected = [catalog_path, *provider_paths]
@@ -471,15 +458,11 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
             "parent_short_name": dict(unknown),
             "mame_short_name": dict(unknown),
         }
-        for field in ("regions", "languages"):
-            values = gaming.metadata(Path(game["path"]).stem)[field]
+        stem = filename_stem(game["path"])
+        for field, values in filename_values(stem).items():
             data[field] = [
                 {
-                    "value": val
-                    if field == "regions"
-                    else next(
-                        (k for k, v in gaming.LANGUAGES.items() if v == val and len(k) == 2), val
-                    ),
+                    "value": val,
                     "confidence": "filename",
                     "provenance": {"source": "filename"},
                 }
@@ -491,7 +474,7 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
                 if "mame_short_name" in entry:
                     match = (
                         game["system"] == "arcade"
-                        and entry["mame_short_name"] == Path(game["path"]).stem
+                        and entry["mame_short_name"] == stem
                     )
                 else:
                     match = (
@@ -527,18 +510,9 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
                     "confidence": "declared",
                     "provenance": provider_ref,
                 }
-                if data["mame_short_name"]["confidence"] == "unknown":
-                    data["mame_short_name"] = mame
-                elif data["mame_short_name"]["value"] != mame["value"]:
-                    conflicts.append(
-                        {
-                            "game_id": gid,
-                            "field": "mame_short_name",
-                            "kept": data["mame_short_name"],
-                            "rejected": mame,
-                        }
-                    )
-                elif provider_index < data["mame_short_name"]["provenance"]["provider_index"]:
+                current = data["mame_short_name"]
+                if (current["confidence"] == "unknown"
+                        or provider_index < current["provenance"]["provider_index"]):
                     data["mame_short_name"] = mame
                 parent = entry.get("parent_short_name")
                 if parent is not None:
@@ -598,6 +572,7 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
     records.sort(key=lambda r: r["game_id"])
     result = {
         "format_version": 1,
+        "catalog_sha256": hashlib.sha256(catalog_data).hexdigest(),
         "rom_root_id": root_id,
         "providers": providers_registry,
         "games": records,
@@ -610,10 +585,10 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
         )
         + "\n"
     ).encode("utf-8")
-    _atomic_sidecar(output, data, protected)
+    destination = _atomic_sidecar(output, data, protected)
     return {
         "valid": True,
-        "output": os.path.abspath(output),
+        "output": destination,
         "games": len(records),
         "warnings": warnings,
         "conflicts": conflicts,

@@ -31,9 +31,9 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q23 | G05/W03 | DONE (PR #29 `f32ef39`) | Q09 | Detect gaming-state changes in Details |
 | Q24 | G06/G07 | DONE host (PR #36 `4fdd710`) | Q20,Q21,Q22 | Details Play, clean-exit history |
 | Q25 | D01/D04 | DONE host (PR #31 `c04c037`; stock/physical open) | Q11 | PF-000 diagnostic core and host ABI checks |
-| Q15b | A03 | REVIEW (q15b-apps-list) | Q15a,Q05 | PFA1 Applications list and Details |
+| Q15b | A03 | DONE (PR #40 `79d8b04`) | Q15a,Q05 | PFA1 Applications list and Details |
 | Q15c | A05/W07 | DONE (PR #41 `ea4ec9e`) | Q15a,Q13 | Host packages and rollback |
-| Q26 | G03/G04 | READY | Q08b | Compiled metadata index and strict C reader; no UI |
+| Q26 | G03/G04 | REVIEW (q26-metadata-index) | Q08b | Compiled PFM1 index and strict C reader |
 | Q27 | A02/D03 | DONE (PR #39 `40005db`) | Q05,Q11 | One sample for SDL and QEMU mipsel |
 
 ## First task specification: Q01
@@ -57,6 +57,645 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 ## Progress log
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q26 fix round 9 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- Items 25–28 reject an empty region conflict alternative, an extra declared scalar provenance
+  key, filename-derived CRC32 and an invalid root on a bound empty catalog. All four mutants
+  passed the original 93 tests. Each new witness failed its mutant with `0 != 2` (make exit 2).
+  HEAD returned SIDECAR_INVALID with the fresh destination absent. The four green gates passed
+  94, 95, 96 and 97 tests at `0c38558`, `19ef1ba`, `e106770` and `8a1c8fd`, respectively.
+- The [condition inventory](#condition-witnesses-and-mutations) records 44 compound-predicate
+  conditions. All 44 forcing mutants failed a named CLI status or code assertion. A trace of
+  public inputs showed 38 unique-cause pairs and six constrained operands. Another 43 caller
+  and field-kind mutants failed status or code assertions. All 32 round-3–9 replays failed.
+- Host check, metadata and ASan/UBSan exited 0. Check and metadata passed 110 metadata Python
+  tests. All three passed 58 vectors, 4,000 parity iterations and 417,465 C checks. Check and
+  sanitizers each passed 63 launcher hashes and 18 SDL sessions. All 11 fixture hashes matched.
+  GCC 15 syntax and added-line width checks passed. The compiler and its contracts are unchanged.
+- The shared index denied index.lock. Local commits are available in the named branch bundle.
+  MIPS/QEMU was not run (no docker, socket access exited 126). Physical validation, HC1600
+  timing, region/clone UI and G03/G04 remain open.
+
+### Q26 fix round 8 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- Item 22 (`d29a9b5`). A single provider declares both cycle edges. Only one endpoint is in
+  PFC1, so its full PFM1 row is `(15, 0, 0, 65535, 0)`. With both games and one edge per
+  provider, both warnings are dangling and compile returns PARENT_CYCLE with the output absent.
+  The premature provider-cycle mutant failed with `2 != 0`. The compiler passed 75 tests.
+- Item 23 (`a5c5278`). Asia and USA together compile to mask 17. Assigning the second value
+  to a different registered provider returns SIDECAR_INVALID. Both warning and declared
+  references reject -1 and the registry length. Both mutants failed with `0 != 2`.
+  The compiler passed 77 tests.
+- Item 24 (`824e744`). Duplicate format_version failed the mutant with
+  `'KEY_DUPLICATE' != 'SIDECAR_INVALID'`. The compiler passed 80 tests. Non-object envelopes
+  and warnings, foreign conflict IDs, missing and extra fields, and malformed record types
+  exercise the public CLI. Record arrays include malformed elements in either position.
+- Every rejection row below ran through the real compile CLI. The trace recorded the source
+  line, exact error code and absence of the requested destination. A rejection after a
+  successful compile also checks the previous index bytes and repeats with a fresh destination.
+  The compiler, binary format and checked-in fixtures are byte-identical to round 7.
+- All four named round-8 mutants passed the original 74-test target at `0499a72`.
+  For each item, its new tests failed the named mutants (make exit 2) before the green run.
+  The final host check, metadata and ASan/UBSan gates exited 0. Host check and metadata passed
+  93 metadata Python tests. All three gates passed 58 vectors, 4,000 parity iterations and
+  417,465 C checks. Check and sanitizers each passed 63 launcher hashes and 18 SDL sessions.
+  All 11 fixture SHA-256s matched. GCC 15 syntax and the added-line width check exited 0.
+- The guard audit killed 96/96 mutations across 77 reachable source locations. An independent
+  CLI trace verified all 96 rows across 38 tests. The 28 round-3 through round-8 replays
+  also failed at runtime. Both tables count a kill only when the named test failed.
+  Scratch mutations that broke golden generation first were narrowed to the rejection path.
+- Pinned MIPS/QEMU was not run (no docker). Docker socket access exited 126. HC1600 timing,
+  physical validation, region/clone UI and G03/G04 remain open.
+
+#### Compiler rejection inventory
+
+Paths refer to `src/pocketforge/metadata_index.py` at `0499a72`. Each guard row identifies
+one mutation and the public test that killed it.
+The code column gives the error observed on the unmodified compiler for that witness.
+Ranges include the conditional and raise. Repeated lines distinguish predicates or error codes.
+
+Round 9 adds condition counts to this inventory. I denotes `metadata_index.py` and M denotes
+`metadata.py`. Counts describe a decision once, including when several historical rows name
+the same predicate. Calls to `keys`, `reference` and the text shape check use the shared
+predicate count. Individual byte limits have a single comparison. Zero denotes a delegated
+validator, call or propagation without a new local predicate. The 18 compound decisions and
+their per-condition witnesses follow the reachability notes below.
+
+|Site|Guard disabled|Error code|Round-8 witness|conditions|
+|---|---|---|---|---:|
+|I:20-21|require raises|SIDECAR_INVALID|test_duplicate_game_id|1|
+|I:25|exact object fields|SIDECAR_INVALID|test_record_fields|2|
+|I:29|array type|SIDECAR_INVALID|test_sidecar_array_types|1|
+|I:34|index lower bound|SIDECAR_INVALID|test_scalar_reference_bounds|3|
+|I:34|index upper bound|SIDECAR_INVALID|test_scalar_reference_bounds|3|
+|I:34|integer index|SIDECAR_INVALID|test_provider_reference_bounds|3|
+|I:34|registry index|SIDECAR_INVALID|test_provider_reference_bounds|3|
+|I:38|set array|SIDECAR_INVALID|test_set_evidence_shapes|1|
+|I:39|nonempty set|SIDECAR_INVALID|test_declared_set_rejections|2|
+|I:39|set cardinality|SIDECAR_INVALID|test_evidence_count_limit|2|
+|I:43|evidence fields|SIDECAR_INVALID|test_evidence_member_types|2|
+|I:45|value byte limit|LIMIT_EXCEEDED|test_sidecar_text_limits|1|
+|I:45|value text|SIDECAR_INVALID|test_evidence_member_types|3|
+|I:47|one confidence|SIDECAR_INVALID|test_set_evidence_shapes|2|
+|I:50|declared branch|SIDECAR_INVALID|test_record_fields|1|
+|I:51|provenance fields|SIDECAR_INVALID|test_record_fields|2|
+|I:52|declared index|SIDECAR_INVALID|test_provider_reference_bounds|3|
+|I:53|one provenance|SIDECAR_INVALID|test_region_set_has_one_provider|1|
+|I:54|filename context|SIDECAR_INVALID|test_conflict_claims|3|
+|I:55|filename source|SIDECAR_INVALID|test_set_evidence_shapes|1|
+|I:57|unknown kind|SIDECAR_INVALID|test_unknown_confidence|5|
+|I:57|unknown or conflict|SIDECAR_INVALID|test_set_evidence_shapes|5|
+|I:60|set validation|SIDECAR_INVALID|test_declared_set_rejections|1|
+|I:61|set vocabulary/unique|SIDECAR_INVALID|test_declared_set_rejections|2|
+|I:62|checksum validation|SIDECAR_INVALID|test_checksum_hex_syntax|2|
+|I:64|checksum grammar|SIDECAR_INVALID|test_checksum_hex_syntax|1|
+|I:71|games array|SIDECAR_INVALID|test_sidecar_array_types|1|
+|I:72|game fields|SIDECAR_INVALID|test_record_fields|2|
+|I:74|ID type|SIDECAR_INVALID|test_game_identity_fields|2|
+|I:74|unique string ID|SIDECAR_INVALID|test_duplicate_game_id|2|
+|I:78|Q07 game ID validation|Unreachable|Upstream guarantees below|0|
+|I:80|catalog system|CATALOG_MISMATCH|test_game_identity_fields|3|
+|I:80-81|catalog identity|CATALOG_MISMATCH|test_sidecar_structures|3|
+|I:82|metadata fields|SIDECAR_INVALID|test_metadata_field_keys|2|
+|I:83|game evidence|SIDECAR_INVALID|test_checksum_hex_syntax|0|
+|I:86|filename check|SIDECAR_INVALID|test_filename_evidence_matches_catalog|1|
+|I:87|filename tags|SIDECAR_INVALID|test_filename_evidence_matches_catalog|1|
+|I:90|MAME check|SIDECAR_INVALID|test_invalid_parent_declarations|1|
+|I:91|arcade stem|SIDECAR_INVALID|test_invalid_parent_declarations|2|
+|I:93|named child|SIDECAR_INVALID|test_invalid_parent_declarations|2|
+|I:96-97|extra game|CATALOG_MISMATCH|test_sidecar_structures|1|
+|I:103|conflicts array|SIDECAR_INVALID|test_sidecar_array_types|1|
+|I:104|conflict exact keys|SIDECAR_INVALID|test_conflict_record_fields|2|
+|I:104|conflict fields|SIDECAR_INVALID|test_sidecar_structures|2|
+|I:107|conflict ID|SIDECAR_INVALID|test_foreign_conflict_id|2|
+|I:107|conflict ID type|SIDECAR_INVALID|test_conflict_record_fields|2|
+|I:108|conflict field|SIDECAR_INVALID|test_mame_short_name_cannot_conflict|2|
+|I:108|field type|SIDECAR_INVALID|test_conflict_record_fields|2|
+|I:109|kept claim|SIDECAR_INVALID|test_conflict_claims|0|
+|I:110|rejected claim|SIDECAR_INVALID|test_conflict_claims|0|
+|I:111|distinct claims|SIDECAR_INVALID|test_identical_conflict_values|1|
+|I:113|declared winner|SIDECAR_INVALID|test_conflict_requires_selected_declaration|0|
+|I:116|registry tie|SIDECAR_INVALID|test_conflict_provenance_after_tie|1|
+|I:118|selected value|SIDECAR_INVALID|test_inconsistent_conflict|1|
+|I:124|warnings array|SIDECAR_INVALID|test_sidecar_array_types|1|
+|I:125|warning object|SIDECAR_INVALID|test_record_fields|1|
+|I:127|warning shape|SIDECAR_INVALID|test_warning_names|1|
+|I:129|parent byte limit|LIMIT_EXCEEDED|test_sidecar_text_limits|1|
+|I:129|parent text|SIDECAR_INVALID|test_warning_names|3|
+|I:131|warning code|SIDECAR_INVALID|test_sidecar_structures|1|
+|I:132|warning fields|SIDECAR_INVALID|test_record_fields|2|
+|I:133|child byte limit|LIMIT_EXCEEDED|test_sidecar_text_limits|1|
+|I:133|child text|SIDECAR_INVALID|test_warning_names|3|
+|I:134|warning index|SIDECAR_INVALID|test_provider_reference_bounds|3|
+|I:140|JSON string limit|LIMIT_EXCEEDED|test_sidecar_string_limits|1|
+|I:140|strict JSON decoder|SIDECAR_INVALID|test_json_envelope|0|
+|I:141|envelope object|SIDECAR_INVALID|test_json_envelope|1|
+|I:142|integer version|SIDECAR_INVALID|test_sidecar_structures|1|
+|I:143-144|version dispatch|SIDECAR_VERSION|test_sidecar_structures|1|
+|I:145-146|legacy digest|SIDECAR_UNBOUND|test_binding_and_legacy|1|
+|I:147|envelope fields|SIDECAR_INVALID|test_sidecar_structures|2|
+|I:150|digest grammar|SIDECAR_INVALID|test_sidecar_catalog_digest|2|
+|I:152-153|digest equality|CATALOG_MISMATCH|test_sidecar_catalog_digest|1|
+|I:155|root grammar|SIDECAR_INVALID|test_sidecar_structures|2|
+|I:156|registry array|SIDECAR_INVALID|test_sidecar_array_types|1|
+|I:158|provider byte limit|LIMIT_EXCEEDED|test_sidecar_text_limits|1|
+|I:158|schema|SIDECAR_INVALID|test_output_case_alias_and_missing_provenance|0|
+|I:159|game validation|SIDECAR_INVALID|test_duplicate_game_id|0|
+|I:160|conflict validation|SIDECAR_INVALID|test_foreign_conflict_id|0|
+|I:161|warning validation|SIDECAR_INVALID|test_record_fields|0|
+|I:164|JSON error mapping|SIDECAR_INVALID|test_strict_sidecar_json|3|
+|I:164|duplicate member|SIDECAR_INVALID|test_json_envelope|3|
+|I:164|no provenance|SIDECAR_INVALID|test_output_case_alias_and_missing_provenance|3|
+|I:164|provider errors|SIDECAR_INVALID|test_warning_names|3|
+|I:165|translate error|SIDECAR_INVALID|test_json_envelope|0|
+|I:166|propagate error|LIMIT_EXCEEDED|test_sidecar_string_limits|0|
+|I:180-181|active node|PARENT_CYCLE|test_builder_parent_cycles|1|
+|I:189|PFC1 read bound|LIMIT_EXCEEDED|test_compiler_inputs|1|
+|I:189|regular input|IO_ERROR|test_regular_inputs|1|
+|I:191|PFC1 decoder|CATALOG_INVALID|test_compiler_inputs|0|
+|I:192-193|PFC1 error mapping|CATALOG_INVALID|test_compiler_inputs|1|
+|I:194-195|record limit|LIMIT_EXCEEDED|test_compiler_count_boundary|1|
+|I:197|regular input|IO_ERROR|test_regular_inputs|1|
+|I:197|sidecar read bound|LIMIT_EXCEEDED|test_sidecar_read_limit_before_json|1|
+|I:198|sidecar validation|SIDECAR_UNBOUND|test_binding_and_legacy|0|
+|I:205|resolved graph|PARENT_CYCLE|test_builder_parent_cycles|0|
+|I:215|atomic publication|OUTPUT_INVALID|test_compiler_inputs|0|
+
+All local rejection exits are reachable. Line 78 also calls Q07 game_id. Its independent
+root rejection is unreachable here after line 155. The PFC1 reader already guarantees a
+known system and a safe UTF-8 relative path of at most 1,023 bytes. The JSON reader at
+line 140 always receives bytes within the file cap from line 197. Its internal non-bytes
+and over-file-cap rejections cannot be reached through compile. The PFC1 reader limit test
+sets the byte cap to a small valid fixture's size and then appends one byte. JSON decoding
+rejects lone surrogates before text-field validation. The publication test uses a missing parent.
+A directory fsync can fail after replacement, as documented in the storage contract.
+
+#### Condition witnesses and mutations
+
+I and M refer to the unchanged compiler and shared metadata module at `3b09c9a`. Each bit is
+the truth value of an operand in source order. The checksum membership has a bit per checksum
+kind. Error translation has a bit for the prefix and each of the two named error codes.
+A named-set lookup contributes one Boolean. The additional field-kind mutations remove individual
+members of SET_FIELDS and CONFLICT_FIELDS to check dispatch for each allowed field.
+The trace evaluated the pure operand expressions on actual CLI inputs. An `x` indicates an
+undefined operand on that input. Witness names in the pair table omit the common `test_` prefix.
+A repeated witness exercises both inputs. Each invalid CLI observation had an exact asserted
+code and an absent destination. I:80 reports CATALOG_MISMATCH. I:164 compares a propagated
+LIMIT_EXCEEDED with a mapped SIDECAR_INVALID. Other rejections report SIDECAR_INVALID.
+
+|Site|Operand|Truth pair|First witness|Second witness|
+|---|---:|---|---|---|
+|I:25|1|11/0x|schema_object_conditions|same|
+|I:25|2|11/10|schema_object_conditions|same|
+|I:34|1|111/011|empty|provider_reference_bounds|
+|I:34|2|111/101|empty|provider_reference_bounds|
+|I:34|3|111/110|empty|provider_reference_bounds|
+|I:39|1|11/01|empty_rejected_region_set|same|
+|I:39|2|11/10|evidence_count_limit|same|
+|I:47|1|00/10|confidence_agreement_conditions|same|
+|I:47|2|00/01|confidence_agreement_conditions|same|
+|I:54|1|111/011|filename_confidence_conditions|same|
+|I:54|2|111/101|compiled_region_masks|filename_checksum_source|
+|I:54|3|111/110|compiled_region_masks|conflict_evidence_conditions|
+|I:57|1|11111/01111|conflict_evidence_conditions|same|
+|I:57|2|11111/10111|unknown_evidence_conditions|same|
+|I:57|3|11111/11011|unknown_evidence_conditions|same|
+|I:57|4|11111/11101|unknown_evidence_conditions|same|
+|I:57|5|11111/11110|unknown_evidence_conditions|same|
+|I:61|1|11/01|exact_bytes|declared_set_rejections|
+|I:61|2|11/10|exact_bytes|declared_set_rejections|
+|I:62|1|00/10|exact_bytes|checksum_hex_syntax|
+|I:62|2|00/01|exact_bytes|checksum_hex_syntax|
+|I:74|1|11/01|exact_bytes|game_identity_fields|
+|I:74|2|11/10|exact_bytes|duplicate_game_id|
+|I:80|1|000/1xx|catalog_row_conditions|same|
+|I:80|2|000/010|catalog_row_conditions|same|
+|I:80|3|000/001|catalog_row_conditions|same|
+|I:91|1|11/01|parent_name_conditions|same|
+|I:91|2|11/10|parent_name_conditions|same|
+|I:93|1|00/10|parent_name_conditions|same|
+|I:93|2|00/01|parent_name_conditions|same|
+|I:107|1|11/00|conflict_reference_conditions|same|
+|I:107|2|11/10|conflict_reference_conditions|same|
+|I:108|1|11/00|conflict_reference_conditions|same|
+|I:108|2|11/10|conflict_reference_conditions|same|
+|I:150|1|11/0x|bound_envelope_types|same|
+|I:150|2|11/10|empty|sidecar_catalog_digest|
+|I:155|1|11/0x|bound_envelope_types|same|
+|I:155|2|11/10|empty_catalog_root_grammar|same|
+|I:164|1|000/100|sidecar_text_limits|strict_sidecar_json|
+|I:164|2|000/010|sidecar_text_limits|json_envelope|
+|I:164|3|000/001|sidecar_text_limits|output_case_alias_and_missing_provenance|
+|M:110|1|000/100|text_guard_conditions|same|
+|M:110|2|000/010|text_guard_conditions|same|
+|M:110|3|000/001|text_guard_conditions|same|
+
+Thirty-eight pairs differ in exactly one operand. Six have an input constraint.
+
+- I:25, I:150 and I:155 validate a type before a method or regex requiring that type. JSON
+  arrays have no `keys()`. The string patterns cannot match a non-string JSON value.
+- At I:80 a missing lookup returns None. Both field comparisons require a row.
+- At I:107 and I:108, the lookup domains contain only strings. A non-string cannot also be
+  a member. An unhashable array additionally requires short-circuit evaluation.
+
+The table below gives the named public assertion that killed each forcing mutant. The exact
+source substitutions are in `tests/tools/metadata_conditions.py`. All 87 rows ran in separate
+scratch trees through `make test-metadata`. A status or code assertion in the named test was
+required even when another test also raised an exception. The Make target runs its Python
+suite before regenerating vectors so a generator exception cannot hide the public result.
+The three M:110 mutations affect the compiler's copy of the shared validator while the builder
+continues to construct valid controls. Cases for I:109 and I:110 isolate the claim role.
+I:113 revalidates the selected claim with the same conflict-mode decision as I:54 and I:57.
+The graph traversal loop and PFM1 flag calculation at I:175 and I:212 are outside the
+round-8 rejection predicate inventory. The cycle rejection at I:180 remains in that inventory.
+
+Run `python tests/tools/metadata_conditions.py` to replay the table. An optional source line
+selects a subset. For example, `python tests/tools/metadata_conditions.py 54` runs five mutants.
+
+|Site|Mutated condition|KILLED by|Actual / expected|
+|---|---|---|---|
+|I:25|keys|test_extra_declared_scalar_provenance|0/2|
+|I:25|object|test_extra_declared_scalar_provenance|2/0|
+|I:34|integer|test_provider_reference_bounds|0/2|
+|I:34|lower|test_scalar_reference_bounds|0/2|
+|I:34|upper|test_scalar_reference_bounds|0/2|
+|I:38|languages|test_conflict_evidence_conditions|2/0|
+|I:38|regions|test_conflict_evidence_conditions|2/0|
+|I:38|set|test_conflict_evidence_conditions|2/0|
+|I:39|lower|test_empty_rejected_region_set|0/2|
+|I:39|upper|test_evidence_count_limit|0/2|
+|I:43|fields|test_schema_object_conditions|0/2|
+|I:43|object|test_schema_object_conditions|2/0|
+|I:47|first|test_confidence_agreement_conditions|2/0|
+|I:47|matches|test_confidence_agreement_conditions|0/2|
+|I:50|declared|test_extra_declared_scalar_provenance|2/0|
+|I:51|fields|test_schema_object_conditions|0/2|
+|I:51|object|test_schema_object_conditions|2/0|
+|I:52|integer|test_provider_reference_bounds|0/2|
+|I:52|lower|test_scalar_reference_bounds|0/2|
+|I:52|upper|test_scalar_reference_bounds|0/2|
+|I:54|filename|test_filename_confidence_conditions|0/2|
+|I:54|languages|test_filename_confidence_conditions|2/0|
+|I:54|outside-conflict|test_conflict_evidence_conditions|0/2|
+|I:54|regions|test_filename_confidence_conditions|2/0|
+|I:54|set|test_filename_checksum_source|0/2|
+|I:57|outside-conflict|test_conflict_evidence_conditions|0/2|
+|I:57|unknown-kind|test_unknown_evidence_conditions|0/2|
+|I:57|unknown-value|test_unknown_evidence_conditions|0/2|
+|I:58|singleton|test_unknown_evidence_conditions|0/2|
+|I:58|unknown-source|test_unknown_evidence_conditions|0/2|
+|I:59|set|test_unknown_evidence_conditions|2/0|
+|I:60|languages|test_conflict_evidence_conditions|0/2|
+|I:60|regions|test_conflict_evidence_conditions|0/2|
+|I:60|set|test_conflict_evidence_conditions|0/2|
+|I:61|unique|test_declared_set_rejections|0/2|
+|I:61|vocabulary|test_conflict_evidence_conditions|0/2|
+|I:62|crc32|test_checksum_hex_syntax|0/2|
+|I:62|sha1|test_checksum_hex_syntax|0/2|
+|I:63|width|test_conflict_evidence_conditions|2/0|
+|I:66|set|test_extra_declared_scalar_provenance|2/0|
+|I:72|fields|test_schema_object_conditions|0/2|
+|I:72|object|test_schema_object_conditions|2/0|
+|I:74|fresh|test_duplicate_game_id|0/2|
+|I:74|string|test_game_identity_fields|CM/SI|
+|I:80|missing|test_catalog_row_conditions|2/0|
+|I:80|system|test_catalog_row_conditions|0/2|
+|I:80|title|test_catalog_row_conditions|0/2|
+|I:82|fields|test_schema_object_conditions|0/2|
+|I:82|object|test_schema_object_conditions|2/0|
+|I:86|inferred|test_filename_evidence_matches_catalog|0/2|
+|I:90|named|test_invalid_parent_declarations|0/2|
+|I:91|arcade|test_invalid_parent_declarations|0/2|
+|I:91|stem|test_invalid_parent_declarations|0/2|
+|I:93|named|test_parent_name_conditions|2/0|
+|I:93|parentless|test_parent_name_conditions|0/2|
+|I:104|fields|test_schema_object_conditions|0/2|
+|I:104|object|test_schema_object_conditions|2/0|
+|I:107|member|test_conflict_reference_conditions|2/0|
+|I:107|string|test_conflict_reference_conditions|2/0|
+|I:108|crc32|test_conflict_evidence_conditions|2/0|
+|I:108|languages|test_conflict_evidence_conditions|2/0|
+|I:108|member|test_conflict_reference_conditions|2/0|
+|I:108|parent_short_name|test_conflict_evidence_conditions|2/0|
+|I:108|regions|test_conflict_evidence_conditions|2/0|
+|I:108|sha1|test_conflict_evidence_conditions|2/0|
+|I:108|string|test_conflict_reference_conditions|2/0|
+|I:109|kept-context|test_conflict_validation_order|LE/SI|
+|I:110|rejected-context|test_conflict_evidence_conditions|0/2|
+|I:127|dangling|test_empty_catalog_root_grammar|2/0|
+|I:132|fields|test_schema_object_conditions|0/2|
+|I:132|object|test_schema_object_conditions|2/0|
+|I:134|integer|test_provider_reference_bounds|0/2|
+|I:134|lower|test_provider_reference_bounds|0/2|
+|I:134|upper|test_provider_reference_bounds|0/2|
+|I:145|unbound|test_empty_catalog_root_grammar|2/0|
+|I:147|fields|test_schema_object_conditions|0/2|
+|I:147|object|test_schema_object_conditions|2/0|
+|I:150|string|test_bound_envelope_types|2/0|
+|I:150|syntax|test_sidecar_catalog_digest|CM/SI|
+|I:155|string|test_bound_envelope_types|2/0|
+|I:155|syntax|test_empty_catalog_root_grammar|0/2|
+|I:164|key_duplicate|test_json_envelope|KD/SI|
+|I:164|provenance_missing|test_output_case_alias_and_missing_provenance|PM/SI|
+|I:164|provider|test_strict_sidecar_json|PJI/SI|
+|M:110|empty|test_text_guard_conditions|0/2|
+|M:110|nul|test_text_guard_conditions|0/2|
+|M:110|type|test_text_guard_conditions|2/0|
+
+SI denotes SIDECAR_INVALID, CM denotes CATALOG_MISMATCH and LE denotes LIMIT_EXCEEDED.
+PJI denotes PROVIDER_JSON_INVALID, KD denotes KEY_DUPLICATE and PM denotes PROVENANCE_MISSING.
+The earlier replay table below identifies the other 28 review mutants. Four more failed their
+round-9 witnesses with `0 != 2`.
+
+|Replay mutant|Site|KILLED by|
+|---|---|---|
+|39-empty-conflict-set|I:39|test_empty_rejected_region_set|
+|51-extra-scalar-provenance-key|I:51|test_extra_declared_scalar_provenance|
+|54-filename-evidence-scalar|I:54|test_filename_checksum_source|
+|155-root-grammar-empty-catalog|I:155|test_empty_catalog_root_grammar|
+
+#### Earlier survivor replay
+
+I denotes `src/pocketforge/metadata_index.py`, M denotes `src/pocketforge/metadata.py`,
+T denotes `tests/test_metadata_compile.py`, and Make denotes the Makefile. The four
+round-8 mutations reproduce the behaviors described in the review. The three
+compiler-environment mutants ran the existing `test-metadata-host-cc` target. All other
+replays ran `test-metadata`.
+
+|Replay mutant|File:line|Killing test|
+|---|---|---|
+|accept-unknown-parent-warning|I:131|test_sidecar_structures|
+|first-region-only|I:208|test_compiled_region_masks|
+|fresh-ambiguous-child-stem-skips-parent|I:204|test_parent_candidates_by_child_multiplicity|
+|fresh-filename-region-truncation|I:89|test_region_source_by_cardinality|
+|fresh-third-duplicate-resolves|I:203|test_parent_candidates_by_child_multiplicity|
+|global-host-cc|Make:26|test_default_host_cc_stays_out_of_unrelated_recipes|
+|ignore-host-cc|T:861|test_quoted_host_cc_without_cc_on_path|
+|last-mame|M:515|test_mame_provenance_tie_in_both_orders|
+|make-quoting|Make:396|test_quoted_host_cc_without_cc_on_path|
+|non-arcade-parent-candidate|I:201|test_compiled_parent_resolution|
+|omit-languages|I:119|test_parent_and_language_only_conflict_flags|
+|omit-parent_short_name|I:119|test_parent_and_language_only_conflict_flags|
+|prefer-tag-over-full-declaration|I:86|test_region_source_by_cardinality|
+|r7-accept-alias-for-region|I:44|test_declared_set_rejections|
+|r7-accept-duplicate-region|I:61|test_declared_set_rejections|
+|r7-cycle-with-leading-edge|I:180|test_builder_parent_cycles|
+|r7-digest-prefix-only|I:152|test_sidecar_catalog_digest|
+|r7-empty-object-as-array|I:29|test_sidecar_array_types|
+|r7-mixed-confidence|I:47|test_set_evidence_shapes|
+|r7-seventh-region|I:61|test_maximum_declared_sets|
+|r8-accept-duplicate-sidecar-json-member|I:164|test_json_envelope|
+|r8-accept-mixed-region-provider|I:53|test_region_set_has_one_provider|
+|r8-accept-negative-provider-reference|I:34|test_provider_reference_bounds|
+|r8-reject-provider-cycle-warning|I:131|test_provider_and_catalog_cycles|
+|reject-languages|I:162|test_parent_and_language_only_conflict_flags|
+|reject-parent_short_name|I:162|test_parent_and_language_only_conflict_flags|
+|self-parent-becomes-dangling|I:205|test_builder_parent_cycles|
+|unchecked-parent-declarations|I:90|test_invalid_parent_declarations|
+
+### Q26 fix round 7 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- All four round-7 mutants passed the original 68-test metadata target. With the new tests,
+  each failed with `AssertionError: 0 != 2` (make exit 2). The unchanged compiler passed
+  69 tests for item 19, 71 for item 20 and 72 for item 21.
+- Item 19 exercises six builder graphs in PFC1 traversal order. Each must return PARENT_CYCLE
+  and leave its own output absent. The mutant published on one leading edge, two leading
+  edges and two trails joining before the cycle. Direct loops of lengths 1, 2 and 3 rejected.
+- Item 20 covers both vocabulary fields. The region mutants accepted US at position 1 or 2
+  and Asia twice. The valid maximum test reads back all five fields of the compiled record.
+- Item 21 changes a single digest digit at positions 0, 32 and 63 with the catalog held fixed.
+  Comparing only 63 digits admitted the last edit. Malformed digests return SIDECAR_INVALID.
+
+Sidecar loader branches in `metadata_index.py` map to these compiler tests. Test names below
+omit the `test_` prefix.
+
+| Lines | Branch | Test and rows |
+|---|---|---|
+| 24–35 | Object keys, array type, registry index | sidecar_structures, sidecar_array_types |
+| 37–43 | Empty and maximum sets | declared_set_rejections, maximum_declared_sets |
+| 39 | Over 32 items | evidence_count_limit (33 distinct languages) |
+| 43–53 | Declared evidence and common source | declared_set_has_one_provider |
+| 47–59 | Confidence and source | set_evidence_shapes, region_source_by_cardinality |
+| 60–61 | Unknown, alias, case or duplicate | declared_set_rejections (both fields) |
+| 60–66 | Six distinct regions plus a seventh repeat | maximum_declared_sets |
+| 62–66 | Scalar checksum syntax | checksum_hex_syntax (both widths, either game) |
+| 69–88 | ID and stem tags | duplicate_game_id, filename_evidence_matches_catalog |
+| 89–97 | MAME stem, parent and extra game | invalid_parent_declarations, sidecar_structures |
+| 101–114 | Conflict values | mame_short_name_cannot_conflict, identical_conflict_values |
+| 113–120 | Selection and tie | inconsistent_conflict, conflict_provenance_after_tie |
+| 123–134 | Dangling, cycle, foreign warning | compiled_parent_resolution, sidecar_structures |
+| 137–148 | JSON, envelope, version and legacy | sidecar_structures, binding_and_legacy |
+| 149–153 | Digest grammar and equality | sidecar_catalog_digest, binding_and_legacy (rank edit) |
+| 154–166 | Root, registry and schema error mapping | sidecar_structures |
+| 169–185 | Active node behind a trail | builder_parent_cycles (all six shapes) |
+
+- Set rejection rows cover Atlantis/zz, US/eng, asia/EN and literal unknown in positions 1
+  and 2, repeated Asia/en, and empty arrays. All six region bits and 32 language bits coexist.
+  Providers, games, conflicts and warnings are arrays of records. The array-type rows replace
+  each empty array with an empty object in an otherwise valid empty sidecar.
+- Digest grammar rows cover 63/65 digits, uppercase, non-hex and a non-string value. All
+  eight edited digest rows check the exact error code and absence of an output.
+- Three additional mutants accepted a seventh region, a JSON object in place of each record
+  array, or mixed declared and filename confidence. Each failed a runtime assertion.
+- Final replay killed 24/24 mutants at runtime (17 earlier, four review, three additional).
+  Every mutated make target exited 2. Host check, metadata and ASan/UBSan exited 0 with
+  58 PFM1 vectors, 4,000 parity iterations and 417,465 C checks each. Host check and metadata
+  each passed 74 metadata Python tests. Host check and sanitizers each passed 63 launcher
+  hashes and 18 SDL sessions. The 11 compared fixture-file SHA-256s match round-6 HEAD.
+- GCC 15 syntax checks passed for both Q26 C files. The added-line width check found zero.
+  Pinned MIPS/QEMU was not run (no docker). Socket access exited 126. HC1600 timing,
+  physical validation, region/clone UI and G03/G04 remain open.
+
+### Q26 fix round 6 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- Items 16–18 each passed the old 65-test metadata target as a mutant. New assertions caught
+  filename mask 8 instead of 24, a third candidate resolving to index 3, and two children
+  losing their sole parent at index 2. The unchanged compiler passed all 12 region and eight
+  parent combinations, including every field of every emitted record.
+- The following rows in `test_metadata_compile.py` exercise the decisions in
+  `metadata_index.py` (line numbers refer to the unchanged compiler).
+  - Lines 37–66, 85–88, 208 and 211. All three source rows at count 0 select unknown
+    evidence, an empty sum and the unknown-region flag. Filename rows at 1, 2 and 6 check
+    the inferred set against the stem. Declared and both-source rows at 1, 2 and 6 skip
+    that check for the declared region field. All three sources check masks 0, 1, 24 and 63.
+    In both-source rows the competing tags yield 0, 4, 34 and 32. The six old singleton
+    rows check each bit. Forged filename evidence in `test_filename_evidence_matches_catalog`
+    takes the disagreement exit. The conflict tests cover declared and rejected set evidence.
+  - Lines 89–94. Candidate rows have declared arcade children and unnamed roots. The
+    no-declaration row has neither name nor parent. The three invalid-declaration rows
+    return SIDECAR_INVALID for a non-arcade child, a mismatched stem and a nameless child.
+  - Lines 123–134. An absent parent produces a dangling warning. The self-parent and
+    two-node cycle rows accept cycle warnings before reporting PARENT_CYCLE from the graph.
+    The structures table rejects an unknown warning code and invalid provider references.
+  - Lines 200–205. The two non-arcade cases skip NES candidates. For either child count,
+    zero parents miss the name lookup, one stores the unique index, two replace it with the
+    sentinel and three keep it ambiguous. Both children still resolve when there is one
+    parent. Extension, case and no-declaration rows exercise exact stem and missing-key lookup.
+  - Lines 172–185. Empty input skips the walk. A trail to a root or a dangling clone ends
+    at the sentinel. A trail joining a completed node reuses its depth. Starting again at
+    a completed node unwinds an empty trail. Self and two-node cycles revisit an active
+    node and raise PARENT_CYCLE. The maximum chain unwinds all 65,535 nodes.
+  - Lines 194–195 and 210–214. Depth 65,534 compiles, and one more edge hits LIMIT_EXCEEDED
+    at the record-count check. The parent matrix checks root, resolved and dangling flags
+    (3, 7 and 15). The parent-only conflict row sets bit 4 on a resolved child.
+- Generating the two depth fixtures row by row preserves both sidecar SHA-256 digests.
+  In the metadata make target, peak process RSS at the boundary fell from 747.7 to 733.0 MiB
+  (5.21 to 4.51 s). In a fresh interpreter it fell from 494.3 to 443.3 MiB. Strict JSON
+  decoding alone peaked at 359.7 MiB for the 40,173,267-byte valid sidecar. A 256 MiB budget
+  would require a change to the compiler or its input processing. The test still compiles
+  from real files, checks every record and verifies the exact over-limit code.
+- All 14 review and host-compiler replays from rounds 3–6 and three additional guard and
+  precedence mutants failed runtime assertions (17/17, make exit 2). The default and quoted
+  Clang metadata targets passed 68 Python tests, 58 PFM1 vectors, 4,000 parity iterations
+  and 417,465 C checks each (exit 0).
+- Host check and ASan/UBSan each passed the same PFM1 counts, 63 launcher hashes and 18 SDL
+  sessions (exit 0). Host check also passed both make environment tests. GCC 15 syntax
+  checks passed for both Q26 C files. Zero added lines exceed 100 characters.
+- Pinned MIPS/QEMU was not run (no docker). Docker socket access exited 126. HC1600 timing,
+  physical validation, region/clone UI and G03/G04 remain open.
+
+### Q26 fix round 5 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- The three review mutants passed the prior 62 metadata tests. At the compiler entry point,
+  the region table caught Japan+USA mask 8 (expected 24) and all-six mask 1 (expected 63).
+  The clone table caught a self-parent succeeding and an NES-only stem resolving to index 1.
+  The expected results are PARENT_CYCLE and a dangling clone with flags 15 and depth zero.
+- Eleven region cases and fourteen parent cases compare complete PFM1 records or exact errors.
+  Two depth cases check every record in a depth-65,534 chain and LIMIT_EXCEEDED at 65,535.
+  The compiler passed all cases without a production change.
+- Only the metadata Python recipe sets the default HOST_CC in its environment. A separate
+  make target saw `cc` before the fix and an unset variable afterward. The restricted-PATH
+  metadata gate passed with both double quotes and an apostrophe in compiler arguments.
+- All ten replayed round-3 through round-5 mutants failed runtime assertions (make exit 2).
+  They cover region truncation, self-parent and platform selection, both rejected conflict
+  values, MAME provenance ties, both omitted conflict flags, quoting and compiler selection.
+- Default and quoted-Clang `make test-metadata` each exited 0 with 65 Python tests, 58 PFM1
+  vectors, 4,000 seeded iterations and 417,465 checks. Host check and ASan/UBSan each
+  exited 0 with the same PFM1 counts, 63 launcher hashes and 18 SDL sessions. The host gate
+  also passed both make environment tests. GCC 15 syntax and added-line width checks passed.
+- Pinned MIPS/QEMU was not run (no docker). Socket access exited 126. HC1600 timing,
+  physical validation, region/clone UI and G03/G04 remain open.
+
+### Q26 fix round 4 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- At `48687ea` the restricted-PATH make test failed with `/bin/sh: two: command not found`.
+  Make now exports `HOST_CC` with its quotes intact. The depth test uses `shlex.split`.
+  The new regression passed with a space-bearing define and no `cc` on PATH (exit 0).
+- Both rejected-value mutants passed the prior 62 tests. Whole-record comparisons now catch
+  rejected parent index 2 (expected 1) and language bit 74 (expected 37). The tests compare
+  all five PFM1 fields and check selected, kept and rejected provenance in the sidecar.
+- Runtime assertions killed six mutants covering make quoting, both rejected values,
+  last-provider MAME selection and omission of either isolated conflict flag.
+- Default and quoted-Clang `make test-metadata` each exited 0 with 62 Python tests,
+  58 PFM1 vectors, 4,000 seeded iterations and 417,465 checks.
+- `make check` and `make test-sanitize` each exited 0 with the same PFM1 counts,
+  63 launcher frame hashes and 18 SDL sessions. The host gate also ran the new make test.
+  GCC 15 syntax checks passed for both Q26 C files. The added-line width check found zero.
+- Pinned MIPS/QEMU was not run (no docker). Docker socket access exited 126. HC1600 timing,
+  physical validation, region/clone UI and G03/G04 remain open.
+
+### Q26 fix round 3 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- Both provider orders select MAME provenance index 0. The real builder and compiler produce
+  flags 23 for a resolved parent-only conflict and 17 for a language-only conflict.
+  All three mutants passed the prior 60 metadata tests and failed the new runtime assertions.
+- The depth-299 test failed with a missing `cc` on PATH. With the Makefile's selected Clang,
+  the same gate passed 62 metadata tests and 417,465 PFM1 checks (exit 0).
+- `make check` and `make test-sanitize` each exited 0 with 58 PFM1 vectors, 4,000 seeded
+  iterations, 417,465 checks, 63 launcher frame hashes and 18 SDL sessions. The default
+  `make test-metadata` also exited 0 with 62 Python tests and the same PFM1 counts.
+- At `df197d7` the maintainer's pinned QEMU run reported
+  `PFM1: 58 vectors, 4000 seeded parity iterations, 417465 checks`. Pinned reruns are pending
+  for `ddf0450` and the round-3 head (code at `08d9631`). Docker socket access exited 126.
+  HC1600 timing, physical validation, region/clone UI and G03/G04 remain open.
+
+### Q26 fix round 2 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- The compiler rejects a declared `mame_short_name` conflict with SIDECAR_INVALID (exit 2).
+  Two providers matching `a.zip` by short name both declare `a`. The builder selects the
+  lowest registry index for their shared value. [Metadata contract](contracts/METADATA.md)
+- Item 7 first returned exit 0 for a forged conflict keeping `a` and rejecting `b`.
+  The regression covers that conflict both alone and after a valid CRC32 conflict.
+- All four item 8 mutants passed the prior metadata suite and failed the new assertions.
+  Python compiled a 300-node chain with depth 299. C accepted it and rejected depth 43
+  at the same node. Other tests cover the stem of `.hidden.zip`, isolated SHA-1 and CRC32
+  conflicts, and file-size rejection before JSON decoding. [PFM1](contracts/PFM1.md)
+- Host check and ASan/UBSan each passed 58 vectors, 4,000 seeded iterations, 417,465 PFM1
+  checks, 63 launcher hashes and 18 SDL sessions. Python 3.11.11 and 3.14.3 each passed 60
+  metadata tests and 284 discovery tests. Desktop build and GCC 15 syntax checks passed.
+  These gates exited 0. The line-width check found zero added lines over 100 characters.
+- All nine mutations failed at runtime. The five additional mutations admitted a short-name
+  conflict at either position, retained the first provenance on a tie, compared only the low
+  depth bytes or omitted the CRC32 conflict flag.
+- Maintainer pinned QEMU at `df197d7` reported
+  `PFM1: 58 vectors, 4000 seeded parity iterations, 417465 checks` under qemu-mipsel.
+  Round-2 MIPS/QEMU: not run (no docker). Docker socket access exited 126.
+  Device timing, physical validation, region/clone UI and G03/G04 remain open.
+
+### Q26 fix round 1 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- Builder and compiler share an explicit PFC1 filename-stem rule. Python 3.11.11 and 3.14.3
+  produced identical sidecars and compiled either one to the same parent index 0 and depth 1.
+- The compiler checks filename tags, declared conflict winners and provenance tie-breaks.
+  Build reports the destination selected by its pinned writer. The contracts describe legacy
+  regeneration, both byte budgets and view reuse. A generated 79,230,180-byte sidecar built
+  successfully and compile returned LIMIT_EXCEEDED. [PFM1](contracts/PFM1.md)
+- Host check and ASan/UBSan each exited 0 with 58 PFM1 vectors, 4,000 seeded iterations,
+  417,465 checks, 63 launcher hashes and 18 SDL sessions. Both Python versions passed 56
+  metadata tests. Python 3.11 discovery passed 280 tests. GCC 15 syntax and added-line width
+  checks exited 0, with zero long lines.
+- All nine reviewer survivors reproduced at `3225810`. All 39 final mutations failed at
+  runtime (23 earlier, 12 reviewer, four additional). Shared C tests now include direct
+  empty-message and abc SHA-256 checks.
+- Maintainer pinned QEMU at `3225810` ran
+  `qemu-mipsel build/metadata-test-mipsel tests/fixtures/pfm1` and reported
+  `PFM1: 54 vectors, 4000 seeded parity iterations, 417339 checks`.
+  Round-1 pinned MIPS/QEMU: not run (no docker). Socket access exited 126.
+  Device timing, physical validation, region/clone UI and G03/G04 remain open.
+
+### Q26 compiled metadata (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- The compiler binds each index to the count and SHA-256 of exact PFC1 bytes. Its C reader
+  validates every row and clone edge before exposing constant-time access. Legacy sidecars
+  need regeneration. [PFM1](contracts/PFM1.md)
+- Initial RED had one failure and five errors in six compiler tests and a missing C header.
+  A later symlink/parent-path regression returned success for a protected output alias.
+- Host check and ASan/UBSan each passed 417,339 PFM1 checks, including 54 shared vectors,
+  4,000 seeded mutations and a 65,535-record chain. Host metadata tests passed 46 cases.
+  Python discovery passed 270 tests. The portable launcher link and all 63 frame hashes passed.
+  GCC 15 syntax on both C files passed. All these gates exited 0.
+- All 23 scratch mutants failed runtime assertions (18 reader and five compiler). The table
+  names the first failing vector or test. Source lines refer to the reviewed implementation.
+
+| Mutation | Source line | Killed by |
+|---|---|---|
+| Limit version width | metadata.c:115 | future11111111111 |
+| Treat future as v1 | metadata.c:121 | future2 |
+| Ignore digest | metadata.c:130 | digest |
+| Compare one digest word | metadata.c:89 | seeded fuzz |
+| Pad 56-byte SHA tail in one block | metadata.c:80 | sha56 |
+| Accept 65,536 records | metadata.c:178 | record count and maximum depth |
+| Allow trailing bytes | metadata.c:178 | trailing |
+| Skip last row | metadata.c:184 | flags3 |
+| Accept reserved flag | metadata.c:144 | flags0 |
+| Accept reserved region | metadata.c:144 | regionbits |
+| Ignore unknown region | metadata.c:145 | regionunknown |
+| Ignore unknown language | metadata.c:146 | languageunknown |
+| Allow missing dangling flag | metadata.c:153 | danglingmissing |
+| Allow non-arcade clone | metadata.c:153 | nonarcadeclone |
+| Ignore root depth | metadata.c:157 | rootdepth |
+| Allow non-arcade parent | metadata.c:159 | parentlast |
+| Ignore parent depth | metadata.c:160 | self |
+| Drop last language byte | metadata.c:201 | golden |
+| Ignore sidecar digest | metadata_index.py:141 | test_binding_and_legacy |
+| Resolve ambiguous parent | metadata_index.py:192 | test_conflict_and_ambiguous_parent |
+| Drop conflict flag | metadata_index.py:201 | test_conflict_and_ambiguous_parent |
+| Reverse language bits | metadata_index.py:198 | test_all_vocabulary_bits |
+| Accept parent cycle | metadata_index.py:170 | test_invalid_second_and_cycle |
+
+- Docker socket access exited 126. Pinned MIPS/QEMU, physical validation, G03/G04 integration,
+  region/clone UI and licensed DAT conversion remain open. Local commits use the bundle handoff.
 
 ### Q15b fix round 8 (2026-12-08, `q15b-apps-list`, REVIEW)
 
