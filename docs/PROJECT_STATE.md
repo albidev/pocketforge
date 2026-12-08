@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q27 (REVIEW, `q27-sample-app`) shares one v0 scoreboard between the SDL and headless runners.
+  Host and sanitizer runs matched 16 hashes at both SDL sizes and covered 12/12 lifecycle pairs.
+  Host tests killed all 19 scratch mutants. Pinned QEMU and physical execution remain open.
+  [SDK](SDK.md)
 - Q24 (DONE host, PR #36 merge `4fdd710`) runs explicitly mapped host emulators from Details;
   only a clean exit updates history. Merge head `ea4fc04` passed host, sanitizer, desktop,
   GCC 15 and pinned-image `test-sdk-mipsel` gates plus all 16 CI rows. Wave 1 is complete.

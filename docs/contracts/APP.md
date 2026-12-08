@@ -1,0 +1,60 @@
+# In-process app frames (v0)
+
+A backend owns the event loop. An app supplies a `pf_app` with four synchronous callbacks.
+The backend binds the table, opaque state and writable `pf_surface` in a `pf_app_runner`.
+All three stay valid for the session. A stateless app may use a null state pointer if every
+callback accepts it. The caller supplies a valid runner, all four functions and a valid surface
+with accessible storage for every visible pixel. The app owns the contents of its state.
+The backend owns the surface and its pixels. The SDK allocates nothing.
+
+Initialize the phase to `PF_APP_NEW`. Serialize calls to `pf_app_frame` and leave the binding
+and phase intact during the session. Pass a null action to start. For subsequent calls, pass a
+pointer to one `pf_action` in the range from zero through `PF_ACTION_COUNT - 1`. The SDK borrows
+that pointer for the call. A new session starts with a fresh runner.
+
+| Phase at entry | Null action | Known action | Unknown action |
+|---|---|---|---|
+| NEW | Call init | INVALID | INVALID |
+| RUNNING | INVALID | Call handle with the action | INVALID |
+| DISPATCHING | BUSY | BUSY | BUSY |
+| STOPPED | EXITED | EXITED | EXITED |
+
+After init or handle, call `exit_requested` exactly once. A nonzero result sets STOPPED and
+returns `PF_APP_EXITED` immediately. Zero calls draw once with the bound surface, sets RUNNING
+and returns `PF_APP_DRAWN`. The first draw therefore occurs after init and before any action.
+Only DRAWN supplies a frame for presentation. Each accepted action, including an app-level
+no-op, follows the same sequence. There is no implicit timer or idle tick.
+
+DISPATCHING covers all four callbacks. A nested call on the same runner returns `PF_APP_BUSY`.
+BUSY, `PF_APP_INVALID` and calls after STOPPED invoke zero callbacks and preserve session state.
+A backend can end its own loop when its window closes or its input ends.
+
+## Scripted sample
+
+The headless executable takes exactly one literal argument of 1 through 32 bytes. Tokens are
+case-sensitive ASCII, with no separators. The runner validates the whole argument before init,
+including tokens after B. An unknown token, wrong argument count, empty string or overrun writes
+a diagnostic to stderr, emits zero frames and exits 2.
+
+| Token | Logical action | Scoreboard effect |
+|---|---|---|
+| U / D | UP / DOWN | Select previous / next player, clamped |
+| L / R | LEFT / RIGHT | Page to first / last player |
+| A | ACCEPT | Add one to the selected score, saturating at UINT32_MAX |
+| B | BACK | Request exit |
+| Y | SEARCH | Keep the current selection and scores |
+| < / > | PAGE_PREV / PAGE_NEXT | Select first / last player |
+
+Init selects player one and zeros all three scores. On each drawn frame, write the
+`pf_surface_hash` as eight lowercase hexadecimal digits and a newline to stdout, starting with
+the initial frame. End after the script or the first exit request. B contributes zero frames.
+Normal completion exits 0. A detected processing or stdio error exits 1.
+
+## Evidence and open decisions
+
+The host tests exercise all 12 table cells and re-entry from each callback. The SDL and headless
+backends link the same app source. The pinned QEMU gate compares the same fixture byte for byte.
+Local evidence covers the host and SDL dummy video at two resolutions. Pinned mipsel execution
+for this revision remains open. This v0 interface leaves process launch, capability grants,
+resource leases, suspend/resume, hardware input and framebuffer ownership to later integration.
+Physical execution and restoration require separate evidence. See [RUNTIME.md](RUNTIME.md).
