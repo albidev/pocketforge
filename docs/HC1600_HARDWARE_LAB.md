@@ -17,8 +17,10 @@ No vendor binaries, personal catalog, dumps, or ROM images are published here.
   remains unrecorded in detail. Analog axes, full controller mapping and V3 Quit
   and shutdown are not yet established. No safe-area/inset change requested.
 - Boot on replacement Bliksem cards is intermittent, including with stock-only data.
-  Latest state: stock splash freeze after the NES/SNES A/B deployment and reported
-  rollback. Neither application launch nor SNES profile comparison was reached.
+  REA-042 produced stock splash freezes after NES/SNES A/B deployment and rollback.
+  The card subsequently booted and DIAG-001 ran under FC. Read-only inspection
+  confirmed the exact V3 core and FC-only registry; no SFC content or catalog entry.
+  This is recovery, not proof of stable boot. The SNES comparison was not reached.
   The user reports no such problem with original XB-6.
 - Do not confuse local content-mode PF-000 (PR #10 lineage) with the merged Q25
   no-content core (PR #31). Q25 physical acceptance, the main launcher/SDK device
@@ -83,6 +85,7 @@ Host and QEMU dlopen tests passed; QEMU does not emulate the actual frontend or 
 | V2 core.c | 28b1e59de584eb86aa1e313f533f4bf9684679013475774c596f934678b9f694 |
 | V2 retro.h | 2555ab2f59bd01d51f2d337734abe5b5f53f55765a0da78eef1f2327f626277e |
 | DIAG-001 V3 (GCC) | f3f2f7b55b37c416804c38512142103fe233f844c8bea6e2950d02f9123bf212 |
+| NES/SNES A/B candidate (GCC; not currently installed) | 53257cb038df4eff5c59c71a043178cb46ce0c9610f3d0cf7da9ff7db736dba7 |
 | DIAG-001 source ZIP | 0b6c9b646b66717db4b1435568ddf53ef9d0551c2d313eb4643c448afa873037 |
 | Stock config.xml | 70c62ef663fb807467e41a39c567234bfa762c43e3d4aa5e2841766da8de0890 |
 | Stock filelist.xml | d2f08f8a10e70d63d5aa5d90969e92315f060985628b9df0a04867ae5e466ff3 |

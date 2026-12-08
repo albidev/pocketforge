@@ -99,9 +99,14 @@ Package changed declared extensions from nes to nes|sfc, added a synthetic
 stopped because extraction directory already existed and the card was not
 mounted; no writes in that attempt. Later maintainer reported successful
 deploy and stock splash freeze on three reboots. Rollback was requested
-and maintainer reported the same freeze afterward; exact rollback readback
-output was not supplied. Thus current on-card bytes after recovery are
-unconfirmed. No SNES app execution or input result. Do not label profile
+and maintainer reported the same freeze afterward. The card subsequently booted
+and showed DIAG-001 in FC, with no PocketForge entry in SFC. A later read-only
+inspection confirmed the installed core SHA256 f3f2f7b55b37c416804c38512142103fe233f844c8bea6e2950d02f9123bf212,
+FC-only registry entry, stock-only SFC CSV and no SFC PocketForge content.
+The locally built A/B candidate SHA256 is
+53257cb038df4eff5c59c71a043178cb46ce0c9610f3d0cf7da9ff7db736dba7.
+Rollback is confirmed for these inspected components; full-media equality and
+repeatable boot are not established. No SNES app execution or input result. Do not label profile
 unsupported or assume rollback failed. Four concurrent changes reduced
 diagnostic isolation; later experiment must start with stable media and
 one controlled variable at a time.

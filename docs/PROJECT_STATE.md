@@ -4,7 +4,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 
 ## Physical lab handoff — 2026-12-08
 - Maintainer reports content-mode PF-000 V2 9/10 hardware checks (stock Quit/relaunch and stock game PASS, app shutdown FAIL); local DIAG-001 V3 rendered on R36S-V3.0 HiChip with X->A and Y->B under FC. Not the merged Q25 no-content build; no full launcher/SDK physical acceptance.
-- Latest REA-042 A/B experiment blocked at recurring stock splash freeze on Bliksem even after reported rollback. Original XB-6 consistently boots. No new physical writes until stable replacement-media baseline and approval. UART, analog axes, save regression and USB remain open.
+- REA-042 A/B experiment blocked at recurring stock splash freeze on Bliksem even after rollback. Later boot and DIAG-001 FC launch recovered; read-only checks confirmed V3 hash and FC-only configuration. Stable boot remains unproven. Original XB-6 consistently boots. No new physical writes until stable replacement-media baseline and approval. UART, analog axes, save regression and USB remain open.
 - Exact artifacts, positive/negative experiments and mandatory safety handoff: [hardware lab](HC1600_HARDWARE_LAB.md), [experiment ledger](HC1600_EXPERIMENTS.md). Local experimental source import still pending.
 
 ## Observed / reported evidence
