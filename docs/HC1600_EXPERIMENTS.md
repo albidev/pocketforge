@@ -488,7 +488,7 @@ latest lifecycle and USB connectivity remain open.
 After negative standard Linux analog discovery, proceed with the actual
 shared launcher SDK (main pin e93c23b3604520a60b532ffd5f6c9e108b0661ee),
 not a separate mock UI. Local source package SHA256
-4e500e7358ba393770ade383a0d1acb4e8e127f4b58e0.
+4e500e7358ba393770ade383a0d1acb4e8e7590ea1cbc4af3f0e8e127f4b58e0.
 The adapter uses the DIAG-004 native map and read-only IPC reader unchanged;
 converts the SDK 640x480 RGB888 surface to RGB565 or 0RGB1555 on redraw.
 Nine SDK actions, one unambiguous action per press, neutral gating on
@@ -508,6 +508,24 @@ Mac/Docker must pass all build and frame-parity gates before any approved
 single-binary trial; preflight requires exact DIAG-006 R1 old hash and existing
 stock registry/catalog/content hashes. Keep DIAG-004 checkpoint #46 unchanged.
 No deployment, source publication, new physical test or merge yet.
+
+
+### REA-056 follow-up — Launcher ELF ISA preflight
+
+The original package checksum printed in chat was truncated; actual archive
+SHA256 is 4e500e7358ba393770ade383a0d1acb4e8e7590ea1cbc4af3f0e8e127f4b58e0.
+Maintainer produced a launcher ELF, but dry-run stopped at the exact
+0x50001007 flags requirement, before SD writes. Readelf comparison: DIAG-006 R1
+and stock NES core 0x50001007 MIPS32; launcher 0x70001007 MIPS32r2. All three
+ELF32 LE O32 PIC/CPIC, hard-float double with 32-bit CPR1. Launcher has 25
+retro exports and 23 GLIBC imports, libc.so.6 only, GLIBC_2.0/2.2. The
+74Kc CPU implements MIPS32r2; libgcc linking is a possible source of the ISA
+increase, not yet isolated. Proposed target-specific preflight accepts only
+these two exact flags with matching ISA and 32-bit register attributes;
+require MIPS32r2 evidence in the stock libc for the r2 candidate. Retain all
+symbol/export, target, hash and rollback checks. Never patch ELF metadata.
+Full stock symbol audit and integrated test logs still required, no hardware
+acceptance or SD writes. Stock loader compatibility remains unproven.
 
 ## Private local lab artifact locator
 
