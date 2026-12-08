@@ -1,6 +1,6 @@
 import argparse
 from . import intelligence, gaming, catalog, manifest, deploy, storage, metadata, registry
-from . import emulator, packages
+from . import emulator
 import json
 import re
 import sys
@@ -78,8 +78,7 @@ def main(argv=None):
     apps_list = sub.add_parser("apps-list", help="Validate and list a compiled app index")
     apps_list.add_argument("index")
     apps_index.error = apps_list.error = _raise_usage
-    operations = {"apps-install": packages.install, "apps-remove": packages.remove,
-                  "apps-rollback": packages.rollback, "apps-recover": packages.recover}
+    operations = ("apps-install", "apps-remove", "apps-rollback", "apps-recover")
     for name in operations:
         operation = sub.add_parser(name, allow_abbrev=False)
         operation.error = _raise_usage
@@ -132,8 +131,9 @@ def main(argv=None):
             print(f"{parser.prog}: error: {exc}", file=sys.stderr)
         return 2
     if args.command in operations:
+        from . import packages
         options = vars(args).copy()
-        function = operations[options.pop("command")]
+        function = getattr(packages, options.pop("command").removeprefix("apps-"))
         try:
             result = function(**options)
         except deploy.DeployError as exc:

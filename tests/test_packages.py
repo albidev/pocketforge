@@ -8,6 +8,8 @@ from pathlib import Path
 import shlex
 import shutil
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -922,6 +924,48 @@ class Transactions(Fixture):
                 self.error("APP_ID_CLAIMED", "rollback", ID)
                 self.assertEqual(tree, snapshot(self.target))
             shutil.rmtree(alternate)
+
+    def test_cli_without_fcntl(self):
+        fixtures = MANIFEST.parents[1]
+        games = self.base / "games.json"
+        games.write_bytes(b"[]")
+        catalog = self.base / "empty.pfc"
+        index = self.base / "empty.pfa"
+        self.live.parent.mkdir()
+        image = self.base / "cubegm"
+        image.mkdir()
+        (self.base / "empty").touch()
+        (image / "AcXtrnal").write_bytes(bytes(b ^ 0x5A for b in b"empty: 0xFFFFFFFF"))
+        commands = [
+            ("inspect", self.src), ("fingerprint", self.src), ("compare", self.src, self.update),
+            ("doctor",), ("verify", self.base), ("games", self.src), ("catalog", games, catalog),
+            ("catalog-info", catalog), ("emulator-check", fixtures / "emulator/example.pfem"),
+            ("manifest-check", MANIFEST), ("apps-index", self.live.parent, "-o", index),
+            ("apps-list", index), ("metadata", "check", fixtures / "metadata/valid_minimal.json"),
+            ("deploy", "recover", *self.opts),
+        ]
+        runner = (
+            'import sys\n'
+            'sys.modules["fcntl"] = None\n'
+            'from pocketforge import cli\n'
+            'sys.exit(cli.main(sys.argv[1:]))\n'
+        )
+
+        def run(args):
+            return subprocess.run([sys.executable, "-c", runner, *map(str, args)],
+                                  text=True, capture_output=True)
+
+        for args in commands:
+            with self.subTest(command=args[0]):
+                result = run(args)
+                self.assertEqual(0, result.returncode, result.stderr + result.stdout)
+        for verb, args in (("install", [self.src]), ("recover", []), ("remove", [ID]),
+                           ("rollback", [ID])):
+            with self.subTest(verb=verb):
+                result = run(["apps-" + verb, *self.opts, *args])
+                self.assertEqual(2, result.returncode, result.stderr)
+                reply = json.loads(result.stdout)
+                self.assertEqual(("ERROR", "HOST_UNSUPPORTED"), (reply["status"], reply["code"]))
 
     def test_wire_widths(self):
         descriptor = self.src / "package.json"

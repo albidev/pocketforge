@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 import ctypes
 from dataclasses import dataclass
-import fcntl
 import hashlib
 import json
 import os
@@ -160,6 +159,10 @@ def _check_id(app_id, code):
 
 @contextmanager
 def _locked(target, target_id):
+    try:
+        import fcntl
+    except ImportError:
+        deploy._fail("HOST_UNSUPPORTED", "package commands require fcntl directory locking")
     root, _ = deploy._target(target, target_id)
     with _directory(root) as fd:
         try:

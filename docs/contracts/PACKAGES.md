@@ -155,6 +155,7 @@ Exit 2 carries `status: "ERROR"`, a stable `code` and a diagnostic `message`.
 | TARGET_MARKER / TARGET_MISMATCH | Invalid or absent marker, or requested ID mismatch |
 | TARGET_PROTECTED / TARGET_KIND | Prohibited media kind or unknown kind |
 | TARGET_BUSY | Another package operation holds the target lock |
+| HOST_UNSUPPORTED | Host lacks fcntl locking for package operations |
 | SOURCE_INVALID | Ineligible, overlapping or aliased source |
 | FORMAT_VERSION_UNSUPPORTED | Future package format |
 | PACKAGE_INVALID | Invalid descriptor, manifest, inventory, referenced path or bounds |
