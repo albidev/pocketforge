@@ -10,6 +10,7 @@
 #include <limits.h>
 #include <pthread.h>
 #ifdef __linux__
+#include <dirent.h>
 #include <stdio.h>
 #include <sys/syscall.h>
 #elif defined(__APPLE__)
@@ -221,7 +222,58 @@ static void child_error(int report, pf_process_stage stage, pf_process_status st
     _exit(127);
 }
 
-static void child_exec(const pf_process_request *r, int report, long fd_limit) {
+/* Called in the single-threaded child with signals blocked. Both bounds describe the
+ * inherited table, including open descriptors above a subsequently lowered soft limit. */
+static int child_fd_limit(void) {
+#ifdef __APPLE__
+    /* Darwin's proc_pidinfo is a wrapper around the proc_info system call. */
+    struct proc_bsdinfo info;
+    if (proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &info, sizeof info) != sizeof info
+        || info.pbi_nfiles > INT_MAX) {
+        errno = EIO;
+        return -1;
+    }
+    return (int)info.pbi_nfiles;
+#elif defined(__linux__)
+    int dir;
+    RETRY_EINTR(dir, open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (dir < 0) {
+        return -1;
+    }
+    int limit = 4;
+    /* getdents64 returns aligned dirent64 records. procfs names are decimal int fds
+     * plus "." and "..". Avoid opendir/readdir allocations after fork. */
+    _Alignas(struct dirent64) char entries[1024];
+    for (;;) {
+        long size;
+        RETRY_EINTR(size, syscall(SYS_getdents64, dir, entries, sizeof entries));
+        if (size <= 0) {
+            int error = errno;
+            close(dir);
+            errno = error;
+            return size < 0 ? -1 : limit;
+        }
+        for (long offset = 0; offset < size;) {
+            const struct dirent64 *entry = (const void *)(entries + offset);
+            if (entry->d_name[0] != '.') {
+                int fd = 0;
+                for (const char *p = entry->d_name; *p; p++) {
+                    fd = fd * 10 + (*p - '0');
+                }
+                if (fd >= limit) {
+                    limit = fd + 1;
+                }
+            }
+            offset += entry->d_reclen;
+        }
+    }
+#else
+    errno = ENOTSUP;
+    return -1;
+#endif
+}
+
+static void child_exec(const pf_process_request *r, int report) {
     /* Keep a single CLOEXEC writer at fd 3. The reader is already closed. */
     if (report != 3) {
         int copy;
@@ -236,8 +288,12 @@ static void child_exec(const pf_process_request *r, int report, long fd_limit) {
     if (syscall(SYS_close_range, 4u, UINT_MAX, 0u) < 0)
 #endif
     {
-        for (long fd = 4; fd < fd_limit; fd++) {
-            close((int)fd);
+        int fd_limit = child_fd_limit();
+        if (fd_limit < 0) {
+            child_error(report, PF_PROCESS_SETUP, PF_PROCESS_LAUNCH_ERROR);
+        }
+        for (int fd = 4; fd < fd_limit; fd++) {
+            close(fd);
         }
     }
     struct sigaction action = {.sa_handler = SIG_DFL};
@@ -301,7 +357,7 @@ static int image_executed(pid_t pid, int *executed) {
 #elif defined(__linux__)
     char path[64];
     snprintf(path, sizeof path, "/proc/%ld/stat", (long)pid);
-    FILE *stat_file = fopen(path, "r");
+    FILE *stat_file = fopen(path, "re");
     if (!stat_file) {
         return errno;
     }
@@ -389,55 +445,12 @@ static int exec_result(int fd, pf_process *p) {
     }
 }
 
-/* An open descriptor can outlive a reduction of RLIMIT_NOFILE. Include the allocated table
- * in the fallback bound. New descriptors are bounded by the current soft limit. */
-static long descriptor_limit(void) {
-    long limit = sysconf(_SC_OPEN_MAX);
-    if (limit < 0 || limit > INT_MAX) {
-        errno = EOVERFLOW;
-        return -1;
-    }
-#ifdef __APPLE__
-    struct proc_bsdinfo info;
-    if (proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &info, sizeof info) != sizeof info) {
-        errno = EIO;
-        return -1;
-    }
-    if ((long)info.pbi_nfiles > limit) {
-        limit = info.pbi_nfiles;
-    }
-#elif defined(__linux__)
-    FILE *status = fopen("/proc/self/status", "r");
-    if (!status) {
-        return -1;
-    }
-    char line[128];
-    int slots = 0;
-    while (fgets(line, sizeof line, status) && sscanf(line, "FDSize: %d", &slots) != 1) {
-    }
-    fclose(status);
-    if (slots <= 0) {
-        errno = EIO;
-        return -1;
-    }
-    if (slots > limit) {
-        limit = slots;
-    }
-#endif
-    return limit;
-}
-
 static pf_runtime_adapter_status start(void *context) {
     pf_process *p = context;
     p->launch_status = PF_PROCESS_LAUNCH_ERROR;
     p->error_stage = PF_PROCESS_SETUP;
     p->reaper = reserve_waiter(&p->exec_errno);
     if (!p->reaper) {
-        return PF_RUNTIME_ADAPTER_FAILED;
-    }
-    long fd_limit = descriptor_limit();
-    if (fd_limit < 0) {
-        p->exec_errno = errno;
         return PF_RUNTIME_ADAPTER_FAILED;
     }
     int channel[2];
@@ -461,7 +474,7 @@ static pf_runtime_adapter_status start(void *context) {
             pid_t child = fork();
             if (child == 0) {
                 close(channel[0]);
-                child_exec(&p->request, channel[1], fd_limit);
+                child_exec(&p->request, channel[1]);
             }
             int fork_errno = errno;
             pthread_sigmask(SIG_SETMASK, &previous, NULL);

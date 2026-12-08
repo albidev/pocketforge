@@ -243,6 +243,34 @@ static void test_descriptor_edges(void) {
     CHECK(setrlimit(RLIMIT_NOFILE, &original) == 0 && close(high) == 0);
 }
 
+static struct rlimit late_limit;
+static int add_late_fd;
+static int late_fd;
+
+static void open_late_fd(void) {
+    if (add_late_fd && setrlimit(RLIMIT_NOFILE, &late_limit) == 0) {
+        late_fd = fcntl(STDERR_FILENO, F_DUPFD, 512);
+    }
+}
+
+static void test_atfork_descriptor(void) {
+    char *args[] = {"/alias", "cloexec", "512", NULL};
+    setup("descriptor opened during fork", args);
+    struct rlimit original;
+    CHECK(getrlimit(RLIMIT_NOFILE, &original) == 0);
+    late_limit = original;
+    late_limit.rlim_cur = 513;
+    struct rlimit low = original;
+    low.rlim_cur = 64;
+    CHECK(pthread_atfork(open_late_fd, NULL, NULL) == 0);
+    CHECK(setrlimit(RLIMIT_NOFILE, &low) == 0);
+    add_late_fd = 1;
+    finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    add_late_fd = 0;
+    CHECK(late_fd == 512 && close(late_fd) == 0);
+    CHECK(setrlimit(RLIMIT_NOFILE, &original) == 0);
+}
+
 static void rejected_errno(int error) {
     CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
     restored(PF_RUNTIME_RESULT_FAILED);
@@ -1047,6 +1075,7 @@ int main(int argc, char **argv) {
     test_probe();
     test_exits();
     test_transport();
+    test_atfork_descriptor();
     test_descriptor_edges();
     test_validation();
     test_start_races();
