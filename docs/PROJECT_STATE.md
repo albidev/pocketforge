@@ -6,7 +6,10 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Q15b (REVIEW, `q15b-apps-list`) passed 10,512 Applications checks under QEMU at `a1bd7f1`
   in pinned run 48065875660. Round 2 passed 10,545 on host and caught all four reviewer mutants
   covering catalog and index coexistence, directory identity, focus and read-error cleanup.
-  Round-2 QEMU, device validation and app execution remain open.
+  At `1bf999a`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,545
+  checks. [Run 48068478948, job 147484674564][q15b-r2-mips]
+  Round 3 covers both catalog/index argument orders and in-range focus after a list shrinks.
+  Round-3 QEMU, device validation and app execution remain open.
   [Registry and launcher](contracts/APP_REGISTRY.md)
 - Q24 (DONE host, PR #36 merge `4fdd710`) runs explicitly mapped host emulators from Details;
   only a clean exit updates history. Merge head `ea4fc04` passed host, sanitizer, desktop,
@@ -150,6 +153,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Q13 host-only deploy transaction (PR #16 merged `15ad760`): `docs/contracts/DEPLOY.md`, stdlib `src/pocketforge/deploy.py`, explicit marked host-directory target and target ID, manifest SHA-256/size validation, dry-run, immutable generations, retained backup, journaled activation and rollback/recovery. `make check` passed including 41 deploy tests (after five independent review rounds: state-tree symlink escape, strict JSON and complete record schemas, payload namespace, case/Unicode-aliased names (canonical caseless matching), record sizes within read limits, overlap and protected mount roots compared by file-system identity (case/NFC aliases), exact verify that fails on unlistable directories, and recovery that never reports success without a verified generation; `plan_id` binds apply to the reviewed plan). Every apply and rollback seam interruption recovers to whole-old or whole-new state; unrelated synthetic saves remain byte-identical. Mutation checks: 21/22 (round 1, one equivalent), 22/22 (round 2), 16/16 (round 3), 7/7 (round 4) and 5/5 (round 5) reintroduced defects caught. Host software evidence only; no physical SD/NOR writes or hardware validation, and HC1600 mount mapping remains unconfirmed.
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
 
+[q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
 [q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
 
 ## Code map

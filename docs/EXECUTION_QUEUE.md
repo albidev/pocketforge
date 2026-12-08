@@ -58,6 +58,28 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15b fix round 3 (2026-12-08, `q15b-apps-list`, REVIEW)
+
+- Both combined SDL sessions open Applications, return Home and open Gaming. Each checks the
+  populated Platforms frame, once per argument order. A four-to-three registry replacement
+  keeps row 1 focused and opens Details for the same directory, `app.022`.
+- All five code mutants failed runtime assertions. The trace caught both dropped catalogs and
+  an empty catalog. The shrink test caught forced last-row focus and a stale four-row view.
+  The documentation check also caught a round-2 result attributed to the round-1 checkout.
+- `make check` and `make test-sanitize` exited 0. Each passed 10,554 Applications checks,
+  27/27 screen/event pairs, 1,090 Play checks and 23 SDL sessions (five Applications, 18 Play).
+  All 72 frozen frames matched, including the 63 base rows. Across 12,000 gaming actions,
+  the navigation test reported zero mismatches.
+- The standalone app list, SDL trace and desktop gaming gates exited 0. Desktop gaming passed
+  10 file cases and five read scenarios. The desktop build and GCC 15 syntax on all 11 C files
+  changed since the slice base exited 0. The added-line check found zero lines over 100 characters.
+- At `1bf999a`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,545
+  Applications checks. [Run 48068478948, job 147484674564][q15b-r2-mips]
+- Docker exited 126 before the round-3 QEMU run. Physical validation, app execution and grants
+  remain open.
+
+[q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
+
 ### Q15b fix round 2 (2026-12-08, `q15b-apps-list`, REVIEW)
 
 - The SDL trace reaches Applications with both `games.pfc` and `--apps-index`. Replacement
@@ -74,8 +96,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - `make desktop` and GCC 15 syntax on all 11 C files changed since the slice base exited 0.
   The added-line check found zero lines over 100 characters.
 - Pinned run 48065875660 passed 10,512 checks at `a1bd7f1`. Local Docker exited 126.
-  QEMU at the round-2 tip awaits the maintainer gate. Physical validation, app execution and
-  grants remain open. [QEMU job][q15b-mips]
+  At the round-2 tip, pinned CI passed 10,545 checks. Physical validation, app execution and
+  grants remain open. [Round 1 job][q15b-mips] and [round 2 job][q15b-r2-mips]
 
 [q15b-mips]: https://github.com/albidev/pocketforge/actions/runs/48065875660/job/147475638864
 

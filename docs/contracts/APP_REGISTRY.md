@@ -189,13 +189,18 @@ The portable launcher performs no index file operations.
 and 128 corruption attempts producing 94 distinct malformed indexes in the two-row golden.
 The host loader tests use a CLI-built index. SDL dummy-driver sessions exercise the desktop
 entry point with a selected index, an omitted option, a missing file and a games catalog
-alongside a selected index.
+alongside a selected index. In either argument order, the combined session opens Applications,
+returns Home and opens the populated Gaming Platforms screen.
 
 At `a1bd7f1`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,512
 Applications checks. [Run 48065875660][q15b-mips]
 
-Round 2 passes 10,545 host checks, including full 255-byte directory identity and focus after
-a list shrinks. QEMU coverage of the new tests awaits the maintainer gate.
+At the round-2 tip `1bf999a`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and
+passed the same 10,545 checks as the host, including 255-byte directory identity and focus
+after a list shrinks. [Run 48068478948, job 147484674564][q15b-r2-mips]
+
+The round-3 host test also checks an in-range slot after a shrink. Its QEMU run remains open.
 Device validation remains open. App execution, grants, install/remove and search are outside Q15b.
 
 [q15b-mips]: https://github.com/albidev/pocketforge/actions/runs/48065875660/job/147475638864
+[q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
