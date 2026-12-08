@@ -212,8 +212,7 @@ Tests check that token width at parsing and classify wider future versions at th
 
 Host tests exercise atomic replacement, retention, recovery retries and PFA1 discovery.
 Tree snapshots include bytes, permissions, identities and modification times. At `a8247d4`,
-the real update/rollback
-exchange tests passed on Ubuntu via `renameat2` and macOS via `renamex_np`. The pinned MIPS
+update and rollback passed on Ubuntu via `renameat2` and macOS via `renamex_np`. The pinned MIPS
 SDK job also passed. The package transaction suite runs on the hosts. [CI run][q15c-ci]
 
 FAT/exFAT exchange, device storage strategy, deployment and physical durability remain open.

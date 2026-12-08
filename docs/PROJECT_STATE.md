@@ -3,6 +3,11 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q15c fix round 5 (REVIEW, `q15c-package-manager`) isolates the CI ext4 fixture and verifies
+  failure and retry for all staged-file and discard paths. macOS installed one-record and empty
+  payload fixtures and passed 65 package tests with two Linux skips. At `dfa4c6c`, both Ubuntu
+  jobs exercised real immutable and append-only saves with zero skips and pinned MIPS/QEMU passed.
+  Round-five CI and physical durability remain open. [Packages](contracts/PACKAGES.md)
 - Q15c fix round 4 (REVIEW, `q15c-package-manager`) verified `IO_ERROR` at all ten package
   sync calls on macOS, including install retry and recovery with a retired backup. All 42
   deploy tests passed. Ubuntu CI now requires real immutable and append-only save checks on

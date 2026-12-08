@@ -58,6 +58,29 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15c fix round 5 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- At `dfa4c6c`, the maintainer verified both strict ext4 tests with zero skips on Ubuntu for
+  [push job 147512870663][r5-push] and [PR job 147512921820][r5-pr]. These runs exercised
+  immutable and append-only saves. The [pinned MIPS/QEMU job 147512921111][r5-mips] passed.
+- CI now allocates its image and mountpoint in a fresh mode-0700 directory. The old path
+  selected a planted symlink. Two unprivileged setup invocations preserved the outside sentinel.
+  Cleanup stubs covered three setup outcomes. [Packages](contracts/PACKAGES.md)
+- Injected EIO at staged executable, manifest and descriptor syncs, and after deleting purge
+  data, a retired tree and an aborted stage. All six cases checked generation bytes and modes,
+  journal state, index rows and saves before and after retry. One-record and zero-byte
+  payload installs passed, including registry discovery.
+- All five round-five package mutants and both round-four sync survivors failed runtime
+  assertions on the package target. Replaying all ten unconditional sync faults brought the
+  total to 15 distinct package mutants killed. The omitted Linux loader separately failed
+  the pointer check with a simulated libc export on macOS.
+- Mac host check exited 0 with 314 Python tests (two Linux skips). Package and deploy gates
+  exited 0 with 65 passes plus those two skips, and 42 passes respectively. The package suite
+  exercised 84 transaction seams, six recovery seams and 9/9 journal state pairs. Host and
+  sanitizer gates exited 0 with 63 frame hashes, 1,090 Play checks and 18 SDL runs each.
+- Round-five Linux ext4 and pinned MIPS/QEMU await CI. The local Docker socket denied access.
+  FAT/exFAT, device storage strategy, physical durability and Q10/Q21 coordination remain open.
+
 ### Q15c fix round 4 (2026-12-08, `q15c-package-manager`, REVIEW)
 
 - A repeated target sync failure left the published root empty and the save intact. Install
@@ -147,6 +170,9 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   and macOS via `renamex_np`, plus the pinned MIPS SDK job. FAT/exFAT, device strategy and
   physical durability remain open. A05/W07 stays open. [CI run][q15c-ci]
 
+[r5-push]: https://github.com/albidev/pocketforge/actions/runs/48076525496/job/147512870663
+[r5-pr]: https://github.com/albidev/pocketforge/actions/runs/48076539889/job/147512921820
+[r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48076539889/job/147512921111
 [q15c-ci]: https://github.com/albidev/pocketforge/actions/runs/48067329540
 [q15c-r2-host]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492887774
 [q15c-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492888184
