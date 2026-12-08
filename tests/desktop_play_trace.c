@@ -318,6 +318,27 @@ static void run(char *map, long elapsed, enum input events, const char *expected
 
 int pf_test_desktop_main(int argc, char **argv);
 
+static void run_apps_trace(int argc, char **argv, const char *screen, const char *hash)
+{
+    CHECK(pf_test_desktop_main(argc, argv) == 0);
+    FILE *trace = fopen(getenv("PF_DESKTOP_TRACE"), "r");
+    CHECK(trace);
+    expect_frame(trace, 0, "start", "home", 0, "3266a369");
+    expect_selection(trace, 1, "right", "home", 1, 0, "ee0e7977");
+    expect_selection(trace, 2, "accept", screen, 1, 0, hash);
+    if (input == APP_BROWSE) {
+        expect_selection(trace, 3, "page-next", "apps", 1, 0, "f5fbe728");
+        expect_selection(trace, 4, "accept", "app-details", 1, 0, "ad195197");
+        expect_selection(trace, 5, "back", "apps", 1, 0, "f5fbe728");
+    } else if (input == BOTH_CARDS) {
+        expect_selection(trace, 3, "back", "home", 1, 0, "ee0e7977");
+        expect_frame(trace, 4, "left", "home", 0, "3266a369");
+        expect_frame(trace, 5, "accept", "platforms", 0, "1a6aca38");
+    }
+    CHECK(fgetc(trace) == EOF && !ferror(trace));
+    CHECK(fclose(trace) == 0);
+}
+
 static void test_apps_trace(void)
 {
     static unsigned char bytes[8 + 21 * PF_REGISTRY_RECORD_SIZE];
@@ -328,42 +349,39 @@ static void test_apps_trace(void)
     CHECK(fclose(fixture) == 0);
 
     struct {
-        int argc;
-        char *argv[5];
+        char *index_path;
         enum input events;
         const char *screen;
         const char *hash;
     } cases[] = {
-        {3, {"desktop", "--apps-index", "apps.pfa"}, APP_BROWSE, "apps", "f254ce4c"},
-        {1, {"desktop"}, APP_CARD, "mode", "f988f4af"},
-        {3, {"desktop", "--apps-index", "missing.pfa"}, APP_CARD, "apps-error", "d1ebdaa4"},
-        {4, {"desktop", "games.pfc", "--apps-index", "apps.pfa"}, BOTH_CARDS, "apps", "f254ce4c"},
-        {4, {"desktop", "--apps-index", "apps.pfa", "games.pfc"}, BOTH_CARDS, "apps", "f254ce4c"},
-        {4, {"desktop", "games.pfc", "--apps-index", "missing.pfa"},
-         BOTH_CARDS, "apps-error", "d1ebdaa4"}
+        {"apps.pfa", APP_BROWSE, "apps", "f254ce4c"},
+        {NULL, APP_CARD, "mode", "f988f4af"},
+        {"missing.pfa", APP_CARD, "apps-error", "d1ebdaa4"},
+        {"apps.pfa", BOTH_CARDS, "apps", "f254ce4c"},
+        {"missing.pfa", BOTH_CARDS, "apps-error", "d1ebdaa4"}
     };
+    unsigned runs = 0;
     for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        char *path = cases[i].index_path;
         input = cases[i].events;
-        CHECK(pf_test_desktop_main(cases[i].argc, cases[i].argv) == 0);
-        FILE *trace = fopen(getenv("PF_DESKTOP_TRACE"), "r");
-        CHECK(trace);
-        expect_frame(trace, 0, "start", "home", 0, "3266a369");
-        expect_selection(trace, 1, "right", "home", 1, 0, "ee0e7977");
-        expect_selection(trace, 2, "accept", cases[i].screen, 1, 0, cases[i].hash);
-        if (input == APP_BROWSE) {
-            expect_selection(trace, 3, "page-next", "apps", 1, 0, "f5fbe728");
-            expect_selection(trace, 4, "accept", "app-details", 1, 0, "ad195197");
-            expect_selection(trace, 5, "back", "apps", 1, 0, "f5fbe728");
-        } else if (input == BOTH_CARDS) {
-            expect_selection(trace, 3, "back", "home", 1, 0, "ee0e7977");
-            expect_frame(trace, 4, "left", "home", 0, "3266a369");
-            expect_frame(trace, 5, "accept", "platforms", 0, "1a6aca38");
+        if (input == BOTH_CARDS) {
+            char *orders[][5] = {
+                {"desktop", "games.pfc", "--apps-index", path, NULL},
+                {"desktop", "--apps-index", path, "games.pfc", NULL}
+            };
+            for (size_t j = 0; j < sizeof orders / sizeof *orders; ++j) {
+                run_apps_trace(4, orders[j], cases[i].screen, cases[i].hash);
+                ++runs;
+            }
+        } else {
+            char *args[] = {"desktop", path ? "--apps-index" : NULL, path, NULL};
+            run_apps_trace(path ? 3 : 1, args, cases[i].screen, cases[i].hash);
+            ++runs;
         }
-        CHECK(fgetc(trace) == EOF && !ferror(trace));
-        CHECK(fclose(trace) == 0);
     }
-    puts("desktop-apps-trace: 6 SDL dummy runs "
-         "(selected, omitted, missing, both catalog/index orders and catalog with missing index)");
+    printf("desktop-apps-trace: %u SDL dummy runs "
+           "(selected, omitted, missing, catalog with selected or missing index in both orders)\n",
+           runs);
 }
 
 int main(int argc, char **argv)
