@@ -18,7 +18,7 @@ def index(pfc, rows):
 
 
 def classify(blob, pfc):
-    version = re.match(rb"PFM([1-9][0-9]{0,9})\n", blob)
+    version = re.match(rb"PFM([1-9][0-9]*)\n", blob)
     if not version:
         return 1
     if version[1] != b"1":
@@ -68,9 +68,9 @@ def fixtures():
         cat = catalog.compile_catalog([game])
         assert len(cat) == length
         yield "sha" + str(length), index(cat, [row()]), cat, 0
-    for version in (b"2", b"10", b"9999999999"):
+    for version in (b"2", b"10", b"9999999999", b"1" * 11, b"2" * 42):
         yield "future" + version.decode(), b"PFM" + version + b"\n", b"", 2
-    for k, version in enumerate((b"0", b"01", b"11111111111", b"", b"+1")):
+    for k, version in enumerate((b"0", b"01", b"", b"+1")):
         yield "badversion" + str(k), b"PFM" + version + b"\n", pfc, 1
     for n in (0, 3, 4, 5, 40, len(blob) - 1):
         yield "short" + str(n), blob[:n], pfc, 1
@@ -125,6 +125,17 @@ def generate(directory):
         if name == "golden":
             statuses = bytes(classify(v, pfc) for v in fuzz(blob))
             (directory / "fuzz.bin").write_bytes(statuses)
+    # Exercise full-sized inputs in memory on both architectures. Persist only the digests.
+    for count in (65535, 65536):
+        pfc = bytearray(struct.pack("<4sIII", b"PFC1", count, 16 + 16 * count, 8 * count))
+        for i in range(count):
+            pfc.extend(struct.pack("<IIII", 0, 2, 8 * i, 8 * i + 2))
+        for i in range(count):
+            pfc.extend(f"X\0{i:05}\0".encode())
+        rows = [row()] + [row(7, parent=i - 1, depth=i) for i in range(1, count)]
+        blob = index(pfc, rows)
+        assert classify(blob, pfc) == int(count > 65535)
+        (directory / f"max{count}.sha").write_bytes(blob[9:41])
     (directory / "cases").write_text("".join(lines))
 
 

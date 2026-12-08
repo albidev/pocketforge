@@ -64,6 +64,51 @@ static void probe(const unsigned char *blob, size_t size, const unsigned char *c
     CHECK(!pf_metadata_get(&view, 0, NULL));
 }
 
+static void put32(unsigned char *p, unsigned value) {
+    for (unsigned j = 0; j < 4; ++j) {
+        p[j] = (unsigned char)(value >> (8 * j));
+    }
+}
+
+static void test_bounds(const char *dir, unsigned count) {
+    test = "record count and maximum depth";
+    unsigned pool = 16 + 16 * count;
+    unsigned length = pool + 8 * count;
+    unsigned char *pfc = calloc(1, length);
+    unsigned size = 41 + count * 29;
+    unsigned char *blob = calloc(1, size);
+    CHECK(blob && pfc);
+    memcpy(pfc, "PFC1", 4);
+    put32(pfc + 4, count);
+    put32(pfc + 8, pool);
+    put32(pfc + 12, 8 * count);
+    memcpy(blob, "PFM1\n", 5);
+    put32(blob + 5, count);
+    const char *name = count == 65535 ? "max65535" : "max65536";
+    CHECK(load(dir, name, ".sha", blob + 9, 33) == 32);
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned char *rec = pfc + 16 + 16 * i;
+        put32(rec + 4, 2);
+        put32(rec + 8, 8 * i);
+        put32(rec + 12, 8 * i + 2);
+        unsigned char *strings = pfc + pool + 8 * i;
+        strings[0] = 'X';
+        CHECK(snprintf((char *)strings + 2, 6, "%05u", i) == 5);
+        unsigned char *r = blob + 41 + i * 29;
+        r[0] = i ? 7 : 3;
+        put32(r + 25, (i << 16) | ((i - 1) & 65535));
+    }
+    probe(blob, size, pfc, length, count == 65535 ? PF_METADATA_OK : PF_METADATA_INVALID);
+    if (count == 65536) {
+        memset(blob, 'X', 41 + 29 * 65535 + 1);
+        probe(blob, 41 + 29 * 65535 + 1, pfc, length, PF_METADATA_INVALID);
+        memcpy(blob, "PFM123456789012345\n", 19);
+        probe(blob, size, pfc, length, PF_METADATA_VERSION);
+    }
+    free(pfc);
+    free(blob);
+}
+
 int main(int argc, char **argv) {
     test = "fixture directory";
     CHECK(argc == 2);
@@ -100,6 +145,8 @@ int main(int argc, char **argv) {
     CHECK(pf_metadata_open(NULL, blob, size, pfc, length) == PF_METADATA_INVALID);
     probe(NULL, 0, pfc, length, PF_METADATA_INVALID);
     probe(blob, size, NULL, 0, PF_METADATA_CATALOG_MISMATCH);
+    test_bounds(argv[1], 65535);
+    test_bounds(argv[1], 65536);
     printf("PFM1: %u vectors, 4000 seeded parity iterations, %u checks\n", vectors, checks);
     return 0;
 }

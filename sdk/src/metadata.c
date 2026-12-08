@@ -112,7 +112,7 @@ static pf_metadata_status version(const uint8_t *data, size_t size) {
         return PF_METADATA_INVALID;
     }
     size_t end = 4;
-    while (end < size && end < 13 && data[end] >= '0' && data[end] <= '9') {
+    while (end < size && data[end] >= '0' && data[end] <= '9') {
         ++end;
     }
     if (end == size || data[end] != '\n') {
