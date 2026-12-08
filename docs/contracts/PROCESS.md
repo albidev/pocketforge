@@ -37,9 +37,10 @@ its mask, enters the requested cwd and opens `/dev/null` on stdin. No ignored di
 preserved.
 Stdout and stderr retain their caller settings. Exec inherits only descriptors 0 through 2.
 The sweep uses the child's table after fork, including descriptors created by at-fork handlers
-and descriptors above a lowered soft limit. Linux tries `close_range` first. The fallback uses
-the inherited table size on Darwin or enumerates `/proc/self/fd` on Linux. Failure to obtain a
-fallback bound fails setup before exec. The adapter opens its Linux procfs handles close-on-exec.
+and descriptors above a lowered soft limit. The child frees inherited stdin before the sweep.
+Linux tries `close_range` first. Its fallback can use the free stdin slot for `/proc/self/fd`
+even when the remaining low slots are occupied. Darwin uses its inherited table size. Failure to
+obtain a fallback bound fails setup before exec. Both Linux procfs handles open close-on-exec.
 The adapter performs no PATH search, quoting, expansion, shell
 fallback or emulator-map lookup.
 

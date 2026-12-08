@@ -46,6 +46,23 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q21 — Third process adapter review (2026-12-08, `q21-process-adapter`, REVIEW)
+
+- The child frees stdin before the descriptor sweep. The forced-fallback test fills fds 0–4
+  and lowers the child's soft limit to 5 at fork. Ubuntu CI exercises procfs directly.
+  The Darwin fault build opens a directory at the same point to exercise EMFILE ordering.
+  Linux reads each getdents64 record length with memcpy and the fd name through bytes.
+- macOS check and ASan/UBSan exited 0 with 102 process scenarios each, 46 frame hashes and
+  11/11 reachable Q10 state/event pairs (9,022 assertions). Check passed 157 Python cases
+  and the portable launcher link. GCC 15 syntax and the desktop build exited 0.
+- Three of four replayed mutants failed assertions for the original fd-3 writer, the highest
+  Darwin slot and a child chdir error with zero errno. The fourth passed all 102 scenarios.
+  Its temporary /dev/null flag was cleared on fd 0 or lost at dup2 before exec. The adapter
+  now opens stdin with its final flags and omits the redundant fcntl.
+- This revision awaits Ubuntu CI and the pinned MIPS gate. Local Docker socket access failed
+  (126). QEMU skipped the process suite at `84a874c` as recorded below. Q20, Q24 and physical
+  handoff remain open.
+
 ### Q21 — Second process adapter review (2026-12-08, `q21-process-adapter`, REVIEW)
 
 - The child closes descriptors using its inherited table after fork. The production fixture
