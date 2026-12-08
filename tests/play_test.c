@@ -387,6 +387,17 @@ static void test_other_system(void)
     snapshot(NULL, "LAST PLAY SUCCESS");
 }
 
+static void test_longest_reason(void)
+{
+    start();
+    map_for("fake", "record");
+    press("ADDDDAAD");
+    CHECK(launcher.opened == PF_SCREEN_DETAILS && launcher.platform == 4);
+    snapshot("NO EMULATOR FOR GAME BOY ADVANCE", NULL);
+    press("A");
+    CHECK(!launcher.play_requested);
+}
+
 static void test_completion_guards(void)
 {
     start();
@@ -530,6 +541,7 @@ int main(int argc, char **argv)
     test_routes();
     test_machine();
     test_other_system();
+    test_longest_reason();
     test_completion_guards();
     test_saved_finish();
     if (!portable) {

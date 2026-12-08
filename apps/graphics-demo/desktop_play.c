@@ -48,7 +48,7 @@ static uint64_t milliseconds(void *context)
 
 static pf_emulator_span span(const char *text)
 {
-    return (pf_emulator_span){text, strlen(text)};
+    return (pf_emulator_span){text, text ? strlen(text) : 0};
 }
 
 /* Q07 checks every existing hop below the chosen root. The host owns the tree during launch. */
@@ -58,6 +58,13 @@ static int regular_input(const char *root, pf_emulator_span relative)
     struct stat info;
     return pf_storage_join(root, relative.data, relative.length, path, sizeof path) == PF_STORAGE_OK
         && stat(path, &info) == 0 && S_ISREG(info.st_mode);
+}
+
+static int inputs_available(const pf_emulator_entry *entry, const char *emulator_root,
+                            const char *rom_root, pf_emulator_span relative)
+{
+    return regular_input(rom_root, relative) && regular_input(emulator_root, entry->executable)
+        && (!entry->core.length || regular_input(emulator_root, entry->core));
 }
 
 void pf_desktop_play(pf_launcher *state, const char *emulator_root, const char *rom_root,
@@ -78,13 +85,10 @@ void pf_desktop_play(pf_launcher *state, const char *emulator_root, const char *
     pf_process process;
     pf_runtime_status status = PF_RUNTIME_ERR_ARGUMENT;
     pf_emulator_span relative = span(state->play_id + state->play_path_offset);
-    const pf_emulator_entry *entry;
-    if (emulator_root && rom_root &&
-        pf_emulator_lookup(state->emulators, state->play_system, &entry) == PF_EMULATOR_OK &&
-        pf_play_build(state->emulators, state->play_system, span(emulator_root), span(rom_root),
+    if (pf_play_build(state->emulators, state->play_system, span(emulator_root), span(rom_root),
                       relative, env, &play) == PF_EMULATOR_OK &&
-        regular_input(rom_root, relative) && regular_input(emulator_root, entry->executable) &&
-        (!entry->core.length || regular_input(emulator_root, entry->core))) {
+        inputs_available(&state->emulators->entries[state->play_system], emulator_root,
+                         rom_root, relative)) {
         const uint64_t timeout_ms = 6u * 60u * 60u * 1000u;
         pf_process_runtime_init(&runtime, &process, &play.request, milliseconds, NULL, timeout_ms);
         status = pf_runtime_launch(&runtime, PF_RUNTIME_RES_ALL);

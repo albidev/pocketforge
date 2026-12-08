@@ -23,9 +23,10 @@ def generate(root, child):
         games.append(dict(system="arcade", title=title, path=path))
         (roms / path).write_bytes(b"synthetic ROM\n")
         (roms / path).chmod(0o444)
-    games.append(dict(system="atari", title="Third", path="third.a26"))
-    (roms / "third.a26").write_bytes(b"synthetic Atari fixture")
-    (roms / "third.a26").chmod(0o444)
+    for system, path in [("atari", "third.a26"), ("gba", "fourth.gba")]:
+        games.append(dict(system=system, title=system, path=path))
+        (roms / path).write_bytes(b"synthetic ROM\n")
+        (roms / path).chmod(0o444)
     (root / "games.pfc").write_bytes(compile_catalog(games))
     (root / "replaced.pfc").write_bytes(compile_catalog(games[1:]))
     (root / "valid.pfem").write_text("PFEM 1\narcade\tfake\t\trecord\t{rom}\n")
