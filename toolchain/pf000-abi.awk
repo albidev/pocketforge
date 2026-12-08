@@ -23,6 +23,8 @@ function legacy(version,    parts, n, j, limit) {
     return 1
 }
 BEGIN {
+    byte_locale = ENVIRON["LC_ALL"] == "C"
+    if (!byte_locale) exit
     names = "api_version set_environment set_video_refresh set_audio_sample set_audio_sample_batch"
     names = names " set_input_poll set_input_state init deinit get_system_info get_system_av_info"
     names = names " set_controller_port_device reset run serialize_size serialize unserialize"
@@ -189,6 +191,10 @@ section == ".dynstr" {
     if (abi) abi = (getline > 0 && ($2 == "00000000" || $2 == "01000000") && $3 == "00000000")
 }
 END {
+    if (!byte_locale) {
+        reject("set LC_ALL=C")
+        exit 1
+    }
     if (!class32) reject("ELF32")
     if (!le) reject("little endian")
     if (!dyn) reject("ET_DYN")

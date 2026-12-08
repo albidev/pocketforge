@@ -1,5 +1,6 @@
 """Feed synthetic GNU readelf records through the same filter as the cross gate."""
 from pathlib import Path
+import os
 import re
 import subprocess
 import unittest
@@ -51,7 +52,8 @@ def version_report(tag):
 class ElfGate(unittest.TestCase):
     def check_report(self, data, ok, reason, options=("-v", "require_dynstr=0")):
         result = subprocess.run(["awk", *options, "-f", str(CHECKER)], input=data,
-                                capture_output=True, text=True, check=False)
+                                env={**os.environ, "LC_ALL": "C"}, encoding="utf-8",
+                                errors="surrogateescape", capture_output=True, check=False)
         self.assertEqual(result.returncode, 0 if ok else 1, result.stdout + result.stderr)
         self.assertIn(reason, result.stdout + result.stderr)
         return result.stdout.splitlines()
@@ -162,9 +164,20 @@ class ElfGate(unittest.TestCase):
                     broken = data.replace(marker, marker + separator + "extra]")
                     self.check_report(broken, False, "extra]")
 
+    def test_locale_refusal(self):
+        for tag in ("2.2", "2.19"):
+            with self.subTest(tag=tag):
+                result = subprocess.run(
+                    ["awk", "-v", "require_dynstr=1", "-f", str(CHECKER)],
+                    input=version_report(tag), env={**os.environ, "LC_ALL": "en_US.UTF-8"},
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertEqual(result.stdout.splitlines(), ["PF-000 ABI rejected: set LC_ALL=C"])
+
     def test_name_characters(self):
         for name in ("libc.so.6", "libm.so.6", "retro_api_version", "retro_set_environment"):
-            for char in ("]", "\t", "\x1b", "\x7f", "\u0080"):
+            for char in ("]", "\t", "\x1b", "\x7f", "\u0080", "\udc80"):
                 with self.subTest(name=name, char=char):
                     broken = report().replace(name, name + char, 1)
                     self.check_report(broken, False, name)
