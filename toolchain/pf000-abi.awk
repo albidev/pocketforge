@@ -195,7 +195,7 @@ END {
     if (!mips) reject("EM_MIPS")
     if (!flags) reject("e_flags: require MIPS32 o32 PIC")
     if (!abi) reject(".MIPS.abiflags: require MIPS32r1 hard-float double FP32")
-    if (require_dynstr && (!strbytes || strbytes != strsz)) reject("incomplete .dynstr")
+    if (require_dynstr != "0" && (!strbytes || strbytes != strsz)) reject("incomplete .dynstr")
     if (!dynamic || dynamic_rows != dynamic || !terminated) reject("incomplete dynamic section")
     if (!sym_count || symbol_rows != sym_count) reject("incomplete symbol table")
     if (needs != (need_files > 0) || need_num != need_files || need_count != need_files ||

@@ -49,7 +49,7 @@ def version_report(tag):
 
 
 class ElfGate(unittest.TestCase):
-    def check_report(self, data, ok, reason, *options):
+    def check_report(self, data, ok, reason, options=("-v", "require_dynstr=0")):
         result = subprocess.run(["awk", *options, "-f", str(CHECKER)], input=data,
                                 capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0 if ok else 1, result.stdout + result.stderr)
@@ -85,8 +85,8 @@ class ElfGate(unittest.TestCase):
                             "", data, flags=re.MULTILINE | re.DOTALL)
         for sample in (data, needs_only):
             with self.subTest(section="symbols" if sample == data else "needs"):
-                self.check_report(sample, True, "version needs=GLIBC_2.2 ", *options)
-        self.check_report(version_report("2.19"), False, "version need GLIBC_2.19", *options)
+                self.check_report(sample, True, "version needs=GLIBC_2.2 ", options)
+        self.check_report(version_report("2.19"), False, "version need GLIBC_2.19", options)
 
     def test_version_records(self):
         data = report()
@@ -130,7 +130,7 @@ class ElfGate(unittest.TestCase):
         data = version_report("2.2")
         data = data.replace("531 (bytes)", "532 (bytes)").replace("2e3200 ", "2e322000")
         data = data.replace("GLIBC_2.2", "GLIBC_2.2 ")
-        lines = self.check_report(data, False, "version need GLIBC_2.2 ", "-v", "require_dynstr=1")
+        lines = self.check_report(data, False, "version need GLIBC_2.2 ", ("-v", "require_dynstr=1"))
         self.assertIn("PF-000 ABI rejected: import pf_probe_version@GLIBC_2.2 ", lines)
 
     def test_allowed(self):
@@ -169,25 +169,31 @@ class ElfGate(unittest.TestCase):
                     broken = report().replace(name, name + char, 1)
                     self.check_report(broken, False, name)
 
+    def test_missing_dump(self):
+        data = CAPTURE.read_text()
+        for options in ((), ("-v", "require_dynstr=1")):
+            with self.subTest(options=options):
+                self.check_report(data, False, "incomplete .dynstr", options)
+
     def test_raw_dynamic_names(self):
         base = CAPTURE.with_name("review-clean.readelf").read_text()
         options = ("-v", "require_dynstr=1")
-        self.check_report(base, False, ".dynstr", *options)
+        self.check_report(base, False, ".dynstr", options)
         # The final word is partial. Only the hex column contains the original bytes.
         header = "Hex dump of section '.dynstr':\n"
         row = "0x00000448 0061{}62 6300                       .a.bc.\n"
         base = base.replace("494 (bytes)", "6 (bytes)") + header
         for byte in ("00", "20", "5c", "5e", "7e"):
             with self.subTest(byte=byte):
-                self.check_report(base + row.format(byte), True, "exports=25", *options)
+                self.check_report(base + row.format(byte), True, "exports=25", options)
         for byte in ("09", "0a", "1f", "5d", "7f", "80", "ff"):
             with self.subTest(byte=byte):
-                self.check_report(base + row.format(byte), False, ".dynstr", *options)
-        self.check_report(base, False, ".dynstr", *options)
+                self.check_report(base + row.format(byte), False, ".dynstr", options)
+        self.check_report(base, False, ".dynstr", options)
         for size in (5, 7):
             with self.subTest(size=size):
                 mismatch = base.replace(" 6 (bytes)\n", f" {size} (bytes)\n")
-                self.check_report(mismatch + row.format("20"), False, ".dynstr", *options)
+                self.check_report(mismatch + row.format("20"), False, ".dynstr", options)
 
     def test_complete_export_name(self):
         data = CAPTURE.with_name("review-renamed.readelf").read_text()
