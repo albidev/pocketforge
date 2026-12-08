@@ -46,6 +46,23 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q25 — PF-000 review round 2 (2026-12-08, `q25-pf000-core`, REVIEW)
+
+- The mock initializes before loading with delayed frame callbacks. Host and ASan/UBSan each
+  passed 229 frames, 229 polls, 20 frozen vectors, two logs, 16/16 load-state/event pairs
+  and four callback lifetime checks.
+- The ELF checker matches complete dependencies and export names. Three synthetic o32 readelf
+  captures cover a spaced SONAME, a spaced export and DSP. Changing only the ISA-extension word
+  or only the ASE word rejects the object. All 12 ELF tests and the QEMU recipe test passed.
+- Local `make check`, `make test-sanitize`, `make desktop` and GCC 15 syntax (direct and dlopen)
+  exited 0. Host and sanitizer suites passed 46 launcher hashes and 60 catalog cases. Full
+  Python discovery passed 176 tests. Six scratch mutants failed runtime assertions, including
+  both review survivors, both name-fragment regressions and each ABI-word omission on its own.
+- At `82d2215`, the maintainer reported `check=0 san=0 desktop=0 gcc15=0 mips=0`, including
+  `make test-sdk-mipsel` in the pinned `pocketforge-mips:dev` image. The round-2 Docker command
+  exited 126 at the socket before starting QEMU. Gate 1 stock file-list/export inspection,
+  physical gates 3–5 and parent tasks D01/D04 remain open.
+
 ### Q25 — PF-000 review round 1 (2026-12-08, `q25-pf000-core`, REVIEW)
 
 - Format negotiation runs at load. Frame callbacks can arrive after load and be cleared and
@@ -63,14 +80,14 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   173 tests. The added-line check against `0e28adc` found zero lines over 100 characters.
 - All five review survivors failed their new tests for input order, memory size, game-data
   constness, export type and export binding.
-- Historical evidence (maintainer pinned run at 5639b0e; re-run required after this fix).
+- The earlier maintainer run at `5639b0e` produced the output below.
   `pocketforge-mips:dev`, `make test-sdk-mipsel` exit 0. The maintainer reported:
   ```text
   PF-000 ABI: ELF32 LE ET_DYN EM_MIPS o32 PIC MIPS32r1 hard-float double FP32
   qemu-mipsel -L /usr/mipsel-linux-gnu build/pf000-test-mipsel ... ./build/pf000_libretro.so
   PF-000: 224 frames, 224 polls, 20 frozen vectors, 2 logs
   ```
-- The local post-fix Docker attempt exited 126 (socket access denied). Gate 1 stock
+- The maintainer subsequently passed the pinned gate at `82d2215`. Gate 1 stock
   `filelist.xml` and exact NES exports, physical gates 3–5 and parents D01/D04 remain open.
 
 ### Q25 — PF-000 diagnostic core (2026-12-08, `q25-pf000-core`, REVIEW)

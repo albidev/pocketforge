@@ -36,8 +36,9 @@ exports=25 DT_NEEDED=none
 version needs=none imports@version=none
 ```
 
-Historical evidence (maintainer pinned run at 5639b0e; re-run required after this fix).
-In `pocketforge-mips:dev` the maintainer reported `make test-sdk-mipsel` exit 0.
+At `82d2215` the maintainer reported `check=0 san=0 desktop=0 gcc15=0 mips=0`, including
+`make test-sdk-mipsel` in the pinned `pocketforge-mips:dev` image.
+The earlier pinned run at `5639b0e` produced the following output.
 
 ```text
 PF-000 ABI: ELF32 LE ET_DYN EM_MIPS o32 PIC MIPS32r1 hard-float double FP32
@@ -46,8 +47,8 @@ PF-000: 224 frames, 224 polls, 20 frozen vectors, 2 logs
 ```
 
 The frozen `tests/fixtures/pf000/mipsel.readelf` is the 3,868-byte GNU report from that build.
-The revised core passed host tests and independent LLVM o32 ABI inspection. Local Docker
-socket access was denied during the post-fix run (exit 126).
+The round-2 host checks cover init before delayed registration, exact dependency and export
+names, and independent ISA-extension and ASE words using synthetic readelf reports.
 The stock `filelist.xml` and exact NES exports were unavailable and still require inspection
 for gate 1. Gates 3–5 remain blocked. Stock loader acceptance, physical display and input,
 return to the stock launcher, gaming and saves, and physical USB remain unvalidated.
