@@ -323,19 +323,21 @@ static void test_apps_trace(void)
     CHECK(fwrite(bytes, 1, size, fixture) == size);
     CHECK(fclose(fixture) == 0);
 
-    const struct {
-        char *path;
+    struct {
+        int argc;
+        char *argv[5];
+        enum input events;
         const char *screen;
         const char *hash;
     } cases[] = {
-        {"apps.pfa", "apps", "f254ce4c"},
-        {NULL, "mode", "f988f4af"},
-        {"missing.pfa", "apps-error", "d1ebdaa4"}
+        {3, {"desktop", "--apps-index", "apps.pfa"}, APP_BROWSE, "apps", "f254ce4c"},
+        {1, {"desktop"}, APP_CARD, "mode", "f988f4af"},
+        {3, {"desktop", "--apps-index", "missing.pfa"}, APP_CARD, "apps-error", "d1ebdaa4"},
+        {4, {"desktop", "games.pfc", "--apps-index", "apps.pfa"}, APP_CARD, "apps", "f254ce4c"}
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
-        char *args[] = {"desktop", cases[i].path ? "--apps-index" : NULL, cases[i].path, NULL};
-        input = i == 0 ? APP_BROWSE : APP_CARD;
-        CHECK(pf_test_desktop_main(cases[i].path ? 3 : 1, args) == 0);
+        input = cases[i].events;
+        CHECK(pf_test_desktop_main(cases[i].argc, cases[i].argv) == 0);
         FILE *trace = fopen(getenv("PF_DESKTOP_TRACE"), "r");
         CHECK(trace);
         expect_frame(trace, 0, "start", "home", 0, "3266a369");
@@ -349,7 +351,7 @@ static void test_apps_trace(void)
         CHECK(fgetc(trace) == EOF && !ferror(trace));
         CHECK(fclose(trace) == 0);
     }
-    puts("desktop-apps-trace: 3 SDL dummy runs (selected, omitted and missing index)");
+    puts("desktop-apps-trace: 4 SDL dummy runs (selected, omitted, missing and catalog plus index)");
 }
 
 int main(int argc, char **argv)
