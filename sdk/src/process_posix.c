@@ -288,6 +288,8 @@ static void child_exec(const pf_process_request *r, int report) {
         close(report);
         report = 3;
     }
+    /* Leave a low slot for procfs even if an at-fork handler lowered RLIMIT_NOFILE. */
+    close(STDIN_FILENO);
 #if defined(SYS_close_range) && !defined(PF_PROCESS_NO_CLOSE_RANGE)
     if (syscall(SYS_close_range, 4u, UINT_MAX, 0u) < 0)
 #endif

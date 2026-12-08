@@ -8,6 +8,9 @@
 #include <sys/stat.h>
 #include <sys/resource.h>
 #include <limits.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -265,6 +268,49 @@ static void test_descriptor_edges(void) {
     CHECK(setrlimit(RLIMIT_NOFILE, &limited) == 0);
     finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
     CHECK(setrlimit(RLIMIT_NOFILE, &original) == 0 && close(high) == 0);
+}
+
+static struct rlimit child_limit;
+
+static void lower_child_limit(void) {
+    if (child_limit.rlim_cur && setrlimit(RLIMIT_NOFILE, &child_limit) < 0) {
+        _exit(122);
+    }
+}
+
+#ifdef __APPLE__
+int pf_test_proc_pidinfo(int pid, int flavor, uint64_t arg, void *buffer, int size) {
+    if (child_limit.rlim_cur) {
+        /* Model the descriptor Linux needs to enumerate /proc/self/fd. */
+        int dir = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (dir < 0) {
+            return -1;
+        }
+        close(dir);
+    }
+    return proc_pidinfo(pid, flavor, arg, buffer, size);
+}
+#endif
+
+static void test_full_low_fds(void) {
+    char *args[] = {"/alias", "cloexec", "4", NULL};
+    setup_adapter("fallback with all low descriptors occupied", args, 1);
+    int added[2];
+    for (int fd = 3; fd <= 4; fd++) {
+        added[fd - 3] = fcntl(fd, F_GETFD) < 0;
+        if (added[fd - 3]) {
+            CHECK(fcntl(STDERR_FILENO, F_DUPFD, fd) == fd);
+        }
+    }
+    CHECK(getrlimit(RLIMIT_NOFILE, &child_limit) == 0 && child_limit.rlim_cur >= 7);
+    child_limit.rlim_cur = 5;
+    finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    child_limit.rlim_cur = 0;
+    for (int fd = 3; fd <= 4; fd++) {
+        if (added[fd - 3]) {
+            CHECK(close(fd) == 0);
+        }
+    }
 }
 
 static struct rlimit late_limit;
@@ -1138,11 +1184,12 @@ int main(int argc, char **argv) {
     test_probe();
     test_exits();
     test_transport();
-    CHECK(pthread_atfork(open_late_fd, NULL, NULL) == 0);
+    CHECK(pthread_atfork(open_late_fd, NULL, lower_child_limit) == 0);
     test_atfork_descriptor(0);
 #ifdef __linux__
     test_atfork_descriptor(1);
 #endif
+    test_full_low_fds();
     test_report_at_three();
     test_descriptor_edges();
     test_validation();
