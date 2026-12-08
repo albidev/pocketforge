@@ -101,7 +101,10 @@ a normal exit from Play resumes Details. Both SDL loops release owned drop and e
 
 Production uses a monotonic millisecond clock. The desktop polls immediately after startup, then
 delays 10 ms between continuing polls. The six-hour timeout (21,600,000 ms from start) includes
-the instant the deadline is reached. Q21 has a separate startup handshake deadline.
+the instant the deadline is reached. Q10 accepts a millisecond sample with no clock error channel.
+A failed monotonic clock read supplies UINT64_MAX. Play holds that value through cleanup, even
+if the first read failed at startup, so the next deadline check returns ERR_TIMEOUT/TIMEOUT.
+Each new Play request samples the clock afresh. Q21 has a separate startup handshake deadline.
 `PF_DESKTOP_TRACE` includes one `action=play status=<name> result=<name>` line per request.
 A build or input-file rejection before Q10 launch traces ARGUMENT/NONE.
 

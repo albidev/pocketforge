@@ -103,6 +103,7 @@ test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD)
 		-DSDL_RenderPresent=pf_test_present -DSDL_free=pf_test_free \
 		-c apps/graphics-demo/desktop.c -o build/$@.o
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) -Dpf_runtime_step=pf_test_step \
+		-Dclock_gettime=pf_test_clock_gettime \
 		-c apps/graphics-demo/desktop_play.c -o build/$@-play.o
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) -pthread \
 		$(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c build/$@.o \

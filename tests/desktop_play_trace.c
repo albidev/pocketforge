@@ -9,6 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <inttypes.h>
+#include <time.h>
 
 #define CHECK(test) do { \
     if (!(test)) { \
@@ -17,7 +18,8 @@
     } \
 } while (0)
 
-enum input { NORMAL, DISCARD, QUIT, ESCAPE, FINAL_POLL, EXIT_BACK, EXIT_QUIT };
+enum input { NORMAL, DISCARD, QUIT, ESCAPE, FINAL_POLL, EXIT_BACK, EXIT_QUIT,
+             CLOCK_START, CLOCK_POLL };
 static enum input input;
 static long elapsed_ms;
 static unsigned samples;
@@ -101,6 +103,17 @@ pf_runtime_status pf_test_step(pf_runtime *runtime)
     return status;
 }
 
+int pf_test_clock_gettime(clockid_t id, struct timespec *now)
+{
+    CHECK(id == CLOCK_MONOTONIC);
+    if ((input == CLOCK_START && samples == 1) || (input == CLOCK_POLL && samples == 2)) {
+        /* A failed syscall leaves the output unspecified. Supply deterministic poison. */
+        *now = (struct timespec){0};
+        return -1;
+    }
+    return clock_gettime(id, now);
+}
+
 static uint64_t trace_clock(void *context)
 {
     samples++;
@@ -123,7 +136,11 @@ static uint64_t trace_clock(void *context)
         push(SDL_KEYDOWN, SDLK_BACKSPACE);
     }
     if (elapsed_ms < 0) {
-        return pf_desktop_clock(context);
+        uint64_t sample = pf_desktop_clock(context);
+        if ((input == CLOCK_START && samples == 1) || (input == CLOCK_POLL && samples == 2)) {
+            CHECK(sample == UINT64_MAX);
+        }
+        return sample;
     }
     const uint64_t epoch = 700000;
     uint64_t now = samples == 1 ? epoch : epoch + (uint64_t)elapsed_ms;
@@ -208,6 +225,9 @@ int main(int argc, char **argv)
     run("valid.pfem", 21600001, NORMAL, timeout, 3);
     run("valid.pfem", -1, EXIT_BACK, ok, 4);
     run("valid.pfem", -1, EXIT_QUIT, ok, 5);
-    puts("desktop-play-trace: 10 SDL dummy runs, 5 successes, 2 cancels, 2 timeouts, 1 invalid");
+    run("valid.pfem", -1, CLOCK_START, timeout, 5);
+    run("valid.pfem", -1, CLOCK_POLL, timeout, 5);
+    run("valid.pfem", -1, NORMAL, ok, 6);
+    puts("desktop-play-trace: 13 SDL dummy runs, 6 successes, 2 cancels, 4 timeouts, 1 invalid");
     return 0;
 }

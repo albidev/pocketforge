@@ -66,8 +66,24 @@ uint64_t pf_desktop_clock(void *context)
 {
     (void)context;
     struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+        return UINT64_MAX;
+    }
     return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+}
+
+struct play_clock {
+    const pf_desktop_play_loop *loop;
+    uint64_t sample;
+};
+
+static uint64_t play_now(void *context)
+{
+    struct play_clock *clock = context;
+    if (clock->sample != UINT64_MAX) {
+        clock->sample = clock->loop->clock(clock->loop->context);
+    }
+    return clock->sample;
 }
 
 void pf_desktop_delay(void)
@@ -120,8 +136,8 @@ void pf_desktop_play(pf_launcher *state, const char *emulator_root, const char *
         inputs_available(&state->emulators->entries[state->play_system], emulator_root,
                          rom_root, relative)) {
         const uint64_t timeout_ms = 6u * 60u * 60u * 1000u;
-        pf_process_runtime_init(&runtime, &process, &play.request, loop->clock,
-                                loop->context, timeout_ms);
+        struct play_clock clock = {loop, 0};
+        pf_process_runtime_init(&runtime, &process, &play.request, play_now, &clock, timeout_ms);
         status = pf_runtime_launch(&runtime, PF_RUNTIME_RES_ALL);
         if (status == PF_RUNTIME_OK) {
             status = pf_runtime_step(&runtime);
