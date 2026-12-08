@@ -23,7 +23,7 @@ inspect-probe: probe
 test-probe: probe
 	$(QEMU) build/probe-mipsel
 
-export HOST_CC ?= cc
+HOST_CC ?= cc
 UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
 # In-memory ID and favorite routines; no filesystem calls (portable launcher core).
 GS_CORE_SRC = sdk/src/storage_id.c sdk/src/gaming_state_core.c
@@ -393,7 +393,7 @@ metadata-fixtures:
 test-metadata: metadata-fixtures
 	mkdir -p build
 	$(PYTHON) tests/fixtures/metadata/generate.py --check
-	PYTHONPATH=src $(PYTHON) -m unittest discover \
+	HOST_CC='$(subst ','"'"',$(HOST_CC))' PYTHONPATH=src $(PYTHON) -m unittest discover \
 		-s tests -p 'test_metadata*.py' -v
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(METADATA_SRC) -o build/metadata-test
 	./build/metadata-test $(METADATA_FIX)
