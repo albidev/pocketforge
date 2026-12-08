@@ -1,3 +1,4 @@
+#define _FILE_OFFSET_BITS 64
 #define _XOPEN_SOURCE 700
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE
@@ -111,6 +112,14 @@ static void test_options_reach_launcher(const char *root,const char *fixtures){
     pf_gaming_state *reloaded=pf_desktop_open_gaming(&restarted,&options,NULL);
     CHECK(reloaded!=NULL&&reloaded->favorite_count==1u);
     CHECK(reloaded&&pf_gs_is_favorite(reloaded,id)&&!pf_gs_is_favorite(reloaded,main_id));
+    restarted.catalog=&catalog;
+    pf_launcher_input(&restarted,PF_ACCEPT);
+    pf_launcher_input(&restarted,PF_UP);
+    pf_launcher_input(&restarted,PF_UP);
+    pf_launcher_input(&restarted,PF_ACCEPT);
+    CHECK(pf_launcher_screen(&restarted)==PF_SCREEN_FAVORITES);
+    pf_launcher_input(&restarted,PF_ACCEPT);
+    CHECK(restarted.opened==6&&!strcmp(restarted.details_id,id));
     free(reloaded);
     free(gaming);
     free(matches);
@@ -231,7 +240,11 @@ static void test_other_rom_root(const char *root){
     free(gaming);
 }
 
-int main(void){
+int main(int argc,char **argv){
+    if(argc>2){
+        return 2;
+    }
+    const char *fixtures=argc==2?argv[1]:"tests/fixtures";
     test_options();
     char root[]="build/desktop-gaming-XXXXXX";
     char *created=mkdtemp(root);
@@ -307,7 +320,7 @@ int main(void){
     }
     test_no_gaming_root(root);
     test_other_rom_root(root);
-    test_options_reach_launcher(root,"tests/fixtures");
+    test_options_reach_launcher(root,fixtures);
     test_save_without_gaming_root(root);
     test_open_fallback_store(root);
 

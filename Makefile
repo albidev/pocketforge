@@ -28,7 +28,9 @@ UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
 GS_CORE_SRC = sdk/src/storage_id.c sdk/src/gaming_state_core.c
 # Persistence: atomic writes, slots, realpath/lstat. Apps link it; the launcher does not.
 GS_FS_SRC = sdk/src/storage.c sdk/src/gaming_state.c
-LAUNCHER_SRC = $(UI_SRC) sdk/src/launcher.c sdk/src/catalog.c $(GS_CORE_SRC)
+LAUNCHER_CORE = sdk/src/launcher.c sdk/src/launcher_saved.c
+LAUNCHER_SRC = $(UI_SRC) $(LAUNCHER_CORE) sdk/src/catalog.c $(GS_CORE_SRC)
+LAUNCHER_SRC += sdk/src/emulator.c
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 # The launcher links without the persistence sources. No portable object imports a file
@@ -41,6 +43,14 @@ FILE_CALLS := $(FILE_CALLS)|fsync|mkstemp|realpath|rename|mkdir|unlink|remove|ft
 FILE_CALLS := $(FILE_CALLS)|opendir|readdir|closedir
 FILE_SYMBOLS = '(^|[ _])($(FILE_CALLS))(@|$$)'
 CATALOG_READ_SYMBOLS = '(^|[ _])(fopen|fread|fseek|ftell|fgetc|fclose)(@|$$)'
+.PHONY: test-saved-lists
+test-saved-lists:
+	mkdir -p build
+	printf '%s\n' '#include "tests/tools/saved_seed.h"' | $(HOST_CC) $(GRAPHICS_FLAGS) \
+		-x c -c -o build/saved-seed-include.o -
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(LAUNCHER_SRC) tests/saved_lists_test.c -o build/saved-lists
+	./build/saved-lists tests/fixtures
+
 .PHONY: test-launcher-portable
 test-launcher-portable:
 	mkdir -p build/launcher-portable-objs
@@ -101,6 +111,28 @@ CATALOG_FIXTURES = tests/fixtures/catalog
 STORAGE_FIXTURES = tests/fixtures/storage
 GAMING_STATE_FIXTURES = tests/fixtures/gaming_state
 GAMING_STATE_SRC = $(GS_CORE_SRC) $(GS_FS_SRC) tests/gaming_state_test.c
+GAMING_STATE_TEST = -DPF_GS_TEST_REVISION_SEED=-2 $(GAMING_STATE_SRC)
+EMULATOR_FIXTURES = tests/fixtures/emulator
+EMULATOR_SRC = sdk/src/emulator.c sdk/src/catalog.c sdk/src/storage_id.c tests/emulator_test.c
+.PHONY: test-emulator test-emulator-frames test-emulator-frames-mipsel
+test-emulator-frames: FRAME_CC = $(HOST_CC)
+test-emulator-frames-mipsel: FRAME_CC = $(CROSS_CC) $(CROSS_FLAGS)
+test-emulator-frames test-emulator-frames-mipsel:
+	mkdir -p build
+	@for src in sdk/src/emulator.c tests/emulator_test.c; do \
+		for opt in -O0 -O2 -Os; do \
+			$(FRAME_CC) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
+				-c $$src -o build/$@.o || exit 1; \
+		done; \
+	done
+
+test-emulator: test-emulator-frames
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(EMULATOR_SRC) -o build/emulator-test
+	./build/emulator-test $(EMULATOR_FIXTURES)
+	$(PYTHON) $(EMULATOR_FIXTURES)/generate.py --check
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p test_emulator.py -v
+
 .PHONY: test-catalog test-catalog-c test-catalog-python test-storage test-storage-c
 .PHONY: test-storage-python test-gaming-state test-gaming-state-c test-gaming-state-python
 test-catalog: test-catalog-c test-catalog-python
@@ -124,7 +156,7 @@ test-storage-python:
 test-gaming-state: test-gaming-state-c test-gaming-state-python
 test-gaming-state-c:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GAMING_STATE_TEST) -o build/gaming-state-test
 	./build/gaming-state-test $(GAMING_STATE_FIXTURES)
 test-gaming-state-python:
 	PYTHONPATH=src $(PYTHON) $(GAMING_STATE_FIXTURES)/generate.py --check
@@ -135,7 +167,7 @@ test-desktop-gaming:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/desktop_gaming_test.c \
 		-o build/desktop-gaming-test
-	./build/desktop-gaming-test
+	./build/desktop-gaming-test tests/fixtures
 
 # Q06 app-manifest contract: deterministic fixtures + stdlib validator tests.
 .PHONY: test-manifest
@@ -164,7 +196,7 @@ test-deploy:
 # not physical hardware validation.
 CROSS_FLAGS = -march=mips32r2 -mabi=32 -EL -mhard-float -static
 .PHONY: test-sdk-mipsel
-test-sdk-mipsel:
+test-sdk-mipsel: test-emulator-frames-mipsel
 	mkdir -p build
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-mipsel
@@ -172,13 +204,17 @@ test-sdk-mipsel:
 		-o build/launcher-portable-mipsel
 	@# 32-bit stack frames of the launcher core, unoptimized and with inlining.
 	@for opt in -O0 -O2 -Os; do \
-		$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
-			-c sdk/src/launcher.c -o build/launcher-frame-mipsel.o || exit 1; done
+		for src in $(LAUNCHER_CORE); do \
+			$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
+				-c $$src -o build/launcher-frame-mipsel.o || exit 1; done; done
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(EMULATOR_SRC) -o build/emulator-test-mipsel
+	$(QEMU) build/emulator-test-mipsel $(EMULATOR_FIXTURES)
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/storage.c sdk/src/storage_id.c \
 		tests/storage_test.c -o build/storage-test-mipsel
-	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GAMING_STATE_TEST) \
+		-o build/gaming-state-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-mipsel
 	@for opt in -O0 -O2 -Os; do \
@@ -186,6 +222,9 @@ test-sdk-mipsel:
 			-c sdk/src/registry.c -o build/registry-frame-mipsel.o || exit 1; done
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(REGISTRY_SRC) -o build/registry-test-mipsel
 	$(QEMU) build/registry-test-mipsel $(REGISTRY_FIXTURES)
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(LAUNCHER_SRC) tests/saved_lists_test.c \
+		-o build/saved-lists-mipsel
+	$(QEMU) build/saved-lists-mipsel tests/fixtures
 	$(QEMU) build/graphics-test-mipsel
 	$(QEMU) build/launcher-test-mipsel tests/fixtures
 	$(QEMU) build/catalog-test-mipsel $(CATALOG_FIXTURES) build/catalog-case-mipsel.pfc
@@ -205,7 +244,8 @@ test-sanitize: test-search-fixture
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c sdk/src/storage_id.c \
 		tests/storage_test.c -o build/storage-test-san
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GAMING_STATE_TEST) \
+		-o build/gaming-state-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) \
 		tests/desktop_gaming_test.c -o build/desktop-gaming-test-san
@@ -213,6 +253,11 @@ test-sanitize: test-search-fixture
 		tests/transport_test.c -o build/transport-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(REGISTRY_SRC) -o build/registry-test-san
 	./build/registry-test-san $(REGISTRY_FIXTURES)
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(LAUNCHER_SRC) tests/saved_lists_test.c \
+		-o build/saved-lists-san
+	./build/saved-lists-san tests/fixtures
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(EMULATOR_SRC) -o build/emulator-test-san
+	./build/emulator-test-san $(EMULATOR_FIXTURES)
 	./build/graphics-test-san
 	./build/launcher-test-san tests/fixtures
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-san
@@ -220,7 +265,7 @@ test-sanitize: test-search-fixture
 	./build/catalog-test-san $(CATALOG_FIXTURES) build/catalog-case-san.pfc
 	./build/storage-test-san $(STORAGE_FIXTURES)
 	./build/gaming-state-test-san $(GAMING_STATE_FIXTURES)
-	./build/desktop-gaming-test-san
+	./build/desktop-gaming-test-san tests/fixtures
 	./build/runtime-test-san tests/fixtures
 	./build/transport-test-san tests/fixtures
 
@@ -247,8 +292,9 @@ test-metadata:
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
 CHECK_TARGETS = test-graphics test-launcher test-catalog test-storage test-gaming-state
+CHECK_TARGETS += test-saved-lists
 CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
-CHECK_TARGETS += test-e2e-oracle test-ui-tokens
+CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator
 CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
 check: $(CHECK_TARGETS)
 

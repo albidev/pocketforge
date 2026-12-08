@@ -159,12 +159,11 @@ static pf_gs_status parse_file(unsigned char *bytes, size_t length,
         goto done;
     }
     if (out) {
-        parsed = malloc(sizeof *parsed);
+        parsed = calloc(1u, sizeof *parsed);
         if (!parsed) {
             status = PF_GS_IO;
             goto done;
         }
-        pf_gs_init(parsed);
         parsed->generation = generation;
         parsed->next_seq = next_seq;
     }
@@ -349,15 +348,13 @@ pf_gs_status pf_gs_load(pf_gaming_state *state, const char *root)
         sa = PF_GS_UNSUPPORTED;
     } else if (sa == PF_GS_INVALID || sb == PF_GS_INVALID) {
         sa = PF_GS_INVALID;
-    } else if (sa == PF_GS_OK && sb == PF_GS_OK) {
-        *state = a->generation >= b->generation ? *a : *b;
-        sa = PF_GS_OK;
     } else if (sa == PF_GS_OK || sb == PF_GS_OK) {
-        if (sa != PF_GS_OK) {
-            *state = *b;
-        } else {
+        if (sa == PF_GS_OK && (sb != PF_GS_OK || a->generation >= b->generation)) {
             *state = *a;
+        } else {
+            *state = *b;
         }
+        state->revision = pf_gs_next_revision();
         /* The unusable slot (corrupt, unreadable) may hold a newer generation. */
         sa = (sa != PF_GS_OK && sa != PF_GS_EMPTY) || (sb != PF_GS_OK && sb != PF_GS_EMPTY) ?
             PF_GS_FALLBACK : PF_GS_OK;

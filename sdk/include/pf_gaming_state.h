@@ -48,6 +48,8 @@ typedef struct {
     size_t history_count;
     pf_gs_favorite favorites[PF_GS_MAX_FAVORITES];
     pf_gs_history_entry history[PF_GS_MAX_HISTORY];
+    /* Process-local change token. Compare for equality, see GAMING_STATE.md. */
+    uint64_t revision;
 } pf_gaming_state;
 
 typedef int (*pf_gs_catalog_contains_fn)(const char *game_id, void *context);

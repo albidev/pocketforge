@@ -1,3 +1,4 @@
+#define _FILE_OFFSET_BITS 64
 /* Renders the launcher after an action script to a binary PPM (P6) and prints
  * the resulting state and frame hash. Host review and e2e oracle tool; it uses
  * only the portable core (no SDL).
@@ -9,12 +10,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pf_launcher.h"
+#include "saved_seed.h"
 #include "pf_gaming_state.h"
 
 static uint32_t pixels[640*480];
 
 int main(int argc,char **argv){
     pf_catalog catalog={0};
+    static pf_launcher_saved_list list;
     pf_gaming_state *gaming=NULL;
     pf_launcher state={0};
     pf_surface surface={pixels,640,480,640};
@@ -31,6 +34,13 @@ int main(int argc,char **argv){
     if(strcmp(argv[2],"-"))
         for(const char *p=argv[2];*p;p++){
             const char *map="UDLRABYQW", *hit=strchr(map,*p);
+            if(strchr("IMES",*p)){
+                if(!gaming||!saved_seed(&state,*p)){
+                    exit(2);
+                }
+                pf_launcher_gaming_changed(&state);
+                continue;
+            }
             if(*p=='G'){
                 if(!gaming){
                     gaming=malloc(sizeof *gaming);
@@ -40,6 +50,8 @@ int main(int argc,char **argv){
                     }
                     pf_gs_init(gaming);
                     state.gaming=gaming;
+                    state.saved_list=&list;
+                    pf_launcher_gaming_changed(&state);
                 }
                 continue;
             }

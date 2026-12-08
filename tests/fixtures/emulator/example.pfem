@@ -1,0 +1,3 @@
+PFEM 1
+nes	bin/test frontend	cores/test.so	--core	{core}	{rom}	{rom}	 '$()`*;雪" 	pre{rom}
+gb	bin/standalone		{rom}
