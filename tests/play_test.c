@@ -50,8 +50,16 @@ static void test_plan(void)
           == PF_EMULATOR_NO_ADAPTER);
     CHECK(!play.request.argv && !play.request.envp && !play.request.cwd
           && !play.request.executable);
+    CHECK(pf_play_build(&map, 0, span("/emu"), span("/rom"), span("game"), env, &play)
+          == PF_EMULATOR_OK);
     CHECK(pf_play_build(&map, 0, span("/emu"), span("/rom"), span("game"), NULL, &play)
           == PF_EMULATOR_INVALID);
+    CHECK(!play.plan.argc && !play.plan.cwd[0] && !play.plan.storage[0]);
+    for (size_t i = 0; i <= PF_EMULATOR_MAX_ARGC; i++) {
+        CHECK(!play.plan.argv[i]);
+    }
+    CHECK(!play.request.argv && !play.request.envp && !play.request.cwd
+          && !play.request.executable);
     CHECK(pf_play_build(&map, 0, span("/emu"), span("/rom"), span("game"), env, NULL)
           == PF_EMULATOR_INVALID);
 }
@@ -334,7 +342,7 @@ static void test_calls(void)
     CHECK(file != NULL);
     char executable[PF_PROCESS_STRING_MAX + 1];
     CHECK(snprintf(executable, sizeof executable, "%s/fake", emu) < (int)sizeof executable);
-    const char *fields[] = {emu, executable, "record", rom_file, "C"};
+    const char *fields[] = {emu, executable, "record", rom_file, "LANG=C"};
     for (size_t i = 0; i < sizeof fields / sizeof *fields; i++) {
         for (size_t j = 0; j <= strlen(fields[i]); j++) {
             CHECK(fgetc(file) == fields[i][j]);
@@ -362,6 +370,21 @@ static void test_maps(void)
         }
         CHECK(fclose(log) == 0);
     }
+}
+
+static void test_other_system(void)
+{
+    start();
+    const char bytes[] = "PFEM 1\natari\tfake\t\t{rom}\n";
+    memcpy(emulators.bytes, bytes, sizeof bytes);
+    CHECK(pf_emulator_parse(&emulators.map, emulators.bytes, sizeof bytes - 1) == PF_EMULATOR_OK);
+    press("ADAADA");
+    CHECK(launcher.play_requested && launcher.play_system == 1);
+    CHECK(launcher.play_record == launcher.details_record && launcher.play_record > 0);
+    CHECK(!strcmp(launcher.play_id, launcher.details_id) && strcmp(first, launcher.play_id));
+    pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(!strcmp(store.history[0].game_id, launcher.details_id));
+    snapshot(NULL, "LAST PLAY SUCCESS");
 }
 
 static void test_completion_guards(void)
@@ -506,6 +529,7 @@ int main(int argc, char **argv)
     relative = path;
     test_routes();
     test_machine();
+    test_other_system();
     test_completion_guards();
     test_saved_finish();
     if (!portable) {

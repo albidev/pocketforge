@@ -8,6 +8,8 @@
 #include <string.h>
 #include <unistd.h>
 
+extern char **environ;
+
 /* Every invocation appends exactly one NUL-delimited record to the emulator's own directory. */
 int main(int argc, char **argv)
 {
@@ -19,9 +21,12 @@ int main(int argc, char **argv)
     if (!file) {
         return 2;
     }
-    char *fields[] = {cwd, argv[0], argv[1], argv[2], getenv("LANG")};
+    if (!environ[0] || strcmp(environ[0], "LANG=C") || environ[1]) {
+        return 2;
+    }
+    char *fields[] = {cwd, argv[0], argv[1], argv[2], environ[0]};
     for (size_t i = 0; i < sizeof fields / sizeof *fields; i++) {
-        if (!fields[i] || fwrite(fields[i], strlen(fields[i]) + 1, 1, file) != 1) {
+        if (fwrite(fields[i], strlen(fields[i]) + 1, 1, file) != 1) {
             return 2;
         }
     }
