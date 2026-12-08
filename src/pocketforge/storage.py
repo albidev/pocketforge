@@ -169,15 +169,18 @@ def _replace_at(parent_fd, name, data, protected, require_single_link):
             raise StorageError(INVALID, "multiply linked output may alias an unobserved input")
 
     check_target()
-    while True:
+    for _ in range(32):
         temporary = TEMP_PREFIX + secrets.token_hex(8)
         if temporary.casefold() == name.casefold():
             continue
         try:
-            fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=parent_fd)
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(temporary, flags, 0o600, dir_fd=parent_fd)
         except FileExistsError:
             continue
         break
+    else:
+        raise StorageError(IO, "unable to allocate a unique temporary file")
     try:
         _sync_temp(fd, data)
         check_target()

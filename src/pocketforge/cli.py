@@ -93,6 +93,11 @@ def main(argv=None):
     metadata_build.add_argument("--root-id", default="main")
     metadata_build.add_argument("--provider", action="append", default=[])
     metadata_build.add_argument("--output", required=True)
+    compile_cmd = metadata_sub.add_parser("compile", help="Compile a catalog-bound PFM1 index")
+    compile_cmd.error = _raise_usage
+    compile_cmd.add_argument("--catalog", required=True)
+    compile_cmd.add_argument("--sidecar", required=True)
+    compile_cmd.add_argument("-o", "--output", required=True)
     deploy_cmd = sub.add_parser("deploy", help="Host-only directory deployment transaction")
     deploy_cmd.add_argument("action", choices=("plan", "apply", "recover", "rollback", "verify"),
                             help="plan is read-only; apply requires --confirm")
@@ -163,7 +168,13 @@ def main(argv=None):
                 else 1
             )
         try:
-            result = metadata.build_sidecar(args.catalog, args.root_id, args.provider, args.output)
+            if args.metadata_action == "compile":
+                from .metadata_index import compile_index
+
+                result = compile_index(args.catalog, args.sidecar, args.output)
+            else:
+                result = metadata.build_sidecar(args.catalog, args.root_id,
+                                                args.provider, args.output)
             print(json.dumps(result, indent=2))
             return 0
         except metadata.MetadataError as exc:
