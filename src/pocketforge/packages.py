@@ -341,7 +341,7 @@ def _forget(directory, hook):
     deploy._event(hook, "finished")
 
 
-def _finish(directory, journal, hook):
+def _finish(directory, journal, hook, sync_dir):
     """Finish an activated transaction. The old tree moves intact into the backup slot."""
     app_id = journal["id"]
     backup_name = "." + app_id + ".previous"
@@ -361,11 +361,11 @@ def _finish(directory, journal, hook):
             if retired:
                 _bad_state("prior backup has already been detached")
             (directory / backup_name).rename(directory / retired_name)
-            deploy._fsync_dir(directory)
+            sync_dir(directory)
             deploy._event(hook, "prior_retired")
         if stage:
             stage.rename(directory / backup_name)
-            deploy._fsync_dir(directory)
+            sync_dir(directory)
             deploy._event(hook, "backup_saved")
     elif _digest(_state_package(directory, backup_name, app_id)) != journal["old"]:
         _bad_state("missing displaced generation")
@@ -376,7 +376,7 @@ def _finish(directory, journal, hook):
     _forget(directory, hook)
 
 
-def _transact(root, target_id, app_id, old, new, prior, purge, hook):
+def _transact(root, target_id, app_id, old, new, prior, purge, hook, sync_dir):
     directory = _dir(root, "packages", create=True)
     txid = "g-" + uuid.uuid4().hex
     stage_name = "." + txid
@@ -395,10 +395,10 @@ def _transact(root, target_id, app_id, old, new, prior, purge, hook):
         stage.rename(live)
     else:
         live.rename(stage)
-    deploy._fsync_dir(directory)
+    sync_dir(directory)
     deploy._event(hook, "activated")
     _phase(directory, journal, "committed", hook)
-    _finish(directory, journal, hook)
+    _finish(directory, journal, hook, sync_dir)
 
 
 def _report(status, target_id, app_id):
@@ -406,7 +406,8 @@ def _report(status, target_id, app_id):
 
 
 @deploy._public
-def install(target, target_id, source, *, dry_run=False, allow_downgrade=False, hook=None):
+def install(target, target_id, source, *, dry_run=False, allow_downgrade=False, hook=None,
+            sync_dir=deploy._fsync_dir):
     with _locked(target, target_id) as root:
         directory = _idle(root, target_id)
         source = deploy._source_directory(source, root)
@@ -431,12 +432,13 @@ def install(target, target_id, source, *, dry_run=False, allow_downgrade=False, 
         prior = _digest(backup)
         if dry_run:
             return dict(_report("DRY_RUN", target_id, app_id), writes=0)
-        _transact(root, target_id, app_id, old, new, prior, False, hook)
+        _transact(root, target_id, app_id, old, new, prior, False, hook, sync_dir)
         return _report("UPDATED" if old else "INSTALLED", target_id, app_id)
 
 
 @deploy._public
-def remove(target, target_id, app_id, *, purge_data=False, dry_run=False, hook=None):
+def remove(target, target_id, app_id, *, purge_data=False, dry_run=False, hook=None,
+           sync_dir=deploy._fsync_dir):
     with _locked(target, target_id) as root:
         directory = _idle(root, target_id)
         if type(purge_data) is not bool:
@@ -453,12 +455,12 @@ def remove(target, target_id, app_id, *, purge_data=False, dry_run=False, hook=N
                 _inspect_removal(data, preflight=True)
         if dry_run:
             return dict(_report("DRY_RUN", target_id, app_id), writes=0)
-        _transact(root, target_id, app_id, old, None, prior, purge_data, hook)
+        _transact(root, target_id, app_id, old, None, prior, purge_data, hook, sync_dir)
         return _report("REMOVED", target_id, app_id)
 
 
 @deploy._public
-def rollback(target, target_id, app_id, *, hook=None):
+def rollback(target, target_id, app_id, *, hook=None, sync_dir=deploy._fsync_dir):
     with _locked(target, target_id) as root:
         directory = _dir(root, "packages")
         journal = _journal(directory, target_id)
@@ -468,7 +470,7 @@ def rollback(target, target_id, app_id, *, hook=None):
             if _dir(directory, app_id) is not None:
                 _bad_state("committed removal still has an active package")
             # Finish software cleanup while preserving whatever data remains.
-            _finish(directory, journal | {"purge": False}, hook)
+            _finish(directory, journal | {"purge": False}, hook, sync_dir)
         _check_id(app_id, "APP_ID_INVALID")
         backup = _state_package(directory, "." + app_id + ".previous", app_id)
         if not backup:
@@ -478,12 +480,12 @@ def rollback(target, target_id, app_id, *, hook=None):
             _available_slot(directory, app_id)
         if _digest(old) == _digest(backup):
             _bad_state("backup and active generations are identical")
-        _transact(root, target_id, app_id, old, backup, _digest(backup), False, hook)
+        _transact(root, target_id, app_id, old, backup, _digest(backup), False, hook, sync_dir)
         return _report("ROLLED_BACK", target_id, app_id)
 
 
 @deploy._public
-def recover(target, target_id, *, hook=None):
+def recover(target, target_id, *, hook=None, sync_dir=deploy._fsync_dir):
     with _locked(target, target_id) as root:
         directory = _dir(root, "packages")
         journal = _journal(directory, target_id)
@@ -498,7 +500,7 @@ def recover(target, target_id, *, hook=None):
         elif phase != "staging" and live == journal["new"]:
             if phase == "ready":
                 _phase(directory, journal, "committed", hook)
-            _finish(directory, journal, hook)
+            _finish(directory, journal, hook, sync_dir)
         else:
             _bad_state("active generation disagrees with journal")
         return _report("RECOVERED", target_id, app_id)

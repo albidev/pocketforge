@@ -135,7 +135,9 @@ Before the first journal write and after final journal removal, recovery returns
 `NOTHING_TO_RECOVER`. Empty infrastructure or a hidden Q07 temporary file can survive a
 process exit. A file-sync or directory-sync error can be reported after visibility changes.
 Run recovery before starting another operation. The test hook receives an event name, may
-raise to simulate interruption, and has no return-value protocol.
+raise to simulate interruption, and has no return-value protocol. The optional Python
+`sync_dir(path)` callback performs the parent directory sync after activation and backup renames.
+Its default calls fsync. Tests can interrupt the call immediately after the rename.
 
 ## Results and errors
 

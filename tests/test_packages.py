@@ -346,12 +346,49 @@ class Transactions(Fixture):
         self.assertTrue(self.live.is_dir())
         self.assertEqual(b"persist", (original / "save").read_bytes())
 
+    def assert_generation(self, path, version, files=None):
+        if version is None:
+            self.assertFalse(os.path.lexists(path), path)
+            return
+        source = {"1.0.0": self.src, "2.0.0": self.update}[version]
+        modes = {"package.json": 0o644, "manifest.json": 0o644, "bin/demo.pfapp": 0o755}
+        names = set(modes) if files is None else set(files)
+        entries = names | {"bin"} if "bin/demo.pfapp" in names else names
+        self.assertEqual(entries, {p.relative_to(path).as_posix() for p in path.rglob("*")})
+        self.assertEqual(0o700, stat.S_IMODE(path.stat().st_mode))
+        for name in entries:
+            leaf = path / name
+            if name == "bin":
+                self.assertEqual(0o700, stat.S_IMODE(leaf.stat().st_mode))
+            else:
+                self.assertEqual((source / name).read_bytes(), leaf.read_bytes(), leaf)
+                self.assertEqual(modes[name], stat.S_IMODE(leaf.stat().st_mode), leaf)
+
+    def assert_package_state(self, live, backup, *, purged=False, hidden=()):
+        previous = "." + ID + ".previous"
+        self.assert_generation(self.live, live)
+        self.assert_generation(self.live.parent / previous, backup)
+        expected = set(hidden)
+        if backup:
+            expected.add(previous)
+        actual = {p.name for p in self.live.parent.iterdir() if p.name.startswith(".")}
+        self.assertEqual(expected, actual)
+        self.assertEqual([(ID, live, "OK")] if live else [], self.indexed())
+        if purged:
+            self.assertFalse(self.save.parent.exists())
+        else:
+            self.assertEqual(b"persist", self.save.read_bytes())
+
     def test_all_crash_seams(self):
         self.success("install", self.src)
         saved = self.base / "baseline"
         shutil.copytree(self.target, saved)
         total = 0
-        for verb in ("update", "rollback", "remove", "purge", "first", "restore"):
+        one, two = "1.0.0", "2.0.0"
+        cases = (("update", one, None, two), ("rollback", two, one, one),
+                 ("remove", one, None, None), ("purge", two, one, None),
+                 ("first", None, None, two), ("restore", None, two, two))
+        for verb, old, prior, new in cases:
             if verb in ("rollback", "purge", "restore"):
                 self.success("install", self.update)
             if verb in ("first", "restore"):
@@ -362,23 +399,36 @@ class Transactions(Fixture):
             shutil.copytree(self.target, baseline)
 
             def run(hook):
+                events_seen = []
+
+                def observe(label):
+                    events_seen.append(label)
+                    hook(label)
+
+                def sync(path):
+                    self.assertEqual(self.live.parent, path)
+                    observe("sync:" + events_seen[-1])
+                    deploy._fsync_dir(path)
+
+                options = {"hook": observe, "sync_dir": sync}
                 args = (self.target, "host")
                 if verb in ("first", "update"):
-                    return packages.install(*args, self.update, hook=hook)
+                    return packages.install(*args, self.update, **options)
                 if verb in ("rollback", "restore"):
-                    return packages.rollback(*args, ID, hook=hook)
-                return packages.remove(*args, ID, purge_data=verb == "purge", hook=hook)
+                    return packages.rollback(*args, ID, **options)
+                return packages.remove(*args, ID, purge_data=verb == "purge", **options)
 
             events = []
             run(events.append)
             expected = ["staging:before", "staging"]
             if verb in ("update", "first", "restore", "rollback"):
                 expected.extend(("file:bin/demo.pfapp", "file:manifest.json"))
-            expected.extend(("ready:before", "ready", "activated", "committed:before", "committed"))
+            expected.extend(("ready:before", "ready", "sync:ready", "activated",
+                             "committed:before", "committed"))
             if verb in ("rollback", "purge", "restore"):
-                expected.append("prior_retired")
+                expected.extend(("sync:committed", "prior_retired"))
             if verb not in ("first", "restore"):
-                expected.append("backup_saved")
+                expected.extend(("sync:" + expected[-1], "backup_saved"))
             if verb == "purge":
                 expected.append("purged")
             expected.append("finished")
@@ -395,28 +445,40 @@ class Transactions(Fixture):
 
                     with self.assertRaisesRegex(RuntimeError, "interruption"):
                         run(crash)
-                    if self.live.exists():
-                        before = json.loads((self.live / "manifest.json").read_bytes())["version"]
-                        self.assertEqual(b"inert:" + before.encode(),
-                                         (self.live / "bin/demo.pfapp").read_bytes())
-                    elif verb in ("update", "rollback"):
-                        self.fail("public directory disappeared during replacement")
-                    if self.do("install", self.update, "--dry-run")[0]:
+                    reached = set(expected[:expected.index(event) + 1])
+                    active = "sync:ready" in reached
+                    retired = prior and "sync:committed" in reached
+                    save_point = "sync:prior_retired" if prior else "sync:committed"
+                    saved_old = old is not None and save_point in reached
+                    previous = None if retired else prior
+                    if saved_old:
+                        previous = old
+                    live = new if active else old
+                    hidden = set()
+                    if event not in ("staging:before", "finished"):
+                        hidden.add(packages.JOURNAL)
+                        journal = json.loads((self.live.parent / packages.JOURNAL).read_bytes())
+                        stage = "." + journal["transaction"]
+                        if active and old and not saved_old:
+                            hidden.add(stage)
+                            self.assert_generation(self.live.parent / stage, old)
+                        elif not active and "file:bin/demo.pfapp" in reached:
+                            hidden.add(stage)
+                            files = [e[5:] for e in reached if e.startswith("file:")]
+                            if "ready:before" in reached:
+                                files.append("package.json")
+                            self.assert_generation(self.live.parent / stage, new, files)
+                        if retired and "purged" not in reached:
+                            name = ".retired-" + journal["transaction"]
+                            hidden.add(name)
+                            self.assert_generation(self.live.parent / name, prior)
                         self.error("RECOVERY_REQUIRED", "install", self.update, "--dry-run")
+                    self.assert_package_state(live, previous, hidden=hidden,
+                                              purged="purged" in reached)
                     self.success("recover")
                     self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
-                    rows = self.indexed()
-                    if self.live.exists():
-                        self.assertEqual([(ID, before, "OK")], rows)
-                        self.assertEqual(b"inert:" + before.encode(),
-                                         (self.live / "bin/demo.pfapp").read_bytes())
-                    else:
-                        self.assertIn(verb, ("remove", "purge", "first", "restore"))
-                        self.assertEqual([], rows)
-                    if verb == "purge" and not rows:
-                        self.assertFalse(self.save.parent.exists())
-                    else:
-                        self.assertEqual(b"persist", self.save.read_bytes())
+                    self.assert_package_state(live, old if active else prior,
+                                              purged=verb == "purge" and active)
             shutil.rmtree(self.target)
             shutil.copytree(saved, self.target)
         print(f"Package interruptions: {total} transaction seams across six operations")
@@ -490,18 +552,39 @@ class Transactions(Fixture):
         saved = self.base / "saved"
         shutil.copytree(self.target, saved)
         events = []
-        packages.recover(self.target, "host", hook=events.append)
-        self.assertEqual(["committed:before", "committed", "backup_saved", "finished"], events)
+        def recover(hook):
+            def sync(path):
+                self.assertEqual(self.live.parent, path)
+                hook("backup:before-sync")
+                deploy._fsync_dir(path)
+            packages.recover(self.target, "host", hook=hook, sync_dir=sync)
+
+        recover(events.append)
+        self.assertEqual(["committed:before", "committed", "backup:before-sync", "backup_saved",
+                          "finished"], events)
         print(f"Package interruptions: {len(events)} additional recovery seams")
         for event in events:
             with self.subTest(event=event):
                 shutil.rmtree(self.target)
                 shutil.copytree(saved, self.target)
                 with self.assertRaises(RuntimeError):
-                    packages.recover(self.target, "host", hook=stop(event))
+                    recover(stop(event))
+                hidden = set()
+                if event != "finished":
+                    hidden.add(packages.JOURNAL)
+                previous = "1.0.0"
+                if event in ("committed:before", "committed"):
+                    journal = json.loads((self.live.parent / packages.JOURNAL).read_bytes())
+                    name = "." + journal["transaction"]
+                    hidden.add(name)
+                    self.assert_generation(self.live.parent / name, "1.0.0")
+                    previous = None
+                self.assert_package_state("2.0.0", previous, hidden=hidden)
                 self.success("recover")
+                self.assert_package_state("2.0.0", "1.0.0")
                 self.assertEqual([(ID, "2.0.0", "OK")], self.indexed())
                 self.success("rollback", ID)
+                self.assert_package_state("1.0.0", "2.0.0")
                 self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
                 self.assertEqual(b"persist", self.save.read_bytes())
 
@@ -799,6 +882,26 @@ class Transactions(Fixture):
             self.success("install", third)
             with self.assertRaises(FileNotFoundError):
                 read_generation()
+
+    def test_exact_duplicate_descriptor_rows(self):
+        for index in (0, 1):
+            record = json.loads(encoded(self.record))
+            record["files"].insert(index, record["files"][index])
+            (self.src / "package.json").write_bytes(encoded(record))
+            self.error("PACKAGE_INVALID", "install", self.src)
+
+    def test_backup_only_input_alias(self):
+        self.success("install", self.src)
+        self.success("install", self.update)
+        previous = self.live.parent / ("." + ID + ".previous")
+        third = self.base / "third"
+        package(third, "3.0.0", extra={"shared": b"inert:1.0.0"})
+        (third / "shared").unlink()
+        os.link(previous / "bin/demo.pfapp", third / "shared")
+        tree = snapshot(self.target)
+        for dry in (["--dry-run"], []):
+            self.error("SOURCE_INVALID", "install", third, *dry)
+            self.assertEqual(tree, snapshot(self.target))
 
     def test_wire_widths(self):
         descriptor = self.src / "package.json"
