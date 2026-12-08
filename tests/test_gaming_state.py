@@ -202,12 +202,19 @@ class GamingStateTests(unittest.TestCase):
         for clone in (dataclasses.replace, copy.copy):
             with self.subTest(clone=clone.__name__):
                 original = gs.GamingState()
+                original.record_play(A, "SUCCESS")
+                original.record_play(B, "SUCCESS")
                 before = original.revision
                 other = clone(original)
                 self.assertNotEqual(other.revision, before)
                 other.set_favorite(A, True)
                 self.assertFalse(original.is_favorite(A))
                 self.assertTrue(other.is_favorite(A))
+                other.record_play(A, "SUCCESS")
+                self.assertEqual(other.history,
+                                 [gs.HistoryEntry(2, 3, A), gs.HistoryEntry(1, 2, B)])
+                self.assertEqual(original.history,
+                                 [gs.HistoryEntry(1, 2, B), gs.HistoryEntry(1, 1, A)])
                 self.assertEqual(original.revision, before)
 
     def test_constructor_owns_history_and_lists(self):
