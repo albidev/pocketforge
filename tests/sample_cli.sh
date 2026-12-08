@@ -2,7 +2,11 @@
 # Remaining arguments launch the headless binary, optionally through qemu-user.
 set -eu
 capture=$(mktemp -d build/sample-cli.XXXXXX)
-trap 'rm -f "$capture/stdout" "$capture/stderr"; rmdir "$capture"' EXIT
+cleanup() {
+    rm -f "$capture/stdout" "$capture/stderr"
+    rmdir "$capture"
+}
+trap cleanup 0
 
 reject() {
     label=$1
@@ -11,7 +15,7 @@ reject() {
     "$@" >"$capture/stdout" 2>"$capture/stderr" || rc=$?
     bytes=$(wc -c <"$capture/stdout")
     if [ "$rc" -ne 2 ] || [ "$bytes" -ne 0 ] || [ ! -s "$capture/stderr" ]; then
-        echo "$label: expected exit 2, empty stdout and diagnostic (exit $rc, stdout $bytes bytes)" >&2
+        echo "$label: expected exit 2, empty stdout and diagnostic (rc=$rc, bytes=$bytes)" >&2
         exit 1
     fi
 }
