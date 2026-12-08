@@ -439,6 +439,49 @@ attached, digital buttons/FN still respond, and capture discovery summary;
 then consider bounded read-only proc/sysfs inventory (no event grabs or
 GPIO changes). No further deployment needed for current checks.
 
+
+### REA-055 — DIAG-006 physical runtime inventory (2026-12-08)
+
+DIAG-006 original package passed integrated digital/IPC and evdev MIPS/QEMU
+regressions but the directory inventory fixture failed its two-entry assertion.
+R1 switched to readdir64 and added fixture diagnostics; EOVERFLOW was a
+candidate explanation, not established from the original failure. Maintainer
+subsequently confirmed readiness and provided seven photos of the physical
+DIAG-006 display. Exact R1 QEMU log and installed SHA256 not supplied.
+
+| Runtime source | Observed display |
+|---|---|
+| /proc/bus/input/devices | OPEN, ERR 000, ROWS 00 |
+| /sys/class/input | OPEN, ERR 000, ROWS 00 |
+| /dev/input | FAIL, ERR 002 (ENOENT), ROWS 00 |
+| /proc/devices | OPEN, ERR 000, ROWS 64 |
+| bounded evdev scan | EVENT NODES 00, OPENED 00, DENIED 00, OTHER ERRORS 00, ABS DEVICES 00 |
+| bounded joystick scan | JS OPENED 00, JS0–3 AXES UNKNOWN |
+| native IPC | ATTACHED READ ONLY, LIVE UNKNOWN |
+
+Proc devices page 002 shows character major 13 INPUT; registration of the
+input subsystem does not imply registered input devices. Other observed
+registrations include 180 USB, 189 USB_DEVICE, 204 TTYHC, 229/230
+HC_CHECKADC_CLASS, 231 GE, 232 MMZ, 233 MIPI, 234 BACKLIGHT, 235 ZZ D2C
+(displayed ZZ D2C without a space), 236 STANDBY, 237 HDMI, 238 HDMI_RX.
+These are driver registration observations, not proof of usable interfaces
+or authorization to access them. Inventory is bounded to 64 rows; photos
+show pages 001–005, not the complete list. All four axis and both trigger
+values are zero in these neutral snapshots. Word 0/1 zero, FN off, and last
+nonzero word-0 delta 0x20 are visible. No complete new digital regression,
+release timing or proportional travel test is implied by these photos.
+
+Decision: close standard Linux analog discovery for this observed stock
+runtime as negative; retain proportional analog capability UNKNOWN, not
+physically absent. The native digital decoder remains the independently
+validated DIAG-004 19/19 baseline. Both integrated thumbsticks mirror digital
+controls (REA-053). Do not synthesize axes, create device nodes, enable ADCs,
+probe vendor ioctls or mutate GPIO/IPC. Further analog research should be
+noninvasive PCB/controller identification and approved UART or documented
+hardware interfaces, not another speculative SD diagnostic. Continue launcher
+integration with the existing digital HAL. Storage reliability, complete
+latest lifecycle and USB connectivity remain open.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are

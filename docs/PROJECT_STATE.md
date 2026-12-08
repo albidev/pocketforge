@@ -3,6 +3,8 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Physical lab handoff — 2026-12-08
+- REA-055: physical DIAG-006 photos confirm empty proc input/sysfs input inventories, absent /dev/input (ENOENT), zero evdev/joystick scan, and registered major 13 INPUT in /proc/devices. IPC attached. Standard Linux analog discovery negative on this runtime; proportional analog capability remains unknown. Preserve DIAG-004 digital checkpoint, continue launcher integration; see [runtime evidence](HC1600_EXPERIMENTS.md#rea-055--diag-006-physical-runtime-inventory-2026-12-08).
+
 - REA-053: maintainer confirms left thumbstick mirrors D-pad, right mirrors ABXY (up X/down B/left Y/right A); down-right B+A. Native digital aliases cannot recover independent stick identity or proportional axes. See [confirmed mapping](HC1600_EXPERIMENTS.md#rea-053--integrated-thumbstick-digital-aliases-maintainer-confirmed). Analog capability discovery remains open.
 - REA-052: DIAG-004 physical digital decoder 19/19 reported PASS (15 independent controls including FN and four simultaneous pairs). FC Libretro aliases no longer block native digital input on this unit. Analog axes, physical lifecycle and storage reliability remain open; see [experiment ledger](HC1600_EXPERIMENTS.md#rea-052--diag-004-physical-digital-decoder-acceptance).
 - REA-050: DIAG-003 native IPC ATTACHED on real hardware; 15 distinct physical digital bit labels reported (ABXY, shoulders, D-pad, SELECT/START/FN). See [native mapping](HC1600_HARDWARE_LAB.md#rea-050--physical-native-input-milestone-2026-12-08). Word identity, simultaneous/release behavior, proportional analog axes and DIAG-003 lifecycle remain open. No general compatibility or storage stability claim.
