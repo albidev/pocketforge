@@ -218,7 +218,7 @@ class CompileTests(unittest.TestCase):
                     self.assertEqual(self.compiled_rows(), expected)
 
     def test_parent_candidates_by_child_multiplicity(self):
-        for children in (1,):
+        for children in (1, 2):
             for candidates in (0, 1, 2, 3):
                 with self.subTest(children=children, candidates=candidates):
                     paths = [f"child{i}/child.zip" for i in range(children)]
