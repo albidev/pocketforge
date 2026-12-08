@@ -323,7 +323,37 @@ def _data_parent(root):
     return parent
 
 
+# The fixed 256-byte Linux statx UAPI record. Only these two 64-bit fields are needed.
+class _Statx(ctypes.Structure):
+    _fields_ = [("_header", ctypes.c_uint32 * 2), ("attributes", ctypes.c_uint64),
+                ("_basic", ctypes.c_byte * 40), ("attributes_mask", ctypes.c_uint64),
+                ("_rest", ctypes.c_byte * 192)]
+
+
+_statx = (getattr(ctypes.CDLL(None, use_errno=True), "statx", None)
+          if sys.platform.startswith("linux") else None)
+_BSD_DELETE_FLAGS = sum(getattr(stat, name, 0) for name in
+                        ("UF_IMMUTABLE", "SF_IMMUTABLE", "UF_APPEND", "SF_APPEND"))
+
+
+def _check_removal_flags(path):
+    if _statx is not None:
+        info = _Statx()
+        # AT_FDCWD, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS.
+        if _statx(-100, os.fsencode(path), 0x100, 0x7ff, ctypes.byref(info)):
+            error = ctypes.get_errno()
+            if error in (errno.ENOSYS, errno.EOPNOTSUPP):
+                return
+            raise OSError(error, os.strerror(error), path)
+        blocked = info.attributes & info.attributes_mask & (0x10 | 0x20)
+    else:
+        blocked = getattr(os.lstat(path), "st_flags", 0) & _BSD_DELETE_FLAGS
+    if blocked:
+        raise PermissionError(f"immutable or append-only: {path}")
+
+
 def _require_removal_access(directory):
+    _check_removal_flags(directory)
     if not os.stat(directory).st_mode & 0o222 or not os.access(directory, os.W_OK | os.X_OK):
         raise PermissionError(f"cannot remove entries in {directory}")
 
@@ -340,7 +370,11 @@ def _inspect_removal(path, *, aborted_stage=False, preflight=False):
             # mkdir under umask 0777 can stop before the staging chmod.
             os.chmod(directory, 0o700)
         with os.scandir(directory) as entries:
-            pending.extend(entry.path for entry in entries if entry.is_dir(follow_symlinks=False))
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(entry.path)
+                elif preflight:
+                    _check_removal_flags(entry.path)
 
 
 def _discard(path, *, aborted_stage=False, sync_dir=deploy._fsync_dir):

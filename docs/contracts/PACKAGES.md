@@ -73,9 +73,15 @@ pf apps-recover --target DIR --target-id ID
   dry run) and rollback refuse activation if another Q15a directory already claims the app ID.
 - Remove detaches the active package and retains it for rollback. By default it leaves the
   entire data tree untouched. Only `--purge-data` on removal authorizes deleting that ID's
-  data after detachment. Both dry run and apply check directory traversal and removal access
-  throughout that tree and at its parent. A detected permission failure returns `IO_ERROR`
-  before detachment. A later reclamation failure can leave partially deleted data and a
+  data after detachment. Dry run and apply list the data tree without following leaf symlinks,
+  reject mounted directories, and require a write mode bit plus write/search access on every
+  directory and the data parent. They check the parent and every entry for BSD user/system
+  immutable and append-only flags where `st_flags` is available. Linux uses unprivileged
+  `statx` with no symlink following for supported immutable and append-only attributes.
+  Kernels, libc versions and filesystems without those attributes have permission checks only.
+  A detected permission or flag conflict returns `IO_ERROR` before detachment. ACL or sticky-bit
+  restrictions on individual deletions, concurrent changes, I/O errors or sync failures can
+  still interrupt reclamation after detachment. This can leave partially deleted data and a
   committed removal journal. Recovery retries deletion. Rollback of the same ID can instead
   finish software cleanup, cancel the pending purge and restore the retained package.
   Rollback checks the registry claim before changing the pending purge. A refusal preserves

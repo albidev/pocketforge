@@ -886,6 +886,51 @@ class Transactions(Fixture):
             self.assertEqual(0, stat.S_IMODE(neighbor.stat().st_mode))
             self.assertEqual(b"persist", self.save.read_bytes())
 
+    @unittest.skipUnless(hasattr(os, "chflags"), "host lacks BSD chflags")
+    def test_purge_bsd_flags(self):
+        self.success("install", self.src)
+        for path in (self.save, self.save.parent, self.save.parent.parent):
+            for flag in (stat.UF_IMMUTABLE, stat.UF_APPEND):
+                with self.subTest(path=path, flag=flag):
+                    original = path.lstat().st_flags
+                    try:
+                        os.chflags(path, original | flag)
+                    except OSError as exc:
+                        if exc.errno in (errno.ENOTSUP, errno.EPERM, errno.EACCES):
+                            self.skipTest(f"fixture cannot set flag {flag}: {exc}")
+                        raise
+                    try:
+                        tree = snapshot(self.target)
+                        for dry in (["--dry-run"], []):
+                            self.error("IO_ERROR", "remove", ID, "--purge-data", *dry)
+                            self.assertEqual(tree, snapshot(self.target))
+                    finally:
+                        os.chflags(path, original)
+
+    def test_purge_linux_attributes(self):
+        self.success("install", self.src)
+        import ctypes
+        import struct
+
+        # Linux statx UAPI offsets. Simulate filesystem support independently of host privilege.
+        for flag, supported in ((0x10, 0x10), (0x20, 0x20), (0x10, 0)):
+            def statx(dirfd, path, flags, mask, result):
+                self.assertEqual((-100, 0x100), (dirfd, flags))
+                attributes = flag if path == os.fsencode(self.save) else 0
+                address = ctypes.cast(result, ctypes.c_void_p).value
+                ctypes.memmove(address + 8, struct.pack("=Q", attributes), 8)
+                ctypes.memmove(address + 56, struct.pack("=Q", supported), 8)
+                return 0
+
+            with mock.patch.object(packages, "_statx", statx):
+                if supported:
+                    self.error("IO_ERROR", "remove", ID, "--purge-data", "--dry-run")
+                else:
+                    self.assertEqual("DRY_RUN", self.success("remove", ID, "--purge-data",
+                                                            "--dry-run"))
+            self.assertTrue(self.live.is_dir())
+            self.assertEqual(b"persist", self.save.read_bytes())
+
     def test_purge_permission_preflight(self):
         self.success("install", self.src)
         nested = self.save.parent / "nested"
