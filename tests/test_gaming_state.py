@@ -302,6 +302,19 @@ class GamingStateTests(unittest.TestCase):
         self.assertNotEqual(c.revision, old_c)
         self.assertNotEqual(py.revision, old_py)
 
+        api.pf_gs_init(ptr)
+        py = gs.GamingState()
+        for game, expected in ((A, [(A, 1)]), (B, [(B, 1), (A, 1)]), (A, [(A, 2), (B, 1)])):
+            with self.subTest(play=game, history=expected):
+                old_c, old_py = c.revision, py.revision
+                self.assertEqual(api.pf_gs_record_play(ptr, game.encode(), 0), 0)
+                py.record_play(game, "SUCCESS")
+                self.assertEqual([(e.game_id.decode(), e.play_count)
+                                  for e in c.history[:c.history_count]], expected)
+                self.assertEqual([(e.game_id, e.play_count) for e in py.history], expected)
+                self.assertGreater(c.revision, old_c)
+                self.assertGreater(py.revision, old_py)
+
         with tempfile.TemporaryDirectory() as root:
             for expected in (gs.EMPTY, gs.OK, gs.FALLBACK, gs.CORRUPT):
                 with self.subTest(load=expected):
