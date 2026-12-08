@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from transaction_fsync import atomic, exercise
+
 from pocketforge import deploy
 from pocketforge.cli import main as cli_main
 
@@ -299,6 +301,93 @@ class DeployTests(unittest.TestCase):
         journal = self.state(deploy.JOURNAL)
         with mock.patch.object(deploy, "MAX_JSON_BYTES", journal.stat().st_size):
             self.assert_code("STATE_INVALID", deploy.recover, self.target, TARGET_ID)
+
+    def test_apply_fsync_by_caller(self):
+        state = deploy.STATE_DIR
+        gens = state + "/generations"
+        gen = gens + "/generation"
+        files = gen + "/files"
+        total = 0
+        for previous in (None, "installed"):
+            with self.subTest(previous=previous):
+                if previous:
+                    deploy.apply(self.target, TARGET_ID, self.source)
+                    mutate_source(self.source)
+                expected = [] if previous else [state, ".", gens, state]
+                journal_visible = len(expected) + 1
+                expected.extend([*atomic(state), gen, gens, files, gen])
+                for name in ("apps", "config"):
+                    parent = files + "/" + name
+                    expected.extend([parent, files, *atomic(parent)])
+                expected.extend([*atomic(gen), *atomic(state), *atomic(state), *atomic(state)])
+
+                def run():
+                    return deploy.apply(self.target, TARGET_ID, self.source)
+
+                def retry(index):
+                    if index < journal_visible:
+                        status = "ALREADY_COMMITTED" if previous else "NOTHING_TO_RECOVER"
+                    elif index == len(expected) - 1:
+                        status = "ALREADY_COMMITTED"
+                    else:
+                        status = "ROLLED_BACK"
+                    self.assertEqual(status, deploy.recover(self.target, TARGET_ID)["status"])
+                    if previous or status == "ALREADY_COMMITTED":
+                        verified = deploy.verify(self.target, TARGET_ID)
+                        self.assertEqual("VERIFIED", verified["status"])
+                        generation = verified["generation"]
+                        if previous and index != len(expected) - 1:
+                            self.assertEqual(original, self.gen_file(generation, name).read_bytes())
+                    else:
+                        self.assert_code("NOT_DEPLOYED", deploy.verify, self.target, TARGET_ID)
+
+                name = "apps/demo.bin"
+                original = (FIXTURE / "source" / name).read_bytes()
+                total += exercise(self, self.target, run, expected, retry)
+                shutil.rmtree(self.target)
+                shutil.copytree(FIXTURE / "target", self.target)
+        print(f"Deploy apply fsync EIO: {total} rows across first and repeat apply")
+
+    def test_recover_fsync_by_phase(self):
+        state = deploy.STATE_DIR
+        total = 0
+        for previous in (False, True):
+            for event in ("journal_staging_durable", "journal_verified_durable", "activated",
+                          "journal_committed_durable"):
+                with self.subTest(previous=previous, event=event):
+                    shutil.rmtree(self.target)
+                    shutil.copytree(FIXTURE / "target", self.target)
+                    old = None
+                    if previous:
+                        old = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+
+                    def stop(name):
+                        if name == event:
+                            raise RuntimeError("interruption")
+
+                    with self.assertRaisesRegex(RuntimeError, "interruption"):
+                        deploy.apply(self.target, TARGET_ID, self.source, hook=stop)
+                    expected = []
+                    if event in ("activated", "journal_committed_durable"):
+                        expected.extend(atomic(state) if old else [state])
+                    expected.extend(atomic(state))
+
+                    def run():
+                        return deploy.recover(self.target, TARGET_ID, rollback_committed=True)
+
+                    def retry(index):
+                        self.assertEqual("ROLLED_BACK", run()["status"])
+                        if old:
+                            verified = deploy.verify(self.target, TARGET_ID)
+                            self.assertEqual(old, verified["generation"])
+                        else:
+                            self.assert_code("NOT_DEPLOYED", deploy.verify, self.target, TARGET_ID)
+                        before = snapshot(self.target)
+                        self.assertEqual("ROLLED_BACK", run()["status"])
+                        self.assertEqual(before, snapshot(self.target))
+
+                    total += exercise(self, self.target, run, expected, retry)
+        print(f"Deploy recovery fsync EIO: {total} rows across eight interrupted layouts")
 
     def test_unknown_home_directory_is_a_json_error(self):
         nobody = "~pf_no_such_user_6284"

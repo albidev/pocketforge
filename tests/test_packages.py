@@ -17,6 +17,7 @@ import unittest
 from unittest import mock
 
 from pocketforge import cli, deploy, packages
+from transaction_fsync import atomic, exercise
 
 
 ID = "org.pocketforge.demo"
@@ -1159,6 +1160,17 @@ class Transactions(Fixture):
             self.fail(reason)
         self.skipTest(reason)
 
+    def test_linux_statx_export_on_module_load(self):
+        import runpy
+        from types import SimpleNamespace
+
+        symbol = object()
+        libc = SimpleNamespace(statx=symbol)
+        with (mock.patch.object(sys, "platform", "linux"),
+              mock.patch.object(packages.ctypes, "CDLL", return_value=libc)):
+            loaded = runpy.run_path(packages.__file__, run_name="pocketforge.statx_probe")
+        self.assertIs(symbol, loaded["_statx"])
+
     def test_native_statx_loader(self):
         import ctypes
 
@@ -1408,10 +1420,12 @@ class Transactions(Fixture):
         for verb, args in (("install", [self.src]), ("recover", []), ("remove", [ID]),
                            ("rollback", [ID])):
             with self.subTest(verb=verb):
+                before = snapshot(self.base)
                 result = run(["apps-" + verb, *self.opts, *args])
                 self.assertEqual(2, result.returncode, result.stderr)
                 reply = json.loads(result.stdout)
                 self.assertEqual(("ERROR", "HOST_UNSUPPORTED"), (reply["status"], reply["code"]))
+                self.assertEqual(before, snapshot(self.base))
 
     def test_recovery_syncs_backup_before_retired_unlink(self):
         self.success("install", self.src)
@@ -1716,6 +1730,174 @@ class Transactions(Fixture):
         self.assertEqual(before, snapshot(self.target))
         self.assertEqual("RECOVERED", self.success("recover"))
         self.assert_package_state(None, "1.0.0", purged=True)
+
+    def test_native_exchange_refusals(self):
+        from types import SimpleNamespace
+
+        self.success("install", self.src)
+        for symbol in ("missing", "renameat2", "renamex_np"):
+            before = []
+            platform = "linux" if symbol == "renameat2" else "darwin"
+            libc = SimpleNamespace()
+            if symbol != "missing":
+                setattr(libc, symbol, lambda *args: -1)
+
+            def observe(event):
+                if event == "ready":
+                    before.append(snapshot(self.target))
+
+            with (self.subTest(symbol=symbol), mock.patch.object(sys, "platform", platform),
+                  mock.patch.object(packages.ctypes, "get_errno", return_value=errno.EOPNOTSUPP),
+                  mock.patch.object(packages.ctypes, "CDLL", return_value=libc)):
+                self.rejected("EXCHANGE_UNSUPPORTED", packages.install, self.target, "host",
+                              self.update, hook=observe)
+            self.assertEqual([snapshot(self.target)], before)
+            self.assertEqual("RECOVERED", self.success("recover"))
+            self.assert_package_state("1.0.0", None)
+
+    def test_transaction_fsync_by_caller(self):
+        p = "packages"
+        one, two = "1.0.0", "2.0.0"
+        cases = (
+            ("first", None, None, one), ("update", one, None, two),
+            ("replace", two, one, one), ("rollback", two, one, one),
+            ("restore", None, one, one), ("reinstall", None, one, two),
+            ("remove", one, None, None), ("purge", two, one, None),
+            ("absent data", two, one, None), ("cancel purge", None, two, two),
+        )
+        total = 0
+        for caller, old, prior, new in cases:
+            with self.subTest(caller=caller):
+                self.select_target("sync-" + caller)
+                purge = caller in ("purge", "absent data")
+                if caller != "first":
+                    self.success("install", self.src)
+                if old == two or caller == "cancel purge":
+                    self.success("install", self.update)
+                if caller in ("restore", "reinstall"):
+                    self.success("remove", ID)
+                if caller == "absent data":
+                    shutil.rmtree(self.save.parent)
+                cancel = caller == "cancel purge"
+                if cancel:
+                    self.interrupt_purge("committed")
+                expected = [p] * 4 if cancel else []
+                if caller == "first":
+                    expected.extend((p, "."))
+                elif new:
+                    expected.append(".")
+                journal_published = len(expected) + 1
+                expected.extend(atomic(p))
+                if new:
+                    stage = p + "/stage"
+                    binary = stage + "/bin"
+                    expected.extend([stage, p, binary, stage, *atomic(binary),
+                                     binary + "/demo.pfapp", *atomic(stage),
+                                     stage + "/manifest.json", *atomic(stage),
+                                     stage + "/package.json"])
+                expected.extend(atomic(p))
+                activation = len(expected)
+                expected.extend([p, *atomic(p)])
+                if prior:
+                    expected.append(p)  # Previous -> retired.
+                if old:
+                    expected.append(p)  # Displaced -> previous.
+                if prior:
+                    expected.append(p)  # Retired tree removed.
+                if purge:
+                    expected.append("data/apps")
+                expected.append(p)  # Journal unlinked.
+
+                def run():
+                    args = self.target, "host"
+                    if caller in ("restore", "rollback", "cancel purge"):
+                        return packages.rollback(*args, ID)
+                    if new:
+                        source = self.src if new == one else self.update
+                        return packages.install(*args, source, allow_downgrade=True)
+                    return packages.remove(*args, ID, purge_data=purge)
+
+                def retry(index):
+                    pending_purge = cancel and index < 3
+                    pending = journal_published <= index < len(expected) - 1
+                    status = "RECOVERED" if pending or pending_purge else "NOTHING_TO_RECOVER"
+                    self.assertEqual(status, self.success("recover"))
+                    activated = index >= activation
+                    purged = caller == "absent data" or (purge and activated) or pending_purge
+                    self.assert_package_state(new if activated else old,
+                                              old if activated else prior, purged=purged)
+                    self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
+
+                total += exercise(self, self.target, run, expected, retry)
+        print(f"Package transaction fsync EIO: {total} rows across {len(cases)} callers")
+
+    def interrupt_purge(self, event):
+        def stop(name):
+            if name == event:
+                raise RuntimeError("interrupted purge")
+
+        with self.assertRaisesRegex(RuntimeError, "interrupted purge"):
+            packages.remove(self.target, "host", ID, purge_data=True, hook=stop)
+
+    def test_recovery_fsync_by_phase(self):
+        p = "packages"
+        # Ordered fsyncs still due when recovery opens the journal.
+        purge = ["data/apps", p]
+        cases = (
+            ("staging", "update", [p]),
+            ("file:manifest.json", "update", [p, p]),
+            ("ready", "update", [p, p]),
+            ("ready", "remove", [p]),
+            ("activated", "purge", [*atomic(p), p, p, p, *purge]),
+            ("committed", "purge", [p, p, p, *purge]),
+            ("prior_retired", "purge", [p, p, *purge]),
+            ("backup_saved", "purge", [p, p, *purge]),
+            ("purged", "purge", [p, *purge]),
+            ("prior_retired", "reinstall", [p, p, p]),
+            ("activated", "reinstall", [*atomic(p), p, p, p]),
+            ("activated", "first", [*atomic(p), p]),
+            ("committed", "rollback", [p, p, p, p]),
+        )
+        total = 0
+        for event, operation, expected in cases:
+            with self.subTest(event=event, operation=operation):
+                self.select_target(event + "-" + operation)
+                if operation != "first":
+                    self.success("install", self.src)
+                if operation in ("purge", "rollback"):
+                    self.success("install", self.update)
+                if operation == "reinstall":
+                    self.success("remove", ID)
+
+                def stop(name):
+                    if name == event:
+                        raise RuntimeError("interruption")
+
+                with self.assertRaisesRegex(RuntimeError, "interruption"):
+                    if operation in ("remove", "purge"):
+                        packages.remove(self.target, "host", ID, purge_data=True, hook=stop)
+                    elif operation == "rollback":
+                        packages.rollback(self.target, "host", ID, hook=stop)
+                    else:
+                        packages.install(self.target, "host", self.update, hook=stop)
+
+                def recover():
+                    return packages.recover(self.target, "host")
+
+                def retry(index):
+                    status = "NOTHING_TO_RECOVER" if index == len(expected) - 1 else "RECOVERED"
+                    self.assertEqual(status, recover()["status"])
+                    if operation == "purge":
+                        self.assert_package_state(None, "2.0.0", purged=True)
+                    elif operation == "rollback":
+                        self.assert_package_state("1.0.0", "2.0.0")
+                    else:
+                        live = "2.0.0" if operation in ("first", "reinstall") else "1.0.0"
+                        self.assert_package_state(live, None)
+                    self.assertEqual("NOTHING_TO_RECOVER", recover()["status"])
+
+                total += exercise(self, self.target, recover, expected, retry)
+        print(f"Package recovery fsync EIO: {total} rows across {len(cases)} interrupted layouts")
 
     def test_wire_widths(self):
         descriptor = self.src / "package.json"
