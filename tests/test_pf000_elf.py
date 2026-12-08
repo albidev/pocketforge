@@ -102,6 +102,17 @@ class ElfGate(unittest.TestCase):
         self.check_report(report(), True, "exports=25")
         self.check_report(report(), True, "sin@GLIBC_2.2")
 
+    def test_complete_needed_name(self):
+        data = CAPTURE.with_name("review-with-dep.readelf").read_text()
+        self.check_report(data, False, "DT_NEEDED extra libm.so.6")
+
+    def test_complete_export_name(self):
+        data = CAPTURE.with_name("review-renamed.readelf").read_text()
+        self.check_report(data, False, "export retro_run suffix")
+        for name in (" retro_run", "retro_run "):
+            with self.subTest(name=name):
+                self.check_report(data.replace("retro_run suffix", name), False, "export " + name)
+
     def test_version_ceiling(self):
         for version in ("2.0", "2.1", "2.2", "2.2.0", "2.1.15", "1.20"):
             with self.subTest(version=version):

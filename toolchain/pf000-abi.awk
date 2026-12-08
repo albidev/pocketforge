@@ -57,8 +57,8 @@ section == "dynamic" && $1 ~ /^0x[[:xdigit:]]+$/ {
         terminated = 1
         if ($1 !~ /^0x0+$/ || $3 !~ /^0x0+$/) reject("dynamic terminator")
     } else if ($2 == "(NEEDED)") {
-        lib = $NF
-        gsub(/^\[|\]$/, "", lib)
+        lib = $0
+        if (!sub(/^[^[]*\[/, "", lib) || !sub(/\]$/, "", lib)) reject("DT_NEEDED brackets")
         if (lib != "libc.so.6" && lib != "libm.so.6") reject("DT_NEEDED " lib)
         needed = append(needed, lib)
     } else if ($2 == "(VERNEED)") {
@@ -74,13 +74,16 @@ section == "symbols" && $1 ~ /^[0-9]+:$/ {
                          $6 != "DEFAULT" || $7 != "UND" || NF != 7)) reject("symbol zero")
     if (symbol_rows && $7 == "UND" && NF < 8) reject("unnamed symbol import")
     symbol_rows++
-    name = $8
     if ($7 == "UND") {
+        name = $8
         if (index(name, "@")) {
             imports = append(imports, name)
             if (!legacy(substr(name, index(name, "@") + 1))) reject("import " name)
         }
     } else if ($5 != "LOCAL" && $6 != "HIDDEN" && $6 != "INTERNAL") {
+        # readelf emits one separator after Ndx. Preserve every byte of the name after it.
+        name = $0
+        for (i = 1; i <= 7; i++) sub(/^[[:space:]]*[^[:space:]]+[[:space:]]/, "", name)
         if (!(name in required) || $4 != "FUNC" || $5 != "GLOBAL" || seen[name]++) {
             reject("export " name)
         }
