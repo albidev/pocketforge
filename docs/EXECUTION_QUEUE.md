@@ -32,7 +32,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q24 | G06/G07 | DONE host (PR #36 `4fdd710`) | Q20,Q21,Q22 | Details Play, clean-exit history |
 | Q25 | D01/D04 | DONE host (PR #31 `c04c037`; stock/physical open) | Q11 | PF-000 diagnostic core and host ABI checks |
 | Q15b | A03 | READY | Q15a,Q05 | Applications list and app details from PFA1; no launch |
-| Q15c | A05/W07 | READY | Q15a,Q13 | Host package install, update, uninstall and rollback |
+| Q15c | A05/W07 | REVIEW (q15c-package-manager) | Q15a,Q13 | Host packages and rollback |
 | Q26 | G03/G04 | READY | Q08b | Compiled metadata index and strict C reader; no UI |
 | Q27 | A02/D03 | READY | Q05,Q11 | One sample app source for desktop and QEMU mipsel |
 
@@ -57,6 +57,217 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 ## Progress log
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q15c fix round 7 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- Eight real v2 to v3 update interruptions covered both journal phases (`ready`, `committed`),
+  both hidden generations (displaced v2, retained v1) and both faults (extra file, mode 0600
+  on `package.json`). Each recovery returned `STATE_INVALID` and preserved the full tree,
+  including the journal, index and save. Repair allowed recovery and rollback to indexed v2.
+  [Recovery guards](Q15C_RECOVERY_TESTS.md)
+- Both reviewer mutants returned `RECOVERED` on damaged displaced packages. Each failed two
+  assertions on the package target (exit 2). The early journal write separately failed all four
+  ready-phase snapshot comparisons. Production code at `cb90817` passed all eight rows.
+- Of 27 mutants replayed, 26 failed runtime assertions. Only `r2-eager-packages-in-cli`
+  survived (package exit 0). Moving the import to CLI startup still passed the missing-fcntl
+  check because the package manager imports fcntl when taking the target lock.
+- macOS check and sanitizer exited 0 with 63 frame hashes, 1,090 Play checks and 18 SDL runs
+  each. Check ran 336 Python tests with two Linux skips. Package exited 0 with 80 passes,
+  two skips and 9/9 phase and live-generation pairs. Deploy exited 0 with 49 passes.
+  Current-head Ubuntu ext4 and pinned MIPS/QEMU await CI. Local Docker denied socket access.
+  FAT/exFAT, device storage strategy, Q10/Q21 coordination and physical durability remain open.
+
+### Q15c fix round 6 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- At `eaf9291`, the maintainer reported strict ext4 green on Ubuntu push run 48079840260,
+  job 147524576118, and PR run 48079856825, job 147524634541. Pinned MIPS/QEMU also passed.
+  [Push job][r6-push] and [PR job][r6-pr].
+- Aborted recovery reported `IO_ERROR` after journal unlink and `NOTHING_TO_RECOVER` on retry.
+  Checksummed ABI 2.0.0 and runtime 0.1.1 packages were refused on dry run and apply.
+  Rollback refused a retained descriptor at 0600 and preserved both generations and the save.
+- A full-tree assertion exposed an early journal write on recovery of a damaged backup.
+  Recovery now checks the displaced generation and backup before promoting a ready journal.
+  The original refusal and the premature-commit mutant both failed that snapshot assertion.
+- The [guard and sync tables](Q15C_RECOVERY_TESTS.md) cover 60 package and 63 deploy guards.
+  The syscall matrix exercised 285 package transaction and 76 package recovery EIO rows,
+  plus 48 deploy apply and 22 deploy recovery rows. Another 686 rows injected EIO on each side
+  of rename, exchange, replacement or deletion. The package phase matrix passed 9/9.
+- All 11 round-four through round-six survivors failed runtime assertions on the package target.
+  Six additional mutations failed, including the early journal write, ignored journal unlink,
+  bootstrap cleanup and deploy's activation-unlink sync.
+- macOS check and sanitizer exited 0 with 63 frame hashes, 1,090 Play checks and 18 SDL runs.
+  Check ran 336 Python tests with two Linux skips. Package exited 0 with 80 passes and those
+  two skips. Deploy passed 49/49. The fixture target passed both planted-link invocations.
+  Current-head Ubuntu ext4 and pinned MIPS/QEMU await CI. Local Docker denied socket access.
+  FAT/exFAT, device storage, Q10/Q21 coordination and physical durability remain open.
+
+### Q15c fix round 5 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- At `dfa4c6c`, the maintainer verified both strict ext4 tests with zero skips on Ubuntu for
+  [push job 147512870663][r5-push] and [PR job 147512921820][r5-pr]. These runs exercised
+  immutable and append-only saves. The [pinned MIPS/QEMU job 147512921111][r5-mips] passed.
+- CI now allocates its image and mountpoint in a fresh mode-0700 directory. The old path
+  selected a planted symlink. Two unprivileged setup invocations preserved the outside sentinel.
+  Cleanup stubs covered three setup outcomes. [Packages](contracts/PACKAGES.md)
+- Injected EIO at staged executable, manifest and descriptor syncs, and after deleting purge
+  data, a retired tree and an aborted stage. All six cases checked generation bytes and modes,
+  journal state, index rows and saves before and after retry. One-record and zero-byte
+  payload installs passed, including registry discovery.
+- All five round-five package mutants and both round-four sync survivors failed runtime
+  assertions on the package target. Replaying all ten unconditional sync faults brought the
+  total to 15 distinct package mutants killed. The omitted Linux loader separately failed
+  the pointer check with a simulated libc export on macOS.
+- Mac host check exited 0 with 314 Python tests (two Linux skips). Package and deploy gates
+  exited 0 with 65 passes plus those two skips, and 42 passes respectively. The package suite
+  exercised 84 transaction seams, six recovery seams and 9/9 journal state pairs. Host and
+  sanitizer gates exited 0 with 63 frame hashes, 1,090 Play checks and 18 SDL runs each.
+- Round-five Linux ext4 and pinned MIPS/QEMU await CI. The local Docker socket denied access.
+  FAT/exFAT, device storage strategy, physical durability and Q10/Q21 coordination remain open.
+
+### Q15c fix round 4 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- A repeated target sync failure left the published root empty and the save intact. Install
+  succeeded once the fault cleared. A failed recovery sync retained the complete retirement,
+  journal and save. The next recovery returned `RECOVERED`. [Packages](contracts/PACKAGES.md)
+- The trace recorded EIO at all ten direct sync calls. Each corresponding ignore-error mutant
+  failed the runtime test below. Line numbers refer to `src/pocketforge/packages.py` at `6456329`.
+
+| Line | Sync after | Covering test |
+|---|---|---|
+| 312 | Staged file chmod | `test_staged_file_mode_sync_failure` |
+| 387 | Tree deletion | `test_all_crash_seams` |
+| 392 | Journal unlink | `test_all_crash_seams` |
+| 416 | Prior backup retirement | `test_all_crash_seams` |
+| 420 | Inferred retirement | `test_recovery_syncs_retirement_without_displaced_active` |
+| 423 | Backup rename | `test_all_crash_seams` |
+| 429 | Inferred backup rename | `test_recovery_syncs_backup_before_retired_unlink` |
+| 438 | Already absent purge data | `test_committed_purge_syncs_absent_data_before_forget` |
+| 454 | Published root on retry | `test_retry_syncs_published_root_before_journal` |
+| 477 | Activation | `test_all_crash_seams` |
+
+- Ubuntu CI now runs the loader and flagged-save tests on a disposable ext4 loopback fixture.
+  Setting `PF_REQUIRE_LINUX_FLAGS=1` on macOS produced two failures. The default produced two
+  skips. Removing the statx loader failed `test_native_statx_loader` with a simulated Linux
+  libc export. Workflow YAML parsing and both shell syntax checks exited 0.
+- macOS host check exited 0 with 310 Python tests, including two Linux skips. The package gate
+  exited 0 with 61 passes, two skips, 84 transaction seams, six recovery seams and 9/9 state
+  pairs. The Q13 deploy gate exited 0 with all 42 passes. Host and sanitizer gates exited 0
+  with 63 frame hashes, 1,090 Play checks and 18 SDL runs each.
+- The real Linux flag run awaits CI. Docker socket access failed (126) before MIPS/QEMU ran.
+  FAT/exFAT, device storage strategy, physical durability and Q10/Q21 coordination remain open.
+
+### Q15c fix round 3 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- Repairing a confirmed manager-owned legacy root with `chmod 700`, recovery and reinstall
+  produced one OK index row and preserved the save. [Package contract](contracts/PACKAGES.md)
+- Recovery now syncs a visible retirement before unlinking files when install displaced no
+  active generation. Retrying after a failed target sync now syncs the target before journaling.
+- macOS host check exited 0 with 309 Python tests (two Linux-only skips). The package gate
+  exited 0 with 60 passes and those two skips, 84 transaction seams, six recovery seams and
+  9/9 recovery state pairs. The Q13 deploy gate exited 0 with 42 passes (41 original tests).
+  Host and sanitizer gates exited 0 with 63 frame hashes, 1,090 Play checks and 18 SDL runs each.
+- Both omitted syncs failed syscall-order assertions. Removing the native loader failed the
+  pointer assertion with a simulated Linux libc export on macOS. Real BSD flags passed.
+  The new native loader check and real Linux immutable and append-only tests await Linux.
+- Round-two Ubuntu and pinned MIPS/QEMU passed at `bf76ae9` (see jobs below). Local Docker
+  denied socket access (126) for round three. FAT/exFAT, device storage strategy, physical
+  durability and Q10/Q21 coordination remain open.
+
+### Q15c fix round 2 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- A first install publishes a mode-0700 package root. Recovery distinguishes an absent journal
+  from an inaccessible lookup. Five first-install mkdir interruptions recovered and reinstalled.
+- A claimant now stops rollback before it can cancel a committed purge. Recovery completed the
+  original purge after the refusal. macOS preflight refused immutable and append-only saves.
+  Linux flag checks used synthetic statx results. [Package contract](contracts/PACKAGES.md)
+- Recovery synced the inferred backup rename before the first retired-file unlink. On first
+  install, the package-root and target syncs preceded the first journal write.
+- Host check exited 0 with 304 Python tests, including 57 package tests. Full discovery passed
+  310 tests. The deploy gate exited 0 with all 41 original tests and one new regression.
+  Package tests covered 84 transaction seams, six recovery seams and 9/9 recovery state pairs.
+  Host and sanitizer gates exited 0 with 63 frame hashes, 1,090 Play checks and 18 SDL runs each.
+- All 12 code mutants failed runtime assertions, including both reviewer survivors. The missing
+  CI citation failed the separate documentation check. The added-line length gate found zero.
+- Ubuntu and macOS exchange and the pinned MIPS SDK passed at `a8247d4`. [CI run][q15c-ci]
+  At `bf76ae9`, CI run 48070815624 passed [Ubuntu job 147492887774][q15c-r2-host] and
+  [pinned MIPS/QEMU job 147492888184][q15c-r2-mips]. Real Linux inode flag checks remain open.
+  FAT/exFAT, device storage strategy, physical durability and Q10/Q21 coordination remain open.
+
+### Q15c fix round 1 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- Recovery repairs mode-000 directories in an aborted stage. Purge checks removal permissions
+  before detaching, syncs the data parent on retry and allows software rollback if deletion fails.
+- Install checks Q15a ID claims. Package commands report missing host locking and unsupported
+  atomic exchange. An open directory handle can lose v1 files after v3 reclaims v1.
+  [Package contract](contracts/PACKAGES.md)
+- Host check exited 0 with 294 Python tests, including 48 package and 41 unchanged deploy tests.
+  Full Python discovery passed 300. Tests checked 84 transaction and six recovery seams against
+  expected generations, file bytes and modes, data and hidden entries. All 9/9 state pairs passed.
+  The host and sanitizer gates exited 0 with 63 launcher hashes, 1,090 Play checks, 18 SDL runs,
+  9,022 runtime assertions and 2,588 transport assertions each.
+- All 11 reviewer mutation variants and the maintainer's backup-alias replay failed runtime
+  assertions. The maintainer's edit matches the reviewer's backup-hardlink mutant. The added-line
+  length check found zero over 100 characters. No C or desktop sources changed.
+- The local Docker socket denied access (exit 126). Subsequent CI at `a8247d4` passed the real
+  update/rollback tests on Ubuntu via `renameat2`
+  and macOS via `renamex_np`, plus the pinned MIPS SDK job. FAT/exFAT, device strategy and
+  physical durability remain open. A05/W07 stays open. [CI run][q15c-ci]
+
+[r6-push]: https://github.com/albidev/pocketforge/actions/runs/48079840260/job/147524576118
+[r6-pr]: https://github.com/albidev/pocketforge/actions/runs/48079856825/job/147524634541
+[r5-push]: https://github.com/albidev/pocketforge/actions/runs/48076525496/job/147512870663
+[r5-pr]: https://github.com/albidev/pocketforge/actions/runs/48076539889/job/147512921820
+[r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48076539889/job/147512921111
+[q15c-ci]: https://github.com/albidev/pocketforge/actions/runs/48067329540
+[q15c-r2-host]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492887774
+[q15c-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492888184
+
+### Q15c — host package transactions (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- Install, update, rollback and remove verify exact package trees on marked host targets.
+  Native directory exchange keeps the public ID continuously resolvable during replacement.
+  Uninstall retains one rollback package and keeps app data unless purge is explicit.
+  [Package contract](contracts/PACKAGES.md)
+- Before implementation the package import failed, then the CLI rejected `apps-install`.
+  Further RED cases exposed backup deletion after corruption, a hard-linked input alias,
+  a non-boolean purge and an inaccessible new directory under umask 0777.
+- `make check` exited 0 with 284 Python tests, including 38 package tests and 41 deploy tests.
+  Full Python discovery passed 290 tests. The package tests exercised 64 interrupted transaction
+  calls, four interrupted recovery calls and all 9/9 journal phase and live-generation pairs.
+  Dry-run tree snapshots matched, and interrupted updates indexed as one complete OK version.
+- Host and sanitizer gates both passed 63 launcher hashes, 1,090 Play checks, 18 SDL sessions,
+  9,022 runtime assertions and 2,588 transport assertions. The sanitizer gate covers native code.
+  No C or desktop sources changed. The added-line length check found zero over 100 characters.
+- All 22 scratch mutants failed runtime assertions. Line numbers refer to `packages.py`.
+
+| Mutant | Line | Killing test |
+|---|---|---|
+| Accept future v1 grammar | 51 | test_descriptor_envelope |
+| Accept 129 rows | 56 | test_count_bound |
+| Count path characters | 64 | test_utf8_path_bound |
+| Allow oversized file | 66 | test_file_bound |
+| Allow oversized total | 74 | test_total_bound |
+| Ignore sha-256 | 103 | test_size_and_digest_both_positions |
+| Permit unknown mode | 70 | test_row_grammar_both_positions |
+| Ignore extra entries | 88 | test_inventory |
+| Ignore missing references | 139 | test_manifest_binding_and_references |
+| Allow unsorted rows | 74 | test_reserved_alias_and_order |
+| Stage on dry run | 422 | test_dry_runs_and_invalid_bytes_write_nothing |
+| Allow downgrade | 417 | test_semver_order_and_noop |
+| Purge by default | 445 | test_update_rollback_remove_and_purge |
+| Skip staged reread | 283 | test_reverify_staged_generation |
+| Allow active input alias | 410 | test_installed_input_alias |
+| Accept stale committed state | 476 | test_live_digest_by_journal_phase |
+| Allow full registry | 193 | test_index_capacity_and_spelling |
+| Ignore target lock | 166 | test_all_entry_points_under_lock |
+| Replace exchange with three renames | 383 | test_public_directory_at_every_rename |
+| Ignore byte count | 103 | test_size_and_digest_both_positions |
+| Accept disabled marker | 23 | test_disabled_marker_and_manifest_required |
+| Delete backup before verification | 345 | test_recover_preserves_unexpected_backup |
+
+- The Docker socket denied access (exit 126). Pinned MIPS/QEMU, Linux exchange and physical
+  validation remain open. Package signing and app-data migration remain undecided.
+  A05/W07 remains open. Worktree index locking was denied, so the commits use the bundle handoff.
 
 ### Q24 merged — wave 1 complete (2026-12-08, `main` `4fdd710`, DONE host)
 

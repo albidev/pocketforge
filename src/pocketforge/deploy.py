@@ -77,13 +77,30 @@ def _reject_constant(name):
     raise ValueError(f"non-standard JSON constant {name}")
 
 
-def _read_json(path, code):
-    """Strict JSON: regular non-symlink file, bounded size, UTF-8, no duplicate keys, no NaN."""
+def _read_regular(path, limit, *, parent=None, mode=None, identities=None):
+    """Read a bounded ordinary file without following its leaf or waiting on a FIFO."""
+    info = os.stat(path, dir_fd=parent, follow_symlinks=False)
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"{path} is not a regular file")
+    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+    fd = os.open(path, flags, dir_fd=parent)
     try:
-        if not stat.S_ISREG(os.lstat(path).st_mode):
-            _fail(code, f"{path.name} is not a regular file")
-        with open(path, "rb") as handle:
-            data = handle.read(MAX_JSON_BYTES + 1)
+        opened = os.fstat(fd)
+        actual = opened.st_mode
+        if not stat.S_ISREG(actual) or (mode is not None and stat.S_IMODE(actual) != mode):
+            raise ValueError(f"{path} has the wrong type or mode")
+        if identities is not None:
+            identities.add((opened.st_dev, opened.st_ino))
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            return handle.read(limit + 1)
+    finally:
+        os.close(fd)
+
+
+def _read_json(path, code):
+    """Strict bounded JSON shared by target selection and transaction recovery."""
+    try:
+        data = _read_regular(path, MAX_JSON_BYTES)
         if len(data) > MAX_JSON_BYTES:
             _fail(code, f"{path.name} exceeds {MAX_JSON_BYTES} bytes")
         return json.loads(data.decode("utf-8"), object_pairs_hook=_unique_pairs,
@@ -102,7 +119,7 @@ def _fsync_dir(path):
         os.close(fd)
 
 
-def _plain_dir(parent, name, *, create=False, exclusive=False):
+def _plain_dir(parent, name, *, create=False, exclusive=False, temporary=None):
     """Return parent/name only if it is a real directory (never a symlink); optionally create it."""
     path = parent / name
     try:
@@ -110,7 +127,12 @@ def _plain_dir(parent, name, *, create=False, exclusive=False):
     except FileNotFoundError:
         if not create:
             return None
-        os.mkdir(path, 0o700)
+        created = parent / temporary if temporary is not None else path
+        os.mkdir(created, 0o700)
+        os.chmod(created, 0o700)
+        if temporary is not None:
+            created.rename(path)
+        _fsync_dir(path)
         _fsync_dir(parent)
         return path
     if exclusive:
@@ -199,7 +221,7 @@ def _fold(component):
     return unicodedata.normalize("NFC", unicodedata.normalize("NFD", nfd.casefold()))
 
 
-def _check_names(names, code="MANIFEST_INVALID"):
+def _check_names(names, code="MANIFEST_INVALID", reserved=RESERVED_FIRST_SEGMENTS):
     """Reject reserved names and any two paths a case-insensitive or normalizing file
     system (FAT/exFAT, APFS) could treat as the same entry, component by component.
     `code` is MANIFEST_INVALID for a source manifest and STATE_INVALID for state records."""
@@ -213,7 +235,7 @@ def _check_names(names, code="MANIFEST_INVALID"):
             _fail(code, f"payload path must be Unicode NFC: {name!r}")
         parts = name.split("/")
         folded = [_fold(part) for part in parts]
-        if folded[0] in RESERVED_FIRST_SEGMENTS:
+        if folded[0] in reserved:
             _fail(code, f"reserved payload path: {name}")
         for depth in range(1, len(parts)):
             exact = "/".join(parts[:depth])
@@ -229,7 +251,7 @@ def _check_names(names, code="MANIFEST_INVALID"):
             _fail(code, f"payload path {name} is also a directory of another path")
 
 
-def _manifest(source, target_id, root):
+def _source_directory(source, root):
     if not isinstance(source, (str, os.PathLike)) or not os.fspath(source):
         _fail("SOURCE_INVALID", "an explicitly selected source directory is required")
     try:
@@ -248,6 +270,11 @@ def _manifest(source, target_id, root):
         _fail("SOURCE_INVALID", f"source directory is unavailable: {exc}")
     if overlap:
         _fail("SOURCE_INVALID", "source and target directories must not overlap")
+    return source
+
+
+def _manifest(source, target_id, root):
+    source = _source_directory(source, root)
     data = _read_json(source / SOURCE_MANIFEST, "MANIFEST_INVALID")
     if not isinstance(data, dict) or not _is_v1(data.get("format_version")):
         _fail("MANIFEST_INVALID", "deploy manifest format_version must be the integer 1")
