@@ -54,12 +54,15 @@ as the container working directory.
 docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:dev make test-sample-mipsel
 ```
 
-The full `make test-sdk-mipsel` target includes this run. Both cross binaries are static.
+The full `make test-sdk-mipsel` target includes this run. It links three static cross binaries:
+`headless`, `headless-unbuffered` (test-only stdout error checks) and `sample-test`.
 The host shell in the container drives the mipsel headless executable and lifecycle tests through
 qemu-user with the Makefile's `QEMU_CPU=74Kf`. At `acbb4da` the [pinned CI job][q27-mips]
 verified all 13 toolchain lock entries, ran `headless` and `sample-test` under `qemu-mipsel`
 and matched the shared 16-frame fixture. The lifecycle suite passed 12/12 phase/events.
-A02 has desktop and QEMU evidence at that revision. Device execution, framebuffer, input
+At `dab4db0` the [pinned CI job][q27-mips-r8] ran all three and passed the three stdout error
+cases. A02 has desktop and QEMU evidence at those revisions. Device execution, framebuffer, input
 and ABI validation remain open. See the [toolchain guide](TOOLCHAIN.md).
 
 [q27-mips]: https://github.com/albidev/pocketforge/actions/runs/48065347856/job/147473845595
+[q27-mips-r8]: https://github.com/albidev/pocketforge/actions/runs/48079847793/job/147524602460
