@@ -58,11 +58,13 @@ pf_app_run_result sample_test_run(pf_app_runner *runner, const pf_app_backend *b
     expected_paints = 1;
     const pf_app_backend checked = {checked_next, backend->present};
     pf_app_run_result result = pf_app_run(runner, &checked, ctx);
-    CHECK(event_index == KEY_COUNT + 3);
+    CHECK(event_index == KEY_COUNT + 4);
     CHECK(paints == expected_paints);
     pf_app_run_result expected = PF_APP_RUN_EXITED;
     if (expected_input == PF_APP_INPUT_END) {
         expected = PF_APP_RUN_INPUT_END;
+    } else if (expected_input == PF_APP_INPUT_ERROR) {
+        expected = PF_APP_RUN_INPUT_ERROR;
     }
     CHECK(result == expected);
     return result;
@@ -76,10 +78,10 @@ SDL_Window *sample_test_window(const char *title, int x, int y, int w, int h, Ui
     return window;
 }
 
-static void next_event(SDL_Event *event)
+static int next_event(SDL_Event *event)
 {
     CHECK(paints == expected_paints);
-    CHECK(event_index < KEY_COUNT + 3);
+    CHECK(event_index < KEY_COUNT + 4);
     unsigned i = event_index++;
     *event = (SDL_Event){0};
     event->type = SDL_KEYDOWN;
@@ -100,6 +102,16 @@ static void next_event(SDL_Event *event)
         event->window.event = SDL_WINDOWEVENT_SIZE_CHANGED;
         event->window.windowID = SDL_GetWindowID(window);
         ++expected_paints;
+    } else if (i == KEY_COUNT + 2) {
+        CHECK(SDL_RenderClear(SDL_GetRenderer(window)) == 0);
+        event->type = SDL_WINDOWEVENT;
+        event->window.event = SDL_WINDOWEVENT_EXPOSED;
+        event->window.windowID = SDL_GetWindowID(window);
+        ++expected_paints;
+    } else if (strcmp(ending, "wait-error") == 0) {
+        expected_input = PF_APP_INPUT_ERROR;
+        SDL_SetError("scripted wait failure");
+        return 0;
     } else if (strcmp(ending, "quit") == 0) {
         event->type = SDL_QUIT;
         expected_input = PF_APP_INPUT_END;
@@ -119,6 +131,7 @@ static void next_event(SDL_Event *event)
             event->key.keysym.sym = SDLK_x;
         }
     }
+    return 1;
 }
 
 int sample_test_wait(SDL_Event *event)
@@ -129,8 +142,7 @@ int sample_test_wait(SDL_Event *event)
         SDLK_x
     };
     if (ending) {
-        next_event(event);
-        return 1;
+        return next_event(event);
     }
     if (event_index == sizeof keys / sizeof keys[0]) {
         fputs("sample_test_wait: read past exit\n", stderr);

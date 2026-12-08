@@ -518,7 +518,10 @@ test-sample-desktop test-sample-desktop-san:
 	@for last in escape backspace x quit close; do \
 		PF_SAMPLE_TEST_END=$$last SDL_VIDEODRIVER=dummy build/$@/desktop || exit 1; \
 	done
-	@echo "sample events: 14 key bindings, repeat, quit, close, 800x480 repaint"
+	@rc=0; PF_SAMPLE_TEST_END=wait-error SDL_VIDEODRIVER=dummy build/$@/desktop \
+		2> build/$@/wait-error.txt || rc=$$?; test $$rc -eq 1
+	@printf '%s\n' 'Sample desktop: scripted wait failure' | cmp - build/$@/wait-error.txt
+	@echo "sample events: 14 key bindings, repeat, quit, close, resize, expose, wait error"
 	@echo "sample desktop: native and double-size SDL readbacks match the golden"
 
 ifeq ($(SDL2_AVAILABLE),yes)
