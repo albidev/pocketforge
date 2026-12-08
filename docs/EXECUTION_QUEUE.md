@@ -60,9 +60,10 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   hashes and all 11/11 reachable Q10 pairs (9,022 assertions). GCC 15 syntax checks exited 0.
 - Assertions killed all 17 compiled scratch mutations, including the missing reader CLOEXEC,
   the pre-fork table sample, the synchronous-only cancellation check and both zero-errno variants.
-- Ubuntu verification is pending for this revision, including the forced descriptor fallback.
-  Docker socket access failed (126), leaving the MIPS/QEMU rerun to the maintainer. Q20, Q24
-  and physical handoff remain open.
+- At `84a874c`, CI run 48021759376 passed 98 process scenarios per host suite on macOS and Ubuntu.
+  CI cross-built the adapter for MIPS. QEMU skipped the process suite on nested-exec ENOEXEC.
+  The maintainer recorded check=0, san=0, desktop=0, gcc15=0, mips=0 with the pinned MIPS image.
+  Q20, Q24 and physical handoff remain open.
 
 ### Q21 — Historical review fixes (2026-12-08, `q21-process-adapter`, REVIEW)
 
