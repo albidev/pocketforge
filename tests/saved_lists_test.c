@@ -13,11 +13,14 @@ static unsigned pairs;
 } while (0)
 
 static pf_gaming_state store;
+static pf_gaming_state replacement;
 static pf_launcher_saved_list scratch;
+static pf_launcher_saved_list fresh;
 static uint32_t matches[20];
 static pf_catalog catalog;
 static const char first[]="game:v1:main:0:MAME/pixelrun.zip";
 static const char second[]="game:v1:main:0:roms/MAME/pixelrun.zip";
+static const char comet[]="game:v1:main:1:ATARI/Comet Field (USA).a26";
 static const char missing[]="game:v1:other:0:MAME/pixelrun.zip";
 
 static void press(pf_launcher *state,const char *keys){
@@ -153,8 +156,12 @@ static void test_page_edge_removal(void){
         }
         press(&s,"AUADW");
         CHECK(scratch.count==7&&s.saved_index==1);
+        press(&s,"DQ");
+        CHECK(s.opened==PF_SCREEN_RECENT&&s.saved_index==2);
         press(&s,"BUADW");
         CHECK(scratch.count==7&&s.saved_index==1);
+        press(&s,"DQ");
+        CHECK(s.opened==PF_SCREEN_FAVORITES&&s.saved_index==2);
         const char *last=resolved?second:missing;
         CHECK(pf_gs_set_favorite(&store,last,1)==PF_GS_OK);
         pf_launcher_gaming_changed(&s);
@@ -310,7 +317,6 @@ static void test_platform_replacement(int catalog_gap){
 }
 
 static void test_platform_tool_replacement(void){
-    static pf_launcher_saved_list fresh;
     const char *keys[]={"AUUU","AUU","AU"};
     const pf_screen screens[]={PF_SCREEN_SEARCH,PF_SCREEN_FAVORITES,PF_SCREEN_RECENT};
     for (unsigned tool=0;tool<3;tool++){
@@ -332,9 +338,7 @@ static void test_platform_tool_replacement(void){
 }
 
 static void test_favorite_replacement(void){
-    static pf_gaming_state replacement;
-    static pf_launcher_saved_list fresh;
-    const char *comet="game:v1:main:1:ATARI/Comet Field (USA).a26";
+    memset(&fresh,0,sizeof fresh);
     pf_launcher s=start();
     CHECK(pf_gs_set_favorite(&store,first,1)==PF_GS_OK);
     CHECK(pf_gs_set_favorite(&store,second,1)==PF_GS_OK);
@@ -347,6 +351,24 @@ static void test_favorite_replacement(void){
     s.saved_list=&fresh;
     pf_launcher_gaming_changed(&s);
     CHECK(s.saved_index==0);
+    press(&s,"A");
+    CHECK(pf_launcher_screen(&s)==PF_SCREEN_DETAILS&&!strcmp(s.details_id,second));
+}
+
+static void test_recent_replacement(void){
+    pf_launcher s=start();
+    CHECK(pf_gs_record_play(&store,second,PF_GS_SUCCESS)==PF_GS_OK);
+    CHECK(pf_gs_record_play(&store,first,PF_GS_SUCCESS)==PF_GS_OK);
+    press(&s,"AUAD");
+    CHECK(s.opened==PF_SCREEN_RECENT&&s.saved_index==1&&!strcmp(s.saved_focus_id,second));
+    pf_gs_init(&replacement);
+    CHECK(pf_gs_record_play(&replacement,comet,PF_GS_SUCCESS)==PF_GS_OK);
+    CHECK(pf_gs_record_play(&replacement,second,PF_GS_SUCCESS)==PF_GS_OK);
+    memset(&fresh,0,sizeof fresh);
+    s.gaming=&replacement;
+    s.saved_list=&fresh;
+    pf_launcher_gaming_changed(&s);
+    CHECK(s.saved_index==0&&!strcmp(s.saved_focus_id,second));
     press(&s,"A");
     CHECK(pf_launcher_screen(&s)==PF_SCREEN_DETAILS&&!strcmp(s.details_id,second));
 }
@@ -429,6 +451,7 @@ int main(int argc,char **argv){
     test_platform_replacement(1);
     test_platform_tool_replacement();
     test_favorite_replacement();
+    test_recent_replacement();
     test_refresh_guards();
     pf_catalog_close(&catalog);
     printf("saved-lists: %d failures, %u/27 list state/event pairs\n",failures,pairs);
