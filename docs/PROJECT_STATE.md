@@ -39,7 +39,11 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
   pinned image and reported `check=0 san=0 desktop=0 gcc15=0 mips=0`.
   Round 2 adds two shared CORRUPT vectors and checks every output field after early failure.
   Host and ASan/UBSan passed 677 emulator C checks. All four round-2 mutants were killed.
-  The new C tests still await a mipsel/QEMU run.
+  At `bb606d4`, the maintainer passed `make test-sdk-mipsel` under QEMU in the pinned image
+  and reported `check=0 san=0 desktop=0 gcc15=0 mips=0`.
+  Round 3 covers invalid UTF-8 in a duplicate row and output cleanup after UNSUPPORTED and INVALID.
+  All four round-3 mutants failed. Host and ASan/UBSan passed 957 emulator C checks each.
+  The local round-3 Docker invocation exited 126 before QEMU started.
   Stock launch arguments, physical handoff and return remain unverified.
 - Q10 runtime coordinator (PR #17 merged `f7d799c`): portable C11 fake-adapter lifecycle with injected clock, single foreground ownership, masked display/input/audio leases, deterministic cleanup and launcher-restored result semantics. Fixes from two independent review rounds are covered by 19 scenarios / 9,022 assertions / 300 seeded sequences (re-entry rejected from every callback and the clock; every callback return domain table-tested); random exploration observed 608 continuing polls and 300 relaunches, and lifecycle matrix coverage is 11/11 reachable state/event pairs. LLVM runtime.c coverage: 100% lines, 97.17% branches. `make check`, ASan/UBSan, and mipsel QEMU gates pass; 13 launcher frame hashes unchanged. No real process adapter or physical restoration is implemented or validated; W04/A04 remain open.
 - Q08b (DONE, PR #20; review rounds 1–2 fixed, formatting-only follow-up, symlinked-TMPDIR test fix): offline provider contract and host sidecar include full provenance registry references, ROM-path filename evidence, exact arcade/file-key matching, filesystem-identity output guards and dirfd-bound atomic replacement, surrogate-safe CLI JSON, empty path rejection, and retained provider checksums. `make check`, 135-test discovery and hash-seed determinism pass; 48/48 review/original mutants killed. Parent-retarget race test changed from RED (catalog overwritten on 736007d) to GREEN (JSON `OUTPUT_INVALID`, catalog byte-identical). G03 remains open; no device representation, licensed-DAT converters, G04 device filters, or physical validation.

@@ -46,6 +46,26 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q20 — Review round 3 (2026-12-08, branch `q20-emulator-map`, REVIEW)
+
+- Both parsers return CORRUPT for invalid UTF-8 after `{rom}` in a duplicate NES row.
+  With the same vector, `row-local-utf8` (C) and `utf8-after-rows` (Python) each returned
+  DUPLICATE (7). The shared test expected CORRUPT (1).
+- The standalone C tests reuse a populated GB/NES map for an unsupported version and a valid
+  two-argument GB plan for a relative emulator root. The full cleanup checks caught a retained
+  entry count in `stale-future-map` and a populated plan in `stale-invalid-plan`.
+  All four reviewer mutants failed runtime assertions.
+- Host `make check` and ASan/UBSan each passed 957 emulator C checks and 46 launcher frame
+  hashes. The 11 emulator Python tests, full discovery (174 tests), portable link, host frame
+  gate, GCC 15 syntax check and desktop build passed.
+- At `bb606d4`, the maintainer passed `make test-sdk-mipsel` under QEMU in the pinned image
+  and reported `check=0 san=0 desktop=0 gcc15=0 mips=0`. The round-3 Docker invocation
+  exited 126 before QEMU started because the sandbox denied daemon socket access.
+- Stock launch arguments and physical handoff and return remain unverified. Q21, Q24 and
+  G07/W04 remain open.
+- The worktree index lock was denied. The local review commits are in
+  `build/q20-fix3/q20-emulator-map.bundle` on top of `bb606d4`.
+
 ### Q20 — Review round 2 (2026-12-08, branch `q20-emulator-map`, REVIEW)
 
 - Both parsers return CORRUPT for a trailing header space and a NUL in a duplicate row.
@@ -59,8 +79,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   gate, GCC 15 syntax check and desktop build passed.
 - At `75e2629` the maintainer passed `make test-sdk-mipsel` in the pinned image and reported
   `check=0 san=0 desktop=0 gcc15=0 mips=0`. The round-2 Docker invocation exited 126 at the
-  daemon socket. The new C tests still need a mipsel/QEMU run. Physical launch and return,
-  Q21, Q24 and G07/W04 remain open.
+  daemon socket. The maintainer subsequently passed the pinned-image gate at `bb606d4`.
+- Physical launch and return, Q21, Q24 and G07/W04 remain open.
 - The worktree index lock was denied. The local review commits are in
   `build/q20-fix2/q20-emulator-map.bundle` on top of `75e2629`.
 
