@@ -99,6 +99,9 @@ One transaction at a time owns `packages/.package-journal.json`. It uses Q13's s
 atomic journal writer, directory sync, generation ID and event hooks. Q07 persists files through
 a same-directory temporary file, file sync, replacement and parent sync. Staging applies each
 declared mode and syncs the file again. New directories and their parents are synced.
+The first install creates the reserved, empty `.pocketforge-packages.new` in the locked target,
+sets mode 0700, then renames it to `packages`. A retry removes an interrupted, empty bootstrap
+directory before recreating it. An inaccessible journal lookup returns an error.
 Q15a skips all staging, retired and backup names because they start with a dot.
 
 The journal has exactly `format_version` (integer 1), `target_id`, `id`, `transaction`

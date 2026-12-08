@@ -119,7 +119,7 @@ def _fsync_dir(path):
         os.close(fd)
 
 
-def _plain_dir(parent, name, *, create=False, exclusive=False):
+def _plain_dir(parent, name, *, create=False, exclusive=False, temporary=None):
     """Return parent/name only if it is a real directory (never a symlink); optionally create it."""
     path = parent / name
     try:
@@ -127,8 +127,11 @@ def _plain_dir(parent, name, *, create=False, exclusive=False):
     except FileNotFoundError:
         if not create:
             return None
-        os.mkdir(path, 0o700)
-        os.chmod(path, 0o700)
+        created = parent / temporary if temporary is not None else path
+        os.mkdir(created, 0o700)
+        os.chmod(created, 0o700)
+        if temporary is not None:
+            created.rename(path)
         _fsync_dir(path)
         _fsync_dir(parent)
         return path

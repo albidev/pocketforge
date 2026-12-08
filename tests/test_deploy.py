@@ -101,6 +101,25 @@ class DeployTests(unittest.TestCase):
 
     # --- target selection -------------------------------------------------
 
+    def test_directory_publication_after_chmod(self):
+        path = self.target / "packages"
+        # Observe the shared creator before chmod, including the Q13 default path.
+        for temporary in (None, ".packages.new"):
+            def stop(created, mode):
+                self.assertEqual(0, created.stat().st_mode & 0o777)
+                self.assertEqual(temporary is None, path.exists())
+                raise RuntimeError("before chmod")
+
+            mask = os.umask(0o777)
+            try:
+                with mock.patch.object(os, "chmod", stop):
+                    with self.assertRaisesRegex(RuntimeError, "before chmod"):
+                        options = {"temporary": temporary} if temporary else {}
+                        deploy._plain_dir(self.target, path.name, create=True, **options)
+            finally:
+                os.umask(mask)
+            (self.target / (temporary or path.name)).rmdir()
+
     def test_wrong_targets_are_refused_without_writes(self):
         empty = self.base / "empty"
         empty.mkdir()

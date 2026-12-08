@@ -805,6 +805,55 @@ class Transactions(Fixture):
         self.assertEqual({"1.0.0", "2.0.0"}, observed)
         self.assertEqual(old_inode, (self.live.parent / ("." + ID + ".previous")).stat().st_ino)
 
+    def test_first_install_mkdir_interruptions(self):
+        source = self.base / "nested"
+        package(source, extra={"a/b/c": b"nested"})
+        # packages, transaction stage, a, a/b and bin, in creation order.
+        for seam in range(5):
+            with self.subTest(seam=seam):
+                created = []
+                mkdir = os.mkdir
+
+                def interrupt(path, mode):
+                    mkdir(path, mode)
+                    created.append(path)
+                    if len(created) == seam + 1:
+                        raise RuntimeError("after mkdir")
+
+                mask = os.umask(0o777)
+                try:
+                    with mock.patch.object(os, "mkdir", interrupt):
+                        with self.assertRaisesRegex(RuntimeError, "after mkdir"):
+                            packages.install(self.target, "host", source)
+                finally:
+                    os.umask(mask)
+                root = self.live.parent
+                if root.exists():
+                    self.assertEqual(0o700, stat.S_IMODE(root.stat().st_mode))
+                status = "RECOVERED" if seam else "NOTHING_TO_RECOVER"
+                self.assertEqual(status, self.success("recover"))
+                self.assertEqual("INSTALLED", self.success("install", source))
+                self.assertEqual({ID}, {path.name for path in root.iterdir()})
+                expected = {root, self.marker, self.save.parents[2]}
+                self.assertEqual(expected, set(self.target.iterdir()))
+                self.assertEqual(b"nested", (self.live / "a/b/c").read_bytes())
+                self.assertEqual(b"persist", self.save.read_bytes())
+                shutil.rmtree(root)
+
+    def test_inaccessible_journal(self):
+        self.live.parent.mkdir()
+        journal = self.live.parent / packages.JOURNAL
+        lstat = os.lstat
+
+        def denied(path, *args, **kwargs):
+            if path == journal:
+                raise PermissionError(errno.EACCES, "inaccessible journal")
+            return lstat(path, *args, **kwargs)
+
+        with mock.patch.object(os, "lstat", denied):
+            self.error("IO_ERROR", "recover")
+        self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
+
     def test_mode_zero_stage_recovery(self):
         self.success("install", self.src)
         neighbor = self.live.parent / ".unowned"

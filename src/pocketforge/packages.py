@@ -234,7 +234,11 @@ def _version_key(version):
 
 
 def _journal(directory, target_id):
-    if directory is None or not os.path.lexists(directory / JOURNAL):
+    if directory is None:
+        return None
+    try:
+        os.lstat(directory / JOURNAL)
+    except FileNotFoundError:
         return None
     value = deploy._read_json(directory / JOURNAL, "STATE_INVALID")
     keys = {"format_version", "target_id", "transaction", "state", "id", "old", "new",
@@ -397,7 +401,14 @@ def _finish(directory, journal, hook, sync_dir):
 
 
 def _transact(root, target_id, app_id, old, new, prior, purge, hook, sync_dir):
-    directory = _dir(root, "packages", create=True)
+    directory = _dir(root, "packages")
+    if directory is None:
+        temporary = ".pocketforge-packages.new"
+        unfinished = _dir(root, temporary)
+        if unfinished is not None:
+            # Only an empty bootstrap directory can be left by interrupted publication.
+            unfinished.rmdir()
+        directory = _dir(root, "packages", create=True, temporary=temporary)
     txid = "g-" + uuid.uuid4().hex
     stage_name = "." + txid
     if any(os.path.lexists(directory / name) for name in (stage_name, ".retired-" + txid)):
