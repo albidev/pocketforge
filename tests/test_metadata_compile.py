@@ -247,6 +247,31 @@ class CompileTests(unittest.TestCase):
             self.assertEqual((flags, mask, parent, depth), (0, 1 << (i % 6), 65535, 0))
             self.assertEqual(int.from_bytes(langs, "little"), 1 << i)
 
+    def test_compiled_region_masks(self):
+        # Flags, region mask, language mask, parent index and depth in PFM1 order.
+        cases = (
+            ("no evidence", "game.zip", (), (3, 0, 0, 65535, 0)),
+            ("Asia only", "game.zip", ("Asia",), (2, 1, 0, 65535, 0)),
+            ("China only", "game.zip", ("China",), (2, 2, 0, 65535, 0)),
+            ("Europe only", "game.zip", ("Europe",), (2, 4, 0, 65535, 0)),
+            ("Japan only", "game.zip", ("Japan",), (2, 8, 0, 65535, 0)),
+            ("USA only", "game.zip", ("USA",), (2, 16, 0, 65535, 0)),
+            ("World only", "game.zip", ("World",), (2, 32, 0, 65535, 0)),
+            ("Japan and USA", "game.zip", ("Japan", "USA"), (2, 24, 0, 65535, 0)),
+            ("all regions", "game.zip", ("Asia", "China", "Europe", "Japan", "USA", "World"),
+             (2, 63, 0, 65535, 0)),
+            ("filename evidence", "game (Europe).zip", (), (2, 4, 0, 65535, 0)),
+            ("declaration overrides filename", "game (Europe).zip", ("Asia",), (2, 1, 0, 65535, 0)),
+        )
+        for branch, path, regions, expected in cases:
+            with self.subTest(branch=branch):
+                self.games = [dict(system="arcade", title="Game", path=path)]
+                self.spec["entries"] = [dict(system="arcade", rom_path=path, regions=[
+                    dict(value=region, confidence="declared") for region in regions
+                ])]
+                self.build()
+                self.assertEqual(self.compiled_rows(), [expected])
+
     def test_bad_output_encoding(self):
         self.error("OUTPUT_INVALID", "-o", str(self.root / "\ud800"))
 
