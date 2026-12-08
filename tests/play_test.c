@@ -229,6 +229,19 @@ static void test_reason_lifetime(void)
     CHECK(!launcher.play_requested && !launcher.play_reason[0]);
 }
 
+static void test_pending_without_map(void)
+{
+    start();
+    map_for("fake", "record");
+    press("AAADA");
+    CHECK(launcher.play_requested && !launcher.play_reason[0]);
+    launcher.emulators = NULL;
+    press("A");
+    CHECK(!strcmp(launcher.play_reason, "LAUNCH IN PROGRESS"));
+    CHECK(launcher.play_requested && !strcmp(launcher.play_id, first));
+    snapshot("LAUNCH IN PROGRESS", NULL);
+}
+
 static void test_replaced_store(void)
 {
     static pf_gaming_state copy;
@@ -674,6 +687,7 @@ int main(int argc, char **argv)
     test_core_row();
     test_stale_navigation();
     test_reason_lifetime();
+    test_pending_without_map();
     test_replaced_store();
     test_routes();
     test_machine();
