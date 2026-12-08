@@ -30,8 +30,9 @@ GS_CORE_SRC = sdk/src/storage_id.c sdk/src/gaming_state_core.c
 # Persistence: atomic writes, slots, realpath/lstat. Apps link it; the launcher does not.
 GS_FS_SRC = sdk/src/storage.c sdk/src/gaming_state.c
 LAUNCHER_CORE = sdk/src/launcher.c sdk/src/launcher_saved.c sdk/src/launcher_view.c sdk/src/play.c
+LAUNCHER_CORE += sdk/src/launcher_apps.c
 LAUNCHER_SRC = $(UI_SRC) $(LAUNCHER_CORE) sdk/src/catalog.c $(GS_CORE_SRC)
-LAUNCHER_SRC += sdk/src/emulator.c
+LAUNCHER_SRC += sdk/src/emulator.c sdk/src/registry.c
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 # The launcher links without the persistence sources. No portable object imports a file
@@ -84,7 +85,8 @@ test-launcher-portable:
 		|| [ "$$(grep -cF 'fopen(path,"rb")' sdk/src/catalog.c)" -ne 1 ]; then \
 		echo "launcher-portable: catalog.c needs exactly one fopen(path,\"rb\")"; exit 1; fi
 	@echo "launcher-portable: ok"
-DESKTOP_SRC = apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c
+DESKTOP_APPS = apps/graphics-demo/desktop_apps.c
+DESKTOP_SRC = $(DESKTOP_APPS) apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c
 DESKTOP_SRC += sdk/src/runtime.c sdk/src/process_posix.c
 .PHONY: desktop test-graphics
 desktop:
@@ -109,7 +111,7 @@ test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD)
 		-c apps/graphics-demo/desktop_play.c -o build/$@-play.o
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) -pthread \
 		$(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c build/$@.o \
-		build/$@-play.o tests/desktop_play_trace.c \
+		build/$@-play.o $(DESKTOP_APPS) tests/desktop_play_trace.c \
 		-o build/$@ $$(pkg-config --libs sdl2)
 	PYTHONPATH=src $(PLAY_DRIVER) build/$@ $(PLAY_CHILD)
 
@@ -161,12 +163,12 @@ test-desktop-frames: FRAME_CC = $(HOST_CC)
 test-desktop-frames:
 	mkdir -p build
 	@for opt in -O0 -O2 -Os; do \
-		for src in apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c; do \
+		for src in $(DESKTOP_APPS) apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c; do \
 			$(FRAME_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $$opt \
 				-Wframe-larger-than=4096 -c $$src -o build/$@.o || exit 1; \
 		done; \
 	done
-	@echo "desktop-frames: 6 host compilations"
+	@echo "desktop-frames: 9 host compilations"
 
 test-emulator-frames: FRAME_CC = $(HOST_CC)
 test-emulator-frames-mipsel: FRAME_CC = $(CROSS_CC) $(CROSS_FLAGS)
@@ -215,12 +217,16 @@ test-gaming-state-python:
 	PYTHONPATH=src $(PYTHON) $(GAMING_STATE_FIXTURES)/generate.py --check
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_gaming_state.py' -v
 
+APPS_READ_TEST = -DPF_DESKTOP_APPS_READ=pf_test_apps_read
+
 .PHONY: test-desktop-gaming
 test-desktop-gaming:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/desktop_gaming_test.c \
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) $(APPS_READ_TEST) \
+		$(DESKTOP_APPS) tests/desktop_gaming_test.c \
 		-o build/desktop-gaming-test
 	./build/desktop-gaming-test tests/fixtures
+	PYTHONPATH=src $(PYTHON) tests/tools/apps_fixture.py build/desktop-gaming-test
 
 # Q06 app-manifest contract: deterministic fixtures + stdlib validator tests.
 .PHONY: test-manifest
@@ -257,8 +263,8 @@ test-sdk-mipsel: test-emulator-frames-mipsel
 		-o build/launcher-portable-mipsel
 	@# 32-bit stack frames of the launcher core, unoptimized and with inlining.
 	@for opt in -O0 -O2 -Os; do \
-		for src in $(LAUNCHER_CORE) apps/graphics-demo/desktop_play.c sdk/src/app.c \
-			apps/sample/sample.c; do \
+		for src in $(LAUNCHER_CORE) sdk/src/widgets.c apps/graphics-demo/desktop_play.c \
+			sdk/src/app.c apps/sample/sample.c; do \
 			$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
 				-c $$src -o build/launcher-frame-mipsel.o || exit 1; done; done
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(EMULATOR_SRC) -o build/emulator-test-mipsel
@@ -311,7 +317,8 @@ test-sanitize: test-search-fixture build/process/fake-child
 		-o build/gaming-state-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) \
-		tests/desktop_gaming_test.c -o build/desktop-gaming-test-san
+		$(APPS_READ_TEST) $(DESKTOP_APPS) tests/desktop_gaming_test.c \
+		-o build/desktop-gaming-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/transport.c \
 		tests/transport_test.c -o build/transport-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(REGISTRY_SRC) -o build/registry-test-san
@@ -329,6 +336,7 @@ test-sanitize: test-search-fixture build/process/fake-child
 	./build/storage-test-san $(STORAGE_FIXTURES)
 	./build/gaming-state-test-san $(GAMING_STATE_FIXTURES)
 	./build/desktop-gaming-test-san tests/fixtures
+	PYTHONPATH=src $(PYTHON) tests/tools/apps_fixture.py build/desktop-gaming-test-san
 	$(call build_process_test,$(HOST_CC) $(SANITIZE_FLAGS),build/process-test-san)
 	./build/process-test-san build/process
 	./build/runtime-test-san tests/fixtures
@@ -501,6 +509,22 @@ test-pf000: test-pf000-elf test-pf000-prefix
 .PHONY: test-pf000-prefix
 test-pf000-prefix:
 	$(PYTHON) -m unittest discover -s tests -p test_pf000_make.py
+
+.PHONY: test-apps-list test-apps-list-san test-apps-list-mipsel
+test-apps-list test-apps-list-san test-apps-list-mipsel:
+	mkdir -p build
+	$(APPS_CC) $(GRAPHICS_FLAGS) $(APPS_FLAGS) $(LAUNCHER_SRC) $(DESKTOP_APPS) \
+		tests/apps_list_test.c -o build/$@
+	$(APPS_RUN) build/$@ tests/fixtures
+
+APPS_CC = $(HOST_CC)
+test-apps-list-san: APPS_FLAGS = $(SANITIZE_FLAGS)
+test-apps-list-mipsel: APPS_CC = $(CROSS_CC)
+test-apps-list-mipsel: APPS_FLAGS = $(CROSS_FLAGS)
+test-apps-list-mipsel: APPS_RUN = $(QEMU)
+check: test-apps-list
+test-sanitize: test-apps-list-san
+test-sdk-mipsel: test-apps-list-mipsel
 
 # Both backends link the same app, graphics primitives and lifecycle implementation.
 SAMPLE_SRC = $(UI_SRC) sdk/src/app.c apps/sample/sample.c

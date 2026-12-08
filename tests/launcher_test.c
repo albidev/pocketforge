@@ -8,6 +8,7 @@
 #include <string.h>
 #include "pf_launcher.h"
 #include "tools/saved_seed.h"
+#include "tools/apps_seed.h"
 #include "pf_widgets.h"
 #include "pf_text.h"
 #include "pf_gaming_state.h"
@@ -291,7 +292,10 @@ static void test_bounds(void){
     CHECK(!strcmp(pf_launcher_screen_name(PF_SCREEN_GAMES),"games"));
     CHECK(!strcmp(pf_launcher_screen_name(PF_SCREEN_DETAILS),"details"));
     CHECK(!strcmp(pf_launcher_screen_name(PF_SCREEN_SEARCH),"search"));
-    CHECK(!strcmp(pf_launcher_screen_name((pf_screen)9),"unknown"));
+    CHECK(!strcmp(pf_launcher_screen_name((pf_screen)9), "apps"));
+    CHECK(!strcmp(pf_launcher_screen_name((pf_screen)10), "app-details"));
+    CHECK(!strcmp(pf_launcher_screen_name((pf_screen)11), "apps-error"));
+    CHECK(!strcmp(pf_launcher_screen_name((pf_screen)12), "unknown"));
     CHECK(!strcmp(pf_launcher_action_name(PF_BACK),"back")
           &&!strcmp(pf_launcher_action_name((pf_action)9),"unknown"));
     CHECK(!strcmp(pf_action_name(PF_SEARCH),"search")
@@ -3812,6 +3816,9 @@ static uint32_t frame_hash(const char *catalog,const char *actions){
     if(strcmp(actions,"-")){
         for(const char *p=actions;*p;p++){
             const char *map="UDLRABYQW", *hit=strchr(map,*p);
+            if (apps_snap(&s, *p)) {
+                continue;
+            }
             if(strchr("IMES",*p)){
                 if(!gaming||!saved_seed(&s,*p)){
                     exit(2);

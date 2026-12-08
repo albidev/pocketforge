@@ -5,12 +5,13 @@
  * Usage: launcher-snap CATALOG|- ACTIONS|- OUT.ppm
  *   ACTIONS: U D L R A B Y Q W (up/down/left/right/accept/back/search/
  *   page-prev/page-next), G (enable synthetic favorites), T (save error), V
- *   (short match buffer). */
+ *   (short match buffer). P/Z attach full/empty apps, F/X/N select index errors. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "pf_launcher.h"
 #include "saved_seed.h"
+#include "apps_seed.h"
 #include "pf_gaming_state.h"
 
 static uint32_t pixels[640*480];
@@ -34,6 +35,9 @@ int main(int argc,char **argv){
     if(strcmp(argv[2],"-"))
         for(const char *p=argv[2];*p;p++){
             const char *map="UDLRABYQW", *hit=strchr(map,*p);
+            if (apps_snap(&state, *p)) {
+                continue;
+            }
             if(strchr("IMES",*p)){
                 if(!gaming||!saved_seed(&state,*p)){
                     exit(2);

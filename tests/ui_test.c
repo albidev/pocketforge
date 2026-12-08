@@ -115,6 +115,9 @@ static void test_list(void){
         CHECK(idx==mv[i].want&&h==mv[i].handled,"move case %zu (%u/%u %s): got %u handled %d",i,
               (unsigned)mv[i].start,(unsigned)mv[i].count,pf_action_name(mv[i].a),(unsigned)idx,h);
     }
+    CHECK(pf_list_page_move(UINT32_MAX - 4, UINT32_MAX, 1) == UINT32_MAX - 1,
+          "last partial page at UINT32_MAX rows");
+    CHECK(pf_list_page_move(UINT32_MAX, 12, -1) == 4, "clamp stale index before paging");
     CHECK(pf_list_move(NULL,5,PF_UP)==0,"NULL index");
     CHECK(pf_list_page_start(0)==0&&pf_list_page_start(6)==0&&pf_list_page_start(7)==7&&pf_list_page_start(22)==21,"page start");
 }

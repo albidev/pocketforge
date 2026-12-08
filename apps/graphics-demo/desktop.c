@@ -7,6 +7,7 @@
 #include "pf_launcher.h"
 #include "gaming_store.h"
 #include "desktop_play.h"
+#include "desktop_apps.h"
 static uint32_t pixels[640*480];
 /* Optional e2e trace (PF_DESKTOP_TRACE=path): one line per handled action with
  * the resulting launcher state and frame hash. Desktop adapter only; off by default. */
@@ -116,6 +117,8 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
             }
         }
     }
+    static unsigned char apps_bytes[PF_REGISTRY_MAX_BYTES + 1];
+    pf_desktop_attach_apps(&state, options.apps_index, apps_bytes);
     static pf_desktop_emulators emulators;
     state.emulators = pf_desktop_load_emulators(&emulators,options.emulator_file,stderr);
     gaming=pf_desktop_open_gaming(&state,&options,stderr);
