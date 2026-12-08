@@ -83,7 +83,8 @@ static int pf_desktop_parse_args(int argc,char **argv,pf_desktop_options *option
     unsigned supplied = !!options->emulator_file + !!options->emulator_root + !!options->rom_root;
     if (supplied && supplied != 3) {
         if (err) {
-            fputs("Supply --emulators FILE, --emulator-root DIR and --rom-root DIR together.\n",err);
+            fputs("Supply --emulators FILE, --emulator-root DIR and --rom-root DIR together.\n",
+                  err);
         }
         return 2;
     }

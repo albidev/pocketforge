@@ -364,6 +364,130 @@ static void test_maps(void)
     }
 }
 
+static void test_completion_guards(void)
+{
+    start();
+    map_for("fake", "record");
+    press("AAAD");
+    /* An external edit must still be detected after our own successful history edit. */
+    CHECK(pf_gs_set_favorite(&store, first, 1) == PF_GS_OK);
+    uint64_t external = store.revision;
+    press("A");
+    pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(launcher.details_revision != external && launcher.details_revision != store.revision);
+    CHECK(launcher.gaming_dirty);
+    press("A");
+    pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, PF_RUNTIME_RESULT_FAILED);
+    CHECK(launcher.gaming_dirty && store.history_count == 1 && store.history[0].play_count == 1);
+
+    start();
+    press("AAAD");
+    store.next_seq = UINT32_MAX;
+    press("A");
+    pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(!launcher.gaming_dirty && !store.history_count);
+    snapshot(NULL, "LAST PLAY SUCCESS");
+
+    start();
+    launcher.gaming = NULL;
+    press("AAAA");
+    CHECK(launcher.play_requested);
+    pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(!launcher.play_requested && !launcher.gaming_dirty);
+    snapshot(NULL, "LAST PLAY SUCCESS");
+
+    start();
+    press("AAADABBA");
+    CHECK(launcher.play_requested);
+    pf_launcher_play_finished(NULL, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(launcher.play_requested);
+    pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(store.history_count == 1);
+    /* Unrepresentable root IDs on both catalog-backed routes. Saved lists need a real ID
+     * to resolve a row, so their isolated eligibility check is injected in test_routes. */
+    const char *routes[] = {"AAA", "AYBDA"};
+    for (unsigned i = 0; i < 2; i++) {
+        start();
+        launcher.rom_root_id = "Bad:root";
+        press(routes[i]);
+        CHECK(!launcher.details_id_ok && launcher.opened == PF_SCREEN_DETAILS);
+        snapshot("NO STABLE GAME ID", NULL);
+        press("A");
+        CHECK(!launcher.play_requested);
+    }
+}
+
+static void test_saved_finish(void)
+{
+    start();
+    map_for("fake", "record");
+    press("AAADABBUA");
+    CHECK(launcher.opened == PF_SCREEN_RECENT && launcher.play_requested && list.count == 0);
+    pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(list.count == 1 && list.records[0] == 0 && !strcmp(launcher.saved_focus_id, first));
+    press("ADA");
+    CHECK(launcher.play_requested);
+    pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(launcher.details_revision == store.revision && store.history[0].play_count == 2);
+    press("UA");
+    CHECK(pf_gs_is_favorite(&store, first));
+
+    /* The app can detach the catalog while the child owns the foreground. */
+    press("DAB");
+    launcher.catalog = NULL;
+    launcher.indexed = 0;
+    pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(launcher.opened == 1 && store.history[0].play_count == 3);
+}
+
+static void test_desktop_rejections(void)
+{
+    const char *roots[] = {"emu", NULL};
+    for (unsigned i = 0; i < 2; i++) {
+        start();
+        map_for("fake", "record");
+        press("AAADA");
+        pf_desktop_play(&launcher, roots[i], roms, NULL);
+        CHECK(!store.history_count && !launcher.gaming_dirty && !launcher.play_requested);
+        snapshot(NULL, "LAST PLAY FAILED");
+        check_rom();
+    }
+    const char *files[] = {NULL, "emu/link", "emu/core"};
+    for (unsigned i = 0; i < 3; i++) {
+        if (files[i]) {
+            CHECK(symlink("fake", files[i]) == 0);
+        }
+        start();
+        if (i == 1) {
+            map_for("link", "record");
+        } else if (i == 2) {
+            const char bytes[] = "PFEM 1\narcade\tfake\tcore\t{core}\t{rom}\n";
+            memcpy(emulators.bytes, bytes, sizeof bytes);
+            CHECK(pf_emulator_parse(&emulators.map, emulators.bytes, sizeof bytes - 1)
+                  == PF_EMULATOR_OK);
+        } else {
+            map_for("fake", "record");
+        }
+        press("AAADA");
+        if (i == 0) {
+            /* The path at request time is stable, but its final filesystem hop can change. */
+            CHECK(rename(rom_file, "roms/original") == 0);
+            CHECK(symlink("original", rom_file) == 0);
+        }
+        pf_desktop_play(&launcher, emu, roms, NULL);
+        CHECK(!store.history_count && !launcher.gaming_dirty && !launcher.play_requested);
+        snapshot(NULL, "LAST PLAY FAILED");
+        CHECK(access("emu/calls", F_OK) == -1);
+        if (files[i]) {
+            CHECK(unlink(files[i]) == 0);
+        }
+        if (i == 0) {
+            CHECK(unlink(rom_file) == 0 && rename("roms/original", rom_file) == 0);
+        }
+        check_rom();
+    }
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 2 || (argc == 3 && !strcmp(argv[2], "--portable")));
@@ -382,6 +506,8 @@ int main(int argc, char **argv)
     relative = path;
     test_routes();
     test_machine();
+    test_completion_guards();
+    test_saved_finish();
     if (!portable) {
         CHECK(getcwd(root, sizeof root));
         CHECK(snprintf(emu, sizeof emu, "%s/emu", root) < (int)sizeof emu);
@@ -389,6 +515,7 @@ int main(int argc, char **argv)
         CHECK(snprintf(rom_file, sizeof rom_file, "%s/%s", roms, relative) < (int)sizeof rom_file);
         CHECK(stat(rom_file, &original) == 0);
         test_maps();
+        test_desktop_rejections();
         test_capture();
         test_calls();
         test_process("record", "fake", 0, 0, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);

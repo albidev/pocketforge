@@ -165,7 +165,7 @@ void pf_launcher_play_finished(pf_launcher *s, pf_runtime_status status,
                 s->details_revision = s->gaming->revision;
             }
             if (saved_screen(s->opened)) {
-                pf_saved_refresh(s, s->saved_focus_id);
+                pf_launcher_gaming_changed(s);
             }
         }
     }
@@ -1471,7 +1471,9 @@ static void draw_details(pf_surface *s,const pf_launcher *st){
     }
     int favorite=0;
     int favorite_enabled=0;
-    const char *favorite_reason=details_favorite_eval(st,NULL,&favorite,&favorite_enabled);
+    const char *favorite_reason = readable ? details_favorite_eval(st,NULL,&favorite,
+                                                                   &favorite_enabled)
+                                           : "GAME ENTRY CHANGED";
     int favorite_y=336;
     pf_list_row(s,5,st->details_focus==0);
     draw_favorite_star(s,38,favorite_y+10,favorite);
@@ -1594,8 +1596,12 @@ void pf_launcher_draw_normalized(pf_surface *s,const pf_launcher *st){
     case PF_SCREEN_RECENT:
         draw_saved(s,st);
         break;
-    case PF_SCREEN_PLATFORMS: draw_platforms(s,st);break;
-    case PF_SCREEN_GAMES: draw_games(s,st);break;
+    case PF_SCREEN_PLATFORMS:
+        draw_platforms(s,st);
+        break;
+    case PF_SCREEN_GAMES:
+        draw_games(s,st);
+        break;
     case PF_SCREEN_SEARCH:
         draw_search(s,st);
         break;
