@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -265,6 +266,7 @@ static const struct read_scenario {
     int grow;
 } *scenario;
 static unsigned read_calls;
+static int failed_read_fd;
 static FILE *append_stream;
 
 ssize_t pf_test_apps_read(int fd, void *buffer, size_t count)
@@ -274,6 +276,7 @@ ssize_t pf_test_apps_read(int fd, void *buffer, size_t count)
     }
     ++read_calls;
     if (read_calls == 2 && scenario->second_errno) {
+        failed_read_fd = fd;
         errno = scenario->second_errno;
         return scenario->second_result;
     }
@@ -300,6 +303,7 @@ static void test_apps_reads(const char *dir, pf_launcher *launcher, unsigned cha
     for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
         scenario = &cases[i];
         read_calls = 0;
+        failed_read_fd = -1;
         char path[512];
         snprintf(path, sizeof path, "%s/%s", dir, scenario->grow ? "growing" : "empty");
         if (scenario->grow) {
@@ -307,6 +311,10 @@ static void test_apps_reads(const char *dir, pf_launcher *launcher, unsigned cha
             CHECK(append_stream);
         }
         pf_desktop_attach_apps(launcher, path, bytes);
+        if (scenario->second_errno == EIO) {
+            CHECK(failed_read_fd >= 0);
+            CHECK(fcntl(failed_read_fd, F_GETFD) == -1 && errno == EBADF);
+        }
         if (launcher->apps_status != scenario->expected || read_calls < scenario->min_calls) {
             fprintf(stderr, "read scenario: %s (status %d, calls %u)\n",
                     scenario->name, launcher->apps_status, read_calls);
