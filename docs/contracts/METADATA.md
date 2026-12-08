@@ -50,7 +50,10 @@ Both subcommands print one JSON result to stdout. `metadata check` exits 0 valid
 
 ## Explicitly undecided
 
-The compiled device-side representation (sidecar binary, PFC2, or other) and its parser are **undecided and out of scope**. G04 region/clone filters on device must wait for that representation. Real licensed DAT converters, provider authenticity/trust, checksums over ROM contents, metadata refresh/migration, search ranking/UI, physical validation, and conflict UX are also undecided. Q08b is a review draft and does not mark G03 complete.
+Q26 defines the compiled index, catalog binding and portable reader in [PFM1.md](PFM1.md).
+New sidecars include `catalog_sha256` for compilation. G04 region/clone filter UI, licensed DAT
+converters, provider authenticity/trust, checksums over ROM contents, metadata refresh/migration,
+search ranking/UI, physical validation and conflict UX remain open. G03 remains open.
 
 ## Synthetic coverage
 

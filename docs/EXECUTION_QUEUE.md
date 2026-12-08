@@ -33,7 +33,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q25 | D01/D04 | DONE host (PR #31 `c04c037`; stock/physical open) | Q11 | PF-000 diagnostic core and host ABI checks |
 | Q15b | A03 | READY | Q15a,Q05 | Applications list and app details from PFA1; no launch |
 | Q15c | A05/W07 | READY | Q15a,Q13 | Host package install, update, uninstall and rollback |
-| Q26 | G03/G04 | READY | Q08b | Compiled metadata index and strict C reader; no UI |
+| Q26 | G03/G04 | REVIEW (q26-metadata-index) | Q08b | Compiled PFM1 index and strict C reader |
 | Q27 | A02/D03 | READY | Q05,Q11 | One sample app source for desktop and QEMU mipsel |
 
 ## First task specification: Q01
@@ -57,6 +57,49 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 ## Progress log
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q26 compiled metadata (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- The compiler binds each index to the count and SHA-256 of exact PFC1 bytes. Its C reader
+  validates every row and clone edge before exposing constant-time access. Legacy sidecars
+  need regeneration. [PFM1](contracts/PFM1.md)
+- Initial RED had one failure and five errors in six compiler tests and a missing C header.
+  A later symlink/parent-path regression returned success for a protected output alias.
+- Host check and ASan/UBSan each passed 417,339 PFM1 checks, including 54 shared vectors,
+  4,000 seeded mutations and a 65,535-record chain. Host metadata tests passed 46 cases.
+  Python discovery passed 270 tests. The portable launcher link and all 63 frame hashes passed.
+  GCC 15 syntax on both C files passed. All these gates exited 0.
+- All 23 scratch mutants failed runtime assertions (18 reader and five compiler). The table
+  names the first failing vector or test. Source lines refer to the reviewed implementation.
+
+| Mutation | Source line | Killed by |
+|---|---|---|
+| Limit version width | metadata.c:115 | future11111111111 |
+| Treat future as v1 | metadata.c:121 | future2 |
+| Ignore digest | metadata.c:130 | digest |
+| Compare one digest word | metadata.c:89 | seeded fuzz |
+| Pad 56-byte SHA tail in one block | metadata.c:80 | sha56 |
+| Accept 65,536 records | metadata.c:178 | record count and maximum depth |
+| Allow trailing bytes | metadata.c:178 | trailing |
+| Skip last row | metadata.c:184 | flags3 |
+| Accept reserved flag | metadata.c:144 | flags0 |
+| Accept reserved region | metadata.c:144 | regionbits |
+| Ignore unknown region | metadata.c:145 | regionunknown |
+| Ignore unknown language | metadata.c:146 | languageunknown |
+| Allow missing dangling flag | metadata.c:153 | danglingmissing |
+| Allow non-arcade clone | metadata.c:153 | nonarcadeclone |
+| Ignore root depth | metadata.c:157 | rootdepth |
+| Allow non-arcade parent | metadata.c:159 | parentlast |
+| Ignore parent depth | metadata.c:160 | self |
+| Drop last language byte | metadata.c:201 | golden |
+| Ignore sidecar digest | metadata_index.py:141 | test_binding_and_legacy |
+| Resolve ambiguous parent | metadata_index.py:192 | test_conflict_and_ambiguous_parent |
+| Drop conflict flag | metadata_index.py:201 | test_conflict_and_ambiguous_parent |
+| Reverse language bits | metadata_index.py:198 | test_all_vocabulary_bits |
+| Accept parent cycle | metadata_index.py:170 | test_invalid_second_and_cycle |
+
+- Docker socket access exited 126. Pinned MIPS/QEMU, physical validation, G03/G04 integration,
+  region/clone UI and licensed DAT conversion remain open. Local commits use the bundle handoff.
 
 ### Q24 merged — wave 1 complete (2026-12-08, `main` `4fdd710`, DONE host)
 

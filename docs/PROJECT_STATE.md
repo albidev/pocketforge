@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q26 (REVIEW, `q26-metadata-index`) compiles Q08b sidecars and binds the portable PFM1 reader
+  to exact catalog bytes. Host and sanitizer suites passed 417,339 checks, including 4,000
+  seeded mutations. All 23 mutants failed runtime tests. MIPS/QEMU, region/clone UI and
+  physical validation remain open. [PFM1](contracts/PFM1.md)
 - Q24 (DONE host, PR #36 merge `4fdd710`) runs explicitly mapped host emulators from Details;
   only a clean exit updates history. Merge head `ea4fc04` passed host, sanitizer, desktop,
   GCC 15 and pinned-image `test-sdk-mipsel` gates plus all 16 CI rows. Wave 1 is complete.
