@@ -805,6 +805,28 @@ class Transactions(Fixture):
         self.assertEqual({"1.0.0", "2.0.0"}, observed)
         self.assertEqual(old_inode, (self.live.parent / ("." + ID + ".previous")).stat().st_ino)
 
+    def test_first_install_directory_sync_order(self):
+        root = self.live.parent
+        events = []
+        fsync = os.fsync
+
+        def observe(fd):
+            fsync(fd)
+            info = os.fstat(fd)
+            if os.path.samestat(info, self.target.stat()):
+                events.append("target")
+            elif root.exists() and os.path.samestat(info, root.stat()):
+                events.append("packages")
+
+        def journal(event):
+            if event == "staging:before":
+                self.assertEqual(["packages", "target"], events)
+                events.append("journal")
+
+        with mock.patch.object(os, "fsync", observe):
+            packages.install(self.target, "host", self.src, hook=journal)
+        self.assertIn("journal", events)
+
     def test_first_install_mkdir_interruptions(self):
         source = self.base / "nested"
         package(source, extra={"a/b/c": b"nested"})
