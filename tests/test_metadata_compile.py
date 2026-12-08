@@ -455,6 +455,31 @@ class CompileTests(unittest.TestCase):
                     self.error("SIDECAR_INVALID")
             fields[field] = original
 
+    def test_set_evidence_shapes(self):
+        self.games = [dict(system="nes", title="Game", path="game.nes"),
+                      dict(system="nes", title="Tagged", path="tagged (USA) (Ja).nes")]
+        self.build()
+        baseline = self.side.read_bytes()
+        for field, first, second in (("regions", "Asia", "USA"), ("languages", "en", "ja")):
+            declared = dict(value=first, confidence="declared", provenance={"provider_index": 0})
+            filename = dict(value=second, confidence="filename", provenance={"source": "filename"})
+            unknown = dict(value="unknown", confidence="unknown", provenance={"source": "none"})
+            cases = (
+                ("object instead of array", "Game", declared),
+                ("mixed confidence", "Game", [declared, filename]),
+                ("foreign filename source", "Tagged", [dict(filename, provenance={"source": "x"})]),
+                ("unknown has a value", "Game", [dict(unknown, value=first)]),
+                ("unknown has a source", "Game", [dict(unknown, provenance={"source": "x"})]),
+                ("unknown alongside a declaration", "Game", [unknown, declared]),
+            )
+            for label, title, claims in cases:
+                with self.subTest(field=field, case=label):
+                    side = json.loads(baseline)
+                    game = next(g for g in side["games"] if g["title"] == title)
+                    game["metadata"][field] = claims
+                    self.side.write_text(json.dumps(side))
+                    self.error("SIDECAR_INVALID")
+
     def test_maximum_declared_sets(self):
         self.games = [dict(system="arcade", title="Game", path="game.zip")]
         regions = ("Asia", "China", "Europe", "Japan", "USA", "World")
