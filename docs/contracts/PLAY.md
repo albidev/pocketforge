@@ -119,6 +119,10 @@ both timing callbacks and keeps their context valid through synchronous cleanup.
 `make test-play` uses temporary synthetic catalogs, PFEM files, ROMs and an argv-recording
 emulator. Four direct Q21 smoke cases cover exit zero, exit one, signal and a missing executable.
 These cases run with the Q10 timeout disabled. The fixture driver imposes no aggregate time limit.
+The waiting child arms a 120 s alarm to bound its lifetime if the harness dies. This gives
+a stalled host two minutes of scheduling margin. The tests drive Q10 time deterministically
+and check outcomes and stored counts without an elapsed-time assertion. Real process startup
+still depends on the production Q21 one-second handshake.
 The dummy-driver trace injects a Q10 clock and delay through the desktop loop. The clock callback
 returns the start sample and then the first poll sample at deadline minus one, exactly the
 deadline or deadline plus one millisecond. Q21 keeps its real startup handshake.

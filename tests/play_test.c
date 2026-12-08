@@ -14,7 +14,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const pf_desktop_play_loop host_loop = {pf_desktop_clock, pf_desktop_delay, NULL, NULL};
+static uint64_t fixed_clock(void *context)
+{
+    (void)context;
+    return 0;
+}
+
+static const pf_desktop_play_loop host_loop = {fixed_clock, pf_desktop_delay, NULL, NULL};
 static unsigned checks;
 
 #define CHECK(expr) do { \

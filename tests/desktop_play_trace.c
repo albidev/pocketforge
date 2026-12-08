@@ -111,7 +111,8 @@ int pf_test_clock_gettime(clockid_t id, struct timespec *now)
         *now = (struct timespec){0};
         return -1;
     }
-    return clock_gettime(id, now);
+    *now = (struct timespec){.tv_sec = 700};
+    return 0;
 }
 
 static uint64_t trace_clock(void *context)

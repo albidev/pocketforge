@@ -37,7 +37,9 @@ int main(int argc, char **argv)
         raise(SIGTERM);
     }
     if (!strcmp(argv[1], "sleep")) {
-        alarm(5);
+        /* Last resort if the harness dies. Q21 ordinarily cancels this waiting child. */
+        const unsigned orphan_alarm_seconds = 120;
+        alarm(orphan_alarm_seconds);
         for (;;) {
             pause();
         }
