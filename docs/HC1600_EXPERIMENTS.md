@@ -482,6 +482,33 @@ hardware interfaces, not another speculative SD diagnostic. Continue launcher
 integration with the existing digital HAL. Storage reliability, complete
 latest lifecycle and USB connectivity remain open.
 
+
+### REA-056 — PF-LAUNCHER-001 R0 stock frontend bridge
+
+After negative standard Linux analog discovery, proceed with the actual
+shared launcher SDK (main pin e93c23b3604520a60b532ffd5f6c9e108b0661ee),
+not a separate mock UI. Local source package SHA256
+4e500e7358ba393770ade383a0d1acb4e8e127f4b58e0.
+The adapter uses the DIAG-004 native map and read-only IPC reader unchanged;
+converts the SDK 640x480 RGB888 surface to RGB565 or 0RGB1555 on redraw.
+Nine SDK actions, one unambiguous action per press, neutral gating on
+backend switch and observed FN/SELECT/START, no held repeats. Native input
+has precedence; fallback limited to D-pad/A/B and still subject to aliases.
+Stock menu owns exit. No shutdown request, GPIO, IPC mutation or storage
+writes by the application. First slice attaches no catalog, registry,
+emulator map or persistence: real Home and four truthful unavailable mode
+screens, not playable gaming/application handoff. No new UI redesign.
+
+Author environment passed native control tests with GCC and ASan/UBSan and
+existing IPC fixture tests. Python helper syntax and package manifest checked.
+Full SDK integration compile, exact-frame oracle, MIPS/QEMU, new libc import
+audit and hardware remain unrun here. The package extracts the pinned SDK
+from the maintainer's local Git object database without altering its checkout.
+Mac/Docker must pass all build and frame-parity gates before any approved
+single-binary trial; preflight requires exact DIAG-006 R1 old hash and existing
+stock registry/catalog/content hashes. Keep DIAG-004 checkpoint #46 unchanged.
+No deployment, source publication, new physical test or merge yet.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are
