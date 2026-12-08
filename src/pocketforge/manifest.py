@@ -126,8 +126,28 @@ def _require_object(value, label):
     return value
 
 
+def _listing_fields(value):
+    app_id = value["id"]
+    if not isinstance(app_id, str):
+        _fail("TYPE_INVALID", "id must be a string")
+    if len(_utf8(app_id, "id")) > MAX_APP_ID_BYTES:
+        _fail("APP_ID_INVALID", "id exceeds 128 UTF-8 bytes")
+    parts = app_id.split(".")
+    if not _APP_ID.fullmatch(app_id) or any(len(part) > 63 for part in parts):
+        _fail("APP_ID_INVALID", "id must be lowercase reverse-DNS with valid segments")
+    if parts[0] in _RESERVED_ID_SEGMENTS:
+        _fail("APP_ID_INVALID", "id must not start with a reserved device name")
+    _string(value["name"], "name", MAX_NAME_BYTES)
+    _semver(value["version"], "version")
+    _safe_relative_path(value["entrypoint"], "entrypoint")
+
+
 def validate_bytes(data):
     """Return {valid, manifest, errors, warnings}; never raises for input errors."""
+    return _validate_bytes(data, check_compatibility=True)
+
+
+def _validate_bytes(data, *, check_compatibility):
     try:
         if not isinstance(data, bytes):
             _fail("TYPE_INVALID", "manifest input must be bytes")
@@ -146,6 +166,9 @@ def validate_bytes(data):
             _fail("JSON_INVALID", "manifest is not valid JSON")
         _check_scalars(value)
         _require_object(value, "manifest root")
+        version = value.get("format_version")
+        if type(version) is int and version > FORMAT_VERSION:
+            _fail("FORMAT_VERSION_UNSUPPORTED", f"unsupported manifest format version: {version}")
         unknown = set(value) - _TOP_FIELDS
         if unknown:
             _fail("FIELD_UNKNOWN", f"unknown manifest field: {sorted(unknown)[0]}")
@@ -158,29 +181,23 @@ def validate_bytes(data):
             _fail("TYPE_INVALID", "format_version must be an integer")
         if format_version != FORMAT_VERSION:
             _fail("FORMAT_VERSION_UNSUPPORTED", f"unsupported manifest format version: {format_version}")
-        if not isinstance(value["id"], str):
-            _fail("TYPE_INVALID", "id must be a string")
-        app_id = value["id"]
-        if len(_utf8(app_id, "id")) > MAX_APP_ID_BYTES:
-            _fail("APP_ID_INVALID", "id exceeds 128 UTF-8 bytes")
-        if not _APP_ID.fullmatch(app_id) or any(len(part) > 63 for part in app_id.split(".")) or ".." in app_id:
-            _fail("APP_ID_INVALID", "id must be lowercase reverse-DNS with at least two valid segments")
-        if app_id.split(".")[0] in _RESERVED_ID_SEGMENTS:
-            _fail("APP_ID_INVALID", "id must not start with a reserved device name")
-        _string(value["name"], "name", MAX_NAME_BYTES)
-        _semver(value["version"], "version")
-        _safe_relative_path(value["entrypoint"], "entrypoint")
+        _listing_fields(value)
         abi = _require_object(value["abi"], "abi")
         if set(abi) != {"id", "version"}:
             _fail("FIELD_MISSING" if set(abi) < {"id", "version"} else "FIELD_UNKNOWN", "abi requires only id and version")
         abi_id = _string(abi["id"], "abi.id", MAX_ABI_ID_BYTES)
         abi_version = _semver(abi["version"], "abi.version")
         supported_abi = _semver(SUPPORTED_ABI_VERSION, "supported ABI")
-        if abi_id != SUPPORTED_ABI_ID or abi_version[0] != supported_abi[0] or abi_version[1] > supported_abi[1]:
+        compatible = (abi_id == SUPPORTED_ABI_ID and abi_version[0] == supported_abi[0]
+                      and abi_version[1] <= supported_abi[1])
+        if check_compatibility and not compatible:
             _fail("ABI_INCOMPATIBLE", "manifest ABI is not supported by this validator")
         min_runtime = _semver(value["min_runtime"], "min_runtime")
         current_runtime = _semver(SUPPORTED_RUNTIME, "supported runtime")
-        if min_runtime[:3] > current_runtime[:3] or (min_runtime[:3] == current_runtime[:3] and min_runtime[3] and not current_runtime[3]):
+        newer = min_runtime[:3] > current_runtime[:3] or (
+            min_runtime[:3] == current_runtime[:3] and min_runtime[3] and not current_runtime[3]
+        )
+        if check_compatibility and newer:
             _fail("RUNTIME_INCOMPATIBLE", "minimum runtime is newer than the supported runtime")
         caps = _require_object(value["capabilities"], "capabilities")
         if set(caps) != {"required", "optional"}:

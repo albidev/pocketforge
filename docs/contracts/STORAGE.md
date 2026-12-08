@@ -156,6 +156,29 @@ retained valid generation. Never overwrite the sole valid generation before
 its replacement commits. Q07 provides bytes-level atomic replacement, not a
 multi-file transaction or a generation manager.
 
+Both Python writers accept bytes, bytearray and memoryview inputs that can be viewed as a
+contiguous sequence of bytes. They return `invalid` for strided buffers before creating a
+temporary file. Each writer sets mode `0600` on its open temporary file before writing,
+so a restrictive umask cannot remove owner access from a published file. A failure to set the
+mode follows the pre-rename error policy.
+
+The Python `atomic_write_at(parent_fd, name, data, protected)` entry point accepts a borrowed
+integer directory descriptor suitable for `fsync`, one safe basename, bytes-like data and a set
+of protected (device, inode) pairs. It checks the destination type and identity before creating
+a temporary file and again before replacement. The optional keyword `require_single_link=True`
+also rejects an existing destination with more than one hard link at both checks (`invalid`).
+Use it when the set of protected input identities may be incomplete.
+A descriptor for a regular file returns
+`invalid`. OS failures use section 5's errno mapping, including an invalidated descriptor
+(`EBADF` → `io`). After exclusive creation succeeds, cleanup on failure is best effort.
+If unlink also fails, the primary error is reported and the temporary file may remain.
+Directory-relative replacement pins the parent object. Another process can move the pinned parent
+after the caller validates its ancestry, including into a protected tree. A hard link inserted
+after the final check can be replaced, removing that name while preserving the input inode's
+bytes. Callers must coordinate directory moves and destination-name changes from validation
+through replacement when these guarantees depend on tree location or link identity.
+See the [app registry contract](APP_REGISTRY.md) for directory traversal and listing semantics.
+
 ## 5. Missing, read-only, and ownership behavior
 
 Both implementations report the same five outcomes (`PF_STORAGE_*` in C,

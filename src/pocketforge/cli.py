@@ -1,5 +1,6 @@
 import argparse
-from . import intelligence, gaming, catalog, manifest, deploy, storage, metadata
+from . import intelligence, gaming, catalog, manifest, deploy, storage, metadata, registry
+from . import emulator
 import json
 import re
 import sys
@@ -67,8 +68,16 @@ def main(argv=None):
     compile_cmd.add_argument("output", type=Path)
     info_cmd = sub.add_parser("catalog-info", help="Validate a PFC1 file read-only and print per-system counts")
     info_cmd.add_argument("path", type=Path)
+    emulator_cmd = sub.add_parser("emulator-check", help="Validate a PFEM launch map")
+    emulator_cmd.add_argument("path", type=Path)
     manifest_cmd = sub.add_parser("manifest-check", help="Validate a Q06 app manifest read-only")
     manifest_cmd.add_argument("path")
+    apps_index = sub.add_parser("apps-index", help="Compile a host package directory into PFA1")
+    apps_index.add_argument("root")
+    apps_index.add_argument("-o", required=True, dest="output")
+    apps_list = sub.add_parser("apps-list", help="Validate and list a compiled app index")
+    apps_list.add_argument("index")
+    apps_index.error = apps_list.error = _raise_usage
     metadata_cmd = sub.add_parser("metadata", help="Offline provider metadata tools")
     metadata_cmd.error = _raise_usage
     metadata_sub = metadata_cmd.add_subparsers(dest="metadata_action", required=True)
@@ -100,12 +109,24 @@ def main(argv=None):
         args = parser.parse_args(argv)
     except _UsageError as exc:
         tokens = sys.argv[1:] if argv is None else list(argv)
-        if tokens[:1] in (["deploy"], ["metadata"]):
+        if tokens[:1] in (["deploy"], ["metadata"], ["apps-index"], ["apps-list"]):
             print(json.dumps({"status": "ERROR", "code": "USAGE_INVALID", "message": str(exc)}, indent=2))
         else:
             parser.print_usage(sys.stderr)
             print(f"{parser.prog}: error: {exc}", file=sys.stderr)
         return 2
+    if args.command in ("apps-index", "apps-list"):
+        try:
+            if args.command == "apps-index":
+                result = registry.build_index(args.root, args.output)
+            else:
+                result = registry.list_index(args.index)
+        except (OSError, ValueError, RuntimeError) as exc:
+            code = exc.code if isinstance(exc, registry.RegistryError) else "IO"
+            print(json.dumps({"status": "ERROR", "code": code, "message": str(exc)}))
+            return 1 if code in ("INVALID", "VERSION") else 2
+        print(json.dumps(result))
+        return 0
     if args.command == "deploy":
         try:
             if args.action == "plan":
@@ -157,6 +178,15 @@ def main(argv=None):
                 )
             )
             return 2
+    if args.command == "emulator-check":
+        try:
+            entries = emulator.read_map(args.path)
+        except emulator.EmulatorError as exc:
+            print(json.dumps({"status": exc.status.name}))
+            return int(exc.status)
+        systems = [key for key in catalog.SYSTEM_IDS if key in entries]
+        print(json.dumps({"status": "OK", "systems": systems}))
+        return 0
     if args.command == "manifest-check":
         result = manifest.validate_file(args.path)
         print(json.dumps(result, indent=2))

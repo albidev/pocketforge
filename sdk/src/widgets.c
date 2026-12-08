@@ -41,6 +41,10 @@ void pf_header(pf_surface *s,const char *status){
     if(status)pf_text_draw_fit(s,530,31,status,2,PF_COLOR_MUTED,7);
 }
 void pf_footer(pf_surface *s,const char *a_label,int a_enabled,uint32_t accent,const char *reason){
+    pf_footer_actions(s,a_label,a_enabled,accent,"BACK",reason);
+}
+void pf_footer_actions(pf_surface *s,const char *a_label,int a_enabled,uint32_t accent,
+                       const char *b_label,const char *reason){
     int bx=56+(int)pf_text_cells(a_label)*PF_TEXT_ADVANCE*2+17;
     pf_rect(s,PF_MARGIN,PF_FOOTER_RULE_Y,PF_CONTENT_W,1,PF_COLOR_BORDER);
     pf_round_rect(s,PF_MARGIN,PF_FOOTER_Y,24,24,12,a_enabled?accent:PF_COLOR_BORDER);
@@ -48,7 +52,7 @@ void pf_footer(pf_surface *s,const char *a_label,int a_enabled,uint32_t accent,c
     pf_text_draw(s,56,446,a_label,2,PF_COLOR_MUTED);
     pf_round_rect(s,bx,PF_FOOTER_Y,24,24,12,PF_COLOR_BORDER);
     pf_text_draw(s,bx+7,446,"B",2,PF_COLOR_TEXT);
-    pf_text_draw(s,bx+32,446,"BACK",2,PF_COLOR_MUTED);
+    pf_text_draw(s,bx+32,446,b_label,2,PF_COLOR_MUTED);
     if(reason)pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN,450,reason,1,PF_COLOR_MUTED);
 }
 

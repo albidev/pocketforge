@@ -17,6 +17,12 @@ BROWSER = ROOT / "tests" / "fixtures" / "catalog" / "browser.pfc"
 
 @unittest.skipUnless(e2e.SNAP.exists(), "build/launcher-snap not built")
 class OracleTests(unittest.TestCase):
+    def test_attach_on_atari(self):
+        catalog = BROWSER.with_name("golden.pfc")
+        early = e2e.oracle(catalog, "GADA")
+        self.assertEqual((early["screen"], early["platform"]), ("games", "1"))
+        self.assertEqual(e2e.oracle(catalog, "ADGA"), early)
+
     def frame(self, step, prefix, action):
         row = dict(e2e.oracle(BROWSER, prefix))
         row.update(seq=str(step), action=action)

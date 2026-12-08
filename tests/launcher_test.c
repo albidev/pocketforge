@@ -1,3 +1,4 @@
+#define _FILE_OFFSET_BITS 64
 /* Launcher regression tests (Q03). Usage: launcher-test FIXTURE_DIR
  *        launcher-test --print-frames FIXTURE_DIR   (prints frames.txt lines)
  * FIXTURE_DIR is tests/fixtures; catalogs come from FIXTURE_DIR/catalog and frame
@@ -6,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pf_launcher.h"
+#include "tools/saved_seed.h"
 #include "pf_widgets.h"
 #include "pf_text.h"
 #include "pf_gaming_state.h"
@@ -2630,6 +2632,18 @@ static void test_details_crlf_ids_disabled(void){
         CHECK(state.gaming_action_status==PF_GS_OK);
         CHECK(state.gaming_dirty==(unsupported?0:1));
         CHECK(gaming->favorite_count==(unsupported?0u:1u));
+        if(unsupported){
+            CHECK(pf_gs_record_play(gaming,"game:v1:main:7:a.nes",PF_GS_SUCCESS)==PF_GS_OK);
+            uint64_t after_play=gaming->revision;
+            CHECK(after_play!=state.details_revision);
+            draw(&state);
+            CHECK(favorite_reason_is("ID NOT SUPPORTED"));
+            CHECK(footer_is("ADD",0,"ID NOT SUPPORTED"));
+            pf_launcher_input(&state,PF_ACCEPT);
+            CHECK(state.gaming_action_status==PF_GS_OK);
+            CHECK(state.gaming_dirty==0&&gaming->favorite_count==0u);
+            CHECK(gaming->revision==after_play);
+        }
         pf_gs_init(gaming);
     }
     free(matches);
@@ -3153,6 +3167,30 @@ static void test_details_store_changed_outside(void){
     e.gaming->favorite_count=0u;
     pf_launcher_input(&state,PF_ACCEPT);
     CHECK(e.gaming->favorite_count==0u&&state.gaming_dirty==0);
+    details_env_close(&e);
+}
+
+static void test_details_restored_without_notification(void){
+    details_env e;
+    if(!details_env_open(&e,"browser.pfc")){
+        return;
+    }
+    pf_launcher state;
+    open_first_game(&e.catalog,&state,e.matches,e.gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    draw(&state);
+    CHECK(state.details_focus==0u&&favorite_reason_is(NULL));
+    CHECK(pf_gs_set_favorite(e.gaming,state.details_id,1)==PF_GS_OK);
+    CHECK(pf_gs_set_favorite(e.gaming,state.details_id,0)==PF_GS_OK);
+    draw(&state);
+    CHECK(favorite_reason_is("FAVORITES UNAVAILABLE"));
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(e.gaming->favorite_count==0u&&state.gaming_dirty==0);
+    press(&state,"BA");
+    draw(&state);
+    CHECK(state.details_focus==0u&&favorite_reason_is(NULL));
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_gs_is_favorite(e.gaming,state.details_id)&&state.gaming_dirty==1);
     details_env_close(&e);
 }
 
@@ -3720,9 +3758,46 @@ static void test_global_result_opens_details(void){
     details_env_close(&e);
 }
 
+/* A duplicate PFC1 identity contributes one saved row, bound to its first record.
+ * If the title later stops reading, the row can neither open Details nor remove the ID. */
+static void test_saved_duplicate_and_title(void){
+    details_env e;
+    if(!details_env_open(&e,"details-ids.pfc")){
+        return;
+    }
+    static pf_launcher_saved_list list;
+    pf_launcher state={0};
+    state.catalog=&e.catalog;
+    state.gaming=e.gaming;
+    state.saved_list=&list;
+    unsigned char bytes[256];
+    size_t size=catalog_bytes(&e,bytes,sizeof bytes);
+    pf_game game;
+    CHECK(pf_catalog_get(&e.catalog,2,&game));
+    set_record_field(bytes,1,REC_PATH,game.path);
+    if(install_catalog_bytes(&e,bytes,size)){
+        const char *id="game:v1:main:0:ARCADE/plain.zip";
+        CHECK(pf_gs_set_favorite(e.gaming,id,1)==PF_GS_OK);
+        CHECK(pf_gs_set_favorite(e.gaming,"game:v1:other:0:absent",1)==PF_GS_OK);
+        press(&state,"AUUAA");
+        CHECK(state.opened==6&&state.details_record==1u&&!strcmp(state.details_id,id));
+        press(&state,"B");
+        CHECK(list.count==2&&list.records[1]==UINT32_MAX&&state.saved_index==0);
+        set_record_field(bytes,1,REC_TITLE,UINT32_MAX);
+        if(install_catalog_bytes(&e,bytes,size)){
+            draw(&state);
+            CHECK(px(26,453)==BORDER);
+            press(&state,"A");
+            CHECK(state.opened==7&&!state.confirm_remove&&!state.gaming_dirty);
+        }
+    }
+    details_env_close(&e);
+}
+
 static uint32_t frame_hash(const char *catalog,const char *actions){
     pf_catalog c={0};
     pf_launcher s={0};
+    static pf_launcher_saved_list list;
     pf_gaming_state *gaming=NULL;
     if(strcmp(catalog,"-")){
         open_catalog(&c,catalog);
@@ -3737,12 +3812,21 @@ static uint32_t frame_hash(const char *catalog,const char *actions){
     if(strcmp(actions,"-")){
         for(const char *p=actions;*p;p++){
             const char *map="UDLRABYQW", *hit=strchr(map,*p);
+            if(strchr("IMES",*p)){
+                if(!gaming||!saved_seed(&s,*p)){
+                    exit(2);
+                }
+                pf_launcher_gaming_changed(&s);
+                continue;
+            }
             if(*p=='G'){
                 gaming=malloc(sizeof *gaming);
                 CHECK(gaming!=NULL);
                 if(gaming){
                     pf_gs_init(gaming);
                     s.gaming=gaming;
+                    s.saved_list=&list;
+                    pf_launcher_gaming_changed(&s);
                 }
             }else if(*p=='T'){
                 s.gaming_save_status=PF_GS_READ_ONLY;
@@ -3833,6 +3917,7 @@ int main(int argc,char **argv){
     test_games_footer_offers_details();
     test_details_identity_root_swap();
     test_details_store_changed_outside();
+    test_details_restored_without_notification();
     test_details_back_restores_bound_row();
     test_details_unreadable_path_row();
     test_details_unreadable_title_row();
@@ -3857,6 +3942,7 @@ int main(int argc,char **argv){
     test_details_stale_recovers_to_games();
     test_details_latched_error_at_capacity();
     test_details_catalog_refresh();
+    test_saved_duplicate_and_title();
     test_frames(0);
     CHECK(checks_frames>=12);
     printf("launcher-search-coverage: query/filter cases=%lu keyboard/action cases=%lu "

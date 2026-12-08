@@ -4,11 +4,13 @@ Mirror of sdk/src/storage.c (contract: docs/contracts/STORAGE.md). Every failure
 raises StorageError whose ``status`` equals the C status name, so that both
 implementations make the same decisions for the same inputs
 (tests/test_storage_parity.py checks this through ctypes)."""
+from contextlib import suppress
 import errno
 import os
 from pathlib import Path
 import re
 import stat
+import secrets
 import tempfile
 
 from .catalog import SYSTEM_IDS
@@ -105,13 +107,86 @@ def safe_join(root, relative):
     return canonical_root.joinpath(*parts)
 
 
-def _write_all(fd, data):
-    view = memoryview(data)
+def _byte_view(data):
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        raise StorageError(INVALID, "data must be bytes-like")
+    try:
+        return memoryview(data).cast("B")
+    except (TypeError, ValueError) as error:
+        raise StorageError(INVALID, "data must expose a contiguous byte buffer") from error
+
+
+def _write_all(fd, view):
     while view:
         written = os.write(fd, view)
         if written <= 0:
             raise OSError(errno.EIO, "short write")
         view = view[written:]
+
+
+def _sync_temp(fd, data, fault=None):
+    try:
+        os.fchmod(fd, 0o600)
+        _write_all(fd, data)
+        if fault == "after_temp_write":
+            raise StorageError(INTERRUPTED, f"injected interruption: {fault}")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic_write_at(parent_fd, name, data, protected, *, require_single_link=False):
+    """Q07 replacement at a pinned directory, excluding observed input (device, inode) pairs."""
+    if len(_relative_path(name)) != 1:
+        raise StorageError(INVALID, "output must be a single filename")
+    data = _byte_view(data)
+    try:
+        _replace_at(parent_fd, name, data, protected, require_single_link)
+    except OSError as error:
+        raise _from_os_error(error) from error
+
+
+def _replace_at(parent_fd, name, data, protected, require_single_link):
+    if type(parent_fd) is not int:
+        raise StorageError(INVALID, "output parent must be an integer descriptor")
+    try:
+        parent_mode = os.fstat(parent_fd).st_mode
+    except OverflowError as error:
+        raise StorageError(INVALID, "output descriptor outside the host range") from error
+    if not stat.S_ISDIR(parent_mode):
+        raise StorageError(INVALID, "output parent is not a directory")
+    if not parent_mode & 0o222:
+        raise StorageError(READ_ONLY, "output parent is read-only")
+
+    def check_target():
+        try:
+            info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        if not stat.S_ISREG(info.st_mode) or (info.st_dev, info.st_ino) in protected:
+            raise StorageError(INVALID, "output aliases an input or has the wrong type")
+        if require_single_link and info.st_nlink > 1:
+            raise StorageError(INVALID, "multiply linked output may alias an unobserved input")
+
+    check_target()
+    while True:
+        temporary = TEMP_PREFIX + secrets.token_hex(8)
+        if temporary.casefold() == name.casefold():
+            continue
+        try:
+            fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=parent_fd)
+        except FileExistsError:
+            continue
+        break
+    try:
+        _sync_temp(fd, data)
+        check_target()
+        os.replace(temporary, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(temporary, dir_fd=parent_fd)
+        raise
+    os.fsync(parent_fd)
 
 
 def atomic_write(root, relative, data, *, fault=None):
@@ -121,8 +196,7 @@ def atomic_write(root, relative, data, *, fault=None):
     after the rename means the new content may already be visible."""
     if fault is not None and fault not in FAULTS:
         raise StorageError(INVALID, "unknown atomic-write fault point")
-    if not isinstance(data, (bytes, bytearray, memoryview)):
-        raise StorageError(INVALID, "data must be bytes-like")
+    data = _byte_view(data)
     target = safe_join(root, relative)
     try:
         if not stat.S_ISREG(os.lstat(target).st_mode):
@@ -146,13 +220,7 @@ def atomic_write(root, relative, data, *, fault=None):
     except OSError as error:
         raise _from_os_error(error) from None
     try:
-        try:
-            _write_all(fd, data)
-            if fault == "after_temp_write":
-                raise StorageError(INTERRUPTED, f"injected interruption: {fault}")
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        _sync_temp(fd, data, fault)
         if fault == "before_rename":
             raise StorageError(INTERRUPTED, f"injected interruption: {fault}")
         os.replace(temporary, target)

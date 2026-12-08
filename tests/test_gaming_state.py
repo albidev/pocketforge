@@ -1,5 +1,6 @@
 import copy
 import ctypes
+import dataclasses
 import errno
 import os
 import random
@@ -38,6 +39,7 @@ class _State(ctypes.Structure):
         ("history_count", ctypes.c_size_t),
         ("favorites", _Favorite * gs.MAX_FAVORITES),
         ("history", _History * gs.MAX_HISTORY),
+        ("revision", ctypes.c_uint64),
     ]
 
 
@@ -196,6 +198,192 @@ class GamingStateTests(unittest.TestCase):
         with self.assertRaises(gs.GamingStateError):
             gs._parse(unknown)
 
+    def test_replaced_store_owns_favorites(self):
+        for clone in (dataclasses.replace, copy.copy):
+            with self.subTest(clone=clone.__name__):
+                original = gs.GamingState()
+                original.record_play(A, "SUCCESS")
+                original.record_play(B, "SUCCESS")
+                before = original.revision
+                other = clone(original)
+                self.assertNotEqual(other.revision, before)
+                other.set_favorite(A, True)
+                self.assertFalse(original.is_favorite(A))
+                self.assertTrue(other.is_favorite(A))
+                other.record_play(A, "SUCCESS")
+                self.assertEqual(other.history,
+                                 [gs.HistoryEntry(2, 3, A), gs.HistoryEntry(1, 2, B)])
+                self.assertEqual(original.history,
+                                 [gs.HistoryEntry(1, 2, B), gs.HistoryEntry(1, 1, A)])
+                self.assertEqual(original.revision, before)
+
+    def test_constructor_owns_history_and_lists(self):
+        for same_list in (False, True):
+            with self.subTest(same_list=same_list):
+                history = [gs.HistoryEntry(1, 1, A)]
+                favorites = [A]
+                first = gs.GamingState(0, 2, favorites, history)
+                second = gs.GamingState(0, 2, favorites, history if same_list else history[:])
+                before = first.revision
+                second.record_play(A, "SUCCESS")
+                second.record_play(B, "SUCCESS")
+                second.set_favorite(A, False)
+                self.assertEqual(first.history, [gs.HistoryEntry(1, 1, A)])
+                self.assertEqual(first.next_seq, 2)
+                self.assertEqual(first.favorites, [A])
+                self.assertEqual(first.revision, before)
+                self.assertEqual((favorites, history), ([A], [gs.HistoryEntry(1, 1, A)]))
+                self.assertEqual(second.history,
+                                 [gs.HistoryEntry(1, 3, B), gs.HistoryEntry(2, 2, A)])
+
+    def test_constructor_preserves_history_subclass_values(self):
+        class PathEntry(gs.HistoryEntry):
+            def __init__(self, path):
+                super().__init__(1, 1, path)
+
+        @dataclasses.dataclass
+        class CountingEntry(gs.HistoryEntry):
+            def __post_init__(self):
+                self.play_count += 1
+
+        for entry in (PathEntry(A), CountingEntry(1, 1, B)):
+            with self.subTest(entry=type(entry).__name__):
+                expected = gs.HistoryEntry(entry.play_count, entry.last_seq, entry.game_id)
+                state = gs.GamingState(next_seq=2, history=[entry])
+                self.assertEqual(state.history, [expected])
+                state.record_play(entry.game_id, "SUCCESS")
+                self.assertEqual(entry.play_count, expected.play_count)
+                self.assertEqual(entry.last_seq, expected.last_seq)
+                self.assertEqual(state.history, [gs.HistoryEntry(expected.play_count + 1, 2,
+                                                                expected.game_id)])
+
+    def test_loaded_stores_own_payload(self):
+        with tempfile.TemporaryDirectory() as root:
+            gs.GamingState(0, 2, [A], [gs.HistoryEntry(1, 1, B)]).save(root)
+            first, status = gs.load(root)
+            self.assertEqual(status, gs.OK)
+            second, status = gs.load(root)
+            self.assertEqual(status, gs.OK)
+            before = first.revision
+            second.record_play(B, "SUCCESS")
+            second.set_favorite(A, False)
+            self.assertEqual(first, gs.GamingState(1, 2, [A], [gs.HistoryEntry(1, 1, B)]))
+            self.assertEqual(first.revision, before)
+            self.assertNotEqual(second.revision, before)
+
+    def test_revision_parity(self):
+        api, State = _c_api()
+        c = State()
+        ptr = ctypes.byref(c)
+        api.pf_gs_init(ptr)
+        py = gs.GamingState()
+        for enabled, changed in ((False, False), (True, True), (True, False), (False, True)):
+            with self.subTest(enabled=enabled, changed=changed):
+                old_c, old_py = c.revision, py.revision
+                self.assertEqual(api.pf_gs_set_favorite(ptr, A.encode(), enabled), 0)
+                py.set_favorite(A, enabled)
+                check = self.assertGreater if changed else self.assertEqual
+                check(c.revision, old_c)
+                check(py.revision, old_py)
+
+        for code, outcome in enumerate(("SUCCESS", "FAILED", "CANCELLED", "UNKNOWN")):
+            with self.subTest(outcome=outcome):
+                old_c, old_py = c.revision, py.revision
+                status = _c_status(api, api.pf_gs_record_play(ptr, A.encode(), code))
+                self.assertEqual(_status(lambda: py.record_play(A, outcome)), status)
+                self.assertEqual(status, gs.INVALID if code == 3 else gs.OK)
+                self.assertEqual(c.revision != old_c, code == 0)
+                self.assertEqual(py.revision != old_py, code == 0)
+
+        old_c, old_py = c.revision, py.revision
+        self.assertEqual(api.pf_gs_record_play(ptr, A.encode(), 0), 0)
+        py.record_play(A, "SUCCESS")
+        self.assertEqual((c.history[0].play_count, py.history[0].play_count), (2, 2))
+        self.assertNotEqual(c.revision, old_c)
+        self.assertNotEqual(py.revision, old_py)
+
+        api.pf_gs_init(ptr)
+        py = gs.GamingState()
+        for game, expected in ((A, [(A, 1)]), (B, [(B, 1), (A, 1)]), (A, [(A, 2), (B, 1)])):
+            with self.subTest(play=game, history=expected):
+                old_c, old_py = c.revision, py.revision
+                self.assertEqual(api.pf_gs_record_play(ptr, game.encode(), 0), 0)
+                py.record_play(game, "SUCCESS")
+                self.assertEqual([(e.game_id.decode(), e.play_count)
+                                  for e in c.history[:c.history_count]], expected)
+                self.assertEqual([(e.game_id, e.play_count) for e in py.history], expected)
+                self.assertGreater(c.revision, old_c)
+                self.assertGreater(py.revision, old_py)
+
+        with tempfile.TemporaryDirectory() as root:
+            for expected in (gs.EMPTY, gs.OK, gs.FALLBACK, gs.CORRUPT):
+                with self.subTest(load=expected):
+                    old_c, old_py = c.revision, py.revision
+                    status = _c_status(api, api.pf_gs_load(ptr, os.fsencode(root)))
+                    self.assertEqual(status, expected)
+                    if expected == gs.CORRUPT:
+                        self.assertEqual(_status(lambda: gs.load(root)), expected)
+                        self.assertEqual((c.revision, py.revision), (old_c, old_py))
+                        continue
+                    py, status = gs.load(root)
+                    self.assertEqual(status, expected)
+                    self.assertGreater(c.revision, old_c)
+                    self.assertGreater(py.revision, old_py)
+                    before_save = py.revision
+                    if expected == gs.EMPTY:
+                        py.save(root)
+                    elif expected == gs.OK:
+                        (Path(root) / "gaming-state.b").write_bytes(b"bad")
+                    else:
+                        (Path(root) / "gaming-state.a").write_bytes(b"bad")
+                    self.assertEqual(py.revision, before_save)
+
+    def test_revision_parity_at_capacity(self):
+        api, State = _c_api()
+        favorites = [f"game:v1:main:7:f{i:04}.nes" for i in range(gs.MAX_FAVORITES)]
+        history = [gs.HistoryEntry(1, i, favorites[i]) for i in range(gs.MAX_HISTORY, 0, -1)]
+        seed = gs.GamingState(0, 0xfffffffe, favorites, history)
+        with tempfile.TemporaryDirectory() as root:
+            seed.save(root)
+            seed.save(root)
+            py, status = gs.load(root)
+            peer, peer_status = gs.load(root)
+            c, c_peer = State(), State()
+            ptr = ctypes.byref(c)
+            for store, expected in ((c, status), (c_peer, peer_status)):
+                code = api.pf_gs_load(ctypes.byref(store), os.fsencode(root))
+                self.assertEqual(_c_status(api, code), expected)
+                self.assertEqual(expected, gs.OK)
+                self.assertEqual(store.generation, py.generation)
+            self.assertNotEqual(c.revision, c_peer.revision)
+            self.assertNotEqual(py.revision, peer.revision)
+
+            # A is absent from both full lists. The first play evicts, the second overflows.
+            for operation, expected, changes in (("favorite", gs.INVALID, False),
+                                                 ("play", gs.OK, True),
+                                                 ("play", gs.OVERFLOW, False)):
+                with self.subTest(operation=operation, expected=expected):
+                    c_before, py_before = c.revision, py.revision
+                    if operation == "favorite":
+                        code = api.pf_gs_set_favorite(ptr, A.encode(), 1)
+                        status = _status(lambda: py.set_favorite(A, True))
+                    else:
+                        code = api.pf_gs_record_play(ptr, A.encode(), 0)
+                        status = _status(lambda: py.record_play(A, "SUCCESS"))
+                    self.assertEqual((_c_status(api, code), status), (expected, expected))
+                    self.assertEqual((c.revision != c_before, py.revision != py_before),
+                                     (changes, changes))
+
+    def test_revision_wrap(self):
+        maximum = (1 << 64) - 1
+        with mock.patch.object(gs, "_revisions", iter((maximum, maximum + 1, maximum + 2))):
+            state = gs.GamingState()
+            self.assertEqual(state.revision, maximum)
+            state.set_favorite(A, True)
+            self.assertEqual(state.revision, 0)
+            state.set_favorite(A, False)
+            self.assertEqual(state.revision, 1)
+
     def test_ctypes_serialization_matches_python(self):
         api, State = _c_api()
         with tempfile.TemporaryDirectory() as temporary:
@@ -324,17 +512,21 @@ class GamingStateTests(unittest.TestCase):
 
     def test_overflow_is_nonmutating(self):
         state = gs.GamingState(next_seq=0xffffffff)
+        revision = state.revision
         before = (state.next_seq, list(state.favorites), list(state.history))
         with self.assertRaises(gs.GamingStateError) as caught:
             state.record_play(A, "SUCCESS")
         self.assertEqual(caught.exception.status, gs.OVERFLOW)
+        self.assertEqual(state.revision, revision)
         self.assertEqual((state.next_seq, state.favorites, state.history), before)
 
     def test_eviction_and_missing_ids_retained(self):
         state = gs.GamingState()
         for index in range(gs.MAX_HISTORY + 1):
             game_id = f"game:v1:main:7:synthetic/{index}.nes"
+            before = state.revision
             state.record_play(game_id, "SUCCESS")
+            self.assertNotEqual(state.revision, before)
         self.assertEqual(len(state.history), gs.MAX_HISTORY)
         self.assertEqual(state.history[-1].last_seq, 2)
         state.set_favorite(A, True)
@@ -352,21 +544,27 @@ class GamingStateTests(unittest.TestCase):
         for index in range(gs.MAX_FAVORITES):
             game_id = f"game:v1:main:7:synthetic/{index:04}.nes"
             state.set_favorite(game_id, True)
+        before = state.revision
         with self.assertRaises(gs.GamingStateError) as caught:
             state.set_favorite("game:v1:main:7:synthetic/extra.nes", True)
         self.assertEqual(caught.exception.status, gs.INVALID)
+        self.assertEqual(state.revision, before)
         self.assertEqual(len(state.favorites), gs.MAX_FAVORITES)
 
     def test_play_count_saturates_like_c(self):
         api, State = _c_api()
         state = gs.GamingState(1, 3, [], [gs.HistoryEntry(0xffffffff, 2, A)])
+        before = state.revision
         state.record_play(A, "SUCCESS")
+        self.assertGreater(state.revision, before)
         self.assertEqual(state.history, [gs.HistoryEntry(0xffffffff, 3, A)])
         c_state = State()
         api.pf_gs_init(ctypes.byref(c_state))
         self.assertEqual(api.pf_gs_record_play(ctypes.byref(c_state), A.encode(), 0), 0)
         c_state.history[0].play_count = 0xffffffff
+        before = c_state.revision
         self.assertEqual(api.pf_gs_record_play(ctypes.byref(c_state), A.encode(), 0), 0)
+        self.assertGreater(c_state.revision, before)
         self.assertEqual(c_state.history[0].play_count, 0xffffffff)
 
     def test_record_rejects_invalid_next_seq(self):
@@ -509,6 +707,10 @@ class GamingStateTests(unittest.TestCase):
                         try:
                             state, load_status = gs.load(root)
                             favorite = state.favorites[0]
+                            if name == "equal":
+                                peer, status = gs.load(root)
+                                self.assertEqual(status, gs.OK)
+                                self.assertNotEqual(state.revision, peer.revision)
                         except gs.GamingStateError as error:
                             state, load_status, favorite = gs.GamingState(), error.status, None
                         save_status = _status(lambda: state.save(root))
@@ -519,6 +721,11 @@ class GamingStateTests(unittest.TestCase):
                             ctypes.byref(c_state), os.fsencode(root)))
                         favorite = (c_state.favorites[0].game_id.decode()
                                     if c_state.favorite_count else None)
+                        if name == "equal":
+                            peer = State()
+                            code = api.pf_gs_load(ctypes.byref(peer), os.fsencode(root))
+                            self.assertEqual(_c_status(api, code), gs.OK)
+                            self.assertNotEqual(c_state.revision, peer.revision)
                         save_status = _c_status(api, api.pf_gs_save(
                             ctypes.byref(c_state), os.fsencode(root)))
                     after = {p.name: _identity(p) for p in root.iterdir()}
@@ -630,8 +837,10 @@ class GamingStateTests(unittest.TestCase):
             with self.subTest(state=snapshot):
                 self.assertEqual(_status(lambda: state.set_favorite(A, True)), gs.INVALID)
                 self.assertEqual(state, snapshot)
+                self.assertEqual(state.revision, snapshot.revision)
                 self.assertEqual(_status(lambda: state.record_play(A, "SUCCESS")), gs.INVALID)
                 self.assertEqual(state, snapshot)
+                self.assertEqual(state.revision, snapshot.revision)
                 calls = []
                 self.assertEqual(
                     _status(lambda: state.count_unmatched(lambda game: calls.append(game))),
