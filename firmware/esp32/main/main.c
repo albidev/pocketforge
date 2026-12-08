@@ -477,7 +477,14 @@ void app_main(void) {
         if (stream_request) reply = stream_command(cmd, online, stream_reply);
         /* Local USB provisioning stages settings for next boot only.
          * Never changes the active endpoint or VPN identity. */
-        if (byte == '\n' && storage_ready) {
+        if(byte=='\n'&&!strcmp(cmd,"CFG MODE")){
+#if defined(PF_VAULT_PROVISIONED_BUILD) && PF_VAULT_PROVISIONED_BUILD
+            reply="CFG PROTECTED\n";
+#else
+            reply="CFG DEVELOPMENT\n";
+#endif
+        }
+        if (byte == '\n' && storage_ready && strcmp(cmd,"CFG MODE")) {
 #if defined(PF_VAULT_PROVISIONED_BUILD) && PF_VAULT_PROVISIONED_BUILD
             if(!strncmp(cmd,"CFG ",4))reply="ERR CONFIG_SECURE_REQUIRED\n";
             else
