@@ -232,6 +232,26 @@ class CompileTests(unittest.TestCase):
                     root = (3, 0, 0, 65535, 0)
                     self.assertEqual(self.compiled_rows(), [child] * children + [root] * candidates)
 
+    def test_invalid_parent_declarations(self):
+        cases = (
+            ("non-arcade child", "nes", "child"),
+            ("declared name differs from stem", "arcade", "other"),
+            ("parent without child name", "arcade", None),
+        )
+        for label, system, name in cases:
+            with self.subTest(case=label):
+                self.games = [dict(system=system, title="Child", path="child.zip")]
+                self.spec["entries"] = []
+                self.build()
+                side = json.loads(self.side.read_bytes())
+                fields = side["games"][0]["metadata"]
+                claim = dict(value="base", confidence="declared", provenance={"provider_index": 0})
+                fields["parent_short_name"] = claim
+                if name is not None:
+                    fields["mame_short_name"] = dict(claim, value=name)
+                self.side.write_text(json.dumps(side))
+                self.error("SIDECAR_INVALID")
+
     def test_output_path_traversal(self):
         nested = self.root / "deep" / "inside"
         nested.mkdir(parents=True)
