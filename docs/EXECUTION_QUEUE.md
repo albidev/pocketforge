@@ -58,6 +58,54 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q26 fix round 6 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- Items 16–18 each passed the old 65-test metadata target as a mutant. New assertions caught
+  filename mask 8 instead of 24, a third candidate resolving to index 3, and two children
+  losing their sole parent at index 2. The unchanged compiler passed all 12 region and eight
+  parent combinations, including every field of every emitted record.
+- The following rows in `test_metadata_compile.py` exercise the decisions in
+  `metadata_index.py` (line numbers refer to the unchanged compiler).
+  - Lines 37–66, 85–88, 208 and 211. All three source rows at count 0 select unknown
+    evidence, an empty sum and the unknown-region flag. Filename rows at 1, 2 and 6 check
+    the inferred set against the stem. Declared and both-source rows at 1, 2 and 6 skip
+    that check for the declared region field. All three sources check masks 0, 1, 24 and 63.
+    In both-source rows the competing tags yield 0, 4, 34 and 32. The six old singleton
+    rows check each bit. Forged filename evidence in `test_filename_evidence_matches_catalog`
+    takes the disagreement exit. The conflict tests cover declared and rejected set evidence.
+  - Lines 89–94. Candidate rows have declared arcade children and unnamed roots. The
+    no-declaration row has neither name nor parent. The three invalid-declaration rows
+    return SIDECAR_INVALID for a non-arcade child, a mismatched stem and a nameless child.
+  - Lines 123–134. An absent parent produces a dangling warning. The self-parent and
+    two-node cycle rows accept cycle warnings before reporting PARENT_CYCLE from the graph.
+    The structures table rejects an unknown warning code and invalid provider references.
+  - Lines 200–205. The two non-arcade cases skip NES candidates. For either child count,
+    zero parents miss the name lookup, one stores the unique index, two replace it with the
+    sentinel and three keep it ambiguous. Both children still resolve when there is one
+    parent. Extension, case and no-declaration rows exercise exact stem and missing-key lookup.
+  - Lines 172–185. Empty input skips the walk. A trail to a root or a dangling clone ends
+    at the sentinel. A trail joining a completed node reuses its depth. Starting again at
+    a completed node unwinds an empty trail. Self and two-node cycles revisit an active
+    node and raise PARENT_CYCLE. The maximum chain unwinds all 65,535 nodes.
+  - Lines 194–195 and 210–214. Depth 65,534 compiles, and one more edge hits LIMIT_EXCEEDED
+    at the record-count check. The parent matrix checks root, resolved and dangling flags
+    (3, 7 and 15). The parent-only conflict row sets bit 4 on a resolved child.
+- Generating the two depth fixtures row by row preserves both sidecar SHA-256 digests.
+  In the metadata make target, peak process RSS at the boundary fell from 747.7 to 733.0 MiB
+  (5.21 to 4.51 s). In a fresh interpreter it fell from 494.3 to 443.3 MiB. Strict JSON
+  decoding alone peaked at 359.7 MiB for the 40,173,267-byte valid sidecar. A 256 MiB budget
+  would require a change to the compiler or its input processing. The test still compiles
+  from real files, checks every record and verifies the exact over-limit code.
+- All 14 review and host-compiler replays from rounds 3–6 and three additional guard and
+  precedence mutants failed runtime assertions (17/17, make exit 2). The default and quoted
+  Clang metadata targets passed 68 Python tests, 58 PFM1 vectors, 4,000 parity iterations
+  and 417,465 C checks each (exit 0).
+- Host check and ASan/UBSan each passed the same PFM1 counts, 63 launcher hashes and 18 SDL
+  sessions (exit 0). Host check also passed both make environment tests. GCC 15 syntax
+  checks passed for both Q26 C files. Zero added lines exceed 100 characters.
+- Pinned MIPS/QEMU was not run (no docker). Docker socket access exited 126. HC1600 timing,
+  physical validation, region/clone UI and G03/G04 remain open.
+
 ### Q26 fix round 5 (2026-12-08, `q26-metadata-index`, REVIEW)
 
 - The three review mutants passed the prior 62 metadata tests. At the compiler entry point,

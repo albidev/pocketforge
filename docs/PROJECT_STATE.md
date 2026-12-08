@@ -3,6 +3,11 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q26 fix round 6 (REVIEW, `q26-metadata-index`) covers all 12 region-source/cardinality
+  and eight parent-candidate/child-count combinations. All 17 mutants failed at runtime.
+  Host and sanitizer suites passed 417,465 PFM1 checks each. The 65,535-record depth test
+  still exceeds 256 MiB with the full JSON decoder. Round-6 QEMU and physical validation
+  remain open. [PFM1](contracts/PFM1.md)
 - Q26 fix round 5 (REVIEW, `q26-metadata-index`) covers all six region bits, combined masks,
   arcade-only parent resolution and the depth-65,534 boundary at the compiler entry point.
   All ten replayed mutants failed at runtime. Host and sanitizer gates passed 417,465 PFM1
