@@ -3,10 +3,11 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
-- Q15b (REVIEW, `q15b-apps-list`) is host + QEMU verified at `525c26d`, with 10,461
-  Applications checks in pinned run 48062893548. Round 1 covers desktop option wiring,
-  directory replacement and bounded reads. The fix-tip MIPS rerun, app execution and device
-  validation remain open. [Registry and launcher](contracts/APP_REGISTRY.md)
+- Q15b (REVIEW, `q15b-apps-list`) passed 10,512 Applications checks under QEMU at `a1bd7f1`
+  in pinned run 48065875660. Round 2 passed 10,545 on host and caught all four reviewer mutants
+  covering catalog and index coexistence, directory identity, focus and read-error cleanup.
+  Round-2 QEMU, device validation and app execution remain open.
+  [Registry and launcher](contracts/APP_REGISTRY.md)
 - Q24 (DONE host, PR #36 merge `4fdd710`) runs explicitly mapped host emulators from Details;
   only a clean exit updates history. Merge head `ea4fc04` passed host, sanitizer, desktop,
   GCC 15 and pinned-image `test-sdk-mipsel` gates plus all 16 CI rows. Wave 1 is complete.

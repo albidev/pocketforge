@@ -58,6 +58,27 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15b fix round 2 (2026-12-08, `q15b-apps-list`, REVIEW)
+
+- The SDL trace reaches Applications with both `games.pfc` and `--apps-index`. Replacement
+  tests distinguish directories at byte 255 and check row 1 and page 1 of 1 after a four-row
+  list shrinks to two with row 3 focused. Both EIO cases check the actual read descriptor.
+- All four reviewer mutants failed runtime assertions. The combined SDL session caught the
+  Mode fallback. The replacement tests caught the prefix match and the focus reset. Both EIO
+  cases caught the leaked descriptor.
+- `make check` and `make test-sanitize` exited 0 with 10,545 Applications checks, 27/27
+  screen/event pairs, 20 reasons and 94 distinct malformed indexes across 128 attempts each.
+  Each passed 10 file cases, five read scenarios, 1,090 Play checks and 22 SDL sessions
+  (four Applications and 18 Play). All 72 frozen frames matched, including the 63 base frames.
+  Both suites reported zero mismatches across 12,000 gaming actions.
+- `make desktop` and GCC 15 syntax on all 11 C files changed since the slice base exited 0.
+  The added-line check found zero lines over 100 characters.
+- Pinned run 48065875660 passed 10,512 checks at `a1bd7f1`. Local Docker exited 126.
+  QEMU at the round-2 tip awaits the maintainer gate. Physical validation, app execution and
+  grants remain open. [QEMU job][q15b-mips]
+
+[q15b-mips]: https://github.com/albidev/pocketforge/actions/runs/48065875660/job/147475638864
+
 ### Q15b fix round 1 (2026-12-08, `q15b-apps-list`, REVIEW)
 
 - The MIPS stack-frame loop now includes widgets at `-O0`, `-O2` and `-Os`.
@@ -78,7 +99,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - The maintainer reported
   `q15b r1 check=0 san=0 desk=0 gcc15=0 mips=0 long=0 status=0 head=525c26d`.
   Pinned CI run 48062893548 ran `qemu-mipsel build/test-apps-list-mipsel` with 10,461 checks.
-  The fix-tip MIPS dry run exited 0. Pinned execution awaits the maintainer (no local Docker).
+  At the round-1 tip `a1bd7f1`, pinned run 48065875660 passed 10,512 Applications checks.
   Device validation, app execution and grants remain open.
 
 ### Q15b — Applications list and Details (2026-12-08, `q15b-apps-list`, REVIEW)
