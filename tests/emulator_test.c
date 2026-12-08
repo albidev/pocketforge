@@ -114,6 +114,26 @@ static void test_corrupt_header_after_success(void)
     check_map_cleared();
 }
 
+static void test_future_version_after_success(void)
+{
+    const char future[] = "PFEM 2\n";
+    CHECK(pf_emulator_parse(&map, fixture, strlen(fixture)) == PF_EMULATOR_OK);
+    CHECK(map.entries[PF_SYSTEM_GB].count > 0);
+    CHECK(map.entries[PF_SYSTEM_NES].count > 0);
+    CHECK(pf_emulator_parse(&map, future, sizeof(future) - 1) == PF_EMULATOR_UNSUPPORTED);
+    check_map_cleared();
+}
+
+static void test_relative_root_after_success(void)
+{
+    CHECK(pf_emulator_parse(&map, fixture, strlen(fixture)) == PF_EMULATOR_OK);
+    CHECK(build(PF_SYSTEM_GB, "game") == PF_EMULATOR_OK);
+    CHECK(plan.argc == 2);
+    CHECK(pf_emulator_build(&map, PF_SYSTEM_GB, span("emu"), span("/"), span("game"), &plan)
+          == PF_EMULATOR_INVALID);
+    check_plan_cleared();
+}
+
 static void test_arguments(void)
 {
     const pf_emulator_entry *entry = NULL;
@@ -252,6 +272,8 @@ int main(int argc, char **argv)
     test_bad_rows();
     test_late_row_failure();
     test_corrupt_header_after_success();
+    test_future_version_after_success();
+    test_relative_root_after_success();
     test_arguments();
     test_bounds();
     test_error_precedence();
