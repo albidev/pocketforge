@@ -217,6 +217,27 @@ class CompileTests(unittest.TestCase):
                 else:
                     self.assertEqual(self.compiled_rows(), expected)
 
+    def test_builder_parent_cycles(self):
+        # Titles put a first in PFC1 order, so its leading edges are traversed first.
+        cases = (
+            ("self-loop", {"a": "a"}),
+            ("two-node cycle", {"a": "b", "b": "a"}),
+            ("three-node cycle", {"a": "b", "b": "c", "c": "a"}),
+            ("one leading edge", {"a": "b", "b": "c", "c": "b"}),
+            ("two leading edges", {"a": "b", "b": "c", "c": "d", "d": "c"}),
+            ("two trails join before cycle", {"a": "c", "b": "c", "c": "d", "d": "e", "e": "d"}),
+        )
+        for shape, parents in cases:
+            with self.subTest(shape=shape):
+                self.games = [dict(system="arcade", title=name, path=name + ".zip")
+                              for name in parents]
+                self.spec["entries"] = [dict(mame_short_name=name, parent_short_name=parent)
+                                        for name, parent in parents.items()]
+                self.build()
+                output = self.root / (shape + ".pfm")
+                self.error("PARENT_CYCLE", "-o", str(output))
+                self.assertFalse(output.exists())
+
     def test_parent_candidates_by_child_multiplicity(self):
         for children in (1, 2):
             for candidates in (0, 1, 2, 3):
