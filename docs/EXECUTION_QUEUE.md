@@ -58,6 +58,59 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q26 fix round 7 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- All four round-7 mutants passed the original 68-test metadata target. With the new tests,
+  each failed with `AssertionError: 0 != 2` (make exit 2). The unchanged compiler passed
+  69 tests for item 19, 71 for item 20 and 72 for item 21.
+- Item 19 exercises six builder graphs in PFC1 traversal order. Each must return PARENT_CYCLE
+  and leave its own output absent. The mutant published on one leading edge, two leading
+  edges and two trails joining before the cycle. Direct loops of lengths 1, 2 and 3 rejected.
+- Item 20 covers both vocabulary fields. The region mutants accepted US at position 1 or 2
+  and Asia twice. The valid maximum test reads back all five fields of the compiled record.
+- Item 21 changes a single digest digit at positions 0, 32 and 63 with the catalog held fixed.
+  Comparing only 63 digits admitted the last edit. Malformed digests return SIDECAR_INVALID.
+
+Sidecar loader branches in `metadata_index.py` map to these compiler tests. Test names below
+omit the `test_` prefix.
+
+| Lines | Branch | Test and rows |
+|---|---|---|
+| 24–35 | Object keys, array type, registry index | sidecar_structures, sidecar_array_types |
+| 37–43 | Empty and maximum sets | declared_set_rejections, maximum_declared_sets |
+| 39 | Over 32 items | evidence_count_limit (33 distinct languages) |
+| 43–53 | Declared evidence and common source | declared_set_has_one_provider |
+| 47–59 | Confidence and source | set_evidence_shapes, region_source_by_cardinality |
+| 60–61 | Unknown, alias, case or duplicate | declared_set_rejections (both fields) |
+| 60–66 | Six distinct regions plus a seventh repeat | maximum_declared_sets |
+| 62–66 | Scalar checksum syntax | checksum_hex_syntax (both widths, either game) |
+| 69–88 | ID and stem tags | duplicate_game_id, filename_evidence_matches_catalog |
+| 89–97 | MAME stem, parent and extra game | invalid_parent_declarations, sidecar_structures |
+| 101–114 | Conflict values | mame_short_name_cannot_conflict, identical_conflict_values |
+| 113–120 | Selection and tie | inconsistent_conflict, conflict_provenance_after_tie |
+| 123–134 | Dangling, cycle, foreign warning | compiled_parent_resolution, sidecar_structures |
+| 137–148 | JSON, envelope, version and legacy | sidecar_structures, binding_and_legacy |
+| 149–153 | Digest grammar and equality | sidecar_catalog_digest, binding_and_legacy (rank edit) |
+| 154–166 | Root, registry and schema error mapping | sidecar_structures |
+| 169–185 | Active node behind a trail | builder_parent_cycles (all six shapes) |
+
+- Set rejection rows cover Atlantis/zz, US/eng, asia/EN and literal unknown in positions 1
+  and 2, repeated Asia/en, and empty arrays. All six region bits and 32 language bits coexist.
+  Providers, games, conflicts and warnings are arrays of records. The array-type rows replace
+  each empty array with an empty object in an otherwise valid empty sidecar.
+- Digest grammar rows cover 63/65 digits, uppercase, non-hex and a non-string value. All
+  eight edited digest rows check the exact error code and absence of an output.
+- Three additional mutants accepted a seventh region, a JSON object in place of each record
+  array, or mixed declared and filename confidence. Each failed a runtime assertion.
+- Final replay killed 24/24 mutants at runtime (17 earlier, four review, three additional).
+  Every mutated make target exited 2. Host check, metadata and ASan/UBSan exited 0 with
+  58 PFM1 vectors, 4,000 parity iterations and 417,465 C checks each. Host check and metadata
+  each passed 74 metadata Python tests. Host check and sanitizers each passed 63 launcher
+  hashes and 18 SDL sessions. The 11 compared fixture-file SHA-256s match round-6 HEAD.
+- GCC 15 syntax checks passed for both Q26 C files. The added-line width check found zero.
+  Pinned MIPS/QEMU was not run (no docker). Socket access exited 126. HC1600 timing,
+  physical validation, region/clone UI and G03/G04 remain open.
+
 ### Q26 fix round 6 (2026-12-08, `q26-metadata-index`, REVIEW)
 
 - Items 16–18 each passed the old 65-test metadata target as a mutant. New assertions caught
