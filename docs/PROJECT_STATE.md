@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q15b fix round 7 (REVIEW, `q15b-apps-list`) covers all eight displayed registry fields
+  on reload. Host tests passed 15,294 Applications checks and killed all 16 runtime mutants.
+  The maintainer reported 10,956 Applications checks and 72 frame hashes in pinned QEMU at
+  `02afc32`. [Run 48078148811, job 147518583111][q15b-r6-mips]
 - Q15b fix round 6 (REVIEW, `q15b-apps-list`) covers six Details reload transitions and all
   five index states alone and in both catalog argument orders. Round-5 pinned QEMU passed
   10,669 Applications checks at `953864f`. [Run 48075609903, job 147510711588][q15b-r5-mips]
@@ -166,6 +170,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 [q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103
 [q15b-r4-mips]: https://github.com/albidev/pocketforge/actions/runs/48072748607/job/147499634420
 [q15b-r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48075609903/job/147510711588
+[q15b-r6-mips]: https://github.com/albidev/pocketforge/actions/runs/48078148811/job/147518583111
 [q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
 
 ## Code map

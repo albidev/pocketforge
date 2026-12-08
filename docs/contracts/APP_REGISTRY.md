@@ -187,9 +187,11 @@ The portable launcher performs no index file operations.
 
 `make test-apps-list` exercises the portable screens, directory identity, all 20 PFA1 reasons
 and 128 corruption attempts producing 94 distinct malformed indexes in the two-row golden.
-Reload tests keep Details bound through a same-slot rename, a move and changes in list size.
-They check the displayed title and the focused row after B. Removing the directory returns
-to the first remaining row.
+Reload tests compare the Details title, ID, version, entrypoint, state, reason and required
+capabilities before and after replacement. B returns to the focused row with the current title
+and state. These checks cover an unchanged slot, a move and changes in list size. An INVALID
+row uses the directory as its title. Replacing just that directory removes the binding and
+returns to the first row. The replacement can then be opened by its new key.
 
 The host loader tests use a CLI-built index. SDL dummy-driver sessions exercise all five
 attachment states through the desktop entry point, alone and with a populated games catalog.
@@ -214,6 +216,9 @@ passed 10,554 Applications checks. [Run 48072748607, job 147499634420][q15b-r4-m
 At the round-5 tip `953864f`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and
 passed 10,669 Applications checks. [Run 48075609903, job 147510711588][q15b-r5-mips]
 
+At the round-6 tip `02afc32`, the maintainer reported 10,956 Applications checks and 72 frame
+hashes in pinned QEMU, with Ubuntu host and SDL green. [Run 48078148811][q15b-r6-mips]
+
 Device validation remains open. App execution, grants, install/remove and search are outside Q15b.
 
 [q15b-mips]: https://github.com/albidev/pocketforge/actions/runs/48065875660/job/147475638864
@@ -221,3 +226,4 @@ Device validation remains open. App execution, grants, install/remove and search
 [q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103
 [q15b-r4-mips]: https://github.com/albidev/pocketforge/actions/runs/48072748607/job/147499634420
 [q15b-r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48075609903/job/147510711588
+[q15b-r6-mips]: https://github.com/albidev/pocketforge/actions/runs/48078148811/job/147518583111

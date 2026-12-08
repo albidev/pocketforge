@@ -58,6 +58,31 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15b fix round 7 (2026-12-08, `q15b-apps-list`, REVIEW)
+
+- Finding 20 adds same-slot reloads to the existing Details table. The eight fields come from
+  `pf_registry_entry`, `app_title`, `draw_details` and the list draw loop. Shared widgets take
+  row geometry and focus. Each surviving binding checks the new Details pixels and the focused
+  title and state after B.
+- Title, ID, version, entrypoint, required capabilities and reason each change independently.
+  The ID row keeps ID_MISMATCH. The reason row stays INVALID. Replacing only the directory of
+  an INVALID row returns focus to slot 0. A fresh A on slot 2 then opens the new directory.
+  OK to DISABLED changes just the required state/reason pair. OK to INVALID and INVALID to OK
+  check the directory fallback, cleared or restored manifest fields and the new reason.
+- The reviewer's state-change mutant passed all 10,956 old checks. The new OK to INVALID row
+  failed `pf_launcher_screen(&state) == PF_SCREEN_APP_DETAILS` on `make test-apps-list`.
+  Clean code passed 15,294 checks. All seven reviewer mutants and nine field-specific variants
+  failed runtime assertions. The 72-frame fixture matches `02afc32` byte for byte, including
+  all 63 base rows.
+- `make check`, `make test-sanitize`, the standalone list and SDL targets, the desktop build
+  and GCC 15 syntax on all 11 slice C files exited 0. Host and sanitizers each passed 15,294
+  Applications checks, 27/27 screen/event pairs, 20 reasons, 1,090 Play checks and 33 SDL runs
+  (15 Applications and 18 Play). Each matched 72 frame hashes and reported zero mismatches
+  across 12,000 gaming actions.
+- At `02afc32`, the maintainer reported 10,956 Applications checks and 72 frame hashes in
+  pinned QEMU, with Ubuntu host and SDL green. [Run 48078148811, job 147518583111][q15b-r6-mips]
+  Local Docker exited 126. Round-7 QEMU, physical validation, app execution and grants remain open.
+
 ### Q15b fix round 6 (2026-12-08, `q15b-apps-list`, REVIEW)
 
 - Six table rows check reloads while Details is open. They cover unchanged and renamed apps
@@ -140,6 +165,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 [q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103
 [q15b-r4-mips]: https://github.com/albidev/pocketforge/actions/runs/48072748607/job/147499634420
 [q15b-r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48075609903/job/147510711588
+[q15b-r6-mips]: https://github.com/albidev/pocketforge/actions/runs/48078148811/job/147518583111
 
 ### Q15b fix round 2 (2026-12-08, `q15b-apps-list`, REVIEW)
 
