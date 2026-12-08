@@ -9,6 +9,12 @@ No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
 ## Executive status
 
+- REA-053: maintainer confirms native thumbstick digital aliases: left stick
+  mirrors D-pad; right stick mirrors ABXY (up X, down B, left Y, right A).
+  Right down-right activates B+A. Do not model these as independent controls
+  or infer proportional analog positions. See [confirmed mapping and HAL rules](HC1600_EXPERIMENTS.md#rea-053--integrated-thumbstick-digital-aliases-maintainer-confirmed).
+  Separate analog discovery remains open.
+
 - REA-052: DIAG-004 native digital decoder physically passed all 15 individual
   buttons (including X/Y, all shoulders and FN) and four simultaneous pairs.
   19/19 reported checks. See [acceptance evidence](HC1600_EXPERIMENTS.md#rea-052--diag-004-physical-digital-decoder-acceptance).

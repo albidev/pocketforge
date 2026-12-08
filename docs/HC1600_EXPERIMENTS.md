@@ -347,23 +347,51 @@ working DIAG-004 artifact and import its original source/tests in a separate
 reviewed change. No further SD writes required for these checks.
 
 
-### REA-053 — Integrated thumbstick alias observation
+### REA-053 — Integrated thumbstick digital aliases (maintainer confirmed)
 
-Maintainer reports a lower-right thumbstick position activates B+A in
-DIAG-004. Stick identity and held raw axis values were not explicitly
-recorded. This supports a digital alias hypothesis, not a confirmed full
-stick map. Reinspection of the actual cubevol joystick_key_task export
-shows the panel serial GPIO path assembling digital bits, followed by
-OR of ReadUSBJoy(0) into word 0; word 1 holds the second joystick mask.
-There is no proportional axis field in this producer layout. The supplied
-factory DTS disables all six key_adc nodes; enabled check_adc1/5 are
-referenced for battery/charging. This does not exclude other hardware or
-AVP paths. DIAG-004 renders native decoded digital controls and separately
-queries Libretro raw axes. Do not fabricate stick positions from ABXY/D-pad
-bits, as physical button presses would be indistinguishable. Next compare
-held word 0/1 and LX/LY/RX/RY at center, half and full travel; inspect
-live Linux input capabilities only through an approved bounded read-only
-probe if proportional values remain unavailable. No deployment or SD writes.
+Follow-up on 2026-12-08: the maintainer explicitly confirmed the proposed
+thumbstick mapping while running the DIAG-004 native decoder. The left stick
+replicates D-pad directions; the right stick replicates ABXY. The earlier
+lower-right observation B+A is consistent with the right-stick mapping.
+
+| Stick | Direction | Native digital alias | Derived word 0 mask |
+|---|---|---|---|
+| Left | Up | UP | 0x00000010 |
+| Left | Down | DOWN | 0x00000040 |
+| Left | Left | LEFT | 0x00000080 |
+| Left | Right | RIGHT | 0x00000020 |
+| Right | Up | X | 0x00001000 |
+| Right | Down | B | 0x00004000 |
+| Right | Left | Y | 0x00008000 |
+| Right | Right | A | 0x00002000 |
+| Right | Down-right | B+A | 0x00006000 |
+
+The direction mapping is maintainer-confirmed; hex masks are derived from
+REA-050's reported bit indices, not newly captured raw words. Other diagonals,
+neutral/release, intermediate travel and stick-click events are not independently
+recorded. This is native DIAG-004 behavior, distinct from the earlier FC
+Libretro alias observations in REA-044. No proportional axes were demonstrated.
+
+Static analysis of cubevol joystick_key_task identifies a panel serial GPIO
+path assembling digital bits, followed by OR of ReadUSBJoy(0) into word 0;
+word 1 holds the second joystick mask. Neither word contains a proportional
+axis field in this observed layout. The supplied factory DTS disables six
+key_adc nodes; enabled check_adc1/5 are referenced for battery/charging.
+These static observations do not exclude an independent hardware or AVP
+path or prove where the integrated stick conversion occurs.
+
+**Input HAL contract:** treat these aliases as the same digital actions,
+not separate physical events. Never synthesize analog position or independent
+stick identity from D-pad/ABXY masks. Do not combine native and aliased
+Libretro masks. Report proportional analog capability as unverified, not
+supported and not definitively absent. The native digital decoder remains
+19/19 PASS; stick aliases are a separate additional observation, not eight
+new independent controls.
+
+Next discovery: approved bounded read-only Linux input capability inspection
+(event devices EV_ABS and joystick axes), and center/half/full-travel raw
+measurements if available. Preserve DIAG-004; no new SD writes, no GPIO
+polling, IPC mutation or firmware edits needed for this documentation step.
 
 ## Private local lab artifact locator
 
