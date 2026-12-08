@@ -385,12 +385,13 @@ test-transport:
 
 # Q08b provider and Q26 PFM1 share this host gate and synthetic data.
 METADATA_SRC = sdk/src/metadata.c tests/metadata_test.c
-METADATA_FIX = build/metadata-fixtures
+METADATA_FIX = tests/fixtures/pfm1
 .PHONY: test-metadata metadata-fixtures test-metadata-san test-metadata-mipsel
 metadata-fixtures:
-	PYTHONPATH=src $(PYTHON) tests/tools/metadata_vectors.py $(METADATA_FIX)
+	PYTHONPATH=src $(PYTHON) tests/tools/metadata_vectors.py $(METADATA_FIX) --check
 
 test-metadata: metadata-fixtures
+	mkdir -p build
 	$(PYTHON) tests/fixtures/metadata/generate.py --check
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_metadata*.py' -v
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(METADATA_SRC) -o build/metadata-test
@@ -398,11 +399,13 @@ test-metadata: metadata-fixtures
 
 test-sanitize: test-metadata-san
 test-metadata-san: metadata-fixtures
+	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(METADATA_SRC) -o build/metadata-test-san
 	./build/metadata-test-san $(METADATA_FIX)
 
 test-sdk-mipsel: test-metadata-mipsel
-test-metadata-mipsel: metadata-fixtures
+test-metadata-mipsel:
+	mkdir -p build
 	@for opt in -O0 -Os; do \
 		$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
 			-c sdk/src/metadata.c -o build/metadata-frame-mipsel.o || exit 1; done

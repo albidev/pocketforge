@@ -114,17 +114,40 @@ def fuzz(blob):
         yield copy
 
 
-def generate(directory):
-    directory.mkdir(parents=True, exist_ok=True)
-    lines = []
-    for name, blob, pfc, expected in fixtures():
-        assert classify(blob, pfc) == expected, name
-        (directory / (name + ".pfm")).write_bytes(blob)
-        (directory / (name + ".pfc")).write_bytes(pfc)
-        lines.append(f"{name} {expected}\n")
-        if name == "golden":
-            statuses = bytes(classify(v, pfc) for v in fuzz(blob))
-            (directory / "fuzz.bin").write_bytes(statuses)
+def patches(tag, old, new):
+    # Recipes resize the golden buffer (zero-filling growth), then overwrite runs of bytes.
+    old = old.ljust(len(new), b"\0")
+    i = 0
+    while i < len(new):
+        if old[i] == new[i]:
+            i += 1
+            continue
+        start = i
+        while i < len(new) and new[i] != old[i] and i - start < 32:
+            i += 1
+        yield f"{tag} {start} {new[start:i].hex()}\n"
+
+
+def generated():
+    vectors = list(fixtures())
+    _, base, catalog_base, _ = vectors[0]
+    yield "golden.pfm", base
+    yield "golden.pfc", catalog_base
+    # One two-bit reference status per seeded mutation.
+    statuses = [classify(v, catalog_base) for v in fuzz(base)]
+    yield "fuzz.bin", bytes(sum(statuses[i + j] << (2 * j) for j in range(4))
+                            for i in range(0, len(statuses), 4))
+    for valid, filename in ((True, "valid.txt"), (False, "malformed.txt")):
+        lines = []
+        for name, blob, pfc, expected in vectors:
+            assert classify(blob, pfc) == expected, name
+            if (expected == 0) != valid:
+                continue
+            lines.append(f"{name} {expected} {len(blob)} {len(pfc)}\n")
+            lines.extend(patches("p", base, blob))
+            lines.extend(patches("c", catalog_base, pfc))
+            lines.append(".\n")
+        yield filename, "".join(lines).encode()
     # Exercise full-sized inputs in memory on both architectures. Persist only the digests.
     for count in (65535, 65536):
         pfc = bytearray(struct.pack("<4sIII", b"PFC1", count, 16 + 16 * count, 8 * count))
@@ -135,9 +158,15 @@ def generate(directory):
         rows = [row()] + [row(7, parent=i - 1, depth=i) for i in range(1, count)]
         blob = index(pfc, rows)
         assert classify(blob, pfc) == int(count > 65535)
-        (directory / f"max{count}.sha").write_bytes(blob[9:41])
-    (directory / "cases").write_text("".join(lines))
+        yield f"max{count}.sha", blob[9:41]
 
 
 if __name__ == "__main__":
-    generate(Path(sys.argv[1]))
+    directory = Path(sys.argv[1])
+    for name, data in generated():
+        path = directory / name
+        if "--check" in sys.argv:
+            if path.read_bytes() != data:
+                raise SystemExit(f"stale PFM1 fixture: {name}")
+        else:
+            path.write_bytes(data)

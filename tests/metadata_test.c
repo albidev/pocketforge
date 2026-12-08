@@ -109,36 +109,64 @@ static void test_bounds(const char *dir, unsigned count) {
     free(blob);
 }
 
+static unsigned recipes(const char *dir, const char *name) {
+    unsigned char cases[4096];
+    unsigned char storage[1024], catalog[1024];
+    unsigned char *blob = storage + 1;
+    unsigned char *pfc = catalog + 1;
+    size_t bytes = load(dir, name, ".txt", cases, sizeof(cases));
+    cases[bytes] = 0;
+    unsigned vectors = 0;
+    for (char *line = strtok((char *)cases, "\n"); line; line = strtok(NULL, "\n")) {
+        char label[80];
+        unsigned expected, size, length;
+        test = line;
+        CHECK(sscanf(line, "%79s %u %u %u", label, &expected, &size, &length) == 4);
+        CHECK(size < sizeof(storage) && length < sizeof(catalog));
+        memset(storage, 0, sizeof(storage));
+        memset(catalog, 0, sizeof(catalog));
+        load(dir, "golden", ".pfm", blob, sizeof(storage) - 1);
+        load(dir, "golden", ".pfc", pfc, sizeof(catalog) - 1);
+        while ((line = strtok(NULL, "\n")) && strcmp(line, ".")) {
+            char tag, hex[65];
+            unsigned offset;
+            CHECK(sscanf(line, "%c %u %64s", &tag, &offset, hex) == 3);
+            CHECK(tag == 'c' || tag == 'p');
+            unsigned char *buf = tag == 'p' ? blob : pfc;
+            size_t limit = tag == 'p' ? size : length;
+            size_t digits = strlen(hex);
+            CHECK(digits % 2 == 0 && offset <= limit && digits / 2 <= limit - offset);
+            for (size_t j = 0; j < digits; j += 2) {
+                unsigned value;
+                CHECK(sscanf(hex + j, "%2x", &value) == 1);
+                buf[offset++] = (unsigned char)value;
+            }
+        }
+        CHECK(line != NULL);
+        probe(blob, size, pfc, length, expected);
+        ++vectors;
+    }
+    return vectors;
+}
+
 int main(int argc, char **argv) {
     test = "fixture directory";
     CHECK(argc == 2);
-    unsigned char cases[4096];
-    size_t size = load(argv[1], "cases", "", cases, sizeof(cases));
-    cases[size] = 0;
-    unsigned vectors = 0;
-    unsigned char storage[1024], pfc[1024];
-    unsigned char *blob = storage + 1;
-    for (char *line = strtok((char *)cases, "\n"); line; line = strtok(NULL, "\n")) {
-        char name[64];
-        unsigned expected;
-        CHECK(sscanf(line, "%63s %u", name, &expected) == 2);
-        test = line;
-        size = load(argv[1], name, ".pfm", blob, sizeof(storage) - 1);
-        size_t length = load(argv[1], name, ".pfc", pfc + 1, sizeof(pfc) - 1);
-        probe(blob, size, pfc + 1, length, expected);
-        ++vectors;
-    }
+    unsigned vectors = recipes(argv[1], "valid");
+    test = "malformed recipe file";
+    vectors += recipes(argv[1], "malformed");
     test = "seeded fuzz";
-    size = load(argv[1], "golden", ".pfm", blob, sizeof(storage) - 1);
+    unsigned char blob[1024], pfc[1024];
+    size_t size = load(argv[1], "golden", ".pfm", blob, sizeof(blob));
     size_t length = load(argv[1], "golden", ".pfc", pfc, sizeof(pfc));
-    unsigned char statuses[4001];
-    CHECK(load(argv[1], "fuzz", ".bin", statuses, sizeof(statuses)) == 4000);
+    unsigned char statuses[1001];
+    CHECK(load(argv[1], "fuzz", ".bin", statuses, sizeof(statuses)) == 1000);
     uint32_t seed = 2608;
     for (unsigned i = 0; i < 4000; ++i) {
         seed = 1664525u * seed + 1013904223u;
         uint8_t bit = (uint8_t)(1u << (seed >> 29));
         blob[seed % size] ^= bit;
-        probe(blob, size, pfc, length, statuses[i]);
+        probe(blob, size, pfc, length, (statuses[i / 4] >> (2 * (i % 4))) & 3);
         blob[seed % size] ^= bit;
     }
     test = "null arguments";
