@@ -131,6 +131,7 @@ class EmulatorTests(unittest.TestCase):
         self.parse((b"\xef\xbb\xbf" + HEADER).ljust(emulator.MAX_FILE + 1, b"x"), LIMIT)
         self.parse(HEADER + row() + row(exe=b"../e"), DUPLICATE)
         self.parse(HEADER + row() + row(args=(b"{rom}", b"bad\0arg")), CORRUPT)
+        self.parse(HEADER + row() + row(args=(b"{rom}", b"bad\xffarg")), CORRUPT)
 
     def test_malformed_fields_in_either_position(self):
         bad_paths = (b"", b"/x", b".", b"..", b"a//b", b"a/../b", b"a/.", b"a/",
