@@ -67,6 +67,20 @@ class Fixture(unittest.TestCase):
 
 
 class PackageFormat(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.target = self.base / "marked"
+        self.target.mkdir()
+        (self.target / deploy.MARKER).write_bytes(encoded({
+            "format_version": 1, "kind": "host-directory", "target_id": "host", "label": "Test",
+        }))
+
+    def rejected(self, code, function, source):
+        super().rejected(code, function, source)
+        before = snapshot(self.base)
+        super().rejected(code, packages.install, self.target, "host", source)
+        self.assertEqual(before, snapshot(self.base))
+
     def write(self, record):
         (self.src / "package.json").write_bytes(encoded(record))
 
@@ -261,10 +275,13 @@ class Transactions(Fixture):
         return [(row["id"], row["version"], row["state"])
                 for row in command("apps-list", output)[1]["entries"]]
 
-    def error(self, code, verb, *args):
+    def error(self, code, verb, *args, preflight=True):
+        before = snapshot(self.target) if preflight else None
         status, result = self.do(verb, *args)
         self.assertEqual(2, status, result)
         self.assertEqual(code, result["code"])
+        if preflight:
+            self.assertEqual(before, snapshot(self.target))
 
     def test_explicit_target_all_commands(self):
         for verb, arguments in (("install", [self.src]), ("remove", [ID]),
@@ -561,7 +578,7 @@ class Transactions(Fixture):
     def test_refused_exchange_and_busy_target(self):
         self.success("install", self.src)
         with mock.patch.object(packages, "_exchange", side_effect=OSError("unsupported")):
-            self.error("IO_ERROR", "install", self.update)
+            self.error("IO_ERROR", "install", self.update, preflight=False)
         self.success("recover")
         self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
         with packages._locked(self.target, "host"):
@@ -782,8 +799,10 @@ class Transactions(Fixture):
     def test_only_literal_purge_authorizes_data_removal(self):
         self.success("install", self.src)
         for flag in (1, "false", None):
+            before = snapshot(self.target)
             self.rejected("USAGE_INVALID", packages.remove, self.target, "host", ID,
                           purge_data=flag)
+            self.assertEqual(before, snapshot(self.target))
             self.assertTrue(self.live.is_dir())
             self.assertEqual(b"persist", self.save.read_bytes())
 
@@ -917,9 +936,9 @@ class Transactions(Fixture):
             fsync(fd)
 
         with mock.patch.object(os, "fsync", fail_target):
-            self.error("IO_ERROR", "install", self.src)
+            self.error("IO_ERROR", "install", self.src, preflight=False)
             self.assertEqual([], list(root.iterdir()))
-            self.error("IO_ERROR", "install", self.src)
+            self.error("IO_ERROR", "install", self.src, preflight=False)
             self.assertEqual([], list(root.iterdir()))
             self.assertEqual(b"persist", self.save.read_bytes())
 
@@ -956,7 +975,7 @@ class Transactions(Fixture):
                     fsync(fd)
 
                 with mock.patch.object(os, "fsync", fail_mode_sync):
-                    self.error("IO_ERROR", "install", self.src)
+                    self.error("IO_ERROR", "install", self.src, preflight=False)
                 journal = json.loads((root / packages.JOURNAL).read_bytes())
                 self.assertEqual("staging", journal["state"])
                 stage = "." + journal["transaction"]
@@ -1010,7 +1029,7 @@ class Transactions(Fixture):
                     fsync(fd)
 
                 with mock.patch.object(os, "fsync", fail_deleted_parent):
-                    self.error("IO_ERROR", "recover")
+                    self.error("IO_ERROR", "recover", preflight=False)
                 self.assertEqual([victim], failures)
                 self.assertEqual(before, journal.read_bytes())
                 live, backup = ("2.0.0", "1.0.0") if aborted else (None, "2.0.0")
@@ -1061,7 +1080,7 @@ class Transactions(Fixture):
         root.chmod(0)
         self.addCleanup(root.chmod, 0o700)
         if not os.access(root, os.X_OK):
-            self.error("IO_ERROR", "install", self.src)
+            self.error("IO_ERROR", "install", self.src, preflight=False)
         root.chmod(0o700)
         self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
         self.assertEqual("INSTALLED", self.success("install", self.src))
@@ -1079,7 +1098,7 @@ class Transactions(Fixture):
             return lstat(path, *args, **kwargs)
 
         with mock.patch.object(os, "lstat", denied):
-            self.error("IO_ERROR", "recover")
+            self.error("IO_ERROR", "recover", preflight=False)
         self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
 
     def test_mode_zero_stage_recovery(self):
@@ -1259,7 +1278,7 @@ class Transactions(Fixture):
         with mock.patch.object(shutil, "rmtree", side_effect=reclaim):
             self.rejected("IO_ERROR", packages.remove, self.target, "host", ID,
                           purge_data=True)
-            self.error("IO_ERROR", "recover")
+            self.error("IO_ERROR", "recover", preflight=False)
             self.error("RECOVERY_REQUIRED", "rollback", "other.app")
             self.assertEqual("ROLLED_BACK", self.success("rollback", ID))
         self.assertEqual([(ID, "2.0.0", "OK")], self.indexed())
@@ -1508,7 +1527,7 @@ class Transactions(Fixture):
                 with self.subTest(number=number, verb=verb):
                     error = OSError(number, os.strerror(number))
                     with mock.patch.object(packages, "_exchange", side_effect=error):
-                        self.error(code, verb, *args)
+                        self.error(code, verb, *args, preflight=False)
                     journal = json.loads((self.live.parent / packages.JOURNAL).read_bytes())
                     self.assertEqual("ready", journal["state"])
                     stage = "." + journal["transaction"]
@@ -1570,6 +1589,133 @@ class Transactions(Fixture):
         self.assertEqual((2, "STATE_INVALID"), (status, reply.get("code")), reply)
         self.assertEqual(before, snapshot(self.base))
         self.assertEqual([(ID, "2.0.0", "OK")], self.indexed())
+
+    def test_mount_refusals(self):
+        self.success("install", self.src)
+        neighbor = self.live.parent / "other.app"
+        neighbor.mkdir()
+        nested = self.save.parent / "subdirectory"
+        nested.mkdir()
+        cases = ((self.update, "SOURCE_INVALID", "install", self.update),
+                 (self.update / "bin", "PACKAGE_INVALID", "install", self.update),
+                 (self.live, "STATE_INVALID", "remove", ID),
+                 (neighbor, "STATE_INVALID", "install", self.update),
+                 (nested, "STATE_INVALID", "remove", ID))
+        for mounted, code, verb, arg in cases:
+            with self.subTest(mounted=mounted):
+                with mock.patch.object(os.path, "ismount", lambda p: Path(p) == mounted):
+                    options = ["--purge-data"] if mounted == nested else []
+                    self.error(code, verb, arg, *options)
+
+    def test_directory_spelling_on_both_filesystem_types(self):
+        self.live.parent.mkdir()
+        alias = self.live.with_name(ID.upper())
+        alias.mkdir()
+        plain = deploy._plain_dir
+        for resolves in (False, True):
+            with self.subTest(resolves=resolves):
+                def lookup(parent, name, **options):
+                    if parent == self.live.parent and name == ID:
+                        return alias if resolves else None
+                    return plain(parent, name, **options)
+
+                with mock.patch.object(deploy, "_plain_dir", lookup):
+                    self.error("STATE_INVALID", "install", self.src)
+
+    def test_generation_identity_refusals(self):
+        self.success("install", self.src)
+        previous = self.live.parent / ("." + ID + ".previous")
+        shutil.copytree(self.live, previous)
+        self.error("STATE_INVALID", "rollback", ID)
+        self.live.rename(self.live.with_name("another.app"))
+        self.error("STATE_INVALID", "remove", "another.app")
+
+    def test_stage_name_collision(self):
+        self.success("install", self.src)
+        token = packages.uuid.uuid4()
+        for prefix in (".g-", ".retired-g-"):
+            collision = self.live.parent / (prefix + token.hex)
+            collision.mkdir()
+            with mock.patch.object(packages.uuid, "uuid4", return_value=token):
+                self.error("STATE_INVALID", "install", self.update)
+            collision.rmdir()
+
+    def test_recovery_layout_refusals(self):
+        for fault in ("displaced", "prior", "already retired", "missing backup", "active purge"):
+            with self.subTest(fault=fault):
+                self.select_target(fault)
+                self.success("install", self.src)
+                self.success("install", self.update)
+                event = "backup_saved" if fault == "missing backup" else "committed"
+
+                def stop(name):
+                    if name == event:
+                        raise RuntimeError("interrupt removal")
+
+                with self.assertRaisesRegex(RuntimeError, "interrupt removal"):
+                    packages.remove(self.target, "host", ID, purge_data=True, hook=stop)
+                root = self.live.parent
+                journal = json.loads((root / packages.JOURNAL).read_bytes())
+                stage = root / ("." + journal["transaction"])
+                previous = root / ("." + ID + ".previous")
+                if fault == "displaced":
+                    packages._exchange(stage, previous)
+                elif fault == "prior":
+                    previous.rename(self.base / "unused")
+                elif fault == "already retired":
+                    (root / (".retired-" + journal["transaction"])).mkdir()
+                elif fault == "missing backup":
+                    previous.rename(self.base / "saved")
+                else:
+                    stage.rename(self.live)
+                verb = "rollback" if fault == "active purge" else "recover"
+                self.error("STATE_INVALID", verb, *([ID] if verb == "rollback" else []))
+
+    def test_post_staging_refusals(self):
+        self.success("install", self.src)
+        for fault in ("digest", "file type"):
+            with self.subTest(fault=fault):
+                before = []
+                write = packages.storage.atomic_write
+                read = packages._state_package
+
+                def stage(root, name, content):
+                    if name == packages.DESCRIPTOR and fault == "digest":
+                        content += b" "
+                    leaf = write(root, name, content)
+                    if fault == "file type" and name == "manifest.json":
+                        before.append(snapshot(self.target))
+                        return root
+                    return leaf
+
+                def recheck(directory, name, app_id):
+                    if fault == "digest" and name.startswith(".g-"):
+                        before.append(snapshot(self.target))
+                    return read(directory, name, app_id)
+
+                with (mock.patch.object(packages.storage, "atomic_write", stage),
+                      mock.patch.object(packages, "_state_package", recheck)):
+                    self.rejected("STATE_INVALID", packages.install, self.target, "host",
+                                  self.update)
+                self.assertEqual([snapshot(self.target)], before)
+                self.assertEqual("RECOVERED", self.success("recover"))
+                self.assert_package_state("1.0.0", None)
+
+    def test_removal_depth_error(self):
+        self.success("install", self.src)
+
+        def stop(event):
+            if event == "backup_saved":
+                raise RuntimeError("before purge")
+
+        with self.assertRaisesRegex(RuntimeError, "before purge"):
+            packages.remove(self.target, "host", ID, purge_data=True, hook=stop)
+        before = snapshot(self.target)
+        with mock.patch.object(shutil, "rmtree", side_effect=RecursionError):
+            self.error("IO_ERROR", "recover", preflight=False)
+        self.assertEqual(before, snapshot(self.target))
+        self.assertEqual("RECOVERED", self.success("recover"))
+        self.assert_package_state(None, "1.0.0", purged=True)
 
     def test_wire_widths(self):
         descriptor = self.src / "package.json"

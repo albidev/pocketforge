@@ -87,8 +87,11 @@ class DeployTests(unittest.TestCase):
         return self.state(deploy.GENERATIONS, generation, deploy.PAYLOAD_DIR, name)
 
     def assert_code(self, code, call, *args, **kwargs):
+        before = None if "hook" in kwargs else snapshot(self.base)
         with self.assertRaises(deploy.DeployError) as caught:
             call(*args, **kwargs)
+        if before is not None:
+            self.assertEqual(before, snapshot(self.base))
         self.assertEqual(code, caught.exception.status, str(caught.exception))
         return caught.exception
 
@@ -213,6 +216,89 @@ class DeployTests(unittest.TestCase):
         payload.unlink()
         payload.mkdir()  # listed payload that is not a regular file
         self.assert_refused_without_writes("MANIFEST_INVALID")
+
+    def test_additional_selection_refusals(self):
+        write_marker(self.target, kind=1)
+        self.assert_refused_without_writes("TARGET_MARKER")
+        write_marker(self.target)
+        self.assert_code("NOT_DEPLOYED", deploy.verify, self.target, TARGET_ID)
+        apps = self.source / "apps"
+        moved = self.base / "moved"
+        apps.rename(moved)
+        apps.symlink_to(moved)
+        self.assert_refused_without_writes("MANIFEST_INVALID")
+
+    def test_missing_and_unreadable_generation_files(self):
+        gen = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        generation = self.state(deploy.GENERATIONS, gen)
+        payload = generation / deploy.PAYLOAD_DIR
+        moved = self.base / "moved"
+        payload.rename(moved)
+        self.assert_code("VERIFY_FAILED", deploy.verify, self.target, TARGET_ID)
+        moved.rename(payload)
+        leaf = self.gen_file(gen, "apps/demo.bin")
+        read = Path.read_bytes
+
+        def denied(path):
+            if path == leaf:
+                raise PermissionError("cannot read payload")
+            return read(path)
+
+        before = snapshot(self.target)
+        with mock.patch.object(Path, "read_bytes", denied):
+            with self.assertRaises(deploy.DeployError) as caught:
+                deploy.verify(self.target, TARGET_ID)
+        self.assertEqual("VERIFY_FAILED", caught.exception.status)
+        self.assertEqual(before, snapshot(self.target))
+        generation.rename(moved)
+        self.assert_code("STATE_INVALID", deploy.verify, self.target, TARGET_ID)
+
+    def test_exclusive_generation_collision(self):
+        old = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        token = deploy.uuid.uuid4()
+        collision = self.state(deploy.GENERATIONS, "g-" + token.hex)
+        collision.mkdir()
+        before = []
+
+        def observe(event):
+            if event == "journal_staging_durable":
+                before.append(snapshot(self.base))
+
+        with mock.patch.object(deploy.uuid, "uuid4", return_value=token):
+            self.assert_code("STATE_INVALID", deploy.apply, self.target, TARGET_ID,
+                             self.source, hook=observe)
+        self.assertEqual([snapshot(self.base)], before)
+        self.assertEqual(old, deploy.verify(self.target, TARGET_ID)["generation"])
+
+    def test_self_consistent_staged_subset(self):
+        before = []
+
+        def subset(event):
+            if event == "manifest_durable":
+                journal = json.loads(self.state(deploy.JOURNAL).read_bytes())
+                gen = journal["next"]
+                manifest = self.state(deploy.GENERATIONS, gen, deploy.GENERATION_MANIFEST)
+                record = json.loads(manifest.read_bytes())
+                name = "config/demo.json"
+                del record["files"][name]
+                self.gen_file(gen, name).unlink()
+                manifest.write_text(json.dumps(record))
+                before.append(snapshot(self.base))
+
+        self.assert_code("VERIFY_FAILED", deploy.apply, self.target, TARGET_ID,
+                         self.source, hook=subset)
+        self.assertEqual([snapshot(self.base)], before)
+
+    def test_recovery_record_expansion_refusal(self):
+        def stop(event):
+            if event == "journal_staging_durable":
+                raise RuntimeError("staging")
+
+        with self.assertRaisesRegex(RuntimeError, "staging"):
+            deploy.apply(self.target, TARGET_ID, self.source, hook=stop)
+        journal = self.state(deploy.JOURNAL)
+        with mock.patch.object(deploy, "MAX_JSON_BYTES", journal.stat().st_size):
+            self.assert_code("STATE_INVALID", deploy.recover, self.target, TARGET_ID)
 
     def test_unknown_home_directory_is_a_json_error(self):
         nobody = "~pf_no_such_user_6284"

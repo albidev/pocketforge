@@ -400,7 +400,8 @@ def _finish(directory, journal, hook, sync_dir):
     stage_name = "." + journal["transaction"]
     retired_name = ".retired-" + journal["transaction"]
     stage = _dir(directory, stage_name)
-    if stage or journal["old"] is None:
+    saving = stage is not None or journal["old"] is None
+    if saving:
         if _digest(_state_package(directory, stage_name, app_id)) != journal["old"]:
             _bad_state("unexpected displaced generation")
         # Detach a verified backup before deleting. Recovery may resume a partial deletion.
@@ -409,9 +410,14 @@ def _finish(directory, journal, hook, sync_dir):
         if backup or (stage and not retired):
             if _digest(backup) != journal["prior"]:
                 _bad_state("unexpected prior backup")
+        if backup and retired:
+            _bad_state("prior backup has already been detached")
+    elif _digest(_state_package(directory, backup_name, app_id)) != journal["old"]:
+        _bad_state("missing displaced generation")
+    if journal["state"] == "ready":
+        _phase(directory, journal, "committed", hook)
+    if saving:
         if backup:
-            if retired:
-                _bad_state("prior backup has already been detached")
             (directory / backup_name).rename(directory / retired_name)
             sync_dir(directory)
             deploy._event(hook, "prior_retired")
@@ -423,8 +429,6 @@ def _finish(directory, journal, hook, sync_dir):
             sync_dir(directory)
             deploy._event(hook, "backup_saved")
     else:
-        if _digest(_state_package(directory, backup_name, app_id)) != journal["old"]:
-            _bad_state("missing displaced generation")
         # A visible backup rename can still be waiting for its parent sync.
         sync_dir(directory)
     _discard(_dir(directory, retired_name))
@@ -578,8 +582,6 @@ def recover(target, target_id, *, hook=None, sync_dir=deploy._fsync_dir):
             _discard(_dir(directory, "." + journal["transaction"]), aborted_stage=True)
             _forget(directory, hook, sync_dir)
         elif phase != "staging" and live == journal["new"]:
-            if phase == "ready":
-                _phase(directory, journal, "committed", hook)
             _finish(directory, journal, hook, sync_dir)
         else:
             _bad_state("active generation disagrees with journal")
