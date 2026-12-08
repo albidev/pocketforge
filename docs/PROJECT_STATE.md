@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q24 (REVIEW, `q24-play-details`) runs explicitly mapped host emulators from Details.
+  Only a clean exit updates history for the captured Q07 ID. Host and sanitizer suites passed
+  262 process cases each. Five SDL dummy-driver runs covered persistence, invalid PFEM and the
+  six-hour deadline. MIPS/QEMU, physical handoff and saves remain open. [Play](contracts/PLAY.md)
 - Q25 round 4 (`q25-pf000-core`, REVIEW). At `efc489a` the maintainer reported the pinned pass
   `q25 r4 check=0 san=0 desk=0 gcc15=0 mips=0 long=0 status=0 head=efc489a`.
   Round-4 host and sanitizer tests passed all eight callback subsets (236 frames and polls).

@@ -73,8 +73,8 @@ List titles fit 47 cells from x=34 (ending at x=598), leaving space before the
 
 Global search needs a caller-owned match buffer with capacity for the catalog.
 Without it or with insufficient capacity, the tools row explains the disabled
-search and A and Y do nothing. No catalog data is changed. Play remains disabled
-until an emulator adapter exists.
+search and A and Y do nothing. The catalog stays read-only. Details checks Play availability
+against the caller-selected emulator map.
 
 ### Gaming search and language filter (Q08a)
 The Games screen begins with a reachable `SEARCH AND FILTER` tools row followed by the current platform's games. The tools row uses the same list-row geometry; its muted summary is `ALL TITLES`, the quoted query, `NO OTHER LANG`, or the query and filter joined by two spaces. Counts cover the filtered set while retaining the platform total (`N OF M ROMS`). The D-pad virtual-keyboard screen has a 592×38 query field in list slot 0, four rows of ten 55×38 keys at 59-pixel pitch in slots 1–4, SPACE/DELETE/CLEAR/DONE wide keys in slot 5, and a 592×38 language row in slot 6. The character rows are `ABCDEFGHIJ`, `KLMNOPQRST`, `UVWXYZ0123`, and `456789.-'&`. Focus is visible through a 2-pixel gaming-accent outline versus an unfocused 1-pixel border, not color alone. A accepts the focused key/action; B keeps the query/filter and returns one level. D-pad navigation clamps at the keyboard edges; the language row ignores left/right and returns to the action covering the remembered character column. Matching is ASCII case-insensitive substring matching, preserves catalog order, and leaves unknown-language records visible when other languages are hidden. Search/filter state is scoped to one platform and clears on return to Platforms; no catalog records are modified. The portable core uses caller-provided match-index storage; if absent or too small, search is disabled with an explanation and the unfiltered list remains usable. Unreadable records remain visible when the query is empty but do not match a non-empty query. Non-ASCII title bytes do not fold to ASCII keyboard characters; diacritic folding remains open. Region/clone filtering awaits Q08b metadata. Physical-key typing is not included in Q08a.
@@ -88,12 +88,14 @@ the bound record, else the first row with the bound game's identity, else the fi
 readable row. Details is bound on entry to its record's identity: the Q07 ID (ROM
 root, system, path), or ROM root, system and path when no Q07 ID exists. While
 the record keeps that identity, Details shows and acts on it whatever happens to the
-parent list; otherwise the first action only falls back to the parent list and is
-consumed, whatever screen the fallback leaves. The title uses scale 3 when it fits and
+parent list. A stale record returns to the parent on the next action, which is consumed,
+except when the configured Play row explains the change as described below.
+The title uses scale 3 when it fits and
 ellipsis within the content width otherwise; unsupported UTF-8 glyphs use the
 visible fallback box. Show PLATFORM and the catalog FILE basename, plus
 LANGUAGE and REGION as UNKNOWN with `NO DEVICE METADATA`; rank is not evidence.
-CORE reads `NOT CONFIGURED` until an explicit adapter choice exists.
+CORE shows the configured PFEM core, `STANDALONE` for a mapped frontend without a core,
+or `NOT CONFIGURED` when the game has no mapping.
 
 FAVORITE and PLAY are focusable rows. Focus starts on FAVORITE only when its
 store and game ID are usable, otherwise on PLAY. UP/DOWN clamp between the two.
@@ -104,8 +106,13 @@ The focused row supplies the footer A label/reason; disabled favorite states
 explain missing configuration, unsupported ID, full storage or unavailable
 state on the row, and A on a disabled row changes nothing. Game IDs with CR or
 LF are valid Q07 identities that the Q09a store cannot hold: `ID NOT SUPPORTED`.
-PLAY is always disabled with `NO EMULATOR ADAPTER YET`, shown
-on the row and in the footer when focused. Save failures remain visible as
+PLAY is enabled when the same readable record has a Q07 ID, its system has an entry in the
+attached emulator map and no launch is pending. The row and focused footer explain disabled
+states with `NO EMULATOR MAP`, `NO EMULATOR FOR <SYSTEM>`, `NO STABLE GAME ID` or
+`LAUNCH IN PROGRESS`. With a map attached and Play focused, a changed record shows
+`GAME ENTRY CHANGED` while the catalog is present. A latches the reason. Navigation recovers
+the parent. The last completed request shows `LAST PLAY SUCCESS`, `LAST PLAY FAILED` or
+`LAST PLAY CANCELLED` only on the matching game's Details. Save failures remain visible as
 `FAVORITES NOT SAVED (<STATUS>)`. FAVORITE never becomes more available than it was
 on entry. With a configured store and a supported game ID,
 FAVORITE shows `FAVORITES UNAVAILABLE` until re-entry if the store failed Q09a
@@ -118,9 +125,8 @@ replacement or direct field edits with `pf_launcher_gaming_changed()` before the
 input or draw and before freeing a replaced store. `FAVORITES FULL` blocks only adding: at full
 capacity a favorite can still be removed.
 Re-entering Details clears the last favorite action error. Details uses only the
-Q09a in-memory gaming store; the desktop adapter persists only after a successful
-favorite mutation.
-Device metadata and emulator launching remain open.
+Q09a in-memory gaming store. The desktop persists a successful favorite or history edit.
+Device metadata and physical emulator handoff remain open. [Host Play protocol](contracts/PLAY.md)
 
 ### Favorites and Recent (Q22)
 

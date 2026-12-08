@@ -29,7 +29,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q21 | G07/W04 | REVIEW (q21-process-adapter) | Q10 | Host POSIX adapter and synthetic child |
 | Q22 | G05 | REVIEW (q22-favorites-lists) | Q09 | Favorites, Recent and missing games |
 | Q23 | G05/W03 | REVIEW (q23-gaming-revision) | Q09 | Detect gaming-state changes in Details |
-| Q24 | G06/G07 | WAITING | Q20,Q21,Q22 | Play in Details via runtime; history only after a clean exit |
+| Q24 | G06/G07 | REVIEW (q24-play-details) | Q20,Q21,Q22 | Details Play and clean-exit history |
 | Q25 | D01/D04 | REVIEW (q25-pf000-core) | Q11 | PF-000 diagnostic core and host ABI checks |
 
 ## First task specification: Q01
@@ -45,6 +45,63 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q24 — Play from Details (2026-12-08, `q24-play-details`, REVIEW)
+
+- A captures the record, system and Q07 ID. Desktop builds an explicit PFEM request, checks
+  the host paths, runs Q21/Q10 with all resources and persists a successful history edit.
+  The launcher renders eligibility and the last result for its game. [Play](contracts/PLAY.md)
+- Baseline passed 63 launcher frames. RED included missing `pf_play.h`, the old Play footer,
+  rejection of all three emulator options together and a detached-catalog SIGSEGV on finish.
+  The completion path now reuses the saved-list refresh that handles catalog detachment.
+- `make check` and ASan/UBSan exited 0 with 6,162 Play checks each, including 262 process
+  cases, all 72 status/result pairs, 20/20 route/disabled cases and 8/8 state/event pairs.
+  The 8 pairs cover idle and pending crossed with A, success, failure and cancellation.
+  Tests verified exit codes 0 through 255, signal, missing and non-executable files, bad cwd,
+  timeout, cancel, ROM bytes and nanosecond mtime. The 63 frame hashes passed, with eight
+  updated Details hashes. Q10 passed 9,022 assertions and Q21 passed 106 process scenarios.
+  Host check ran 246 Python tests. The portable launcher linked without the file layer.
+- Desktop, GCC 15 syntax on all ten changed C files and nine host stack-frame checks exited 0.
+  Five SDL dummy runs traced two persisted successes, two timeouts and one invalid map.
+  The deadline was exercised at 21,599,999, 21,600,000 and 21,600,001 ms. Native and 2x
+  desktop renderings were inspected. The widest missing-system reason fits the row and footer.
+- All 27 compiled mutations below failed runtime assertions. The desktop no longer repeats
+  the system lookup after a successful PFEM build. The builder already established the entry.
+  The mutation runs used scratch copies. The worktree contained only slice files afterward.
+- The pinned Docker command exited 126 on socket access before cross-build. The Play target
+  cross-builds the suite and fake emulator and runs portable cases under QEMU. The same
+  portable mode passed 454 checks on the host. MIPS execution, physical handoff (Q14), stock
+  command lines and save compatibility (G08) remain open. G05/G06/G07 remain open.
+
+| Mutant | Source line | Killed by |
+|---|---|---|
+| Drop prior request cleanup | play.c:11 | `test_plan` |
+| Keep plan on NULL envp | play.c:13 | `test_plan` |
+| Run argv[1] | play.c:19 | `test_plan` |
+| Accept non-OK clean exit | play.c:33 | `test_outcomes` |
+| Lose Q10 cancellation | play.c:30 | `test_outcomes` |
+| Allow repeat A | launcher.c:119 | `snapshot` |
+| Accept an unbound record | launcher.c:116 | `snapshot` |
+| Ignore missing ID | launcher.c:129 | `snapshot` |
+| Ignore missing map reason | launcher.c:123 | `snapshot` |
+| Omit missing system | launcher.c:126 | `snapshot` |
+| Drop rejection latch | launcher.c:139 | `test_routes` |
+| Capture record zero | launcher.c:143 | `test_other_system` |
+| Capture system zero | launcher.c:144 | `test_other_system` |
+| Finish on current ID | launcher.c:161 | `test_saved_finish` |
+| Finish again while idle | launcher.c:152 | `test_capture` |
+| Lose dirty history | launcher.c:163 | `test_machine` |
+| Dirty on rejected history | launcher.c:162 | `test_completion_guards` |
+| Drop revision guard | launcher.c:164 | `test_completion_guards` |
+| Leave Recent stale | launcher.c:168 | `test_saved_finish` |
+| Show outcome on another ID | launcher.c:1493 | `snapshot` |
+| Disable ROM containment | desktop_play.c:66 | `test_desktop_rejections` |
+| Disable executable containment | desktop_play.c:66 | `test_desktop_rejections` |
+| Disable core containment | desktop_play.c:67 | `test_desktop_rejections` |
+| Truncate oversize PFEM | desktop_play.c:26 | `test_maps` |
+| Leak an extra env entry | desktop_play.c:82 | `test_capture` |
+| Deadline - 1 ms | desktop_play.c:92 | `desktop_play_trace/run` |
+| Deadline + 1 ms | desktop_play.c:92 | `desktop_play_trace/run` |
 
 ### Q21 — Fourth process adapter review (2026-12-08, `q21-process-adapter`, REVIEW)
 
