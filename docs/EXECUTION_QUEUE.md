@@ -58,6 +58,20 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q27 fix round 4 (2026-12-08, `q27-sample-app`, REVIEW)
+
+- The 35-poll sample test uses five actions in polls 1–31. Polls 32–35 each introduce one of
+  the four remaining actions. All 130 comparisons with earlier polls differ at this boundary.
+- The test at `d8c0906` accepted a replay of poll 24 at poll 33. With the new sequence,
+  `make test-sample` failed at `present:186` for replays 24→33, 1→33 and 9→34. All three
+  mutants compiled and exited 1 at that assertion (make exit 2).
+- On production code, `make test-sample`, `make check` and `make test-sanitize` exited 0.
+  Host check ran 246 Python tests. Host and sanitizer suites passed 12/12 lifecycle phase/events,
+  nine actions, six exit scenarios and 14 SDL key bindings. All 16 sample and 63 launcher hashes
+  matched. Both fixture files are byte-identical to `d8c0906`.
+- The desktop build and GCC 15 syntax check exited 0. Docker socket access exited 126.
+  The pinned MIPS/QEMU rerun, physical execution and the wider D03 workflow remain open.
+
 ### Q27 fix round 3 (2026-12-08, `q27-sample-app`, REVIEW)
 
 - The 35-action test checks each handled action at its presentation, with five distinct
