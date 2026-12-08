@@ -460,3 +460,33 @@ test-pf000: test-pf000-elf test-pf000-prefix
 .PHONY: test-pf000-prefix
 test-pf000-prefix:
 	$(PYTHON) -m unittest discover -s tests -p test_pf000_make.py
+
+# Both backends link the same app, graphics primitives and lifecycle implementation.
+SAMPLE_SRC = $(UI_SRC) sdk/src/app.c apps/sample/sample.c
+SAMPLE_FLAGS = $(GRAPHICS_FLAGS) -Wframe-larger-than=4096
+SAMPLE_FIXTURES = tests/fixtures/sample
+SAMPLE_SCRIPT = UADADDAUALRA<Y>BA
+
+.PHONY: sample-headless test-sample test-sample-sanitize test-sample-mipsel
+sample-headless:
+	mkdir -p build
+	$(HOST_CC) $(SAMPLE_FLAGS) $(SAMPLE_SRC) apps/sample/headless.c -o build/sample-headless
+
+test-sample test-sample-sanitize: SAMPLE_CC = $(HOST_CC)
+test-sample-sanitize: SAMPLE_EXTRA = $(SANITIZE_FLAGS)
+test-sample-mipsel: SAMPLE_CC = $(CROSS_CC)
+test-sample-mipsel: SAMPLE_EXTRA = $(CROSS_FLAGS)
+test-sample-mipsel: SAMPLE_RUN = $(QEMU)
+test-sample test-sample-sanitize test-sample-mipsel:
+	mkdir -p build/$@
+	$(SAMPLE_CC) $(SAMPLE_EXTRA) $(SAMPLE_FLAGS) $(SAMPLE_SRC) apps/sample/headless.c \
+		-o build/$@/headless
+	$(SAMPLE_CC) $(SAMPLE_EXTRA) $(SAMPLE_FLAGS) $(SAMPLE_SRC) tests/sample_test.c \
+		-o build/$@/sample-test
+	sh tests/sample_cli.sh $(SAMPLE_RUN) build/$@/headless
+	$(SAMPLE_RUN) build/$@/headless '$(SAMPLE_SCRIPT)' > build/$@/frames.txt
+	$(SAMPLE_RUN) build/$@/sample-test $(SAMPLE_FIXTURES) < build/$@/frames.txt
+
+check: test-sample
+test-sanitize: test-sample-sanitize
+test-sdk-mipsel: test-sample-mipsel

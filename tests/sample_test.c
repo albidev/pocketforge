@@ -1,4 +1,12 @@
+#define _FILE_OFFSET_BITS 64
+#define _XOPEN_SOURCE 700
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
 #include "pf_app.h"
+#include "../apps/sample/sample.h"
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -113,13 +121,65 @@ static void test_lifecycle(int exit_value, int exit_on_init)
     CHECK(runner.state == &p);
 }
 
-int main(void)
+static void test_scoreboard(void)
+{
+    static const unsigned expected[] = {0, 2, 0, 2, 1, 1, 1, 0, 2, 1};
+    CHECK(sizeof expected / sizeof expected[0] == PF_ACTION_COUNT + 1);
+    for (unsigned i = 0; i <= PF_ACTION_COUNT; ++i) {
+        sample_state state;
+        sample_app.init(&state);
+        CHECK(state.selected == 0);
+        CHECK(!sample_app.exit_requested(&state));
+        state.selected = 1;
+        sample_app.handle(&state, (pf_action)i);
+        CHECK(state.selected == expected[i]);
+        CHECK(state.scores[0] == 0);
+        CHECK(state.scores[1] == (i == PF_ACCEPT));
+        CHECK(state.scores[2] == 0);
+        CHECK(sample_app.exit_requested(&state) == (i == PF_BACK));
+    }
+    sample_state state;
+    sample_app.init(&state);
+    state.scores[0] = UINT32_MAX - 1;
+    sample_app.handle(&state, PF_ACCEPT);
+    CHECK(state.scores[0] == UINT32_MAX);
+    sample_app.handle(&state, PF_ACCEPT);
+    CHECK(state.scores[0] == UINT32_MAX);
+}
+
+/* Compare the runner's stdout byte for byte, including the final newline. */
+static void test_golden_frames(const char *fixture_dir)
+{
+    unsigned char expected[1025];
+    struct stat st;
+    CHECK(chdir(fixture_dir) == 0);
+    int fd = open("frames.txt", O_RDONLY | O_NONBLOCK);
+    CHECK(fd >= 0);
+    CHECK(fstat(fd, &st) == 0 && S_ISREG(st.st_mode));
+    FILE *golden = fdopen(fd, "rb");
+    CHECK(golden != NULL);
+    size_t bytes = fread(expected, 1, sizeof expected, golden);
+    CHECK(!ferror(golden) && bytes > 0 && bytes < sizeof expected);
+    CHECK(fclose(golden) == 0);
+    unsigned frames = 0;
+    for (size_t i = 0; i < bytes; ++i) {
+        CHECK(getchar() == expected[i]);
+        frames += expected[i] == '\n';
+    }
+    CHECK(getchar() == EOF && !ferror(stdin));
+    printf("sample golden: %u frames\n", frames);
+}
+
+int main(int argc, char **argv)
 {
     const int exits[] = {1, -1, 2};
     for (size_t i = 0; i < sizeof exits / sizeof exits[0]; ++i) {
         test_lifecycle(exits[i], 0);
         test_lifecycle(exits[i], 1);
     }
+    test_scoreboard();
+    CHECK(argc == 2);
+    test_golden_frames(argv[1]);
     puts("sample lifecycle: 12/12 phase/events, 9 actions, 6 exit scenarios");
     return 0;
 }
