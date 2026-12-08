@@ -330,6 +330,44 @@ class CompileTests(unittest.TestCase):
                 self.assertEqual(self.compile()[0], 0)
                 self.assertEqual(self.out.read_bytes()[41], 19)
 
+    def write_provider(self, name, entry):
+        provider = self.root / name
+        provenance = dict(self.spec["provenance"], provider_name=name)
+        provider.write_text(json.dumps(dict(self.spec, provenance=provenance, entries=[entry])))
+        return provider
+
+    def test_mame_provenance_tie_in_both_orders(self):
+        entry = dict(mame_short_name="child")
+        a = self.write_provider("A", entry)
+        b = self.write_provider("B", entry)
+        for providers in ((a, b), (b, a)):
+            with self.subTest(first=providers[0].name):
+                metadata.build_sidecar(self.cat, "main", providers, str(self.side))
+                side = json.loads(self.side.read_bytes())
+                game = next(g for g in side["games"] if g["title"] == "child")
+                index = game["metadata"]["mame_short_name"]["provenance"]["provider_index"]
+                self.assertEqual(index, 0)
+                self.assertEqual(side["providers"][index]["provider_name"], "A")
+
+    def test_parent_and_language_only_conflict_flags(self):
+        # "child" is the first catalog row. Both proposed parents exist in the catalog.
+        cases = (
+            ("parent_short_name", "pxbase", "pxrun", 23),
+            ("languages", [dict(value="en", confidence="declared")],
+             [dict(value="ja", confidence="declared")], 17),
+        )
+        for field, kept, rejected, flags in cases:
+            with self.subTest(field=field):
+                entry = dict(mame_short_name="child")
+                a = self.write_provider("A", {**entry, field: kept})
+                b = self.write_provider("B", {**entry, field: rejected})
+                metadata.build_sidecar(self.cat, "main", [a, b], str(self.side))
+                side = json.loads(self.side.read_bytes())
+                self.assertEqual([c["field"] for c in side["conflicts"]], [field])
+                status, result = self.compile()
+                self.assertEqual(status, 0, result)
+                self.assertEqual(self.out.read_bytes()[41], flags)
+
     def test_sidecar_read_limit_before_json(self):
         data = self.side.read_bytes()
         with mock.patch("pocketforge.metadata_index.MAX_SIDECAR_BYTES", len(data)):
