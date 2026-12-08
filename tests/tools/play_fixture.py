@@ -42,6 +42,7 @@ def generate(root, child):
     versions = {
         "future": b"PFEM 2\n" + b"x" * 4096,
         "malformed": b"PFEM 01\n" + b"x" * 4096,
+        "nonheader": b"x" * 5000,
         "long": b"\xef\xbb\xbfPFEM " + b"9" * 4100 + b"\r\n",
         "unterminated": b"PFEM " + b"9" * 4100,
         "split-cr": b"PFEM " + b"9" * 4091 + b"\r\n",
@@ -54,7 +55,7 @@ def generate(root, child):
         "valid": "OK", "waiting": "OK", "full": "OK", "over": "LIMIT",
         "invalid": "CORRUPT", "missing": "IO", "future": "UNSUPPORTED",
         "malformed": "CORRUPT", "long": "UNSUPPORTED", "unterminated": "CORRUPT",
-        "split-cr": "UNSUPPORTED", "bad-cr": "CORRUPT",
+        "split-cr": "UNSUPPORTED", "bad-cr": "CORRUPT", "nonheader": "CORRUPT",
     }
     with (root / "map-statuses").open("w") as vectors:
         for stem, status in expected.items():

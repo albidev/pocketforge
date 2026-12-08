@@ -463,7 +463,7 @@ static void test_maps(void)
         }
         CHECK(fclose(log) == 0);
     }
-    CHECK(feof(vectors) && !ferror(vectors) && cases == 12);
+    CHECK(feof(vectors) && !ferror(vectors) && cases == 13);
     CHECK(fclose(vectors) == 0);
     printf("desktop PFEM: %u file status vectors agree with Python\n", cases);
 }
