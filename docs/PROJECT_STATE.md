@@ -3,6 +3,11 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q26 fix round 3 (REVIEW, `q26-metadata-index`) covers both MAME provenance tie orders and
+  parent-only and language-only conflict flags. All three mutants failed runtime assertions.
+  The depth test passed with the selected Clang on a PATH without `cc`. Pinned QEMU at
+  `df197d7` passed 417,465 checks. Round-2 and round-3 reruns and physical validation remain
+  open. [PFM1](contracts/PFM1.md)
 - Q26 fix round 2 (REVIEW, `q26-metadata-index`) rejects impossible MAME short-name conflicts.
   The host C reader verified a Python-compiled chain of depth 299. All nine round-2 mutants
   failed runtime tests. The maintainer passed 417,465 checks in pinned QEMU at `df197d7`.

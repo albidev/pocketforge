@@ -140,7 +140,9 @@ out-of-range index. A zero-initialized or failed view contains no records.
 Host tests compare synthetic golden bytes, compiler output, malformed records and seeded
 mutations with an independent Python oracle. Sanitizers exercise the same portable test binary
 source and vectors. The maintainer ran the 54-vector suite under pinned mipsel QEMU at
-`3225810`. The expanded suite awaits a pinned rerun. HC1600 timing and physical validation
+`3225810`. At `df197d7` the maintainer's pinned QEMU run reported
+`PFM1: 58 vectors, 4000 seeded parity iterations, 417465 checks`. Pinned reruns are pending
+for `ddf0450` and the round-3 head (code at `08d9631`). HC1600 timing and physical validation
 remain open. Region/clone filter UI,
 launcher integration, licensed DAT converters, metadata downloads, conflict presentation and
 physical deployment remain outside Q26. G03/G04 stay open.

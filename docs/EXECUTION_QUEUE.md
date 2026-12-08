@@ -58,6 +58,21 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q26 fix round 3 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- Both provider orders select MAME provenance index 0. The real builder and compiler produce
+  flags 23 for a resolved parent-only conflict and 17 for a language-only conflict.
+  All three mutants passed the prior 60 metadata tests and failed the new runtime assertions.
+- The depth-299 test failed with a missing `cc` on PATH. With the Makefile's selected Clang,
+  the same gate passed 62 metadata tests and 417,465 PFM1 checks (exit 0).
+- `make check` and `make test-sanitize` each exited 0 with 58 PFM1 vectors, 4,000 seeded
+  iterations, 417,465 checks, 63 launcher frame hashes and 18 SDL sessions. The default
+  `make test-metadata` also exited 0 with 62 Python tests and the same PFM1 counts.
+- At `df197d7` the maintainer's pinned QEMU run reported
+  `PFM1: 58 vectors, 4000 seeded parity iterations, 417465 checks`. Pinned reruns are pending
+  for `ddf0450` and the round-3 head (code at `08d9631`). Docker socket access exited 126.
+  HC1600 timing, physical validation, region/clone UI and G03/G04 remain open.
+
 ### Q26 fix round 2 (2026-12-08, `q26-metadata-index`, REVIEW)
 
 - The compiler rejects a declared `mame_short_name` conflict with SIDECAR_INVALID (exit 2).
