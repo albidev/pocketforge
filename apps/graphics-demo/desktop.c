@@ -8,19 +8,7 @@
 #include "serial_transport.h"
 #include <string.h>
 #ifdef PF_SECURE_CLIENT
-static int decode_half(const pf_keyboard *k,unsigned char *out){
-    if(k->length!=32)return 0;
-    for(unsigned i=0;i<32;i++){
-        char c=k->value[i];
-        if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')||(c>='A'&&c<='F')))return 0;
-    }
-    for(unsigned i=0;i<16;i++){
-        unsigned a=(unsigned char)k->value[2*i],b=(unsigned char)k->value[2*i+1];
-        a=a<='9'?a-'0':(a|32)-'a'+10;b=b<='9'?b-'0':(b|32)-'a'+10;
-        out[i]=(unsigned char)(a*16+b);
-    }
-    return 1;
-}
+#include "pf_owner_key.h"
 #endif
 static void clear_bytes(void *ptr,size_t n){volatile unsigned char *p=ptr;while(n--)*p++=0;}
 static uint32_t pixels[640*480];
@@ -126,14 +114,18 @@ int main(int argc,char **argv) {
             if(action>=0){
 #ifdef PF_SECURE_CLIENT
                 if(owner_stage){
-                    if(owner_stage<=2){
+                    if(owner_stage==3&&action==PF_BACK){
+                        clear_bytes(owner_key,sizeof owner_key);pf_keyboard_clear(&owner_editor);
+                        owner_stage=0;state.connected_menu.wifi_save_requested=0;
+                        state.connected_menu.wifi_save_result=-1;pf_keyboard_clear(&state.connected_menu.password);
+                    }else if(owner_stage<=2){
                         pf_keyboard_input(&owner_editor,(pf_action)action);
                         if(owner_editor.result<0){
                             clear_bytes(owner_key,sizeof owner_key);pf_keyboard_clear(&owner_editor);
                             owner_stage=0;state.connected_menu.wifi_save_requested=0;
                             state.connected_menu.wifi_save_result=-1;pf_keyboard_clear(&state.connected_menu.password);
                         }else if(owner_editor.result>0){
-                            if(decode_half(&owner_editor,owner_key+16*(owner_stage-1))){
+                            if(pf_owner_decode_half(&owner_editor,owner_key+16*(owner_stage-1))){
                                 pf_keyboard_clear(&owner_editor);owner_stage++;
                                 if(owner_stage==2)pf_keyboard_init(&owner_editor,32,1);
                             }else owner_editor.result=0;
