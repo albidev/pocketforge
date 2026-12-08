@@ -209,7 +209,12 @@ def command(*args):
 class Transactions(Fixture):
     def setUp(self):
         super().setUp()
-        self.target = self.base / "target"
+        self.select_target("target")
+        self.update = self.base / "update"
+        package(self.update, "2.0.0")
+
+    def select_target(self, name):
+        self.target = self.base / name
         self.target.mkdir()
         self.marker = self.target / deploy.MARKER
         self.marker.write_bytes(encoded({"format_version": 1, "kind": "host-directory",
@@ -219,8 +224,6 @@ class Transactions(Fixture):
         self.save.write_bytes(b"persist")
         self.opts = ["--target", self.target, "--target-id", "host"]
         self.live = self.target / "packages" / ID
-        self.update = self.base / "update"
-        package(self.update, "2.0.0")
 
     def do(self, verb, *args):
         return command("apps-" + verb, *self.opts, *args)
@@ -868,25 +871,86 @@ class Transactions(Fixture):
         self.assert_package_state("1.0.0", None)
 
     def test_staged_file_mode_sync_failure(self):
-        root = self.live.parent
-        fsync = os.fsync
+        files = ["bin/demo.pfapp", "manifest.json", "package.json"]
+        for index, name in enumerate(files):
+            with self.subTest(path=name):
+                self.select_target("mode-" + str(index))
+                root = self.live.parent
+                fsync = os.fsync
 
-        def fail_executable(fd):
-            info = os.fstat(fd)
-            if stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o755:
-                raise OSError(errno.EIO, "staged executable sync failed")
-            fsync(fd)
+                def fail_mode_sync(fd):
+                    info = os.fstat(fd)
+                    if stat.S_ISREG(info.st_mode):
+                        for stage in root.glob(".g-*"):
+                            leaf = stage / name
+                            if leaf.exists() and os.path.samestat(info, leaf.stat()):
+                                raise OSError(errno.EIO, "staged file sync failed")
+                    fsync(fd)
 
-        with mock.patch.object(os, "fsync", fail_executable):
-            self.error("IO_ERROR", "install", self.src)
-        journal = json.loads((root / packages.JOURNAL).read_bytes())
-        self.assertEqual("staging", journal["state"])
-        stage = "." + journal["transaction"]
-        self.assert_generation(root / stage, "1.0.0", files=["bin/demo.pfapp"])
-        self.assert_package_state(None, None, hidden=(packages.JOURNAL, stage))
-        self.assertEqual("RECOVERED", self.success("recover"))
-        self.assertEqual("INSTALLED", self.success("install", self.src))
-        self.assert_package_state("1.0.0", None)
+                with mock.patch.object(os, "fsync", fail_mode_sync):
+                    self.error("IO_ERROR", "install", self.src)
+                journal = json.loads((root / packages.JOURNAL).read_bytes())
+                self.assertEqual("staging", journal["state"])
+                stage = "." + journal["transaction"]
+                self.assert_generation(root / stage, "1.0.0", files=files[:index + 1])
+                self.assert_package_state(None, None, hidden=(packages.JOURNAL, stage))
+                self.assertEqual("RECOVERED", self.success("recover"))
+                self.assert_package_state(None, None)
+                self.assertEqual("INSTALLED", self.success("install", self.src))
+                self.assert_package_state("1.0.0", None)
+
+    def test_discard_parent_sync_failure(self):
+        for caller in ("purge", "retired", "aborted"):
+            with self.subTest(caller=caller):
+                self.select_target(caller)
+                neighbor = self.save.parent.parent / "other.app"
+                neighbor.mkdir()
+                (neighbor / "save").write_bytes(b"other save")
+                self.success("install", self.src)
+                self.success("install", self.update)
+                root = self.live.parent
+                aborted = caller == "aborted"
+                purge = caller == "purge"
+
+                def stop(event):
+                    if event == ("ready" if aborted else "backup_saved"):
+                        raise RuntimeError("before discard")
+
+                with self.assertRaisesRegex(RuntimeError, "before discard"):
+                    if aborted:
+                        packages.rollback(self.target, "host", ID, hook=stop)
+                    else:
+                        packages.remove(self.target, "host", ID, purge_data=purge, hook=stop)
+
+                journal = root / packages.JOURNAL
+                before = journal.read_bytes()
+                record = json.loads(before)
+                self.assertEqual("ready" if aborted else "committed", record["state"])
+                self.assertEqual(purge, record["purge"])
+                tx = record["transaction"]
+                tree = root / (("." if aborted else ".retired-") + tx)
+                self.assert_generation(tree, "1.0.0")
+                victim = self.save.parent if purge else tree
+                fsync = os.fsync
+                failures = []
+
+                def fail_deleted_parent(fd):
+                    if (not failures and not victim.exists() and journal.exists()
+                            and os.path.samestat(os.fstat(fd), victim.parent.stat())):
+                        failures.append(victim)
+                        raise OSError(errno.EIO, "discarded tree parent sync failed")
+                    fsync(fd)
+
+                with mock.patch.object(os, "fsync", fail_deleted_parent):
+                    self.error("IO_ERROR", "recover")
+                self.assertEqual([victim], failures)
+                self.assertEqual(before, journal.read_bytes())
+                live, backup = ("2.0.0", "1.0.0") if aborted else (None, "2.0.0")
+                self.assert_package_state(live, backup, purged=purge, hidden=(packages.JOURNAL,))
+                self.assertEqual(b"other save", (neighbor / "save").read_bytes())
+                self.assertEqual("RECOVERED", self.success("recover"))
+                self.assert_package_state(live, backup, purged=purge)
+                self.assertEqual(b"other save", (neighbor / "save").read_bytes())
 
     def test_first_install_mkdir_interruptions(self):
         source = self.base / "nested"
