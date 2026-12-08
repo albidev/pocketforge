@@ -105,12 +105,16 @@ static int valid_vector(char *const *items, int env) {
     return 1;
 }
 
+static int failure_errno(void) {
+    return errno ? errno : EIO;
+}
+
 static int path_error(const char *path, int directory) {
     struct stat st;
     int result;
     RETRY_EINTR(result, stat(path, &st));
     if (result < 0) {
-        return errno;
+        return failure_errno();
     }
     if (directory && !S_ISDIR(st.st_mode)) {
         return ENOTDIR;
@@ -119,7 +123,7 @@ static int path_error(const char *path, int directory) {
         return S_ISDIR(st.st_mode) ? EISDIR : EACCES;
     }
     RETRY_EINTR(result, access(path, X_OK));
-    return result < 0 ? errno : 0;
+    return result < 0 ? failure_errno() : 0;
 }
 
 static pf_process_status executable_status(int error) {
@@ -177,7 +181,7 @@ struct interval {
 static int monotonic_ms(uint64_t *value) {
     struct timespec now;
     if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) {
-        return errno ? errno : EIO;
+        return failure_errno();
     }
     *value = (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
     return 0;
@@ -209,7 +213,7 @@ struct launch_error {
 };
 
 static void child_error(int report, pf_process_stage stage, pf_process_status status) {
-    struct launch_error error = {status, stage, errno};
+    struct launch_error error = {status, stage, failure_errno()};
     size_t sent = 0;
     while (sent < sizeof error) {
         ssize_t n;
@@ -248,7 +252,7 @@ static int child_fd_limit(void) {
         long size;
         RETRY_EINTR(size, syscall(SYS_getdents64, dir, entries, sizeof entries));
         if (size <= 0) {
-            int error = errno;
+            int error = size < 0 ? failure_errno() : 0;
             close(dir);
             errno = error;
             return size < 0 ? -1 : limit;
@@ -327,7 +331,7 @@ static void child_exec(const pf_process_request *r, int report) {
         child_error(report, PF_PROCESS_SETUP, PF_PROCESS_LAUNCH_ERROR);
     }
     RETRY_EINTR(result, execve(r->executable, r->argv, r->envp));
-    int error = errno;
+    int error = failure_errno();
     pf_process_status status = executable_status(error);
     if (error == EACCES) {
         struct stat st;
@@ -347,7 +351,7 @@ static int image_executed(pid_t pid, int *executed) {
     struct kinfo_proc info;
     size_t size = sizeof info;
     if (sysctl(mib, 4, &info, &size, NULL, 0) < 0) {
-        return errno;
+        return failure_errno();
     }
     if (size != sizeof info) {
         return EIO;
@@ -359,11 +363,11 @@ static int image_executed(pid_t pid, int *executed) {
     snprintf(path, sizeof path, "/proc/%ld/stat", (long)pid);
     FILE *stat_file = fopen(path, "re");
     if (!stat_file) {
-        return errno;
+        return failure_errno();
     }
     char stat_text[512];
     size_t count = fread(stat_text, 1, sizeof stat_text - 1, stat_file);
-    int error = ferror(stat_file) ? errno : 0;
+    int error = ferror(stat_file) ? failure_errno() : 0;
     fclose(stat_file);
     if (error) {
         return error;
@@ -408,7 +412,7 @@ static int exec_result(int fd, pf_process *p) {
                     if (errno == EINTR) {
                         continue;
                     }
-                    return errno;
+                    return failure_errno();
                 }
                 int executed = 0;
                 int observation = image_executed(p->pid, &executed);
@@ -440,7 +444,7 @@ static int exec_result(int fd, pf_process *p) {
             return ETIMEDOUT;
         }
         if (errno != EINTR) {
-            return errno;
+            return failure_errno();
         }
     }
 }
@@ -455,7 +459,7 @@ static pf_runtime_adapter_status start(void *context) {
     }
     int channel[2];
     if (pipe(channel) < 0) {
-        p->exec_errno = errno;
+        p->exec_errno = failure_errno();
         return PF_RUNTIME_ADAPTER_FAILED;
     }
     int result;
@@ -464,7 +468,7 @@ static pf_runtime_adapter_status start(void *context) {
         RETRY_EINTR(result, fcntl(channel[0], F_SETFD, FD_CLOEXEC));
     }
     if (result < 0) {
-        p->exec_errno = errno;
+        p->exec_errno = failure_errno();
     } else {
         sigset_t all;
         sigset_t previous;
@@ -476,7 +480,7 @@ static pf_runtime_adapter_status start(void *context) {
                 close(channel[0]);
                 child_exec(&p->request, channel[1]);
             }
-            int fork_errno = errno;
+            int fork_errno = child < 0 ? failure_errno() : 0;
             pthread_sigmask(SIG_SETMASK, &previous, NULL);
             if (child < 0) {
                 p->exec_errno = fork_errno;
@@ -528,7 +532,7 @@ static void signal_group(pf_process *p, int sig, struct interval *wall, const ui
     (void)wall;
     (void)grace;
     if (kill(-p->pid, sig) < 0 && errno != ESRCH) {
-        int error = errno;
+        int error = failure_errno();
 #ifdef __APPLE__
         if (error == EPERM && (!wall || group_exited(p, wall, grace))) {
             return;
@@ -560,7 +564,7 @@ static int reap(pf_process *p) {
         p->wait_status = status;
         p->pid = 0;
     } else if (result < 0 && errno != EINTR) {
-        p->cleanup_errno = errno;
+        p->cleanup_errno = failure_errno();
         if (errno == ECHILD) {
             p->pid = 0;
         }
@@ -577,7 +581,7 @@ static pf_runtime_adapter_status poll_child(void *context) {
         if (errno == EINTR) {
             return PF_RUNTIME_ADAPTER_RUNNING;
         }
-        p->cleanup_errno = errno;
+        p->cleanup_errno = failure_errno();
         if (errno == ECHILD) {
             p->pid = 0;
         }

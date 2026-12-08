@@ -790,13 +790,17 @@ int pf_test_waitid(idtype_t type, id_t pid, siginfo_t *info, int options) {
     return waitid(type, pid, info, options);
 }
 
-enum pipe_fault { PIPE_OK, SPLIT_READ, SPLIT_WRITE, TRUNCATE, READ_ERROR, INTERRUPT };
+enum pipe_fault { PIPE_OK, SPLIT_READ, SPLIT_WRITE, TRUNCATE, READ_ERROR, READ_NO_ERRNO, INTERRUPT };
 static enum pipe_fault pipe_fault;
 
 ssize_t pf_test_read(int fd, void *buffer, size_t count) {
     /* The parent is reading the live report pipe. The child already closed its reader. */
     int flags = fcntl(fd, F_GETFD);
     CHECK(flags >= 0 && (flags & FD_CLOEXEC));
+    if (pipe_fault == READ_NO_ERRNO) {
+        errno = 0;
+        return -1;
+    }
     if (pipe_fault == READ_ERROR || pipe_fault == INTERRUPT) {
         errno = pipe_fault == READ_ERROR ? EBADF : EINTR;
         pipe_fault = PIPE_OK;
@@ -827,6 +831,10 @@ int pf_test_execve(const char *path, char *const argv[], char *const envp[]) {
     /* Runs only in the forked child; its private copy starts at zero on every launch. */
     if (!strcmp(argv[1], "closed-stdout")) {
         CHECK(fcntl(STDOUT_FILENO, F_GETFD) < 0 && errno == EBADF);
+    }
+    if (!strcmp(argv[1], "exec-without-errno")) {
+        errno = 0;
+        return -1;
     }
     if (!strcmp(argv[1], "die-before-exec")) {
         _exit(127);
@@ -945,6 +953,7 @@ static void test_pipe_records(void) {
         {SPLIT_WRITE, "split report write", ENOEXEC, PF_PROCESS_EXEC},
         {TRUNCATE, "truncated report", EIO, PF_PROCESS_HANDSHAKE},
         {READ_ERROR, "report read error", EBADF, PF_PROCESS_HANDSHAKE},
+        {READ_NO_ERRNO, "report read without errno", EIO, PF_PROCESS_HANDSHAKE},
         {INTERRUPT, "interrupted report", ENOEXEC, PF_PROCESS_EXEC}
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
@@ -993,6 +1002,14 @@ static void test_phase_edges(void) {
         wait_released(pid);
         CHECK(unlink(output) == 0);
     }
+}
+
+static void test_exec_without_errno(void) {
+    char *args[] = {"/alias", "exec-without-errno", NULL};
+    setup_adapter("exec without errno", args, 1);
+    CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
+    CHECK(process.exec_errno == EIO && process.error_stage == PF_PROCESS_EXEC);
+    restored(PF_RUNTIME_RESULT_FAILED);
 }
 
 static void test_pre_exec_exit(void) {
@@ -1112,6 +1129,7 @@ int main(int argc, char **argv) {
     test_phase_edges();
     test_clock_failures();
     test_pipe_records();
+    test_exec_without_errno();
     test_pre_exec_exit();
 #ifdef __APPLE__
     test_retry_budget();
