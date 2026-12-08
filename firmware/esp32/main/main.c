@@ -1,6 +1,7 @@
 #include "protocol.h"
 #include "wifi_profiles.h"
 #include "service_profiles.h"
+#include "service_health.h"
 #include "vault_dispatch.h"
 #include "driver/usb_serial_jtag.h"
 #include "freertos/FreeRTOS.h"
@@ -145,6 +146,7 @@ static bool service_field(char *dst,size_t cap,const char *value){
     if(n>=cap)return false;
     memset(dst,0,cap);memcpy(dst,value,n);return true;
 }
+static microlink_t *ml;
 static const char *service_command(const char *cmd,char *out,size_t cap,bool busy){
     if(!services_valid)return "ERR SERVICE_STORAGE\n";
     if(!strcmp(cmd,"SERVICE LIST")){
@@ -178,6 +180,13 @@ static const char *service_command(const char *cmd,char *out,size_t cap,bool bus
         out[n++]='\n';out[n]=0;return out;
     }
     if(busy)return "ERR BUSY\n";
+    if(!strncmp(cmd,"SERVICE HEALTH ",15)){
+        if(service_edit)return "ERR BUSY\n";
+        for(unsigned i=0;i<services.count;i++)
+            if(!strcmp(services.entries[i].id,cmd+15))
+                return pf_service_health(ml,&services.entries[i]);
+        return "ERR SERVICE\n";
+    }
     if(!strcmp(cmd,"SERVICE CANCEL")){service_edit=false;memset(&service_pending,0,sizeof service_pending);return "OK SERVICE\n";}
     if(!strncmp(cmd,"SERVICE BEGIN ",14)){
         pf_service_profile next={0};
@@ -225,7 +234,6 @@ static const char *service_command(const char *cmd,char *out,size_t cap,bool bus
     return "ERR SERVICE\n";
 }
 
-static microlink_t *ml;
 static microlink_tcp_socket_t *stream;
 static TickType_t stream_last;
 
