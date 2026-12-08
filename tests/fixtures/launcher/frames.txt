@@ -68,3 +68,13 @@ recent_invalid golden.pfc GEAUA ecd0923e
 favorites_save_error golden.pfc GMTAUUAAA 82f89523
 recent_short_search_buffer golden.pfc GSVAUA e8efae05
 attach_on_atari golden.pfc ADGA a148dcaf
+# Q15b. P/Z attach full/empty PFA1. F/X/N select unavailable/invalid/version.
+apps_list - PRA f254ce4c
+apps_second_page - PRAW f5fbe728
+apps_details_caps - PRAA 9f2fa8ab
+apps_invalid_row - PRADDDDA 945f2e53
+apps_duplicate_back - PRAWWDDDDDAAB 01759117
+apps_empty - ZRA 022121cc
+apps_unavailable - FRA d1ebdaa4
+apps_invalid_index - XRA 6e856e17
+apps_version - NRA a81ffe07

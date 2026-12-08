@@ -10,6 +10,7 @@ typedef struct {
     const char *catalog_path; /* NULL starts without a catalog. */
     const char *gaming_root;  /* NULL disables favorites; never derived from other options. */
     const char *rom_root_id;  /* STORAGE contract default "main". */
+    const char *apps_index;
     const char *emulator_file;
     const char *emulator_root;
     const char *rom_root;
@@ -45,6 +46,7 @@ static int pf_desktop_parse_args(int argc,char **argv,pf_desktop_options *option
         const char *name;
         const char **value;
     } flags[] = {
+        {"--apps-index", &options->apps_index},
         {"--gaming-root", &options->gaming_root},
         {"--rom-root-id", &options->rom_root_id},
         {"--emulators", &options->emulator_file},

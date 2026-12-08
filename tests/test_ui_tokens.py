@@ -30,7 +30,8 @@ TOKEN_NAMES = {
 }
 # Sources that draw UI through the shared theme. graphics.c keeps the legacy
 # pf_hello_scene demo palette and is not a themed screen.
-THEMED_SOURCES = ["sdk/src/launcher.c", "sdk/src/text.c", "sdk/src/widgets.c"]
+THEMED_SOURCES = ["sdk/src/launcher.c", "sdk/src/launcher_apps.c", "sdk/src/text.c",
+                 "sdk/src/widgets.c"]
 # Large constants that are not colors (UTF-8 decoder limits).
 NOT_COLORS = {0x10000, 0x10FFFF}
 DEFINE = re.compile(r"^#define (PF_COLOR_\w+)\s+(.*?)\s*(?:/\*.*\*/)?$", re.M)
