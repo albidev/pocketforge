@@ -37,7 +37,7 @@ GATEWAY_CRYPTO_LIBS = -lmbedcrypto
 endif
 desktop:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) -pthread $(GATEWAY_CRYPTO_FLAGS) -I$(GATEWAY_DIR) $(GRAPHICS_SRC) $(GATEWAY_SRC) apps/graphics-demo/desktop.c -o build/graphics-desktop $(pkg-config --libs sdl2) $(GATEWAY_CRYPTO_LIBS)
+	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) -pthread $(GATEWAY_CRYPTO_FLAGS) -I$(GATEWAY_DIR) $(GRAPHICS_SRC) $(GATEWAY_SRC) apps/graphics-demo/desktop.c -o build/graphics-desktop $$(pkg-config --libs sdl2) $(GATEWAY_CRYPTO_LIBS)
 test-graphics:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test
