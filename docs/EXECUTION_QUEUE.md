@@ -58,6 +58,28 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15b fix round 8 (2026-12-08, `q15b-apps-list`, REVIEW)
+
+- Finding 21 adds four in-memory PFA1 rows with two, three, four and seven required bits.
+  Details checks all nine slot positions for each row, including empty slots and both wraps.
+  The 72 frozen frames match `abba28d` byte for byte and retain all 63 base hashes.
+- The reviewer's sparse-mask mutant passed the original 15,294 checks. Its first new failure
+  was the missing NETWORK.CLIENT label at (224, 281), immediately after INPUT. The clean
+  renderer passed 15,840 checks. All 21 earlier survivors, the named mutant and three
+  additional grid mutations failed runtime assertions.
+- The standalone Applications, launcher and SDL trace targets, host check, sanitizers,
+  desktop build and GCC 15 syntax on 11 slice C files exited 0. Host and sanitizers each
+  passed 27/27 Applications screen/event pairs, 20 reasons, 1,090 Play checks and 33 SDL runs.
+  Both matched all 72 hashes with zero mismatches across 12,000 gaming navigation actions.
+- At `abba28d`, the maintainer reported 15,294 Applications checks and 72 frame hashes in
+  pinned QEMU, plus passing Ubuntu host and SDL jobs in run 48081095845.
+  [QEMU 147529051387][r8-qemu], [host 147529050755][r8-host], [SDL 147529051658][r8-sdl]
+  Local Docker exited 126. Round-8 QEMU, physical validation, app execution and grants remain open.
+
+[r8-qemu]: https://github.com/albidev/pocketforge/actions/runs/48081095845/job/147529051387
+[r8-host]: https://github.com/albidev/pocketforge/actions/runs/48081095845/job/147529050755
+[r8-sdl]: https://github.com/albidev/pocketforge/actions/runs/48081095845/job/147529051658
+
 ### Q15b fix round 7 (2026-12-08, `q15b-apps-list`, REVIEW)
 
 - Finding 20 adds same-slot reloads to the existing Details table. The eight fields come from

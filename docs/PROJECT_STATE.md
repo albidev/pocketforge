@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q15b fix round 8 (REVIEW, `q15b-apps-list`) checks all nine Details capability slots for
+  four sparse masks. Host and sanitizers passed 15,840 Applications checks and 72 frame hashes.
+  All 25 mutations failed at runtime. Pinned QEMU at `abba28d` passed 15,294 checks and
+  72 hashes per the maintainer. [Run 48081095845, job 147529051387][q15b-r7-mips]
 - Q15b fix round 7 (REVIEW, `q15b-apps-list`) covers all eight displayed registry fields
   on reload. Host tests passed 15,294 Applications checks and killed all 16 runtime mutants.
   The maintainer reported 10,956 Applications checks and 72 frame hashes in pinned QEMU at
@@ -171,6 +175,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 [q15b-r4-mips]: https://github.com/albidev/pocketforge/actions/runs/48072748607/job/147499634420
 [q15b-r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48075609903/job/147510711588
 [q15b-r6-mips]: https://github.com/albidev/pocketforge/actions/runs/48078148811/job/147518583111
+[q15b-r7-mips]: https://github.com/albidev/pocketforge/actions/runs/48081095845/job/147529051387
 [q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
 
 ## Code map
