@@ -1235,3 +1235,12 @@ class CompileTests(unittest.TestCase):
         claim.update(confidence="filename", provenance={"source": "filename"})
         self.side.write_text(json.dumps(side))
         self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_empty_catalog_root_grammar(self):
+        self.games.clear()
+        self.build()
+        side = json.loads(self.side.read_bytes())
+        self.assertEqual(self.compile()[0], 0)
+        side["rom_root_id"] = "Main"
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
