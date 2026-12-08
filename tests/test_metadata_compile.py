@@ -1,12 +1,15 @@
 import contextlib
+import ctypes
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from pocketforge import catalog, metadata
 from pocketforge.cli import main
@@ -277,9 +280,69 @@ class CompileTests(unittest.TestCase):
             self.cat.write_bytes(header + table + pool)
             self.error(expected)
 
+    def test_compiled_clone_depth_299(self):
+        names = [f"p{i:03}" for i in range(300)]
+        self.games = [dict(system="arcade", title=name, path=name + ".zip") for name in names]
+        self.spec["entries"] = [dict(mame_short_name=child, parent_short_name=parent)
+                                for child, parent in zip(names, names[1:])]
+        self.build()
+        self.assertEqual(self.compile()[0], 0)
+        blob = self.out.read_bytes()
+        pfc = self.cat.read_bytes()
+        self.assertEqual(struct.unpack_from("<HH", blob, 41 + 25), (1, 299))
+
+        class View(ctypes.Structure):
+            _fields_ = [("data", ctypes.c_void_p), ("count", ctypes.c_uint32)]
+
+        # Depth is a wire proof. The public C reader checks it on every edge during open.
+        lib = self.root / "metadata.so"
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared",
+                        "-Isdk/include", "sdk/src/metadata.c", "-o", str(lib)],
+                       cwd=Path(__file__).resolve().parents[1], check=True)
+        reader = ctypes.CDLL(str(lib)).pf_metadata_open
+        reader.argtypes = [ctypes.POINTER(View), ctypes.c_void_p, ctypes.c_size_t,
+                           ctypes.c_void_p, ctypes.c_size_t]
+        reader.restype = ctypes.c_int
+        view = View()
+        self.assertEqual(reader(ctypes.byref(view), blob, len(blob), pfc, len(pfc)), 0)
+        self.assertEqual(view.count, 300)
+        shallow = bytearray(blob)
+        struct.pack_into("<H", shallow, 41 + 27, 43)
+        self.assertEqual(reader(ctypes.byref(view), bytes(shallow), len(blob), pfc, len(pfc)), 1)
+
+    def test_checksum_only_conflict_flag(self):
+        self.games = [dict(system="arcade", title="A", path="a.zip")]
+        for field, width in (("sha1", 40), ("crc32", 8)):
+            with self.subTest(field=field):
+                entry = dict(mame_short_name="a")
+                self.spec["entries"] = [entry]
+                providers = []
+                for name in ("a", "b"):
+                    self.spec["provenance"]["provider_name"] = name
+                    entry[field] = name * width
+                    path = self.root / name
+                    path.write_text(json.dumps(self.spec))
+                    providers.append(path)
+                self.cat.write_bytes(catalog.compile_catalog(self.games))
+                metadata.build_sidecar(self.cat, "main", providers, str(self.side))
+                conflicts = json.loads(self.side.read_bytes())["conflicts"]
+                self.assertEqual([conflict["field"] for conflict in conflicts], [field])
+                self.assertEqual(self.compile()[0], 0)
+                self.assertEqual(self.out.read_bytes()[41], 19)
+
+    def test_sidecar_read_limit_before_json(self):
+        data = self.side.read_bytes()
+        with mock.patch("pocketforge.metadata_index.MAX_SIDECAR_BYTES", len(data)):
+            self.assertEqual(self.compile()[0], 0)
+            self.side.write_bytes(data + b" ")
+            with mock.patch.object(metadata, "_read_json", wraps=metadata._read_json) as decoder:
+                self.error("LIMIT_EXCEEDED")
+                decoder.assert_not_called()
+
     def test_pfc_filename_stems(self):
         for filename, stem in (("parent.", "parent."), ("base.v2.ZIP", "base.v2"),
-                               (".hidden", ".hidden"), ("plain", "plain"), ("Base.zip", "Base")):
+                               (".hidden", ".hidden"), (".hidden.zip", ".hidden"),
+                               ("plain", "plain"), ("Base.zip", "Base")):
             with self.subTest(filename=filename):
                 self.games = [dict(system="arcade", title="A", path="nested/" + filename),
                               dict(system="arcade", title="B", path="kid.zip")]
