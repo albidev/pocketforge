@@ -165,6 +165,14 @@ class ElfGate(unittest.TestCase):
             isa = data.replace(dsp_words, "00002001 01010001 01000000 00000000")
             self.check_report(isa, False, ".MIPS.abiflags")
 
+    def test_flags2(self):
+        data = CAPTURE.with_name("review-flags2.readelf").read_text()
+        flags = "0x00000148 01000000 01000000"
+        self.assertEqual(data.count(flags), 1)
+        clean = data.replace(flags, "0x00000148 01000000 00000000")
+        self.check_report(clean, True, "exports=25")
+        self.check_report(data, False, ".MIPS.abiflags")
+
     def test_version_ceiling(self):
         for version in ("2.0", "2.1", "2.2", "2.2.0", "2.1.15", "1.20"):
             with self.subTest(version=version):
