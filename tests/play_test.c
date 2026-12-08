@@ -152,6 +152,103 @@ static void map_for(const char *exe, const char *arg)
     CHECK(pf_emulator_parse(&emulators.map, emulators.bytes, (size_t)n) == PF_EMULATOR_OK);
 }
 
+static void map_core(void)
+{
+    const char bytes[] = "PFEM 1\narcade\tfake\tcore.bin\t{core}\t{rom}\n";
+    memcpy(emulators.bytes, bytes, sizeof bytes);
+    CHECK(pf_emulator_parse(&emulators.map, emulators.bytes, sizeof bytes - 1) == PF_EMULATOR_OK);
+}
+
+static void test_core_row(void)
+{
+    static const pf_emulator_map empty;
+    const char *labels[] = {"core.bin", "STANDALONE", "NOT CONFIGURED"};
+    start();
+    press("AAA");
+    for (unsigned i = 0; i < 3; i++) {
+        if (i == 0) {
+            map_core();
+        } else if (i == 1) {
+            map_for("fake", "record");
+        } else {
+            launcher.emulators = &empty;
+        }
+        pf_surface actual = {actual_pixels, 640, 480, 640};
+        pf_surface ref = {reference_pixels, 640, 480, 640};
+        pf_launcher_draw(&actual, &launcher);
+        pf_clear(&ref, PF_COLOR_BG);
+        pf_text_draw(&ref, 34, 280, "CORE", 2, PF_COLOR_MUTED);
+        pf_text_draw_right(&ref, 604, 280, labels[i], 2, PF_COLOR_TEXT);
+        CHECK(!memcmp(actual_pixels + 280 * 640, reference_pixels + 280 * 640,
+                      14 * 640 * sizeof(uint32_t)));
+    }
+}
+
+static void test_stale_navigation(void)
+{
+    const char *routes[] = {"AAAD", "AYBDAD", "AUUAAD", "AUAAD"};
+    const pf_screen parents[] = {
+        PF_SCREEN_GAMES, PF_SCREEN_GLOBAL_RESULTS, PF_SCREEN_FAVORITES, PF_SCREEN_RECENT
+    };
+    map_for("fake", "record");
+    for (unsigned r = 0; r < 4; r++) {
+        for (const char *key = "UDLRBYQW"; *key; key++) {
+            start();
+            CHECK(pf_gs_set_favorite(&store, first, 1) == PF_GS_OK);
+            CHECK(pf_gs_record_play(&store, first, PF_GS_SUCCESS) == PF_GS_OK);
+            press(routes[r]);
+            launcher.rom_root_id = "other";
+            press("A");
+            CHECK(!strcmp(launcher.play_reason, "GAME ENTRY CHANGED"));
+            char action[] = {*key, 0};
+            press(action);
+            CHECK(pf_launcher_screen(&launcher) == parents[r]);
+            CHECK(!launcher.play_requested);
+        }
+    }
+}
+
+static void test_reason_lifetime(void)
+{
+    start();
+    launcher.emulators = NULL;
+    press("AAADA");
+    CHECK(!strcmp(launcher.play_reason, "NO EMULATOR MAP"));
+    press("BA");
+    CHECK(pf_launcher_screen(&launcher) == PF_SCREEN_DETAILS && !launcher.play_reason[0]);
+    launcher.emulators = &emulators.map;
+    press("DAA");
+    CHECK(launcher.play_requested && !strcmp(launcher.play_reason, "LAUNCH IN PROGRESS"));
+    pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(!launcher.play_requested && !launcher.play_reason[0]);
+}
+
+static void test_replaced_store(void)
+{
+    static pf_gaming_state copy;
+    start();
+    map_for("fake", "record");
+    press("AAADA");
+    CHECK(launcher.play_requested);
+    /* A replacement snapshot can start with the entry store's exact revision. */
+    copy = store;
+    uint64_t entry_revision = launcher.details_revision;
+    pf_launcher_gaming_changed(&launcher);
+    launcher.gaming = &copy;
+    pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(copy.history_count == 1 && !store.history_count);
+    CHECK(launcher.details_revision == entry_revision && copy.revision != entry_revision);
+    press("UA");
+    CHECK(!pf_gs_is_favorite(&copy, first));
+    pf_surface actual = {actual_pixels, 640, 480, 640};
+    pf_surface ref = {reference_pixels, 640, 480, 640};
+    pf_launcher_draw(&actual, &launcher);
+    pf_clear(&ref, PF_COLOR_BG);
+    pf_footer(&ref, "ADD", 0, PF_COLOR_GAMING, "FAVORITES UNAVAILABLE");
+    CHECK(!memcmp(actual_pixels + 430 * 640, reference_pixels + 430 * 640,
+                  50 * 640 * sizeof(uint32_t)));
+}
+
 static void test_routes(void)
 {
     static const char *const routes[] = {"AAAD", "AYBDAD", "AUUAAD", "AUAAD"};
@@ -327,9 +424,11 @@ static void test_calls(void)
     CHECK(snprintf(executable, sizeof executable, "%s/fake", emu) < (int)sizeof executable);
     const char *fields[] = {emu, executable, "record", rom_file, "LANG=C"};
     for (size_t i = 0; i < sizeof fields / sizeof *fields; i++) {
-        for (size_t j = 0; j <= strlen(fields[i]); j++) {
-            CHECK(fgetc(file) == fields[i][j]);
-        }
+        char bytes[PF_PROCESS_STRING_MAX + 1];
+        size_t length = strlen(fields[i]) + 1;
+        CHECK(length <= sizeof bytes);
+        CHECK(fread(bytes, 1, length, file) == length);
+        CHECK(!memcmp(bytes, fields[i], length));
     }
     CHECK(fgetc(file) == EOF && !ferror(file));
     CHECK(fclose(file) == 0);
@@ -466,6 +565,37 @@ static void test_saved_finish(void)
     CHECK(launcher.opened == 1 && store.history[0].play_count == 3);
 }
 
+static void test_input_types(void)
+{
+    const char *paths[] = {rom_file, "emu/fake", "emu/core.bin"};
+    for (size_t i = 0; i < sizeof paths / sizeof *paths; i++) {
+        CHECK(rename(paths[i], "parked") == 0);
+        for (int directory = 0; directory <= 1; directory++) {
+            if (directory) {
+                CHECK(mkdir(paths[i], 0700) == 0);
+            }
+            start();
+            map_core();
+            press("AAADA");
+            FILE *log = tmpfile();
+            CHECK(log != NULL);
+            pf_desktop_play(&launcher, emu, roms, log, &host_loop);
+            rewind(log);
+            char line[128];
+            CHECK(fgets(line, sizeof line, log));
+            CHECK(!strcmp(line, "action=play status=ARGUMENT result=NONE\n"));
+            CHECK(fgetc(log) == EOF && !ferror(log));
+            CHECK(fclose(log) == 0);
+            CHECK(!store.history_count && !launcher.gaming_dirty && !launcher.play_requested);
+            if (directory) {
+                CHECK(rmdir(paths[i]) == 0);
+            }
+        }
+        CHECK(rename("parked", paths[i]) == 0);
+    }
+    check_rom();
+}
+
 static void test_desktop_rejections(void)
 {
     const char *roots[] = {"emu", NULL};
@@ -530,6 +660,10 @@ int main(int argc, char **argv)
     CHECK(pf_storage_game_id("main", game.system, path, strlen(path), first, sizeof first)
           == PF_STORAGE_OK);
     relative = path;
+    test_core_row();
+    test_stale_navigation();
+    test_reason_lifetime();
+    test_replaced_store();
     test_routes();
     test_machine();
     test_other_system();
@@ -543,6 +677,7 @@ int main(int argc, char **argv)
         CHECK(snprintf(rom_file, sizeof rom_file, "%s/%s", roms, relative) < (int)sizeof rom_file);
         CHECK(stat(rom_file, &original) == 0);
         test_maps();
+        test_input_types();
         test_desktop_rejections();
         test_capture();
         test_calls();

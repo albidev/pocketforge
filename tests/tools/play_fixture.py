@@ -16,6 +16,7 @@ def generate(root, child):
     roms.mkdir()
     (root / "store").mkdir()
     shutil.copy2(child, emu / "fake")
+    (emu / "core.bin").write_bytes(b"synthetic core")
     (emu / "denied").write_text("fixture")
     (emu / "denied").chmod(0o600)
     games = []
