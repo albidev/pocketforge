@@ -31,7 +31,16 @@ static void profiles_step(pf_client *c,pf_connected_menu *m){
 }
 static void services_step(pf_client *c,pf_connected_menu *m){
     int op=m->service_request;m->service_request=0;
+    if(op==5){
+        pf_health_result health=PF_HEALTH_UNKNOWN;
+        int rc=-1;
+        if(m->service_valid&&m->service_focus<m->service_count)
+            rc=pf_service_client_health(c,m->service_ids[m->service_focus],&health);
+        m->service_health=(int)health;m->service_result=rc?rc:1;
+        return;
+    }
     if(op==2||op==3||op==4){
+        m->service_health=0;
         int rc=-1;pf_service_profile p={0};
         if(op==2&&m->service_valid&&m->service_focus<m->service_count){
             rc=pf_service_client_get(c,m->service_focus,&p);
@@ -60,7 +69,7 @@ static void services_step(pf_client *c,pf_connected_menu *m){
         return;
     }
     if(!op&&m->service_valid&&c->ready)return;
-    m->service_valid=0;
+    m->service_valid=0;m->service_health=0;
     unsigned count=0;char ids[8][24]={{0}},names[8][40]={{0}};
     if(pf_service_client_list(c,&count)<0)return;
     for(unsigned i=0;i<count;i++){
