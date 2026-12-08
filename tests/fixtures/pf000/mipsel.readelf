@@ -1,0 +1,73 @@
+ELF Header:
+  Magic:   7f 45 4c 46 01 01 01 00 00 00 00 00 00 00 00 00 
+  Class:                             ELF32
+  Data:                              2's complement, little endian
+  Version:                           1 (current)
+  OS/ABI:                            UNIX - System V
+  ABI Version:                       0
+  Type:                              DYN (Shared object file)
+  Machine:                           MIPS R3000
+  Version:                           0x1
+  Entry point address:               0x0
+  Start of program headers:          52 (bytes into file)
+  Start of section headers:          6716 (bytes into file)
+  Flags:                             0x50001007, noreorder, pic, cpic, o32, mips32
+  Size of this header:               52 (bytes)
+  Size of program headers:           32 (bytes)
+  Number of program headers:         8
+  Size of section headers:           40 (bytes)
+  Number of section headers:         20
+  Section header string table index: 19
+
+Dynamic section at offset 0x18c contains 14 entries:
+  Tag        Type                         Name/Value
+ 0x00000004 (HASH)                       0x224
+ 0x00000005 (STRTAB)                     0x478
+ 0x00000006 (SYMTAB)                     0x2d8
+ 0x0000000a (STRSZ)                      494 (bytes)
+ 0x0000000b (SYMENT)                     16 (bytes)
+ 0x00000003 (PLTGOT)                     0x11010
+ 0x70000001 (MIPS_RLD_VERSION)           1
+ 0x70000005 (MIPS_FLAGS)                 NOTPOT
+ 0x70000006 (MIPS_BASE_ADDRESS)          0x0
+ 0x7000000a (MIPS_LOCAL_GOTNO)           9
+ 0x70000011 (MIPS_SYMTABNO)              26
+ 0x70000012 (MIPS_UNREFEXTNO)            17
+ 0x70000013 (MIPS_GOTSYM)                0x18
+ 0x00000000 (NULL)                       0x0
+
+Symbol table '.dynsym' contains 26 entries:
+   Num:    Value  Size Type    Bind   Vis      Ndx Name
+     0: 00000000     0 NOTYPE  LOCAL  DEFAULT  UND 
+     1: 00000854    96 FUNC    GLOBAL DEFAULT    8 retro_deinit
+     2: 00000bb4     8 FUNC    GLOBAL DEFAULT    8 retro_get_region
+     3: 00000780    24 FUNC    GLOBAL DEFAULT    8 retro_set_input_poll
+     4: 00000b8c     8 FUNC    GLOBAL DEFAULT    8 retro_serialize_size
+     5: 00000938   168 FUNC    GLOBAL DEFAULT    8 retro_load_game
+     6: 000007c0   100 FUNC    GLOBAL DEFAULT    8 retro_init
+     7: 00000bc4     8 FUNC    GLOBAL DEFAULT    8 retro_get_memory_size
+     8: 00000b94     8 FUNC    GLOBAL DEFAULT    8 retro_serialize
+     9: 00000720    72 FUNC    GLOBAL DEFAULT    8 retro_set_environment
+    10: 000009e8    40 FUNC    GLOBAL DEFAULT    8 retro_set_controller_port_device
+    11: 00000768    24 FUNC    GLOBAL DEFAULT    8 retro_set_video_refresh
+    12: 00000bbc     8 FUNC    GLOBAL DEFAULT    8 retro_get_memory_data
+    13: 000008b4    56 FUNC    GLOBAL DEFAULT    8 retro_get_system_info
+    14: 00000718     8 FUNC    GLOBAL DEFAULT    8 retro_api_version
+    15: 00000798    24 FUNC    GLOBAL DEFAULT    8 retro_set_input_state
+    16: 00000b9c     8 FUNC    GLOBAL DEFAULT    8 retro_unserialize
+    17: 000007b0     8 FUNC    GLOBAL DEFAULT    8 retro_set_audio_sample
+    18: 00000bac     8 FUNC    GLOBAL DEFAULT    8 retro_cheat_set
+    19: 00000a10   380 FUNC    GLOBAL DEFAULT    8 retro_run
+    20: 000009e0     8 FUNC    GLOBAL DEFAULT    8 retro_load_game_special
+    21: 000008ec    76 FUNC    GLOBAL DEFAULT    8 retro_get_system_av_info
+    22: 000007b8     8 FUNC    GLOBAL DEFAULT    8 retro_set_audio_sample_batch
+    23: 00000ba4     8 FUNC    GLOBAL DEFAULT    8 retro_cheat_reset
+    24: 0000083c    24 FUNC    GLOBAL DEFAULT    8 retro_unload_game
+    25: 00000824    24 FUNC    GLOBAL DEFAULT    8 retro_reset
+
+No version information found in this file.
+
+Hex dump of section '.MIPS.abiflags':
+  0x00000138 00002001 01010001 00000000 00000000 .. .............
+  0x00000148 01000000 00000000                   ........
+

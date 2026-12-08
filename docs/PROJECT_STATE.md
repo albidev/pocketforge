@@ -3,6 +3,17 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q25 round 4 (`q25-pf000-core`, REVIEW). At `efc489a` the maintainer reported the pinned pass
+  `q25 r4 check=0 san=0 desk=0 gcc15=0 mips=0 long=0 status=0 head=efc489a`.
+  Round-4 host and sanitizer tests passed all eight callback subsets (236 frames and polls).
+  Both locale runs passed 23 ELF tests. The pinned rerun for the round-4 changes remains open.
+  Gate 1 stock file-list/export inspection remains open. Physical gates 3–5 await approval.
+- Q25 (REVIEW, `q25-pf000-core`) checks single-line ELF names, raw dynamic string bytes,
+  flags2 and mixed frame callback registration across init and load. Host and sanitizer runs
+  passed 230 frames and polls with 20 frozen vectors. The maintainer reported
+  `check=0 san=0 desktop=0 gcc15=0 mips=0` at `82d2215` and `9125dbc`, including
+  `make test-sdk-mipsel` in the pinned `pocketforge-mips:dev` image. Gate 1 stock file-list/export
+  inspection and physical gates 3–5 remain open. See [PF-000](NATIVE.md).
 - Host firmware inspection and manifest verification exercised on local stock data; original SD image preserved privately.
 - Target profile: HiChip HC1600 family, MIPS32r2 LE, stock kernel reported 4.4.186; board string hc1600a@dbE3100v20. See boards/hichip-hc1600/profile.json. XB-6 is card label, not confirmed PCB.
 - Static firmware ELF hard-float o32; C hello-world ran in QEMU. Physical ABI, RAM, framebuffer format/stride, input and USB roles unverified.
