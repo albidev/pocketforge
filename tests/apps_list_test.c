@@ -64,10 +64,41 @@ static void test_navigation(void)
     }
 }
 
+static const char *row_label(const pf_registry_entry *row)
+{
+    return row->state == PF_APP_INVALID ? row->directory : row->name;
+}
+
+static void reload_apps(const unsigned char *data, size_t size)
+{
+    pf_registry view;
+    CHECK(pf_registry_open(&view, data, size) == PF_REGISTRY_OK);
+    for (unsigned i = 0; i < state.registry.count && i < view.count; ++i) {
+        pf_registry_entry old, next;
+        CHECK(pf_registry_get(&state.registry, i, &old));
+        CHECK(pf_registry_get(&view, i, &next));
+        CHECK(strcmp(old.directory, next.directory) != 0);
+        CHECK(strcmp(row_label(&old), row_label(&next)) != 0);
+    }
+    pf_launcher_set_registry(&state, PF_APPS_READY, &view);
+    CHECK(state.registry.count == view.count);
+}
+
+static void expect_row(unsigned slot, const char *directory, const char *label)
+{
+    pf_registry_entry row;
+    CHECK(pf_registry_get(&state.registry, slot, &row));
+    if (strcmp(row.directory, directory) || strcmp(row_label(&row), label)) {
+        fprintf(stderr, "slot %u expected %s / %s, received %s / %s\n",
+                slot, directory, label, row.directory, row_label(&row));
+    }
+    CHECK(!strcmp(row_label(&row), label));
+    CHECK(!strcmp(row.directory, directory));
+}
+
 static void test_identity(void)
 {
     static unsigned char replacement[8 + 2 * PF_REGISTRY_RECORD_SIZE];
-    pf_registry view;
     open_apps(21, 0);
     pf_launcher_input(&state, PF_PAGE_NEXT);
     pf_launcher_input(&state, PF_PAGE_NEXT);
@@ -75,8 +106,10 @@ static void test_identity(void)
         pf_launcher_input(&state, PF_DOWN);
     }
     pf_launcher_input(&state, PF_ACCEPT);
-    CHECK(pf_registry_open(&view, replacement, apps_seed(replacement, 2, 19)) == PF_REGISTRY_OK);
-    pf_launcher_set_registry(&state, PF_APPS_READY, &view);
+    reload_apps(replacement, apps_seed(replacement, 2, 19));
+    expect_row(0, "app.019", "Demo 019");
+    expect_row(1, "app.020", "Demo 020");
+    CHECK(!strcmp(state.app_directory, "app.020"));
     for (unsigned a = 0; a < PF_ACTION_COUNT; ++a) {
         pf_launcher trial = state;
         pf_launcher_input(&trial, (pf_action)a);
@@ -85,9 +118,7 @@ static void test_identity(void)
         CHECK(trial.app_index == 1);
         CHECK(!trial.play_requested && !trial.gaming_dirty);
     }
-    pf_registry empty;
-    CHECK(pf_registry_open(&empty, bytes, apps_seed(bytes, 0, 0)) == PF_REGISTRY_OK);
-    pf_launcher_set_registry(&state, PF_APPS_READY, &empty);
+    reload_apps(bytes, apps_seed(bytes, 0, 0));
     CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS && !state.app_index);
     pf_launcher_set_registry(&state, PF_APPS_OFF, NULL);
     CHECK(pf_launcher_screen(&state) == PF_SCREEN_MODE);
@@ -111,7 +142,6 @@ static void label(int x, int y, const char *text, int scale, uint32_t ink, uint3
 static void test_replacement(void)
 {
     static unsigned char replacement[8 + 4 * PF_REGISTRY_RECORD_SIZE];
-    pf_registry view;
     open_apps(4, 21);
     pf_launcher_input(&state, PF_DOWN);
     pf_launcher_input(&state, PF_DOWN);
@@ -120,8 +150,11 @@ static void test_replacement(void)
 
     size_t size = apps_seed(replacement, 4, 22);
     strcpy((char *)replacement + 8 + PF_REGISTRY_RECORD_SIZE + 389, "Renamed app");
-    CHECK(pf_registry_open(&view, replacement, size) == PF_REGISTRY_OK);
-    pf_launcher_set_registry(&state, PF_APPS_READY, &view);
+    reload_apps(replacement, size);
+    expect_row(0, "app.022", "Demo 022");
+    expect_row(1, "app.023", "Renamed app");
+    expect_row(2, "app.024", "Demo 024");
+    expect_row(3, "app.025", "Demo 025");
     CHECK(pf_launcher_screen(&state) == PF_SCREEN_APP_DETAILS);
     CHECK(state.app_index == 1);
     pf_launcher_draw(&surface, &state);
@@ -134,8 +167,9 @@ static void test_replacement(void)
 
     pf_launcher_input(&state, PF_ACCEPT);
     CHECK(!strcmp(state.app_directory, "app.023"));
-    CHECK(pf_registry_open(&view, bytes, apps_seed(bytes, 2, 24)) == PF_REGISTRY_OK);
-    pf_launcher_set_registry(&state, PF_APPS_READY, &view);
+    reload_apps(bytes, apps_seed(bytes, 2, 24));
+    expect_row(0, "app.024", "Demo 024");
+    expect_row(1, "app.025", "Demo 025");
     CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS);
     CHECK(state.app_index == 0);
     pf_launcher_input(&state, PF_ACCEPT);
@@ -145,30 +179,34 @@ static void test_replacement(void)
 static void test_browsing_shrink(void)
 {
     static unsigned char replacement[8 + 3 * PF_REGISTRY_RECORD_SIZE];
-    pf_registry view;
     open_apps(4, 21);
     for (unsigned i = 0; i < 3; ++i) {
         pf_launcher_input(&state, PF_DOWN);
     }
     CHECK(state.app_index == 3);
-    size_t size = apps_seed(replacement, 2, 21);
-    CHECK(pf_registry_open(&view, replacement, size) == PF_REGISTRY_OK);
-    pf_launcher_set_registry(&state, PF_APPS_READY, &view);
+    reload_apps(replacement, apps_seed(replacement, 2, 22));
     CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS);
     CHECK(state.app_index == 1);
+    expect_row(state.app_index, "app.023", "Demo 023");
+    expect_row(0, "app.022", "Demo 022");
     pf_launcher_draw(&surface, &state);
-    label(34, pf_list_row_y(1) + 10, "Demo 022", 2, PF_COLOR_TEXT, PF_COLOR_FOCUS, 34);
+    label(34, pf_list_row_y(1) + 10, "Demo 023", 2, PF_COLOR_TEXT, PF_COLOR_FOCUS, 34);
     label(616 - 11 * 6, PF_LIST_HINT_Y, "PAGE 1 OF 1", 1, PF_COLOR_MUTED, PF_COLOR_BG, 11);
+
+    pf_launcher_input(&state, PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state) == PF_SCREEN_APP_DETAILS);
+    CHECK(!strcmp(state.app_directory, "app.023"));
 
     open_apps(4, 21);
     pf_launcher_input(&state, PF_DOWN);
     CHECK(state.app_index == 1);
-    size = apps_seed(replacement, 3, 22);
-    CHECK(pf_registry_open(&view, replacement, size) == PF_REGISTRY_OK);
-    pf_launcher_set_registry(&state, PF_APPS_READY, &view);
+    reload_apps(replacement, apps_seed(replacement, 3, 22));
     CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS);
     CHECK(state.app_index == 1);
     CHECK(state.registry.count == 3);
+    expect_row(state.app_index, "app.023", "Demo 023");
+    expect_row(0, "app.022", "Demo 022");
+    expect_row(2, "app.024", "Demo 024");
     pf_launcher_input(&state, PF_ACCEPT);
     CHECK(pf_launcher_screen(&state) == PF_SCREEN_APP_DETAILS);
     CHECK(!strcmp(state.app_directory, "app.023"));
@@ -326,11 +364,15 @@ static void test_bounds(void)
     pf_launcher_input(&state, PF_ACCEPT);
     CHECK(pf_launcher_screen(&state) == PF_SCREEN_APP_DETAILS);
     static unsigned char replacement[8 + 2 * PF_REGISTRY_RECORD_SIZE];
-    size_t last_byte = (size_t)(directory - bytes) + 254;
-    memcpy(replacement, bytes, size);
-    replacement[last_byte] = 254;
-    CHECK(pf_registry_open(&view, replacement, size) == PF_REGISTRY_OK);
-    pf_launcher_set_registry(&state, PF_APPS_READY, &view);
+    size = apps_seed(replacement, 2, 21);
+    unsigned char *second = replacement + 8 + PF_REGISTRY_RECORD_SIZE;
+    second[0] = PF_APP_ID_MISMATCH;
+    second[1] = PF_REASON_ID_MISMATCH;
+    memcpy(second + 4, directory, 255);
+    second[4 + 254] = 254;
+    reload_apps(replacement, size);
+    expect_row(0, "app.021", "Demo 021");
+    expect_row(1, (const char *)second + 4, "Demo 022");
     CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS);
     CHECK(state.app_index == 0);
     pf_launcher_set_registry(&state, PF_APPS_OFF, NULL);
