@@ -20,7 +20,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
 | Q13 | D05/W07 | DONE (PR #16 merged `15ad760`) | Q07 | Host-only staging/deploy transaction dry-run, manifest, backup, verification and rollback tests |
 | Q14 | G07/G08/W06 | BLOCKED | Q10,Q12,Q13 + approval | Physical emulator handoff and save regression |
-| Q15 | A03/A05/A06 | READY | Q06,Q07,Q10,Q13 | App registry, package lifecycle and reference apps |
+| Q15 | A03/A05/A06 | REVIEW (Q15a fix 3, q15a-app-registry) | Q06,Q07,Q10,Q13 | App lifecycle |
 | Q16 | W08/C04 | DONE (PR #19, merge 3ab666e) | Q06,Q07 | Mock transport and trust contracts, no live credentials |
 | Q17 | C01/C02/C03 | BLOCKED | Q12 + approval | Physical transport capability validation |
 | Q18 | C05–C09/A07 | WAITING | Q10,Q16,Q17 | Optional connected services, gaming isolation |
@@ -45,6 +45,80 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q15a — Review fixes, round 3 (2026-12-08, q15a-app-registry, REVIEW)
+
+- At the reviewed round-2 tip `02d061c`, the maintainer reported a pinned-image pass with
+  `check=0 san=0 desktop=0 gcc15=0 mips=0`.
+- Both Python writers reject strided input before creating a temporary file. They set mode 0600
+  before writing. Under umask 0777, `apps-list` read the index published by `apps-index`.
+- Round-3 host check, ASan/UBSan, desktop build and GCC 15 syntax on all three slice C files
+  exited 0. Full Python discovery passed 208 tests, including 34 registry and 26 storage tests.
+  All 46 launcher frame hashes matched. Unsanitized reader parity agreed on 4,000 mutations
+  (26 accepted). The separate C sanitizer run passed 12,082 registry assertions.
+- All three reviewer mutants failed assertions in the 60-test registry and storage suite. Each
+  published over a real hard link after losing an earlier unknown identity, discarding a known
+  marker on read-open failure, or treating marker metadata denial as absence.
+- Round-3 QEMU awaits the parent run (local Docker socket denied, exit 126). Physical validation,
+  review, launcher integration, package lifecycle and reference apps remain open. Local checkpoints
+  use a handoff bundle because the sandbox denied the worktree index lock.
+
+### Q15a — Review fixes, round 2 (2026-12-08, q15a-app-registry, REVIEW)
+
+- A forced short write to a typed buffer now returns `io` on a failed retry and preserves the
+  old output. Discovery identifies manifests and markers through search-only app directories.
+  If metadata lookup fails, publication rejects multiply linked destinations before creating
+  a temporary file and again before replacement. The reviewer's mode-0111 manifest alias
+  returned exit 2 (`OUTPUT_INVALID`); both names still referred to the original manifest.
+- Host `make check`, `make test-sanitize`, desktop and GCC 15 syntax all exited 0.
+  Full Python discovery passed 202 tests, including 30 registry and 24 storage tests.
+  The launcher matched 46 frame hashes. Python parity used an unsanitized shared library
+  for 4,000 mutations (26 accepted). The separate C sanitizer run passed 12,082 registry assertions.
+- The 62-test deterministic suite killed all five scratch mutants, including the review's FIFO
+  replacement and mode-0644 survivors. The other three removed byte slicing, search-only app
+  access, or the fallback for unknown identities.
+- The maintainer reported a pinned-image pass at `02d061c` with
+  `check=0 san=0 desktop=0 gcc15=0 mips=0`. The round-2 local Docker attempt exited 126.
+  Physical validation, review, launcher integration, package lifecycle and reference apps remain
+  open. Local commits used the handoff bundle because the sandbox denied the worktree index lock.
+
+### Q15a — Review fixes, round 1 (2026-12-08, q15a-app-registry, REVIEW)
+
+- Output traversal checks each directory and symlink hop against protected identities, preserves
+  `..`, and pins the destination parent. Search-only traversal and the read-access fallback
+  have separate tests. Both publication contracts describe the caller's coordination duties.
+- Reader parity checks every mask bit, exact numeric statuses and both fields of a reused view.
+  Tests pin directory markers, raw basename bytes, invalid reason 18 in both row positions and
+  both public Q06 future-version vectors. All 27 Q06 fixture verdicts/codes match `0e28adc`.
+- Pinned writes report Q07 statuses. Tests cover eight syscall stages with four errno values
+  each, a non-directory descriptor, exclusive-create failure and secondary unlink errors.
+  All seven legacy atomic-write tests passed.
+- Host `make check`, ASan/UBSan and GCC 15 syntax exited 0. Registry tests passed 28 Python
+  tests and 12,082 C assertions. Both readers agreed on 4,000 mutations (26 accepted).
+  Full Python discovery passed 197 tests and all 46 launcher frame hashes matched.
+- All 16 scratch source mutants failed assertions, including the six review survivors.
+  Mipsel QEMU remains open (Docker socket denied, exit 126). No physical validation.
+  Checkpoints use the local handoff bundle because the worktree index lock was denied.
+  Independent review, launcher integration, package lifecycle and reference apps remain open.
+
+### Q15a — Compiled app registry (2026-12-08, q15a-app-registry, REVIEW)
+
+- Q06 manifest discovery under an explicit Q07 package root, deterministic PFA1, atomic
+  publication, six entry states and a C11 buffer reader.
+  See [APP_REGISTRY](contracts/APP_REGISTRY.md).
+- Host `make check` and ASan/UBSan exited 0. Registry coverage includes 20 Python tests,
+  12,082 C assertions, all 6 states and 4,000 seeded mutations (26 accepted by both readers).
+  All 46 launcher frame hashes passed. Full Python discovery passed 183 tests.
+- GCC 15 syntax passed for all three changed C files. Host GCC frame checks passed at
+  -O0/-O2/-Os. Mipsel execution and frame checks await Docker access (socket denied, exit 126).
+- Regression tests cover alias checks on both sides of temporary-file creation,
+  symlink retargeting, malformed rows in both positions and future envelopes before v1 checks.
+- Mutation run: 26/26 source changes killed by assertions and the registry gate. An initial
+  targeted run missed the privileged mode-000 case and a singleton marked duplicate. Both
+  focused tests now kill their mutants. Scratch copies remained outside the source tree.
+- Open: QEMU, review and physical validation. A03 launcher integration, A05 packages and
+  A06 reference apps remain pending. The sandbox denied the worktree Git index lock.
+  Local checkpoint commits are available in the handoff bundle.
 
 ### Q22 review round 2 (2026-12-08, `q22-favorites-lists`, REVIEW)
 

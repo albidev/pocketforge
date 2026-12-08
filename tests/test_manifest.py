@@ -65,6 +65,14 @@ class ManifestContractTests(unittest.TestCase):
                     self.assertFalse(actual["valid"])
                     self.assertEqual([e["code"] for e in actual["errors"]], [case["code"]])
 
+    def test_future_version_precedes_v1_field_checks(self):
+        for data in (b'{"format_version":2}', b'{"format_version":2,"future_field":true}'):
+            with self.subTest(data=data):
+                result = validate_bytes(data)
+                self.assertFalse(result["valid"])
+                self.assertEqual([e["code"] for e in result["errors"]],
+                                 ["FORMAT_VERSION_UNSUPPORTED"])
+
     def test_limits_accept_n_and_reject_n_plus_one(self):
         """Every documented byte/count bound, measured in UTF-8 bytes (multibyte where possible)."""
         def at(n, unit="é"):  # n UTF-8 bytes: 2-byte characters plus one ASCII if odd

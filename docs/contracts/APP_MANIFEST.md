@@ -4,11 +4,22 @@ Status: Q06 draft, host validation implemented. This contract defines a declarat
 
 ## Ownership and boundary
 
-The Python host tooling parses and validates source JSON using only the standard library. The portable C core does **not** parse JSON: a future build/package step is expected to validate on the host and deliver a compiled representation to the device. That compiled representation and its loader are not defined here. This keeps JSON allocation and parser dependencies out of the C11 core while allowing deterministic authoring and synthetic validation. No runtime support is implied by host acceptance.
+The Python host tooling parses and validates source JSON using only the standard library.
+The portable C core reads the compiled PFA1 listing defined in [APP_REGISTRY](APP_REGISTRY.md).
+Q06 validation establishes manifest syntax and declared compatibility. Launch and authorization
+require separate runtime policy.
 
 ## Encoding, envelope and fields
 
 Input is one UTF-8 JSON object, maximum 65,536 bytes including whitespace. UTF-8 must be strict; duplicate object keys are invalid. Every decoded key and string must consist of Unicode scalar values: a JSON escape of a lone surrogate (`\ud800`) anywhere is `JSON_UTF8_INVALID`, while a valid escaped surrogate pair is one character. Integer tokens longer than 18 digits are `LIMIT_EXCEEDED` wherever they appear, so the result never depends on the Python process's integer-conversion limit. JSON numbers must be integers where specified; booleans are not integers for `format_version`. Unknown fields are rejected at every defined object level. The validator reports the first error in schema order — the order of the field table below, then `required` before `optional`, then `icon`, `splash`, `screenshots` — never in JSON member order; within an array, the first offending element wins. Optional unknown capabilities produce warnings, not errors.
+
+Envelope checks precede v1 field validation. First check the input type and byte limit,
+decode strict UTF-8, parse JSON (including duplicate keys, numeric token limits and constants),
+check Unicode scalars throughout, then require an object at the root. At that point an integer
+`format_version` greater than 1 gives `FORMAT_VERSION_UNSUPPORTED`, even when required v1
+fields are missing or unknown fields are present. For all other envelopes, check unknown
+top-level fields, then missing required fields, then the type and value of `format_version`
+before validating the remaining fields in schema order.
 
 Version 1 has these top-level fields (all except `assets` required):
 
@@ -88,7 +99,13 @@ A reader accepts only the exact manifest `format_version` it implements. A futur
 
 ## Explicitly undecided
 
-This slice does not decide the compiled device representation, package/container format, registry/discovery, signatures/trust, checksums, installation/update/uninstall, app-data migration, launch/process protocol, capability grants/consent, filesystem symlink policy at runtime, asset existence/content limits, localization, publisher identity, dependency declarations, app version upgrade ordering, or physical/device compatibility. Those belong to later roadmap slices (including A03–A08, W03/W04/W07/W08); passing `manifest-check` is not authorization to install or run an app.
+Q15a specifies discovery and the compiled listing in [APP_REGISTRY](APP_REGISTRY.md) (PFA1).
+Q06 leaves package/container format, signatures/trust, checksums, installation/update/uninstall,
+app-data migration, launch/process protocol, capability grants/consent, filesystem symlink
+policy at runtime, asset existence/content limits, localization, publisher identity, dependency
+declarations, app version upgrade ordering and physical/device compatibility to later roadmap
+slices (including A03–A08, W03/W04/W07/W08). Installation and execution require separate
+authorization.
 
 ## Synthetic validation coverage
 
