@@ -5,9 +5,13 @@
 #include "pf_widgets.h"
 
 static unsigned checks;
+static const char *reload_case;
 #define CHECK(expr) do { \
     ++checks; \
     if (!(expr)) { \
+        if (reload_case) { \
+            fprintf(stderr, "reload case: %s\n", reload_case); \
+        } \
         fprintf(stderr, "FAIL %s:%d %s: %s\n", __FILE__, __LINE__, __func__, #expr); \
         exit(1); \
     } \
@@ -18,15 +22,20 @@ static pf_launcher state;
 static uint32_t pixels[640 * 480];
 static pf_surface surface = {pixels, 640, 480, 640};
 
-static void open_apps(unsigned count, unsigned first)
+static void enter_apps(size_t size)
 {
     pf_registry view;
-    CHECK(pf_registry_open(&view, bytes, apps_seed(bytes, count, first)) == PF_REGISTRY_OK);
+    CHECK(pf_registry_open(&view, bytes, size) == PF_REGISTRY_OK);
     state = (pf_launcher){0};
     pf_launcher_set_registry(&state, PF_APPS_READY, &view);
     pf_launcher_input(&state, PF_RIGHT);
     pf_launcher_input(&state, PF_ACCEPT);
     CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS);
+}
+
+static void open_apps(unsigned count, unsigned first)
+{
+    enter_apps(apps_seed(bytes, count, first));
 }
 
 static void test_navigation(void)
@@ -140,59 +149,168 @@ static void label(int x, int y, const char *text, int scale, uint32_t ink, uint3
     }
 }
 
-/* From Details on app.023 at slot 2, replace the index and check the visible bound row. */
+static const char *const reasons[] = {
+    "MANIFEST VALID", "DISABLED BY MARKER", "INCOMPATIBLE ABI", "NEWER RUNTIME REQUIRED",
+    "CANNOT READ MANIFEST", "MANIFEST TOO LARGE", "INVALID UTF-8", "DUPLICATE JSON KEY",
+    "INVALID JSON", "WRONG FIELD TYPE", "REQUIRED FIELD MISSING", "UNKNOWN FIELD",
+    "UNSUPPORTED MANIFEST VERSION", "INVALID APP ID", "INVALID VERSION", "LIMIT EXCEEDED",
+    "UNSAFE PATH", "UNKNOWN REQUIRED CAPABILITY", "DIRECTORY AND ID DIFFER", "DUPLICATE APP ID",
+    "DUPLICATE APP ID"
+};
+static const char *const states[] = {
+    "OK", "DISABLED", "INCOMPATIBLE", "INVALID", "ID MISMATCH", "DUPLICATE"
+};
+
+/* Encode the selected row before opening the fixture through the PFA1 reader. */
+static void write_reload_row(unsigned char *data, unsigned slot, const pf_registry_entry *app)
+{
+    unsigned char *r = data + 8 + slot * PF_REGISTRY_RECORD_SIZE;
+    memset(r, 0, PF_REGISTRY_RECORD_SIZE);
+    r[0] = app->state;
+    r[1] = app->reason;
+    r[2] = (unsigned char)app->required;
+    r[3] = (unsigned char)(app->required >> 8);
+    strcpy((char *)r + 4, app->directory);
+    strcpy((char *)r + 260, app->id);
+    strcpy((char *)r + 389, app->name);
+    strcpy((char *)r + 518, app->version);
+    strcpy((char *)r + 583, app->entrypoint);
+}
+
+static void check_reload_details(unsigned slot, const pf_registry_entry *app)
+{
+    CHECK(pf_launcher_screen(&state) == PF_SCREEN_APP_DETAILS);
+    CHECK(state.app_index == slot);
+    CHECK(!strcmp(state.app_directory, app->directory));
+    pf_launcher_draw(&surface, &state);
+    label(24, PF_LIST_TITLE_Y, row_label(app), 3, PF_COLOR_APPLICATIONS, PF_COLOR_BG, 32);
+    label(180, 114, *app->id ? app->id : "UNKNOWN", 2, PF_COLOR_TEXT, PF_COLOR_BG, 35);
+    label(180, 142, *app->version ? app->version : "UNKNOWN", 2, PF_COLOR_TEXT, PF_COLOR_BG, 35);
+    label(180, 170, *app->entrypoint ? app->entrypoint : "UNKNOWN", 2,
+          PF_COLOR_TEXT, PF_COLOR_BG, 35);
+    label(180, 198, states[app->state], 2, PF_COLOR_TEXT, PF_COLOR_BG, 35);
+    label(34, 225, reasons[app->reason], 2, PF_COLOR_MUTED, PF_COLOR_BG, 46);
+    const char *cap = app->state == PF_APP_INVALID ? "UNKNOWN" :
+        app->required == PF_CAP_NETWORK_CLIENT ? "NETWORK.CLIENT" : "INPUT";
+    label(24, 281, cap, 2, PF_COLOR_TEXT, PF_COLOR_BG, 16);
+    label(224, 281, "", 2, PF_COLOR_TEXT, PF_COLOR_BG, 16);
+}
+
+static void check_reload_focus(unsigned slot, const pf_registry_entry *app)
+{
+    CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS);
+    CHECK(state.app_index == slot);
+    expect_row(slot, app->directory, row_label(app));
+    pf_launcher_draw(&surface, &state);
+    int y = pf_list_row_y(slot) + 10;
+    label(34, y, row_label(app), 2, PF_COLOR_TEXT, PF_COLOR_FOCUS, 34);
+    const char *summary = states[app->state];
+    unsigned cells = (unsigned)strlen(summary);
+    label(604 - 12 * (int)cells, y, summary, 2, PF_COLOR_MUTED, PF_COLOR_FOCUS, cells);
+}
+
 static void test_bound_reload(void)
 {
     static unsigned char replacement[8 + 5 * PF_REGISTRY_RECORD_SIZE];
-    static const struct {
+    const pf_registry_entry ok = {
+        "app.023", "app.023", "Demo 023", "1.2.3", "bin/demo", PF_APP_OK, PF_REASON_NONE,
+        PF_CAP_INPUT
+    };
+    pf_registry_entry title = ok;
+    title.name = "New title";
+    pf_registry_entry version = ok;
+    version.version = "2.0.0";
+    pf_registry_entry entrypoint = ok;
+    entrypoint.entrypoint = "bin/updated";
+    pf_registry_entry caps = ok;
+    caps.required = PF_CAP_NETWORK_CLIENT;
+
+    /* Mismatched IDs can change independently of the directory, state and reason. */
+    pf_registry_entry mismatch = ok;
+    mismatch.state = PF_APP_ID_MISMATCH;
+    mismatch.reason = PF_REASON_ID_MISMATCH;
+    mismatch.id = "old.id";
+    pf_registry_entry id = mismatch;
+    id.id = "new.id";
+
+    const pf_registry_entry invalid = {
+        "app.023", "", "", "", "", PF_APP_INVALID, PF_REASON_FILE_READ, 0
+    };
+    pf_registry_entry reason = invalid;
+    reason.reason = PF_REASON_JSON_INVALID;
+    pf_registry_entry directory = invalid;
+    directory.directory = "app.023a";
+
+    /* Each state has disjoint reasons. OK to DISABLED changes just that required pair. */
+    pf_registry_entry disabled = ok;
+    disabled.state = PF_APP_DISABLED;
+    disabled.reason = PF_REASON_MARKER;
+
+    const pf_registry_entry first = {
+        "app.021", "app.021", "Demo 021", "1.2.3", "bin/demo", PF_APP_OK, PF_REASON_NONE,
+        PF_CAP_INPUT
+    };
+    const pf_registry_entry next = {
+        "app.024", "app.024", "Demo 024", "1.2.3", "bin/demo", PF_APP_OK, PF_REASON_NONE,
+        PF_CAP_INPUT
+    };
+    const struct {
+        const char *name;
         unsigned count;
         unsigned first;
-        const char *rename;
-        unsigned expected_slot;
-        const char *expected_title;
+        const pf_registry_entry *before;
+        unsigned slot;
+        const pf_registry_entry *after;
+        const pf_registry_entry *fallback;
     } cases[] = {
-        {4, 21, "New title", 2, "New title"}, /* Same slot, changed metadata. */
-        {4, 21, NULL, 2, "Demo 023"},         /* Same slot, identical metadata. */
-        {4, 22, NULL, 1, "Demo 023"},         /* Bound directory moves. */
-        {4, 24, NULL, 0, NULL},               /* Bound directory is removed. */
-        {3, 21, NULL, 2, "Demo 023"},         /* List shrinks around the bound entry. */
-        {5, 21, NULL, 2, "Demo 023"}          /* List grows around the bound entry. */
+        {"OK to INVALID", 4, 21, &ok, 2, &invalid, NULL},
+        {"INVALID to OK", 4, 21, &invalid, 2, &ok, NULL},
+        {"state and reason", 4, 21, &ok, 2, &disabled, NULL},
+        {"reason", 4, 21, &invalid, 2, &reason, NULL},
+        {"directory", 4, 21, &invalid, 2, &directory, &first},
+        {"title", 4, 21, &ok, 2, &title, NULL},
+        {"ID", 4, 21, &mismatch, 2, &id, NULL},
+        {"version", 4, 21, &ok, 2, &version, NULL},
+        {"entrypoint", 4, 21, &ok, 2, &entrypoint, NULL},
+        {"required capabilities", 4, 21, &ok, 2, &caps, NULL},
+        {"unchanged", 4, 21, &ok, 2, &ok, NULL},
+        {"move", 4, 22, &ok, 1, &ok, NULL},
+        {"remove", 4, 24, &ok, 0, &next, &next},
+        {"shrink", 3, 21, &ok, 2, &ok, NULL},
+        {"grow", 5, 21, &ok, 2, &ok, NULL}
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
-        open_apps(4, 21);
+        reload_case = cases[i].name;
+        size_t size = apps_seed(bytes, 4, 21);
+        write_reload_row(bytes, 2, cases[i].before);
+        enter_apps(size);
         pf_launcher_input(&state, PF_DOWN);
         pf_launcher_input(&state, PF_DOWN);
         pf_launcher_input(&state, PF_ACCEPT);
-        CHECK(pf_launcher_screen(&state) == PF_SCREEN_APP_DETAILS);
-        CHECK(state.app_index == 2);
-        CHECK(!strcmp(state.app_directory, "app.023"));
+        check_reload_details(2, cases[i].before);
 
-        size_t size = apps_seed(replacement, cases[i].count, cases[i].first);
-        if (cases[i].rename) {
-            strcpy((char *)replacement + 8 + 2 * PF_REGISTRY_RECORD_SIZE + 389, cases[i].rename);
-        }
+        size = apps_seed(replacement, cases[i].count, cases[i].first);
+        unsigned slot = cases[i].slot;
+        const pf_registry_entry *after = cases[i].after;
+        write_reload_row(replacement, slot, after);
         pf_registry view;
         CHECK(pf_registry_open(&view, replacement, size) == PF_REGISTRY_OK);
         pf_launcher_set_registry(&state, PF_APPS_READY, &view);
         CHECK(state.registry.count == cases[i].count);
-        const char *title = cases[i].expected_title;
-        if (title) {
-            CHECK(pf_launcher_screen(&state) == PF_SCREEN_APP_DETAILS);
-            CHECK(state.app_index == cases[i].expected_slot);
-            CHECK(!strcmp(state.app_directory, "app.023"));
-            pf_launcher_draw(&surface, &state);
-            label(24, PF_LIST_TITLE_Y, title, 3, PF_COLOR_APPLICATIONS, PF_COLOR_BG, 32);
-            pf_launcher_input(&state, PF_BACK);
+        if (cases[i].fallback) {
+            /* The old directory disappeared. Opening the replacement requires a fresh A. */
+            check_reload_focus(0, cases[i].fallback);
+            for (unsigned j = 0; j < slot; ++j) {
+                pf_launcher_input(&state, PF_DOWN);
+            }
+            check_reload_focus(slot, after);
+            pf_launcher_input(&state, PF_ACCEPT);
         }
-        CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS);
-        CHECK(state.app_index == cases[i].expected_slot);
-        const char *directory = title ? "app.023" : "app.024";
-        const char *focused_title = title ? title : "Demo 024";
-        expect_row(state.app_index, directory, focused_title);
-        pf_launcher_draw(&surface, &state);
-        label(34, pf_list_row_y(state.app_index) + 10, focused_title, 2,
-              PF_COLOR_TEXT, PF_COLOR_FOCUS, 34);
+        check_reload_details(slot, after);
+        pf_launcher_input(&state, PF_BACK);
+        check_reload_focus(slot, after);
     }
+    reload_case = NULL;
 }
 
 static void test_replacement(void)
@@ -270,17 +388,6 @@ static void test_browsing_shrink(void)
 
 static void test_content(void)
 {
-    static const char *const reasons[] = {
-        "MANIFEST VALID", "DISABLED BY MARKER", "INCOMPATIBLE ABI", "NEWER RUNTIME REQUIRED",
-        "CANNOT READ MANIFEST", "MANIFEST TOO LARGE", "INVALID UTF-8", "DUPLICATE JSON KEY",
-        "INVALID JSON", "WRONG FIELD TYPE", "REQUIRED FIELD MISSING", "UNKNOWN FIELD",
-        "UNSUPPORTED MANIFEST VERSION", "INVALID APP ID", "INVALID VERSION", "LIMIT EXCEEDED",
-        "UNSAFE PATH", "UNKNOWN REQUIRED CAPABILITY", "DIRECTORY AND ID DIFFER", "DUPLICATE APP ID",
-        "DUPLICATE APP ID"
-    };
-    static const char *const states[] = {
-        "OK", "DISABLED", "INCOMPATIBLE", "INVALID", "ID MISMATCH", "DUPLICATE"
-    };
     static const char *const caps[] = {
         "DISPLAY", "INPUT", "AUDIO", "STORAGE.APP_DATA", "STORAGE.READONLY", "POWER.BATTERY",
         "POWER.BACKLIGHT", "USB.HOST", "NETWORK.CLIENT"
