@@ -338,7 +338,9 @@ static void test_apps_trace(void)
         {1, {"desktop"}, APP_CARD, "mode", "f988f4af"},
         {3, {"desktop", "--apps-index", "missing.pfa"}, APP_CARD, "apps-error", "d1ebdaa4"},
         {4, {"desktop", "games.pfc", "--apps-index", "apps.pfa"}, BOTH_CARDS, "apps", "f254ce4c"},
-        {4, {"desktop", "--apps-index", "apps.pfa", "games.pfc"}, BOTH_CARDS, "apps", "f254ce4c"}
+        {4, {"desktop", "--apps-index", "apps.pfa", "games.pfc"}, BOTH_CARDS, "apps", "f254ce4c"},
+        {4, {"desktop", "games.pfc", "--apps-index", "missing.pfa"},
+         BOTH_CARDS, "apps-error", "d1ebdaa4"}
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
         input = cases[i].events;
@@ -360,8 +362,8 @@ static void test_apps_trace(void)
         CHECK(fgetc(trace) == EOF && !ferror(trace));
         CHECK(fclose(trace) == 0);
     }
-    puts("desktop-apps-trace: 5 SDL dummy runs "
-         "(selected, omitted, missing and both catalog/index orders)");
+    puts("desktop-apps-trace: 6 SDL dummy runs "
+         "(selected, omitted, missing, both catalog/index orders and catalog with missing index)");
 }
 
 int main(int argc, char **argv)
