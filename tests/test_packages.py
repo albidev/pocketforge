@@ -713,7 +713,12 @@ class Transactions(Fixture):
         for version, value in enumerate((None, False, True, 0, 1, -999, object())):
             folder = self.base / str(version)
             package(folder, f"{version}.0.0")
-            result = packages.install(self.target, "host", folder, hook=lambda event: value)
+            def sync(path):
+                deploy._fsync_dir(path)
+                return value
+
+            result = packages.install(self.target, "host", folder,
+                                      hook=lambda event: value, sync_dir=sync)
             self.assertEqual("UPDATED" if version else "INSTALLED", result["status"])
         self.assertEqual(sorted([ID, "." + ID + ".previous"]),
                          sorted(path.name for path in self.live.parent.iterdir()))
@@ -852,27 +857,27 @@ class Transactions(Fixture):
         self.success("install", self.src)
         self.success("install", self.update)
 
-        def deny_purge(event):
-            if event == "backup_saved":
-                self.save.parent.chmod(0o500)
-
         self.addCleanup(self.save.parent.chmod, 0o700)
         real_remove = shutil.rmtree
-        with mock.patch.object(shutil, "rmtree") as rm:
-            # Allow the prior software backup to be reclaimed normally.
+        partly_removed = self.save.with_name("older-save")
+        partly_removed.write_bytes(b"old")
 
-            def reclaim(path):
-                if path == self.save.parent:
-                    raise PermissionError("busy data")
-                real_remove(path)
+        def reclaim(path):
+            if path == self.save.parent:
+                if partly_removed.exists():
+                    partly_removed.unlink()
+                    path.chmod(0o500)
+                raise PermissionError("busy data")
+            real_remove(path)
 
-            rm.side_effect = reclaim
+        with mock.patch.object(shutil, "rmtree", side_effect=reclaim):
             self.rejected("IO_ERROR", packages.remove, self.target, "host", ID,
-                          purge_data=True, hook=deny_purge)
+                          purge_data=True)
             self.error("IO_ERROR", "recover")
             self.error("RECOVERY_REQUIRED", "rollback", "other.app")
             self.assertEqual("ROLLED_BACK", self.success("rollback", ID))
         self.assertEqual([(ID, "2.0.0", "OK")], self.indexed())
+        self.assertFalse(partly_removed.exists())
         self.assertEqual(b"persist", self.save.read_bytes())
         self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
 
@@ -882,9 +887,8 @@ class Transactions(Fixture):
         package(third, "3.0.0")
         with packages._directory(self.live) as first:
             def read_generation():
-                fd = os.open("manifest.json", os.O_RDONLY | os.O_NONBLOCK, dir_fd=first)
-                with os.fdopen(fd, "rb") as stream:
-                    return json.loads(stream.read())["version"]
+                data = deploy._read_regular("manifest.json", deploy.MAX_JSON_BYTES, parent=first)
+                return json.loads(data)["version"]
 
             self.success("install", self.update)
             self.assertEqual("1.0.0", read_generation())
@@ -1000,6 +1004,7 @@ class Transactions(Fixture):
         self.success("install", self.src)
         self.success("install", self.update)
         for number, code in ((errno.ENOTSUP, "EXCHANGE_UNSUPPORTED"),
+                             (errno.EOPNOTSUPP, "EXCHANGE_UNSUPPORTED"),
                              (errno.EINVAL, "EXCHANGE_UNSUPPORTED"),
                              (errno.ENOSYS, "EXCHANGE_UNSUPPORTED"), (errno.EIO, "IO_ERROR")):
             for verb, args in (("install", (self.src, "--allow-downgrade")), ("rollback", (ID,))):
