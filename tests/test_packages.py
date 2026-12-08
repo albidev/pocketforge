@@ -1547,6 +1547,18 @@ class Transactions(Fixture):
                 self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
                 self.assert_package_state("2.0.0", "1.0.0")
 
+    def test_incompatible_package_refused_before_writes(self):
+        for field in ({"abi": {"id": "pocketforge.c11", "version": "2.0.0"}},
+                      {"min_runtime": "0.1.1"}):
+            source = self.base / next(iter(field))
+            package(source, edit_manifest=field)
+            for options in (["--dry-run"], []):
+                with self.subTest(field=field, options=options):
+                    before = snapshot(self.base)
+                    status, reply = self.do("install", source, *options)
+                    self.assertEqual((2, "PACKAGE_INVALID"), (status, reply.get("code")), reply)
+                    self.assertEqual(before, snapshot(self.base))
+
     def test_wire_widths(self):
         descriptor = self.src / "package.json"
         # No ten-digit integer fits a v1 size. Check its parsed value before field validation.
