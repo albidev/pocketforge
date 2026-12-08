@@ -403,6 +403,38 @@ class CompileTests(unittest.TestCase):
     def test_bad_output_encoding(self):
         self.error("OUTPUT_INVALID", "-o", str(self.root / "\ud800"))
 
+    def test_declared_set_rejections(self):
+        side = json.loads(self.side.read_bytes())
+        fields = side["games"][0]["metadata"]
+        cases = (
+            ("regions", "Asia", ("Atlantis", "US", "asia", "unknown")),
+            ("languages", "en", ("zz", "eng", "EN", "unknown")),
+        )
+        for field, valid, invalid in cases:
+            original = fields[field]
+            rows = [("empty", []), ("duplicate", [valid, valid])]
+            for value in invalid:
+                rows.extend([(value, [value]), (value, [valid, value])])
+            for label, values in rows:
+                with self.subTest(field=field, case=label, values=values):
+                    fields[field] = [dict(value=v, confidence="declared",
+                                          provenance={"provider_index": 0}) for v in values]
+                    self.side.write_text(json.dumps(side))
+                    self.error("SIDECAR_INVALID")
+            fields[field] = original
+
+    def test_maximum_declared_sets(self):
+        self.games = [dict(system="arcade", title="Game", path="game.zip")]
+        regions = ("Asia", "China", "Europe", "Japan", "USA", "World")
+        languages = metadata.LANGUAGES[:32]
+        self.spec["entries"] = [dict(
+            mame_short_name="game",
+            regions=[dict(value=v, confidence="declared") for v in regions],
+            languages=[dict(value=v, confidence="declared") for v in languages],
+        )]
+        self.build()
+        self.assertEqual(self.compiled_rows(), [(0, 63, (1 << 32) - 1, 65535, 0)])
+
     def test_evidence_count_limit(self):
         side = json.loads(self.side.read_bytes())
         values = [dict(value=code, confidence="declared", provenance={"provider_index": 0})
