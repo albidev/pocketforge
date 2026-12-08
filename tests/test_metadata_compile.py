@@ -1495,3 +1495,44 @@ class CompileTests(unittest.TestCase):
                         side = []
                     self.side.write_text(json.dumps(side))
                     self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_set_conflict_collections(self):
+        baseline = self.side.read_bytes()
+        for field, names in (("regions", ("Asia", "USA", "Europe", "Japan")),
+                             ("languages", ("de", "en", "ja", "zh"))):
+            side = json.loads(baseline)
+            game = next(g for g in side["games"] if g["title"] == "pxrun")
+            claims = [dict(value=v, confidence="declared", provenance={"provider_index": 0})
+                      for v in names]
+            game["metadata"][field] = claims[:2]
+            valid = dict(game_id=game["game_id"], field=field,
+                         kept=claims[:2], rejected=claims[2:])
+            for slot in ("kept", "rejected"):
+                side["conflicts"] = [dict(valid)]
+                self.side.write_text(json.dumps(side))
+                self.assertEqual(self.compile()[0], 0)
+                changes = [("empty", []), ("non-list", {}), ("duplicate", [valid[slot][0]] * 2)]
+                for pos in (0, 1):
+                    for key, value in (("value", "bogus"), ("confidence", "guess"),
+                                       ("provenance", {"provider_index": -1})):
+                        items = list(valid[slot])
+                        items[pos] = dict(items[pos], **{key: value})
+                        changes.append(((pos, key), items))
+                for label, malformed in changes:
+                    with self.subTest(field=field, slot=slot, case=label):
+                        side["conflicts"] = [dict(valid, **{slot: malformed})]
+                        self.side.write_text(json.dumps(side))
+                        self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_conflict_validation_order(self):
+        side = json.loads(self.side.read_bytes())
+        game = next(g for g in side["games"] if g["title"] == "pxrun")
+        kept = game["metadata"]["regions"]
+        oversized = dict(kept[0], value="x" * (metadata.MAX_STRING_BYTES + 1))
+        conflict = dict(game_id=game["game_id"], field="regions", kept=kept, rejected=[oversized])
+        side["conflicts"] = [conflict]
+        self.side.write_text(json.dumps(side))
+        self.error("LIMIT_EXCEEDED")
+        conflict["kept"] = [dict(kept[0], confidence="filename", provenance={"source": "filename"})]
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID")
