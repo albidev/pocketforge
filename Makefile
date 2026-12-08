@@ -468,7 +468,8 @@ test-pf000-prefix:
 .PHONY: test-apps-list test-apps-list-san test-apps-list-mipsel
 test-apps-list test-apps-list-san test-apps-list-mipsel:
 	mkdir -p build
-	$(APPS_CC) $(GRAPHICS_FLAGS) $(APPS_FLAGS) $(LAUNCHER_SRC) tests/apps_list_test.c -o build/$@
+	$(APPS_CC) $(GRAPHICS_FLAGS) $(APPS_FLAGS) $(LAUNCHER_SRC) $(DESKTOP_APPS) \
+		tests/apps_list_test.c -o build/$@
 	$(APPS_RUN) build/$@ tests/fixtures
 
 APPS_CC = $(HOST_CC)

@@ -121,19 +121,19 @@ int pf_list_move(uint32_t *index,uint32_t count,pf_action action){
     }
 }
 
-uint32_t pf_list_page_move(uint32_t index,uint32_t count,int direction){
-    if(!count){
+uint32_t pf_list_page_move(uint32_t index, uint32_t count, int direction){
+    if (!count) {
         return 0;
     }
-    uint32_t start=pf_list_page_start(index);
-    uint32_t slot=index-start;
-    uint32_t pages=count/PF_LIST_PAGE_ROWS+(count%PF_LIST_PAGE_ROWS!=0);
-    uint32_t page=start/PF_LIST_PAGE_ROWS;
-    if(direction<0&&page){
-        page--;
-    }else if(direction>0&&page+1<pages){
-        page++;
+    if (index >= count) {
+        index = count - 1;
     }
-    uint32_t result=page*PF_LIST_PAGE_ROWS+slot;
-    return result<count?result:count-1;
+    uint32_t start = pf_list_page_start(index);
+    uint32_t slot = index - start;
+    if (direction < 0 && start) {
+        start -= PF_LIST_PAGE_ROWS;
+    } else if (direction > 0 && count - start > PF_LIST_PAGE_ROWS) {
+        start += PF_LIST_PAGE_ROWS;
+    }
+    return slot < count - start ? start + slot : count - 1;
 }

@@ -42,14 +42,17 @@ static size_t apps_seed(unsigned char *bytes, unsigned count, unsigned first)
 static inline int apps_snap(pf_launcher *state, char letter)
 {
     static unsigned char full[8 + 21 * PF_REGISTRY_RECORD_SIZE];
+    static pf_registry full_view;
     static const unsigned char empty[] = "PFA\1\0\0\0";
     pf_registry view;
     pf_apps_status status;
     switch (letter) {
     case 'P':
-        if (pf_registry_open(&view, full, apps_seed(full, 21, 0)) != PF_REGISTRY_OK) {
+        if (!full_view.data &&
+            pf_registry_open(&full_view, full, apps_seed(full, 21, 0)) != PF_REGISTRY_OK) {
             abort();
         }
+        view = full_view;
         status = PF_APPS_READY;
         break;
     case 'Z':
@@ -58,9 +61,15 @@ static inline int apps_snap(pf_launcher *state, char letter)
         }
         status = PF_APPS_READY;
         break;
-    case 'F': status = PF_APPS_UNAVAILABLE; break;
-    case 'X': status = PF_APPS_INVALID; break;
-    case 'N': status = PF_APPS_VERSION; break;
+    case 'F':
+        status = PF_APPS_UNAVAILABLE;
+        break;
+    case 'X':
+        status = PF_APPS_INVALID;
+        break;
+    case 'N':
+        status = PF_APPS_VERSION;
+        break;
     default: return 0;
     }
     pf_launcher_set_registry(state, status, status == PF_APPS_READY ? &view : NULL);
