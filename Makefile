@@ -400,7 +400,11 @@ CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
 test-packages:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p test_packages.py -v
 
-check: $(CHECK_TARGETS) test-packages
+.PHONY: test-package-fixture
+test-package-fixture:
+	bash tests/q15c-ext4-fixture.sh
+
+check: $(CHECK_TARGETS) test-packages test-package-fixture
 ifeq ($(SDL2_AVAILABLE),yes)
 check: test-desktop-frames test-desktop-play-trace
 test-sanitize: test-desktop-play-trace-san

@@ -39,10 +39,10 @@ jobs:
           PF_REQUIRE_LINUX_FLAGS: '1'
           PYTHONPATH: src:tests
         run: |
-          image="$RUNNER_TEMP/q15c-ext4.img"
-          export PF_PACKAGE_FIXTURE_DIR="$RUNNER_TEMP/q15c-ext4"
-          mkdir "$PF_PACKAGE_FIXTURE_DIR"
-          truncate -s 32M "$image"
+          fixture=$(bash tools/q15c-ext4-fixture.sh)
+          echo "Q15C_FIXTURE=$fixture" >> "$GITHUB_ENV"
+          image="$fixture/image"
+          export PF_PACKAGE_FIXTURE_DIR="$fixture/mount"
           mkfs.ext4 -q "$image"
           sudo mount -o loop "$image" "$PF_PACKAGE_FIXTURE_DIR"
           sudo chown "$(id -u):$(id -g)" "$PF_PACKAGE_FIXTURE_DIR"
@@ -52,8 +52,8 @@ jobs:
       - name: Unmount package flag fixture
         if: always() && runner.os == 'Linux'
         run: |
-          if mountpoint -q "$RUNNER_TEMP/q15c-ext4"; then
-            sudo umount "$RUNNER_TEMP/q15c-ext4"
+          if [[ -n "${Q15C_FIXTURE:-}" ]] && mountpoint -q "$Q15C_FIXTURE/mount"; then
+            sudo umount "$Q15C_FIXTURE/mount"
           fi
       - name: Sanitizers (ASan + UBSan)
         run: make test-sanitize
