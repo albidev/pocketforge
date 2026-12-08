@@ -326,6 +326,26 @@ Physical decoder behavior, analog proportional axes and latest lifecycle
 remain open. No new physical test or SD write performed by this documentation
 update. Do not equate synthetic mapping tests with physical acceptance.
 
+
+### REA-052 — DIAG-004 physical digital decoder acceptance
+
+Maintainer reports all 15 individual controls PASS on physical hardware:
+A, B, X, Y, L1, R1, L2, R2, UP, DOWN, LEFT, RIGHT, SELECT, START and FN.
+Four simultaneous pairs also PASS: A+X, B+Y, L1+L2 and R1+R2.
+This is 19/19 reported acceptance checks for the native digital display
+in DIAG-004 (candidate SHA256 13e1678d996abbdfe814914e549a71ad5c44b8266f7fec94e519ce6a0f702a3f).
+The earlier FC Libretro aliases are no longer a blocker for PocketForge's
+native digital decoder on this unit. Keep native and Libretro masks separate;
+there is no need to change emulation profiles solely to obtain these controls.
+Do not claim the stock frontend mapping itself was fixed. No independent
+post-deploy binary readback, raw-word capture, physical release test,
+long-duration liveness, analog axis support, latest Quit/relaunch or stock
+save regression is reported in this acceptance result. No storage stability
+claim. Next: use the currently running diagnostic to record native stick
+bits and held raw axis values, then verify stock Quit/relaunch. Preserve the
+working DIAG-004 artifact and import its original source/tests in a separate
+reviewed change. No further SD writes required for these checks.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are

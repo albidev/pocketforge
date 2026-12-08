@@ -9,6 +9,11 @@ No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
 ## Executive status
 
+- REA-052: DIAG-004 native digital decoder physically passed all 15 individual
+  buttons (including X/Y, all shoulders and FN) and four simultaneous pairs.
+  19/19 reported checks. See [acceptance evidence](HC1600_EXPERIMENTS.md#rea-052--diag-004-physical-digital-decoder-acceptance).
+  Analog axes, physical release/lifecycle and stable SD boot remain open.
+
 - REA-050: DIAG-003 physically attaches to native read-only IPC; 15 distinct
   digital bit labels reported including FN, ABXY and four shoulders. See mapping
   below. Simultaneous input, analog axes and lifecycle checks remain open.
