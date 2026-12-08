@@ -51,6 +51,7 @@ int main(int argc,char **argv){
                     pf_gs_init(gaming);
                     state.gaming=gaming;
                     state.saved_list=&list;
+                    pf_launcher_gaming_changed(&state);
                 }
                 continue;
             }

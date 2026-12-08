@@ -3790,6 +3790,7 @@ static uint32_t frame_hash(const char *catalog,const char *actions){
                     pf_gs_init(gaming);
                     s.gaming=gaming;
                     s.saved_list=&list;
+                    pf_launcher_gaming_changed(&s);
                 }
             }else if(*p=='T'){
                 s.gaming_save_status=PF_GS_READ_ONLY;

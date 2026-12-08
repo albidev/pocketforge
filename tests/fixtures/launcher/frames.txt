@@ -67,3 +67,4 @@ favorites_invalid golden.pfc GEAUUA 75bd6eeb
 recent_invalid golden.pfc GEAUA ecd0923e
 favorites_save_error golden.pfc GMTAUUAAA 82f89523
 recent_short_search_buffer golden.pfc GSVAUA e8efae05
+attach_on_atari golden.pfc ADGA a148dcaf
