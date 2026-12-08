@@ -3,6 +3,9 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q26 (DONE, PR #42 `0a675a8`) merged after review approved fix round 9. Host, sanitizer and
+  pinned QEMU evidence is recorded below; the sidecar format stays `format_version: 1` and is
+  frozen at the first release (a v2 needs a new contract). No UI consumes PFM1 yet.
 - Q26 fix round 9 (REVIEW, `q26-metadata-index`) rejects four malformed sidecars. Public
   compiler tests killed 44/44 compound-condition mutants and 43/43 caller and field-kind mutants.
   Six conditions admit only constrained truth pairs. Host and sanitizer suites passed 417,465
@@ -340,6 +343,8 @@ input/display/audio. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (d
 required in branch protection yet. Toolchain pinned by image digest and Debian snapshot with a
 verified lock and byte-repeatable cross builds (Q11, docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while
 device FPU presence (74Kc) is unverified. No physical deployment approval implied.
+Package store placement is a hypothesis until device logs exist: packages and rollback need a
+filesystem with atomic rename (ext4); FAT/exFAT is treated as an import inbox only (Q15c).
 
 ## Next
 See EXECUTION_QUEUE.md. Host tasks can proceed without device. Update this document with evidence after each completed slice; do not erase unresolved risks.
