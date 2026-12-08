@@ -1,4 +1,5 @@
 #include "vault_dispatch.h"
+#include "../gateway/device_proof.h"
 #include "provision_keys.h"
 #include "provision_aead.h"
 #include "provision_frame.h"
@@ -13,10 +14,14 @@ static pf_provision_auth challenge;
 static pf_provision_frame frame;
 static pf_provision_crypto auth_key,aead_key;
 static char reference[16];
+static unsigned char proof[32];
+static int authenticated_challenge;
+static int hexval(char c){return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:-1;}
 static void reset(void){
     pf_provision_auth_clear(&challenge);pf_provision_frame_clear(&frame);
     pf_provision_crypto_clear(&auth_key);pf_provision_crypto_clear(&aead_key);
     memset(reference,0,sizeof reference);
+    mbedtls_platform_zeroize(proof,sizeof proof);authenticated_challenge=0;
 }
 void pf_vault_tick(uint32_t now,int busy){
     if(busy||(challenge.active&&(uint32_t)(now-challenge.started)>=60000u))reset();
@@ -28,6 +33,31 @@ const char *pf_vault_dispatch(const char *cmd,uint32_t now,int entropy_ready,int
     if(v->protected_storage(v->ctx)!=1){reset();return "ERR VAULT_DISABLED\n";}
     if(busy){reset();return "ERR BUSY\n";}
     if(!strcmp(cmd,"VAULT CANCEL")){reset();return "OK VAULT\n";}
+    if(!strncmp(cmd,"VAULT CHALLENGE2 ",17)){
+        reset();
+        unsigned char client[32]={0},device[32]={0};
+        if(!entropy_ready||cap<76||strlen(cmd+17)!=64||pf_provision_keys_load(&auth_key,&aead_key)<0)goto fail;
+        for(unsigned i=0;i<32;i++){
+            int a=hexval(cmd[17+2*i]),b=hexval(cmd[18+2*i]);
+            if(a<0||b<0)goto fail;
+            client[i]=(unsigned char)(16*a+b);
+        }
+        if(pf_provision_challenge(&challenge,now,pf_provision_crypto_random,NULL,device)<0||
+           pf_device_proof(aead_key.key,client,device,proof)||
+           pf_device_iv(aead_key.key,client,device,challenge.nonce))goto fail;
+        authenticated_challenge=1;
+        memcpy(out,"CHALLENGE ",10);
+        static const char hex[]="0123456789abcdef";
+        for(unsigned i=0;i<32;i++){out[10+2*i]=hex[device[i]>>4];out[11+2*i]=hex[device[i]&15];}
+        out[74]='\n';out[75]=0;return out;
+    }
+    if(!strcmp(cmd,"VAULT PROOF2")){
+        if(!challenge.active||!authenticated_challenge||frame.active||cap<72)goto fail;
+        memcpy(out,"PROOF ",6);
+        static const char hex[]="0123456789abcdef";
+        for(unsigned i=0;i<32;i++){out[6+2*i]=hex[proof[i]>>4];out[7+2*i]=hex[proof[i]&15];}
+        out[70]='\n';out[71]=0;return out;
+    }
     if(!strcmp(cmd,"VAULT CHALLENGE")){
         reset();
         if(!entropy_ready||cap<76||pf_provision_keys_load(&auth_key,&aead_key)<0)return "ERR VAULT_DISABLED\n";
@@ -41,7 +71,7 @@ const char *pf_vault_dispatch(const char *cmd,uint32_t now,int entropy_ready,int
     if(!challenge.active)goto fail;
     if(!strncmp(cmd,"VAULT TIME ",11)){
         char epoch[11],tag[65],extra;
-        if(frame.active||sscanf(cmd+11,"%10s %64s %c",epoch,tag,&extra)!=2||
+        if(authenticated_challenge||frame.active||sscanf(cmd+11,"%10s %64s %c",epoch,tag,&extra)!=2||
            strlen(epoch)!=10||strspn(epoch,"0123456789")!=10||
            strlen(tag)!=64||strspn(tag,"0123456789abcdef")!=64)goto fail;
         unsigned char msg[58],expected[32]={0},received[32];
@@ -65,7 +95,7 @@ const char *pf_vault_dispatch(const char *cmd,uint32_t now,int entropy_ready,int
     }
     if(!strncmp(cmd,"VAULT BEGIN ",12)){
         unsigned total;char ref[16],extra;
-        if(frame.active||sscanf(cmd+12,"%15s %u %c",ref,&total,&extra)!=2||
+        if(!authenticated_challenge||frame.active||sscanf(cmd+12,"%15s %u %c",ref,&total,&extra)!=2||
            strspn(ref,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=strlen(ref)||
            pf_provision_frame_begin(&frame,now,total)<0)goto fail;
         strcpy(reference,ref);return "OK VAULT\n";
