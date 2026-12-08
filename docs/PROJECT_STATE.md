@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q24 fix round 3 (REVIEW, `q24-play-details`) drains SDL payloads behind Quit. A missed Escape
+  timed out in 1.94 s in the scratch mutant run. Host and sanitizer suites passed 1,075 Play
+  checks and 13 SDL sessions each. All five behavioral mutants failed runtime assertions.
+  Pinned MIPS/QEMU and physical handoff remain open. [Play](contracts/PLAY.md)
 - Q24 fix round 2 (REVIEW, `q24-play-details`) frees owned SDL input and preserves history
   when Quit arrives after EXITED. Clock read failure times out the active Play request.
   Host and sanitizer suites passed 1,068 Play checks and 13 SDL sessions each. All 12 mutants

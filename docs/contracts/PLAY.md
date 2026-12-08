@@ -133,7 +133,9 @@ still depends on the production Q21 one-second handshake.
 The dummy-driver trace injects a Q10 clock and delay through the desktop loop. The clock callback
 returns the start sample and then the first poll sample at deadline minus one, exactly the
 deadline or deadline plus one millisecond. Q21 keeps its real startup handshake.
-The trace also checks cancellation, input suppression, history persistence and map failure.
+The Quit and Escape cases queue the event at startup and advance the next clock sample to the
+deadline. If the event is missed, Q10 reports TIMEOUT and Q21 cleans up the waiting child.
+The trace also checks input suppression, history persistence and map failure.
 `make check` and `make test-sanitize` run the trace when pkg-config finds SDL2 and print a skip
 otherwise. The desktop CI job requires SDL2 and runs both traces.
 

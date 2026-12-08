@@ -45,6 +45,38 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 
+### Q24 — fix round 3 (2026-12-08, `q24-play-details`, REVIEW)
+
+- Normal desktop shutdown frees payloads queued behind Quit. The terminal Play trace queues
+  payloads after Quit and checks their release before Play completion and history persistence.
+  Drop text is compiled from SDL 2.0.5 onward in the app and trace. [Play](contracts/PLAY.md)
+- The two cancellation traces advance the injected clock to the six-hour deadline at its
+  second sample. The Escape-suppression mutant took 122.11 s and returned ADAPTER/CRASHED
+  before the fix. It returned TIMEOUT/TIMEOUT in 1.94 s afterward, including the build.
+  Q21 retains its real one-second startup handshake and the fixture retains its 120 s alarm.
+- With Play pending and the map detached, A keeps the captured ID and reports LAUNCH IN PROGRESS
+  in the latch, row and footer. The portable launcher link permits read-only PFC1 catalog access.
+- Host check and ASan/UBSan each exited 0 with 1,075 Play checks, 13 PFEM parity vectors,
+  72 status/result pairs, 8/8 state/events, 20/20 disabled routes and four direct Q21 cases.
+  Both passed 13 SDL sessions (six successes, two cancels, four timeouts, one invalid map),
+  63 frame hashes, 9,022 Q10 assertions and 106 Q21 scenarios. Host check passed 246 Python
+  tests, six desktop frame compilations and the portable link. Portable host mode passed 641
+  checks. Desktop and GCC 15 syntax on all ten Q24 C sources exited 0.
+- All five behavioral mutants failed runtime assertions. Two separate guard-removal probes
+  failed compilation on undeclared SDL_DROPTEXT without `-Werror`. The guarded trace passed
+  all 13 sessions using SDL 2.32.10 with a scratch header simulating 2.0.4 event availability.
+
+| Mutant | Source line | Killed by |
+|---|---|---|
+| Omit shutdown drain | desktop.c:184 | SDL NORMAL / release count |
+| Stop draining at Quit | desktop.c:50 | SDL EXIT_QUIT / release count before finish |
+| Suppress Escape in drain | desktop.c:49 | SDL ESCAPE / TIMEOUT instead of CANCELLED |
+| Suppress Quit in drain | desktop.c:49 | SDL QUIT / TIMEOUT instead of CANCELLED |
+| Prefer missing map while pending | launcher.c:119 | test_pending_without_map |
+
+- Docker socket access exited 126 before the pinned MIPS/QEMU gate ran. Ubuntu CI, Q14 physical
+  launch/return, stock arguments and G08 save compatibility remain open.
+
 ### Q24 — fix round 2 (2026-12-08, `q24-play-details`, REVIEW)
 
 - Both SDL loops free drop-file, drop-text and extended editing payloads. The trace queues
