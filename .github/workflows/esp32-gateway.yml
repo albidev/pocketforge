@@ -199,3 +199,14 @@ jobs:
             mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror -I. -I../main secure_provision.c ../main/provision_aead.c provision_auth.c provision_frame.c vault.c test_secure_provision.c -L/usr/lib/mipsel-linux-gnu -lmbedcrypto -o /tmp/pf-secure-mips
             QEMU_CPU=74Kf qemu-mipsel /tmp/pf-secure-mips
           '
+  secure-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libmbedtls-dev
+      - run: make desktop PF_SECURE_CLIENT=1
+      - name: Test worker with secure client enabled
+        run: |
+          cd firmware/esp32/gateway
+          cc -pthread -std=c11 -Wall -Wextra -Werror -DPF_SECURE_CLIENT -I../../../sdk/include native_client.c wifi_scan.c provision.c wifi_adapter.c io_worker.c network_status.c profile_client.c pairing.c service_client.c service_profiles.c secure_provision.c test_io_worker.c -lmbedcrypto -o /tmp/pf-secure-worker
+          /tmp/pf-secure-worker
