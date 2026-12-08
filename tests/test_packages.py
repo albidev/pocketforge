@@ -1518,6 +1518,35 @@ class Transactions(Fixture):
                     self.assertEqual("RECOVERED", self.success("recover"))
                     self.assert_package_state("2.0.0", "1.0.0")
 
+    def test_aborted_journal_unlink_sync(self):
+        for phase in ("staging", "ready"):
+            with self.subTest(phase=phase):
+                self.select_target(phase)
+                self.success("install", self.src)
+                self.success("install", self.update)
+
+                def stop(event):
+                    if event == phase:
+                        raise RuntimeError("interrupt rollback")
+
+                with self.assertRaisesRegex(RuntimeError, "interrupt rollback"):
+                    packages.rollback(self.target, "host", ID, hook=stop)
+                root = self.live.parent
+                journal = root / packages.JOURNAL
+                self.assertEqual(phase, json.loads(journal.read_bytes())["state"])
+
+                def after_unlink(path):
+                    self.assertEqual(root, path)
+                    self.assertFalse(journal.exists())
+                    raise OSError(errno.EIO, "journal parent sync")
+
+                with self.assertRaises(deploy.DeployError) as caught:
+                    packages.recover(self.target, "host", sync_dir=after_unlink)
+                self.assertEqual("IO_ERROR", caught.exception.status)
+                self.assert_package_state("2.0.0", "1.0.0")
+                self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
+                self.assert_package_state("2.0.0", "1.0.0")
+
     def test_wire_widths(self):
         descriptor = self.src / "package.json"
         # No ten-digit integer fits a v1 size. Check its parsed value before field validation.
