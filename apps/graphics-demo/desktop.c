@@ -3,9 +3,26 @@
 #include <stdlib.h>
 #include "pf_graphics.h"
 #include "pf_launcher.h"
+#include "pf_text.h"
 #include "io_worker.h"
 #include "serial_transport.h"
 #include <string.h>
+#ifdef PF_SECURE_CLIENT
+static int decode_half(const pf_keyboard *k,unsigned char *out){
+    if(k->length!=32)return 0;
+    for(unsigned i=0;i<32;i++){
+        char c=k->value[i];
+        if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')||(c>='A'&&c<='F')))return 0;
+    }
+    for(unsigned i=0;i<16;i++){
+        unsigned a=(unsigned char)k->value[2*i],b=(unsigned char)k->value[2*i+1];
+        a=a<='9'?a-'0':(a|32)-'a'+10;b=b<='9'?b-'0':(b|32)-'a'+10;
+        out[i]=(unsigned char)(a*16+b);
+    }
+    return 1;
+}
+#endif
+static void clear_bytes(void *ptr,size_t n){volatile unsigned char *p=ptr;while(n--)*p++=0;}
 static uint32_t pixels[640*480];
 /* Optional e2e trace (PF_DESKTOP_TRACE=path): one line per handled action with
  * the resulting launcher state and frame hash. Desktop adapter only; off by default. */
@@ -24,6 +41,13 @@ int main(int argc,char **argv) {
     unsigned long generation=0, submitted=0;
     Uint32 next_poll=0;
     pf_connected_menu snapshot={0};
+#ifdef PF_SECURE_CLIENT
+    pf_keyboard owner_editor={0};
+    unsigned char owner_key[32]={0};
+    int owner_stage=0;
+    const char *secure_mode=getenv("PF_GATEWAY_PROTECTED");
+    int secure=secure_mode&&!strcmp(secure_mode,"1");
+#endif
     const char *device=getenv("PF_GATEWAY_DEVICE");
     pf_catalog catalog={0};
     uint32_t *matches=NULL;
@@ -100,6 +124,29 @@ int main(int argc,char **argv) {
                 }
             }
             if(action>=0){
+#ifdef PF_SECURE_CLIENT
+                if(owner_stage){
+                    if(owner_stage<=2){
+                        pf_keyboard_input(&owner_editor,(pf_action)action);
+                        if(owner_editor.result<0){
+                            clear_bytes(owner_key,sizeof owner_key);pf_keyboard_clear(&owner_editor);
+                            owner_stage=0;state.connected_menu.wifi_save_requested=0;
+                            state.connected_menu.wifi_save_result=-1;pf_keyboard_clear(&state.connected_menu.password);
+                        }else if(owner_editor.result>0){
+                            if(decode_half(&owner_editor,owner_key+16*(owner_stage-1))){
+                                pf_keyboard_clear(&owner_editor);owner_stage++;
+                                if(owner_stage==2)pf_keyboard_init(&owner_editor,32,1);
+                            }else owner_editor.result=0;
+                        }
+                    }
+                    if(owner_stage<=2&&owner_stage){
+                        owner_editor.reveal=0;pf_keyboard_draw(&surface,&owner_editor);
+                        pf_text_draw(&surface,24,80,owner_stage==1?"OWNER KEY 1/2":"OWNER KEY 2/2",2,PF_COLOR_CONNECTED);
+                    }else pf_launcher_draw(&surface,&state);
+                    if(SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0)goto done;
+                    continue;
+                }
+#endif
                 if(!(pending&&state.selected==PF_MODE_CONNECTED&&state.opened&&(state.connected_menu.page==1||state.connected_menu.page==5||state.connected_menu.page==6||state.connected_menu.page==2||state.connected_menu.page==3))){
                     generation++;
                     pf_launcher_input(&state,(pf_action)action);
@@ -122,7 +169,24 @@ int main(int argc,char **argv) {
             }
             Uint32 now=SDL_GetTicks();
             if(!pending&&(Sint32)(now-next_poll)>=0&&state.selected==PF_MODE_CONNECTED&&state.opened&&(state.connected_menu.page==1||state.connected_menu.page==5||state.connected_menu.page==6||state.connected_menu.page==2||state.connected_menu.page==3)&&state.connected_menu.wifi_editor!=1&&state.connected_menu.wifi_editor!=2){
-                if(!state.connected_menu.profile_confirm&&(!state.connected_menu.service_mode||state.connected_menu.service_request)&&pf_io_worker_submit(&worker,&state.connected_menu)==1){
+                int accepted=0;
+                if(!state.connected_menu.profile_confirm&&(!state.connected_menu.service_mode||state.connected_menu.service_request)){
+#ifdef PF_SECURE_CLIENT
+                    if(secure&&state.connected_menu.wifi_save_requested){
+                        if(!owner_stage){owner_stage=1;pf_keyboard_init(&owner_editor,32,1);
+                            pf_keyboard_draw(&surface,&owner_editor);
+                            pf_text_draw(&surface,24,80,"OWNER KEY 1/2",2,PF_COLOR_CONNECTED);
+                            if(SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0)goto done;
+                        }else if(owner_stage==3){
+                            accepted=pf_io_worker_submit_secure(&worker,&state.connected_menu,owner_key);
+                            if(accepted==1)owner_stage=0;
+                        }
+                    }else
+#endif
+                    accepted=pf_io_worker_submit(&worker,&state.connected_menu);
+                }
+                if(accepted==1){
+                    pf_keyboard_clear(&state.connected_menu.password);
                     pending=1;submitted=generation;next_poll=now+250;
                     /* Requests belong to the submitted mailbox, never to a future snapshot. */
                     state.connected_menu.wifi_save_requested=0;
@@ -141,6 +205,10 @@ int main(int argc,char **argv) {
     if(pad)SDL_GameControllerClose(pad);
     rc=0;
 done:
+#ifdef PF_SECURE_CLIENT
+    clear_bytes(owner_key,sizeof owner_key);pf_keyboard_clear(&owner_editor);
+#endif
+    clear_bytes(&snapshot,sizeof snapshot);
     if(worker_ready)pf_io_worker_destroy(&worker);
     pf_serial_close(&link.serial);
     if (trace_file) fclose(trace_file);
