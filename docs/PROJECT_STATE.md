@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q26 fix round 5 (REVIEW, `q26-metadata-index`) covers all six region bits, combined masks,
+  arcade-only parent resolution and the depth-65,534 boundary at the compiler entry point.
+  All ten replayed mutants failed at runtime. Host and sanitizer gates passed 417,465 PFM1
+  checks each. Round-5 QEMU and physical validation remain open. [PFM1](contracts/PFM1.md)
 - Q26 fix round 4 (REVIEW, `q26-metadata-index`) preserves quoted host compiler arguments.
   Conflict tests check complete PFM1 records and sidecar provenance. All six replayed
   mutants failed at runtime. Both host compiler invocations passed 417,465 PFM1 checks.

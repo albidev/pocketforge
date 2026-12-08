@@ -58,6 +58,28 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q26 fix round 5 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- The three review mutants passed the prior 62 metadata tests. At the compiler entry point,
+  the region table caught Japan+USA mask 8 (expected 24) and all-six mask 1 (expected 63).
+  The clone table caught a self-parent succeeding and an NES-only stem resolving to index 1.
+  The expected results are PARENT_CYCLE and a dangling clone with flags 15 and depth zero.
+- Eleven region cases and fourteen parent cases compare complete PFM1 records or exact errors.
+  Two depth cases check every record in a depth-65,534 chain and LIMIT_EXCEEDED at 65,535.
+  The compiler passed all cases without a production change.
+- Only the metadata Python recipe sets the default HOST_CC in its environment. A separate
+  make target saw `cc` before the fix and an unset variable afterward. The restricted-PATH
+  metadata gate passed with both double quotes and an apostrophe in compiler arguments.
+- All ten replayed round-3 through round-5 mutants failed runtime assertions (make exit 2).
+  They cover region truncation, self-parent and platform selection, both rejected conflict
+  values, MAME provenance ties, both omitted conflict flags, quoting and compiler selection.
+- Default and quoted-Clang `make test-metadata` each exited 0 with 65 Python tests, 58 PFM1
+  vectors, 4,000 seeded iterations and 417,465 checks. Host check and ASan/UBSan each
+  exited 0 with the same PFM1 counts, 63 launcher hashes and 18 SDL sessions. The host gate
+  also passed both make environment tests. GCC 15 syntax and added-line width checks passed.
+- Pinned MIPS/QEMU was not run (no docker). Socket access exited 126. HC1600 timing,
+  physical validation, region/clone UI and G03/G04 remain open.
+
 ### Q26 fix round 4 (2026-12-08, `q26-metadata-index`, REVIEW)
 
 - At `48687ea` the restricted-PATH make test failed with `/bin/sh: two: command not found`.
