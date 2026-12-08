@@ -230,7 +230,7 @@ typedef struct {
     const char *trace;
 } run_case;
 
-static void check_run(const run_case *c, const pf_action *sequence)
+static uint32_t check_run(const run_case *c, const pf_action *sequence)
 {
     static const pf_app callbacks = {init, handle, draw, exiting};
     uint32_t pixel = 0;
@@ -257,6 +257,7 @@ static void check_run(const run_case *c, const pf_action *sequence)
     CHECK(r.phase == PF_APP_RUNNING);
     CHECK(b.presents == c->presents && b.polls == c->polls);
     expect_trace(&p, "");
+    return pf_surface_hash(&surface);
 }
 
 static void test_run(void)
@@ -276,6 +277,24 @@ static void test_run(void)
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
         check_run(&cases[i], NULL);
     }
+}
+
+static void test_continuing_actions(void)
+{
+    static const char tokens[PF_ACTION_COUNT] = {
+        [PF_UP] = 'U', [PF_DOWN] = 'D', [PF_LEFT] = 'L', [PF_RIGHT] = 'R',
+        [PF_ACCEPT] = 'A', [PF_BACK] = 'B', [PF_SEARCH] = 'Y',
+        [PF_PAGE_PREV] = '<', [PF_PAGE_NEXT] = '>'
+    };
+    char delivered[PF_ACTION_COUNT + 1] = {0};
+    for (unsigned i = 0; i < PF_ACTION_COUNT; ++i) {
+        run_case c = {1, PF_APP_INPUT_END, (pf_action)i, 0, 0, 0, PF_APP_RUN_INPUT_END, 2, 2, ""};
+        /* Init and the handled action each draw once on the one-pixel surface. */
+        CHECK(check_run(&c, NULL) == UINT32_C(0xebee7337));
+        delivered[i] = tokens[i];
+    }
+    CHECK(strcmp(delivered, "UDLRABY<>") == 0);
+    printf("sample continuing actions: %s (9/9)\n", delivered);
 }
 
 static void test_long_runs(void)
@@ -391,6 +410,7 @@ int main(int argc, char **argv)
 {
     test_rebind();
     test_run();
+    test_continuing_actions();
     test_long_runs();
     const int exits[] = {1, -1, 2};
     for (size_t i = 0; i < sizeof exits / sizeof exits[0]; ++i) {
