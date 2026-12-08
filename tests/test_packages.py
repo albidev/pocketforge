@@ -27,13 +27,17 @@ def encoded(value):
     return json.dumps(value, separators=(",", ":")).encode()
 
 
-def package(path, version="1.0.0", extra=None, edit_manifest=None):
+def package(path, version="1.0.0", extra=None, edit_manifest=None, *, app_id=ID,
+            include_demo=True):
     path.mkdir()
     app = json.loads(MANIFEST.read_bytes())
+    app["id"] = app_id
     app["version"] = version
     if edit_manifest:
         app.update(edit_manifest)
-    payload = {"manifest.json": encoded(app), "bin/demo.pfapp": b"inert:" + version.encode()}
+    payload = {"manifest.json": encoded(app)}
+    if include_demo:
+        payload["bin/demo.pfapp"] = b"inert:" + version.encode()
     payload.update(extra or {})
     files = []
     for name, content in sorted(payload.items()):
@@ -43,7 +47,7 @@ def package(path, version="1.0.0", extra=None, edit_manifest=None):
         files.append({"path": name, "size": len(content),
                       "sha256": hashlib.sha256(content).hexdigest(),
                       "mode": "0755" if name == app["entrypoint"] else "0644"})
-    record = {"format_version": 1, "id": ID, "version": version, "files": files}
+    record = {"format_version": 1, "id": app_id, "version": version, "files": files}
     (path / "package.json").write_bytes(encoded(record))
     return record
 
@@ -85,13 +89,27 @@ class PackageFormat(Fixture):
 
     def test_row_grammar_both_positions(self):
         for index in (0, 1):
-            for field, value in (("path", "../bad"), ("path", "\ud800"), ("mode", "0777"),
+            for field, value in (("path", ""), ("path", "../bad"), ("path", "\ud800"),
+                                 ("mode", "0777"), ("sha256", "a" * 63), ("sha256", "a" * 65),
                                  ("mode", 493), ("sha256", "x" * 64), ("size", True),
                                  ("size", -1), ("extra", None)):
                 with self.subTest(index=index, field=field):
                     copy = json.loads(encoded(self.record))
                     copy["files"][index][field] = value
                     self.write(copy)
+                    self.rejected("PACKAGE_INVALID", packages._load, self.src)
+
+    def test_v1_required_fields(self):
+        for row in (None, 0, 1):
+            for change in ("missing", "extra"):
+                with self.subTest(row=row, change=change):
+                    record = json.loads(encoded(self.record))
+                    obj = record if row is None else record["files"][row]
+                    if change == "missing":
+                        del obj["id" if row is None else "size"]
+                    else:
+                        obj["extra"] = 1
+                    self.write(record)
                     self.rejected("PACKAGE_INVALID", packages._load, self.src)
 
     def test_inventory(self):
@@ -139,7 +157,8 @@ class PackageFormat(Fixture):
         for raw in (b'{"format_version":2}', b'{"bad":[],"format_version":' + b"9" * 5000 + b'}'):
             leaf.write_bytes(raw)
             self.rejected("FORMAT_VERSION_UNSUPPORTED", packages._load, self.src)
-        for raw in (b'{"format_version":true}', b'{"format_version":1,"format_version":1}',
+        for raw in (b'', b'{"format_version":}', encoded(self.record | {"format_version": 0}),
+                    b'{"format_version":true}', b'{"format_version":1,"format_version":1}',
                     b'{"x":NaN}', b'\xff', b'[]', b'{"n":12345678901}'):
             leaf.write_bytes(raw)
             self.rejected("PACKAGE_INVALID", packages._load, self.src)
@@ -150,6 +169,8 @@ class PackageFormat(Fixture):
         self.rejected("PACKAGE_INVALID", packages._load, self.src)
 
     def test_count_bound(self):
+        self.write(self.record | {"files": []})
+        self.rejected("PACKAGE_INVALID", packages._load, self.src)
         for count in (128, 129):
             root = self.base / str(count)
             package(root, extra={str(i): b"x" for i in range(count - 2)})
@@ -292,6 +313,41 @@ class Transactions(Fixture):
         tree = snapshot(self.target)
         self.assertEqual("DRY_RUN", self.success("remove", ID, "--purge-data", "--dry-run"))
         self.assertEqual(tree, snapshot(self.target))
+
+    def test_install_single_record(self):
+        source = self.base / "one"
+        record = package(source, "0.0.0", app_id="a.b", include_demo=False,
+                         edit_manifest={"name": "x", "entrypoint": "manifest.json"})
+        self.assertEqual(["manifest.json"], [row["path"] for row in record["files"]])
+        descriptor = source / "package.json"
+        raw = descriptor.read_bytes()
+        self.assertEqual(185, len(raw))
+        descriptor.write_bytes(raw[:-1])
+        self.error("PACKAGE_INVALID", "install", source)
+        descriptor.write_bytes(raw)
+        self.assertEqual("INSTALLED", self.success("install", source))
+        live = self.live.parent / "a.b"
+        self.assertEqual({"manifest.json", "package.json"}, {p.name for p in live.iterdir()})
+        for name, mode in (("manifest.json", 0o755), ("package.json", 0o644)):
+            self.assertEqual((source / name).read_bytes(), (live / name).read_bytes())
+            self.assertEqual(mode, stat.S_IMODE((live / name).stat().st_mode))
+        self.assertEqual([("a.b", "0.0.0", "OK")], self.indexed())
+
+    def test_install_empty_payload(self):
+        # The shortest legal manifest names a one-byte entrypoint and has no optional fields.
+        for name, total in (("", 192), ("x", 193)):
+            source = self.base / str(total)
+            record = package(source, "0.0.0", {"x": b""}, app_id="a.b", include_demo=False,
+                             edit_manifest={"name": name, "entrypoint": "x"})
+            self.assertEqual(total, sum(row["size"] for row in record["files"]))
+            if not name:
+                self.error("PACKAGE_INVALID", "install", source)
+                continue
+            self.assertEqual("INSTALLED", self.success("install", source))
+            leaf = self.live.parent / "a.b" / "x"
+            self.assertEqual(b"", leaf.read_bytes())
+            self.assertEqual(0o755, stat.S_IMODE(leaf.stat().st_mode))
+            self.assertEqual([("a.b", "0.0.0", "OK")], self.indexed())
 
     def test_update_rollback_remove_and_purge(self):
         self.assertEqual("INSTALLED", self.success("install", self.src))
@@ -524,13 +580,25 @@ class Transactions(Fixture):
             self.error("RECOVERY_REQUIRED", verb, *args)
         journal = self.live.parent / packages.JOURNAL
         original = json.loads(journal.read_bytes())
-        for changes in ({"id": "../escape"}, {"target_id": "wrong"}, {"state": ["ready"]},
+        tx = original["transaction"]
+        self.assertEqual(32, len(tx.removeprefix("g-")))
+        self.assertEqual(original, packages._journal(self.live.parent, "host"))
+        for changes in ({"transaction": tx[:-1]}, {"transaction": tx + "0"},
+                        {"id": "../escape"}, {"target_id": "wrong"}, {"state": ["ready"]},
                         {"transaction": "../bad"}, {"old": True}, {"extra": 1},
                         {"purge": True}, {"format_version": True}):
             journal.write_bytes(encoded(original | changes))
             tree = snapshot(self.target)
             self.error("STATE_INVALID", "recover")
             self.assertEqual(tree, snapshot(self.target))
+        missing = dict(original)
+        del missing["prior"]
+        journal.write_bytes(encoded(missing))
+        self.rejected("STATE_INVALID", packages._journal, self.live.parent, "host")
+        for key in ("old", "new", "prior"):
+            for width in (63, 65):
+                journal.write_bytes(encoded(original | {key: "a" * width}))
+                self.rejected("STATE_INVALID", packages._journal, self.live.parent, "host")
         journal.write_bytes(encoded(original))
         self.success("recover")
 
@@ -1452,17 +1520,19 @@ class Transactions(Fixture):
 
     def test_wire_widths(self):
         descriptor = self.src / "package.json"
-        for digits in (10, 11):
+        # No ten-digit integer fits a v1 size. Check its parsed value before field validation.
+        self.assertEqual(9_999_999_999, packages._integer("9999999999"))
+        for digits in (1, 10, 11):
             descriptor.write_bytes(b'{"format_version":' + b"9" * digits + b"}")
             self.error("FORMAT_VERSION_UNSUPPORTED", "install", self.src)
         self.record["files"][1]["sha256"] += "a"
         descriptor.write_bytes(encoded(self.record))
         self.error("PACKAGE_INVALID", "install", self.src)
         marker = json.loads(self.marker.read_bytes())
-        for size in (64, 65):
+        for size in (0, 1, 64, 65):
             target_id = "h" * size
             self.marker.write_bytes(encoded(marker | {"target_id": target_id}))
-            if size == 64:
+            if size in (1, 64):
                 self.assertEqual("NOTHING_TO_RECOVER",
                                  self.success("recover", "--target-id", target_id))
             else:

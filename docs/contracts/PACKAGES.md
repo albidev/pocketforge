@@ -202,9 +202,17 @@ Exit 2 carries `status: "ERROR"`, a stable `code` and a diagnostic `message`.
 
 ## Evidence and open decisions
 
-Generated host fixtures exercise both sides of each package bound, strict input validation,
-atomic replacement, retention, recovery retries and PFA1 discovery. Tree snapshots include
-bytes, permissions, identities and modification times. At `a8247d4`, the real update/rollback
+Host installs accept a single record when the manifest names itself as entrypoint. A separate
+fixture installs a zero-byte entrypoint with a one-byte path. Compact fixtures reach 185
+descriptor bytes and 193 total payload bytes respectively. Removing one required byte from
+each fails validation. Tests also cover zero and 128/129 records, empty and 256/257-byte paths,
+negative and 8 MiB / 8 MiB + 1 file sizes, 32 MiB / 32 MiB + 1 totals, and the 1 MiB JSON
+envelope including its first excess byte. No ten-digit integer fits a v1 size or version.
+Tests check that token width at parsing and classify wider future versions at the envelope.
+
+Host tests exercise atomic replacement, retention, recovery retries and PFA1 discovery.
+Tree snapshots include bytes, permissions, identities and modification times. At `a8247d4`,
+the real update/rollback
 exchange tests passed on Ubuntu via `renameat2` and macOS via `renamex_np`. The pinned MIPS
 SDK job also passed. The package transaction suite runs on the hosts. [CI run][q15c-ci]
 
