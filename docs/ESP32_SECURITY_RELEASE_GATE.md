@@ -1,18 +1,25 @@
 # ESP32 security release gate
 
-Status: NOT production ready. A successful development CI is not evidence of encrypted storage or a working TLS handshake.
+Status: development hardware candidate only, NOT production ready.
+
+## Verified software baseline
+At 6474c1d6, general CI #678 and ESP32 gateway #295 passed. Coverage includes protected firmware compilation, host AES-GCM/HMAC and TLS tests, bootstrap image generation, native client/firmware envelope interoperability, MIPS QEMU crypto, secure SDL compilation, worker ownership/zeroization and owner key decoding. These are not physical-device or interactive SDL end-to-end results.
 
 ## Development hardware validation
-Use an isolated test tailnet and disposable Wi-Fi credentials. No production tokens. Do not enable flash encryption, secure boot, or burn eFuses without explicit owner approval. Do not expose a public endpoint.
+Use an isolated test tailnet and disposable Wi-Fi credentials. No production tokens or public endpoint. Use the ordinary development firmware first. Do not flash a protected image, enable flash encryption or secure boot, or burn eFuses without explicit owner approval.
+1. Record board identity, USB enumeration and existing flash layout; preserve recoverability.
+2. Build/flash development firmware only after confirming the target and backup strategy.
+3. Verify HELLO, Wi-Fi scan, disposable provisioning, reboot, pairing, network status and reconnect from Mac.
+4. Verify R36S USB host enumeration, serial permissions, transport and gaming regression.
+5. Verify private service connectivity; do not treat TLS_VERIFIED as Hermes application health.
 
-## Production blockers
-- Review and test a dedicated protected partition layout and provisioning build. Default CI does not exercise the protected compile-time branch.
-- Establish owner-controlled key and CA installation, verify encrypted NVS initialization and flash protection on the physical board. No plaintext key artifacts in CI or source control.
-- Sanitize legacy flash before production migration; logical NVS deletion is not physical sanitization.
-- Protect Wi-Fi credentials at rest and in transit. The development CFG PASS command is plaintext over USB; do not use it for production credentials.
-- Validate AES-GCM and HMAC interoperability against firmware, tampering, replay, timeout and reboot behavior.
-- Validate TLS positive and negative certificate/hostname/time cases, bounded MicroLink calls and memory usage.
-- Verify actual Hermes API and authentication separately. TLS_VERIFIED is reachability, not application health.
-- Run full gaming regression and physical USB integration before merge.
+## Production blockers (remain open)
+- Install device-specific keys and CA through an owner-controlled process; verify encrypted NVS and flash protection on hardware. Protected CI uses development-mode flash encryption, not a production security configuration.
+- Sanitize legacy flash before migration; logical NVS deletion is not physical sanitization.
+- Authenticate the device before trusting provisioning challenges; current encrypted provisioning assumes a trusted physical USB peer. Owner keys must never be reused across untrusted devices.
+- Define authorization for profile/service mutations and raw TCP commands; protected Wi-Fi provisioning alone does not authorize all serial operations.
+- Validate clock bootstrap, challenge entropy, replay, timeout, reboot and bounded MicroLink calls on hardware.
+- Validate actual Hermes API and authentication separately.
+- Verify physical R36S runtime integration and full gaming regression before merge.
 
-No release claim until these gates are evidenced. Hardware development testing is a separate milestone, not production approval.
+No production release claim. No irreversible provisioning operations are authorized by this document.
