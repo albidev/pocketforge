@@ -20,7 +20,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q12 | D01/W05 | BLOCKED | physical access | Live device probes, stock boot baseline, no writes without approval |
 | Q13 | D05/W07 | DONE (PR #16 merged `15ad760`) | Q07 | Host-only staging/deploy transaction dry-run, manifest, backup, verification and rollback tests |
 | Q14 | G07/G08/W06 | BLOCKED | Q10,Q12,Q13 + approval | Physical emulator handoff and save regression |
-| Q15 | A03/A05/A06 | REVIEW (Q15a fix 1, q15a-app-registry) | Q06,Q07,Q10,Q13 | App lifecycle |
+| Q15 | A03/A05/A06 | REVIEW (Q15a fix 2, q15a-app-registry) | Q06,Q07,Q10,Q13 | App lifecycle |
 | Q16 | W08/C04 | DONE (PR #19, merge 3ab666e) | Q06,Q07 | Mock transport and trust contracts, no live credentials |
 | Q17 | C01/C02/C03 | BLOCKED | Q12 + approval | Physical transport capability validation |
 | Q18 | C05–C09/A07 | WAITING | Q10,Q16,Q17 | Optional connected services, gaming isolation |
@@ -45,6 +45,25 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q15a — Review fixes, round 2 (2026-12-08, q15a-app-registry, REVIEW)
+
+- A forced short write to a typed buffer now returns `io` on a failed retry and preserves the
+  old output. Discovery identifies manifests and markers through search-only app directories.
+  If metadata lookup fails, publication rejects multiply linked destinations before creating
+  a temporary file and again before replacement. The reviewer's mode-0111 manifest alias
+  returned exit 2 (`OUTPUT_INVALID`); both names still referred to the original manifest.
+- Host `make check`, `make test-sanitize`, desktop and GCC 15 syntax all exited 0.
+  Full Python discovery passed 202 tests, including 30 registry and 24 storage tests.
+  The launcher matched 46 frame hashes. Python parity used an unsanitized shared library
+  for 4,000 mutations (26 accepted). The separate C sanitizer run passed 12,082 registry assertions.
+- The 62-test deterministic suite killed all five scratch mutants, including the review's FIFO
+  replacement and mode-0644 survivors. The other three removed byte slicing, search-only app
+  access, or the fallback for unknown identities.
+- The maintainer reported a pinned-image QEMU pass at `2651f15`. The round-2 rerun remains
+  open because the sandbox denied the Docker socket (exit 126). Physical validation, review,
+  launcher integration, package lifecycle and reference apps remain open. Local commits use
+  the handoff bundle because the sandbox denied the worktree index lock.
 
 ### Q15a — Review fixes, round 1 (2026-12-08, q15a-app-registry, REVIEW)
 
