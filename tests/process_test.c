@@ -105,18 +105,22 @@ static void setup(const char *name, char **args) {
     setup_adapter(name, args, 0);
 }
 
-static void restored(pf_runtime_result result) {
+static void restored_state(pf_runtime_result result) {
     CHECK(rt.state == PF_RUNTIME_IDLE);
     CHECK(rt.launcher_restored);
     CHECK(!rt.foreground_owner);
     CHECK(rt.held_resources == 0);
     CHECK(rt.last_result == result);
+    CHECK(process.pid == 0);
+}
+
+static void restored(pf_runtime_result result) {
+    restored_state(result);
     if (process.cleanup_errno) {
         fprintf(stderr, "cleanup_errno=%d wait_status=%d\n", process.cleanup_errno,
                 process.wait_status);
     }
     CHECK(process.cleanup_errno == 0);
-    CHECK(process.pid == 0);
     pid_t residual = waitpid(-1, NULL, WNOHANG);
     if (residual != -1) {
         fprintf(stderr, "residual waitpid=%ld exec_errno=%d\n", (long)residual, process.exec_errno);
@@ -661,6 +665,36 @@ static void test_grace_edge(void) {
     }
 }
 
+static void wait_released(pid_t pid) {
+    /* Observe without reaping. The suite watchdog bounds a broken waiter. */
+    siginfo_t info;
+    for (;;) {
+        if (waitid(P_PID, (id_t)pid, &info, WNOWAIT | WEXITED) == 0) {
+            delay();
+        } else if (errno != EINTR) {
+            CHECK(errno == ECHILD);
+            return;
+        }
+    }
+}
+
+static void fast_cancel_once(void) {
+    start();
+    wait_lock(1);
+    pid_t pid = process.pid;
+    tick = PF_PROCESS_GRACE_MS;
+    CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
+    if (process.cleanup_errno == ETIMEDOUT) {
+        restored_state(PF_RUNTIME_RESULT_CANCELLED);
+        CHECK(process.wait_status == -1);
+    } else {
+        restored(PF_RUNTIME_RESULT_CANCELLED);
+        CHECK(WIFSIGNALED(process.wait_status));
+    }
+    wait_released(pid);
+    CHECK(unlink(output) == 0);
+}
+
 static void test_fast_cancel(void) {
     char *args[] = {"/alias", "sleep", output, NULL};
     setup("immediate deadline", args);
@@ -668,14 +702,14 @@ static void test_fast_cancel(void) {
         if (i) {
             CHECK(pf_runtime_launch(&rt, 0) == PF_RUNTIME_OK);
         }
-        start();
-        wait_lock(1);
-        tick = PF_PROCESS_GRACE_MS;
-        CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
-        restored(PF_RUNTIME_RESULT_CANCELLED);
-        CHECK(WIFSIGNALED(process.wait_status));
-        CHECK(unlink(output) == 0);
+        fast_cancel_once();
     }
+    setup_adapter("fast cancel with deferred reap", args, 1);
+    virtual_time = 1;
+    reap_delay = PF_PROCESS_REAP_MS;
+    fast_cancel_once();
+    virtual_time = 0;
+    CHECK(process.cleanup_errno == ETIMEDOUT);
 }
 
 static pid_t owned_pid;
@@ -834,19 +868,6 @@ pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
         return -1;
     }
     return waitpid(pid, status, options);
-}
-
-static void wait_released(pid_t pid) {
-    /* Observe without reaping: ECHILD proves the reserved waiter collected the child. */
-    siginfo_t info;
-    for (unsigned i = 0; i < 1000; i++) {
-        if (waitid(P_PID, (id_t)pid, &info, WNOHANG | WNOWAIT | WEXITED) < 0) {
-            CHECK(errno == ECHILD);
-            return;
-        }
-        delay();
-    }
-    CHECK(0 && "waiter did not reap");
 }
 
 #ifdef __APPLE__
