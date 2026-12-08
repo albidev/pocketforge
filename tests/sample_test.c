@@ -225,6 +225,7 @@ static void test_run(void)
         {0, PF_APP_INPUT_END, PF_UP, 0, 0, 0, PF_APP_RUN_INPUT_END, 1, 1, ""},
         {1, PF_APP_INPUT_END, PF_UP, 0, 0, 0, PF_APP_RUN_INPUT_END, 2, 2, ""},
         {4, PF_APP_INPUT_END, PF_UP, 0, 0, 0, PF_APP_RUN_INPUT_END, 5, 5, ""},
+        {35, PF_APP_INPUT_END, PF_DOWN, 0, 0, 0, PF_APP_RUN_INPUT_END, 36, 36, ""},
         {0, PF_APP_INPUT_ACTION, PF_DOWN, 1, 0, 0, PF_APP_RUN_EXITED, 0, 0, "IE"},
         {2, PF_APP_INPUT_ACTION, PF_DOWN, 0, 1, 0, PF_APP_RUN_EXITED, 3, 3, "AE"},
         {0, PF_APP_INPUT_END, PF_UP, 0, 0, -1, PF_APP_RUN_PRESENT_ERROR, 1, 0, "P"},
