@@ -176,6 +176,7 @@ typedef struct {
     int present_error;
     int exit_on_action;
     pf_action sent_action;
+    const pf_action *sequence;
 } backend_probe;
 
 static int present(void *context, const pf_surface *surface)
@@ -194,17 +195,6 @@ static int present(void *context, const pf_surface *surface)
 
 static pf_app_input next_action(void *context, pf_action *action)
 {
-    /* Each of polls 32 through 35 introduces an action absent from every earlier poll. */
-    static const pf_action long_run[] = {
-        PF_UP, PF_LEFT, PF_ACCEPT, PF_RIGHT, PF_SEARCH,
-        PF_LEFT, PF_RIGHT, PF_UP, PF_SEARCH, PF_ACCEPT,
-        PF_UP, PF_RIGHT, PF_ACCEPT, PF_SEARCH, PF_UP,
-        PF_LEFT, PF_SEARCH, PF_RIGHT, PF_LEFT, PF_ACCEPT,
-        PF_SEARCH, PF_ACCEPT, PF_UP, PF_SEARCH, PF_LEFT,
-        PF_RIGHT, PF_UP, PF_ACCEPT, PF_LEFT, PF_SEARCH,
-        PF_RIGHT, PF_BACK, PF_PAGE_PREV, PF_PAGE_NEXT, PF_DOWN
-    };
-    _Static_assert(sizeof long_run / sizeof long_run[0] == 35, "expected 35 action polls");
     backend_probe *b = context;
     expect_trace(b->p, "P");
     record(b->p, 'N');
@@ -212,8 +202,8 @@ static pf_app_input next_action(void *context, pf_action *action)
     CHECK(b->polls == b->presents - 1);
     CHECK(b->polls <= b->limit);
     ++b->polls;
-    if (b->limit == 35 && b->polls <= b->limit) {
-        *action = long_run[b->polls - 1];
+    if (b->sequence && b->polls <= b->limit) {
+        *action = b->sequence[b->polls - 1];
     } else {
         *action = b->polls < b->limit ? (pf_action)(b->polls % PF_ACTION_COUNT) : b->action;
     }
@@ -227,25 +217,54 @@ static pf_app_input next_action(void *context, pf_action *action)
 
 static const pf_app_backend test_backend = {next_action, present};
 
-static void test_run(void)
+typedef struct {
+    unsigned limit;
+    pf_app_input last;
+    pf_action action;
+    int exit_init;
+    int exit_action;
+    int error;
+    pf_app_run_result result;
+    unsigned presents;
+    unsigned polls;
+    const char *trace;
+} run_case;
+
+static void check_run(const run_case *c, const pf_action *sequence)
 {
     static const pf_app callbacks = {init, handle, draw, exiting};
-    static const struct {
-        unsigned limit;
-        pf_app_input last;
-        pf_action action;
-        int exit_init;
-        int exit_action;
-        int error;
-        pf_app_run_result result;
-        unsigned presents;
-        unsigned polls;
-        const char *trace;
-    } cases[] = {
+    uint32_t pixel = 0;
+    pf_surface surface = {&pixel, 1, 1, 1};
+    probe p = {0};
+    pf_app_runner r = {&callbacks, &p, &surface, PF_APP_NEW};
+    p.runner = &r;
+    p.exit_value = c->exit_init;
+    backend_probe b = {&p, c->limit, 0, 0, c->last, c->action,
+                       c->error, c->exit_action, PF_UP, sequence};
+    CHECK(pf_app_run(&r, &test_backend, &b) == c->result);
+    CHECK(b.presents == c->presents);
+    CHECK(b.polls == c->polls);
+    expect_trace(&p, c->trace);
+    CHECK(r.phase == PF_APP_STOPPED);
+    CHECK(pf_app_run(&r, &test_backend, &b) == PF_APP_RUN_EXITED);
+    CHECK(pf_app_frame(&r, &accept) == PF_APP_EXITED);
+    CHECK(r.app == &callbacks && r.state == &p && r.surface == &surface);
+    if (c->limit || c->exit_action) {
+        CHECK(p.action == c->action);
+    }
+    r.phase = PF_APP_RUNNING;
+    CHECK(pf_app_run(&r, &test_backend, &b) == PF_APP_RUN_INVALID);
+    CHECK(r.phase == PF_APP_RUNNING);
+    CHECK(b.presents == c->presents && b.polls == c->polls);
+    expect_trace(&p, "");
+}
+
+static void test_run(void)
+{
+    static const run_case cases[] = {
         {0, PF_APP_INPUT_END, PF_UP, 0, 0, 0, PF_APP_RUN_INPUT_END, 1, 1, ""},
         {1, PF_APP_INPUT_END, PF_UP, 0, 0, 0, PF_APP_RUN_INPUT_END, 2, 2, ""},
         {4, PF_APP_INPUT_END, PF_UP, 0, 0, 0, PF_APP_RUN_INPUT_END, 5, 5, ""},
-        {35, PF_APP_INPUT_END, PF_DOWN, 0, 0, 0, PF_APP_RUN_INPUT_END, 36, 36, ""},
         {0, PF_APP_INPUT_ACTION, PF_DOWN, 1, 0, 0, PF_APP_RUN_EXITED, 0, 0, "IE"},
         {2, PF_APP_INPUT_ACTION, PF_DOWN, 0, 1, 0, PF_APP_RUN_EXITED, 3, 3, "AE"},
         {0, PF_APP_INPUT_END, PF_UP, 0, 0, -1, PF_APP_RUN_PRESENT_ERROR, 1, 0, "P"},
@@ -255,31 +274,37 @@ static void test_run(void)
         {0, PF_APP_INPUT_ACTION, PF_ACTION_COUNT, 0, 0, 0, PF_APP_RUN_INVALID, 1, 1, ""}
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
-        uint32_t pixel = 0;
-        pf_surface surface = {&pixel, 1, 1, 1};
-        probe p = {0};
-        pf_app_runner r = {&callbacks, &p, &surface, PF_APP_NEW};
-        p.runner = &r;
-        p.exit_value = cases[i].exit_init;
-        backend_probe b = {&p, cases[i].limit, 0, 0, cases[i].last, cases[i].action,
-                           cases[i].error, cases[i].exit_action, PF_UP};
-        CHECK(pf_app_run(&r, &test_backend, &b) == cases[i].result);
-        CHECK(b.presents == cases[i].presents);
-        CHECK(b.polls == cases[i].polls);
-        expect_trace(&p, cases[i].trace);
-        CHECK(r.phase == PF_APP_STOPPED);
-        CHECK(pf_app_run(&r, &test_backend, &b) == PF_APP_RUN_EXITED);
-        CHECK(pf_app_frame(&r, &accept) == PF_APP_EXITED);
-        CHECK(r.app == &callbacks && r.state == &p && r.surface == &surface);
-        if (cases[i].limit || cases[i].exit_action) {
-            CHECK(p.action == cases[i].action);
-        }
-        r.phase = PF_APP_RUNNING;
-        CHECK(pf_app_run(&r, &test_backend, &b) == PF_APP_RUN_INVALID);
-        CHECK(r.phase == PF_APP_RUNNING);
-        CHECK(b.presents == cases[i].presents && b.polls == cases[i].polls);
-        expect_trace(&p, "");
+        check_run(&cases[i], NULL);
     }
+}
+
+static void test_long_runs(void)
+{
+    static const pf_action tokens[] = {
+        PF_UP, PF_LEFT, PF_DOWN, PF_RIGHT, PF_SEARCH, PF_ACCEPT, PF_PAGE_PREV, PF_PAGE_NEXT
+    };
+    enum { radix = sizeof tokens / sizeof tokens[0], polls = 35 };
+    pf_action sequences[2][polls];
+    _Static_assert(polls == 35 && polls <= radix * radix, "expected 35 distinguishable polls");
+
+    /* Each poll index has a unique pair of base-radix digits. Send one digit per run. */
+    for (unsigned i = 0; i < polls; ++i) {
+        sequences[0][i] = tokens[i % radix];
+        sequences[1][i] = tokens[i / radix];
+    }
+    unsigned pairs = 0;
+    for (unsigned b = 1; b < polls; ++b) {
+        for (unsigned a = 0; a < b; ++a) {
+            CHECK(sequences[0][a] != sequences[0][b] || sequences[1][a] != sequences[1][b]);
+            ++pairs;
+        }
+    }
+    static const pf_action last[] = {PF_DOWN, PF_SEARCH};
+    for (unsigned i = 0; i < 2; ++i) {
+        run_case c = {polls, PF_APP_INPUT_END, last[i], 0, 0, 0, PF_APP_RUN_INPUT_END, 36, 36, ""};
+        check_run(&c, sequences[i]);
+    }
+    printf("sample replay: %u poll pairs distinguished in two 35-action runs\n", pairs);
 }
 
 static void test_scoreboard(void)
@@ -366,6 +391,7 @@ int main(int argc, char **argv)
 {
     test_rebind();
     test_run();
+    test_long_runs();
     const int exits[] = {1, -1, 2};
     for (size_t i = 0; i < sizeof exits / sizeof exits[0]; ++i) {
         test_lifecycle(exits[i], 0);
