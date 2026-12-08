@@ -4,6 +4,7 @@
 #include "service_health.h"
 #include "vault_dispatch.h"
 #include "vault_nvs.h"
+#include "mbedtls/platform_util.h"
 #include "sdkconfig.h"
 #include "esp_flash_encrypt.h"
 #include "driver/usb_serial_jtag.h"
@@ -112,6 +113,30 @@ static bool save_settings(const pf_settings *next) {
     return e==ESP_OK;
 }
 
+/* Reserved authenticated envelope reference. Payload: SSID NUL password. */
+static bool secure_wifi_saved;
+static int secure_wifi_put(void *ctx,const char *ref,const unsigned char *data,size_t n){
+    (void)ctx;
+    if(strcmp(ref,"wifi_config")||!data||n<10||n>96)return -1;
+    const unsigned char *sep=memchr(data,0,n);
+    if(!sep)return -1;
+    size_t ssid=(size_t)(sep-data),pass=n-ssid-1;
+    if(!ssid||ssid>32||pass<8||pass>63)return -1;
+    for(size_t i=0;i<n;i++)if(i!=ssid&&(data[i]<32||data[i]>126))return -1;
+    pf_settings next=profiles.count?persisted.active:settings;
+    memset(next.ssid,0,sizeof next.ssid);memset(next.password,0,sizeof next.password);
+    memcpy(next.ssid,data,ssid);memcpy(next.password,sep+1,pass);
+    bool ok=save_settings(&next);
+    mbedtls_platform_zeroize(&next,sizeof next);
+    if(ok)secure_wifi_saved=true;
+    return ok?0:-1;
+}
+const pf_vault_backend *pf_secure_wifi_backend(void){
+    static pf_vault_backend target;
+    const pf_vault_backend *v=pf_vault_nvs_backend();
+    target=(pf_vault_backend){v->ctx,v->protected_storage,secure_wifi_put,NULL};
+    return &target;
+}
 static bool delete_profile(unsigned index){
     if(!credential_storage_allowed())return false;
     if(index>=profiles.count||profiles.active==(int)index||
@@ -452,6 +477,10 @@ void app_main(void) {
         /* Local USB provisioning stages settings for next boot only.
          * Never changes the active endpoint or VPN identity. */
         if (byte == '\n' && storage_ready) {
+#if defined(PF_VAULT_PROVISIONED_BUILD) && PF_VAULT_PROVISIONED_BUILD
+            if(!strncmp(cmd,"CFG ",4))reply="ERR CONFIG_SECURE_REQUIRED\n";
+            else
+#endif
             if (strncmp(cmd,"CFG SSID ",9)==0) {
                 size_t n=strlen(cmd+9);
                 reply="ERR CONFIG\n";
@@ -533,7 +562,8 @@ void app_main(void) {
         if(byte=='\n'&&!strncmp(cmd,"SERVICE ",8))
             reply=service_command(cmd,scan_reply,sizeof scan_reply,stream||scan_pending);
         if(byte=='\n'&&!strncmp(cmd,"VAULT ",6))
-            reply=pf_vault_dispatch(cmd,(uint32_t)(now*portTICK_PERIOD_MS),atomic_load(&wifi_ready),stream||scan_pending,scan_reply,sizeof scan_reply);
+            reply=pf_vault_dispatch(cmd,(uint32_t)(now*portTICK_PERIOD_MS),radio_ready,stream||scan_pending,scan_reply,sizeof scan_reply);
+        if(secure_wifi_saved){pending=persisted.active;reboot_allowed=true;secure_wifi_saved=false;}
         if (do_probe) reply = probe(online);
         char url[MICROLINK_AUTH_URL_MAX] = {0};
         char auth_reply[MICROLINK_AUTH_URL_MAX + 6];
@@ -564,5 +594,6 @@ void app_main(void) {
             }
         }
         if (reply) usb_serial_jtag_write_bytes(reply, strlen(reply), pdMS_TO_TICKS(100));
+        if(byte=='\n'){mbedtls_platform_zeroize(cmd,sizeof cmd);mbedtls_platform_zeroize(parser.line,sizeof parser.line);}
     }
 }
