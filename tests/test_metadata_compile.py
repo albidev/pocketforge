@@ -1244,3 +1244,169 @@ class CompileTests(unittest.TestCase):
         side["rom_root_id"] = "Main"
         self.side.write_text(json.dumps(side))
         self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_conflict_evidence_conditions(self):
+        # A rejected alternative reaches the same evidence validator but is never packed into PFM1.
+        # This isolates a relaxed validator from subsequent mask and parent lookups.
+        baseline = self.side.read_bytes()
+        for field, kept, rejected in (("regions", "USA", "Asia"), ("languages", "en", "ja"),
+                                      ("crc32", "1" * 8, "2" * 8), ("sha1", "1" * 40, "2" * 40),
+                                      ("parent_short_name", "pxbase", "stray")):
+            is_set = field in ("regions", "languages")
+
+            def claim(value):
+                return dict(value=value, confidence="declared", provenance={"provider_index": 0})
+
+            winner = claim(kept)
+            loser = claim(rejected)
+            unknown = dict(value="unknown", confidence="unknown", provenance={"source": "none"})
+            cases = [
+                ("non-object claim", 4),
+                ("extra claim key", dict(loser, extra=1)),
+                ("non-object provenance", dict(loser, provenance=[])),
+                ("extra provenance key", dict(loser, provenance={"provider_index": 0, "x": 1})),
+                ("boolean index", dict(loser, provenance={"provider_index": False})),
+                ("negative index", dict(loser, provenance={"provider_index": -1})),
+                ("index at registry length", dict(loser, provenance={"provider_index": 1})),
+                ("unknown alternative", unknown),
+                ("filename alternative", dict(loser, confidence="filename",
+                                              provenance={"source": "filename"})),
+            ]
+            if is_set:
+                cases.append(("out of vocabulary", dict(loser, value="bogus")))
+            if field in ("sha1", "crc32"):
+                cases.append(("nonhex", dict(loser, value="g" + rejected[1:])))
+            for slot in ("kept", "rejected"):
+                side = json.loads(baseline)
+                game = next(g for g in side["games"] if g["title"] == "pxrun")
+                game["metadata"][field] = [winner] if is_set else winner
+                conflict = dict(game_id=game["game_id"], field=field,
+                                kept=[winner] if is_set else winner,
+                                rejected=[loser] if is_set else loser)
+                side["conflicts"] = [dict(conflict)]
+                self.side.write_text(json.dumps(side))
+                with self.subTest(field=field, slot=slot, case="valid"):
+                    self.assertEqual(self.compile()[0], 0)
+                for label, malformed in cases:
+                    with self.subTest(field=field, slot=slot, case=label):
+                        side["conflicts"][0][slot] = [malformed] if is_set else malformed
+                        self.side.write_text(json.dumps(side))
+                        self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_filename_confidence_conditions(self):
+        self.games = [dict(system="nes", title="Tagged", path="tag (USA) (En).nes")]
+        self.build()
+        baseline = self.side.read_bytes()
+        self.assertEqual(self.compile()[0], 0)
+        for field in ("languages", "regions"):
+            with self.subTest(field=field):
+                side = json.loads(baseline)
+                claim = side["games"][0]["metadata"][field][0]
+                self.assertEqual(claim["confidence"], "filename")
+                claim["confidence"] = "guess"
+                self.side.write_text(json.dumps(side))
+                self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_text_guard_conditions(self):
+        baseline = self.side.read_bytes()
+        for site in ("scalar", "set", "warning parent", "warning child", "provider"):
+            for value in (7, "", "a\0b"):
+                with self.subTest(site=site, value=value):
+                    side = json.loads(baseline)
+                    game = next(g for g in side["games"] if g["title"] == "pxrun")
+                    warning = dict(code="PARENT_DANGLING", provider_index=0,
+                                   mame_short_name="child", parent_short_name="absent")
+                    side["warnings"] = [warning]
+                    if site == "provider":
+                        side["providers"][0]["provider_name"] = value
+                    elif site == "warning parent":
+                        warning["parent_short_name"] = value
+                    elif site == "warning child":
+                        warning["mame_short_name"] = value
+                    elif site == "set":
+                        game["metadata"]["regions"][0]["value"] = value
+                    else:
+                        game["metadata"]["parent_short_name"]["value"] = value
+                    self.side.write_text(json.dumps(side))
+                    self.error("SIDECAR_INVALID")
+
+    def test_bound_envelope_types(self):
+        self.games.clear()
+        self.build()
+        baseline = self.side.read_bytes()
+        self.assertEqual(self.compile()[0], 0)
+        for key in ("catalog_sha256", "rom_root_id"):
+            for value in (False, [], 4):
+                with self.subTest(key=key, value=value):
+                    side = json.loads(baseline)
+                    side[key] = value
+                    self.side.write_text(json.dumps(side))
+                    self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_conflict_reference_conditions(self):
+        side = json.loads(self.side.read_bytes())
+        game = next(g for g in side["games"] if g["title"] == "pxrun")
+        kept = game["metadata"]["regions"]
+        valid = dict(game_id=game["game_id"], field="regions", kept=kept,
+                     rejected=[dict(kept[0], value="Asia")])
+        side["conflicts"] = [valid]
+        self.side.write_text(json.dumps(side))
+        self.assertEqual(self.compile()[0], 0)
+        for key in ("field", "game_id"):
+            for value in (4, [], "foreign"):
+                with self.subTest(key=key, value=value):
+                    side["conflicts"] = [dict(valid, **{key: value})]
+                    self.side.write_text(json.dumps(side))
+                    self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_unknown_evidence_conditions(self):
+        self.games = [dict(system="nes", title="Plain", path="plain.nes")]
+        self.build()
+        baseline = self.side.read_bytes()
+        self.assertEqual(self.compile()[0], 0)
+        for field in ("regions", "languages", "crc32", "sha1",
+                      "mame_short_name", "parent_short_name"):
+            is_set = field in ("regions", "languages")
+            unknown = dict(value="unknown", confidence="unknown", provenance={"source": "none"})
+            cases = [
+                ("kind", dict(unknown, confidence="guess")),
+                ("value", dict(unknown, value="other")),
+                ("source", dict(unknown, provenance={"source": "other"})),
+            ]
+            for name, claim in cases:
+                with self.subTest(field=field, condition=name):
+                    side = json.loads(baseline)
+                    side["games"][0]["metadata"][field] = [claim] if is_set else claim
+                    self.side.write_text(json.dumps(side))
+                    self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+            if is_set:
+                with self.subTest(field=field, condition="count"):
+                    side = json.loads(baseline)
+                    side["games"][0]["metadata"][field] = [unknown, unknown]
+                    self.side.write_text(json.dumps(side))
+                    self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_catalog_row_conditions(self):
+        baseline = self.side.read_bytes()
+        self.assertEqual(self.compile()[0], 0)
+        for key in ("game_id", "title", "system"):
+            with self.subTest(key=key):
+                side = json.loads(baseline)
+                side["games"][0][key] = "foreign"
+                self.side.write_text(json.dumps(side))
+                self.error("CATALOG_MISMATCH", "-o", str(self.root / "invalid"))
+
+    def test_confidence_agreement_conditions(self):
+        side = json.loads(self.side.read_bytes())
+        claims = [dict(value=v, confidence="declared", provenance={"provider_index": 0})
+                  for v in ("Asia", "USA")]
+        field = side["games"][0]["metadata"]
+        for length in (1, 2):
+            with self.subTest(length=length):
+                field["regions"] = claims[:length]
+                self.side.write_text(json.dumps(side))
+                self.assertEqual(self.compile()[0], 0)
+        field["regions"][1] = dict(claims[1], confidence="filename",
+                                   provenance={"source": "filename"})
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
