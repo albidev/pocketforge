@@ -3,6 +3,11 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q15c fix round 1 (REVIEW, `q15c-package-manager`) repairs aborted package stages and permits
+  software rollback after partial data reclamation. The macOS host suite passed 48 package
+  tests across 84 transaction seams, six recovery seams and 9/9 recovery state pairs.
+  Linux exchange, device storage strategy and Q10/Q21 update coordination remain open.
+  [Packages](contracts/PACKAGES.md)
 - Q15c (REVIEW, `q15c-package-manager`) adds host package install, update, removal and rollback
   on marked directories. All 38 package tests passed, including 68 interruption points and 9/9
   recovery state pairs. All 22 mutants failed runtime assertions. Linux exchange, pinned QEMU,

@@ -58,6 +58,25 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15c fix round 1 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- Recovery repairs mode-000 directories in an aborted stage. Purge checks removal permissions
+  before detaching, syncs the data parent on retry and allows software rollback if deletion fails.
+- Install checks Q15a ID claims. Package commands report missing host locking and unsupported
+  atomic exchange. An open directory handle can lose v1 files after v3 reclaims v1.
+  [Package contract](contracts/PACKAGES.md)
+- Host check exited 0 with 294 Python tests, including 48 package and 41 unchanged deploy tests.
+  Full Python discovery passed 300. Tests checked 84 transaction and six recovery seams against
+  expected generations, file bytes and modes, data and hidden entries. All 9/9 state pairs passed.
+  The host and sanitizer gates exited 0 with 63 launcher hashes, 1,090 Play checks, 18 SDL runs,
+  9,022 runtime assertions and 2,588 transport assertions each.
+- All 11 reviewer mutation variants and the maintainer's backup-alias replay failed runtime
+  assertions. The maintainer's edit matches the reviewer's backup-hardlink mutant. The added-line
+  length check found zero over 100 characters. No C or desktop sources changed.
+- Docker socket access was denied (exit 126). Pinned MIPS/QEMU, Linux exchange, power-loss and
+  physical validation, Q10/Q21 app-update coordination and the device storage strategy remain open.
+  A05/W07 stays open.
+
 ### Q15c — host package transactions (2026-12-08, `q15c-package-manager`, REVIEW)
 
 - Install, update, rollback and remove verify exact package trees on marked host targets.

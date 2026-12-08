@@ -120,9 +120,8 @@ differ. The purge boolean may be true only when the new generation is absent.
    The device update strategy remains undecided.
 3. Persist `committed`. Verify and rename the prior backup into `.retired-<transaction>`
    before reclamation. Rename the displaced active generation into the backup slot and sync
-   the parent. Delete retired contents and any explicitly purged data. Sync the existing
-   `data/apps` parent for a purge even when recovery finds the app data already absent. Remove the
-   journal
+   the parent. Delete retired contents. For an explicit purge, delete the app data and sync
+   the existing `data/apps` parent even when the app data is already absent. Remove the journal
    and sync its parent. At rest there is at most one retained package per ID.
 
 Recovery fully verifies the visible package before comparing its descriptor with the journal.
@@ -141,10 +140,12 @@ An interrupted cleanup can resume after the backup rename or partway through del
 Before the first journal write and after final journal removal, recovery returns
 `NOTHING_TO_RECOVER`. Empty infrastructure or a hidden Q07 temporary file can survive a
 process exit. A file-sync or directory-sync error can be reported after visibility changes.
-Run recovery before starting another operation. The test hook receives an event name, may
+Run recovery before starting another operation, except when rolling back a committed purge
+for the same ID as described above. The test hook receives an event name, may
 raise to simulate interruption, and has no return-value protocol. The optional Python
 `sync_dir(path)` callback performs the parent directory sync after activation and backup renames.
 It also syncs the purge parent and the journal parent after unlink. Its default calls fsync.
+The manager ignores its return value. A raised OS error follows the transaction error path.
 
 ## Results and errors
 
