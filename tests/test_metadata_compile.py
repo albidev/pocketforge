@@ -108,6 +108,26 @@ class CompileTests(unittest.TestCase):
         self.side.write_text(json.dumps(side))
         self.error("SIDECAR_UNBOUND")
 
+    def test_sidecar_catalog_digest(self):
+        side = json.loads(self.side.read_bytes())
+        digest = hashlib.sha256(self.cat.read_bytes()).hexdigest()
+        cases = [
+            ("short", digest[:-1], "SIDECAR_INVALID"),
+            ("long", digest + "0", "SIDECAR_INVALID"),
+            ("uppercase", digest.upper(), "SIDECAR_INVALID"),
+            ("non-hex", digest[:-1] + "g", "SIDECAR_INVALID"),
+            ("non-string", None, "SIDECAR_INVALID"),
+        ]
+        for label, pos in (("first", 0), ("middle", 32), ("last", 63)):
+            digit = "1" if digest[pos] == "0" else "0"
+            cases.append((label, digest[:pos] + digit + digest[pos + 1:], "CATALOG_MISMATCH"))
+        for label, stored, code in cases:
+            with self.subTest(case=label):
+                side["catalog_sha256"] = stored
+                self.side.write_text(json.dumps(side))
+                self.error(code)
+                self.assertFalse(self.out.exists())
+
     def test_invalid_second_and_cycle(self):
         side = json.loads(self.side.read_bytes())
         field = side["games"][1]["metadata"]["languages"]
