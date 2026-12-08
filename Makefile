@@ -91,6 +91,16 @@ desktop:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $(GRAPHICS_SRC) \
 		-pthread $(DESKTOP_SRC) -o build/graphics-desktop $$(pkg-config --libs sdl2)
+.PHONY: test-desktop-play-trace
+test-desktop-play-trace: $(PLAY_CHILD)
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) -Dmain=pf_test_desktop_main \
+		-DSDL_Init=pf_test_sdl_init -c apps/graphics-demo/desktop.c -o build/desktop-events.o
+	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) -pthread $(GRAPHICS_SRC) \
+		$(filter-out apps/graphics-demo/desktop.c,$(DESKTOP_SRC)) build/desktop-events.o \
+		tests/desktop_play_trace.c -o build/desktop-play-trace $$(pkg-config --libs sdl2)
+	PYTHONPATH=src $(PLAY_DRIVER) build/desktop-play-trace $(PLAY_CHILD)
+
 test-graphics:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test
