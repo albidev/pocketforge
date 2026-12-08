@@ -81,11 +81,11 @@ section == "dynamic" {
         dyn_columns = 1
         next
     }
-    dynamic_rows++
     if (terminated || $1 !~ /^0x[[:xdigit:]]+$/ || $2 !~ /^\([[:alnum:]_]+\)$/ || NF < 3) {
         bad_line()
         next
     }
+    dynamic_rows++
     if ($2 == "(NULL)") {
         terminated = 1
         if ($1 !~ /^0x0+$/ || $3 !~ /^0x0+$/) reject("dynamic terminator")
@@ -112,7 +112,10 @@ section == "symbols" {
         next
     }
     if ($1 !~ /^[0-9]+:$/ || $1 + 0 != symbol_rows || $2 !~ /^[[:xdigit:]]+$/ ||
-        $3 !~ /^[0-9]+$/ || NF < 7) bad_line()
+        $3 !~ /^[0-9]+$/ || NF < 7) {
+        bad_line()
+        next
+    }
     if (!symbol_rows && ($2 !~ /^0+$/ || $3 != 0 || $4 != "NOTYPE" || $5 != "LOCAL" ||
                          $6 != "DEFAULT" || $7 != "UND" || NF != 7)) reject("symbol zero")
     if (symbol_rows && $7 == "UND" && NF < 8) reject("unnamed symbol import")

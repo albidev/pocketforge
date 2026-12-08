@@ -48,6 +48,7 @@ class ElfGate(unittest.TestCase):
                                 capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0 if ok else 1, result.stdout + result.stderr)
         self.assertIn(reason, result.stdout + result.stderr)
+        return result.stdout.splitlines()
 
     def test_captured_tables(self):
         data = CAPTURE.read_text()
@@ -108,11 +109,13 @@ class ElfGate(unittest.TestCase):
 
     def test_multiline_needed(self):
         data = CAPTURE.with_name("review-multiline.readelf").read_text()
-        self.check_report(data, False, "extra]")
+        lines = self.check_report(data, False, "extra]")
+        self.assertEqual(lines, ["PF-000 ABI rejected: dynamic line 24: extra]"])
 
     def test_multiline_export(self):
         data = CAPTURE.with_name("review-export-multiline.readelf").read_text()
-        self.check_report(data, False, "suffix")
+        lines = self.check_report(data, False, "suffix")
+        self.assertEqual(lines, ["PF-000 ABI rejected: symbols line 57: suffix"])
 
     def test_table_line_boundaries(self):
         data = CAPTURE.with_name("review-clean.readelf").read_text()
