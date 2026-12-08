@@ -111,6 +111,21 @@ unsupported or assume rollback failed. Four concurrent changes reduced
 diagnostic isolation; later experiment must start with stable media and
 one controlled variable at a time.
 
+### REA-044 — PF-DIAG-002
+
+Maintainer reported source archive verification, host and GCC MIPS/QEMU PASS
+for digital IDs, signed analog values, endpoints, reset and shutdown lifecycle.
+The real device displayed DIAG 002 in RGB565. A/B counts 23/30, L2/R2 12/10,
+X/Y/L1/R1/L3/R3 zero, all D-pad directions nonzero. Both stick groups and both
+trigger channels latched SEEN; instantaneous values all zero in the photo.
+User reports continuing aliases and no visible crosshair motion. The source
+queries standard analog device 5, stick indices 0/1 and analog button index 2.
+SEEN is a nonzero history flag, not proof of proportional motion or correct
+physical assignment. Exact held values and per-control digital aliases remain
+open. No SNES test or confirmed application shutdown; no boot reliability
+claim. See hardware handoff for artifact hashes. Next: test while holding each
+control, no SD writes. Source import pending separate review.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are

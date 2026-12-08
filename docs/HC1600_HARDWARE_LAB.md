@@ -29,6 +29,24 @@ No vendor binaries, personal catalog, dumps, or ROM images are published here.
   replacement-media tests on a different known-good card and collect UART evidence
   when hardware is available. Continue unrelated host development in parallel.
 
+## REA-044 update — DIAG-002
+
+Maintainer reports successful macOS and GCC MIPS/QEMU regressions, followed by
+physical FC-profile execution (photo shows DIAG 002 and RGB565). V4 artifact
+SHA256: ab1fd897508bd8d67b3ae070a405e1dd1426b3ba47113593910d577c9f9ac6d5.
+Source archive SHA256: e5ef83718e4432f2e8c2adaa2e14bdfbfb0aa01e7c4f38dee05e92bb543ba7a9.
+22 queries/frame: 16 digital, four stick axes, two analog button queries.
+Photo counters: A 23, B 30, X/Y/L1/R1/L3/R3 zero, L2 12, R2 10, all four
+D-pad directions nonzero. Physical button aliases reportedly persist; exact
+shoulder mapping not established. Both stick groups and both trigger channels
+show SEEN while all raw values are zero in the photo. Source confirms SEEN
+latches on any nonzero value (at least one axis per stick), not proof of
+proportional analog support. User reports stationary crosshairs; collect held
+raw values and digital aliases one control at a time without redeployment.
+The 64-pixel axis travel quantizes small values; no calibration or full-scale
+motion established. Physical shutdown and V4 Quit/relaunch remain untested.
+Do not treat this successful launch as stable storage or general device support.
+
 ## Hardware identity and platform
 
 | Item | Observed |
