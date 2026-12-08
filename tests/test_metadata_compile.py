@@ -217,6 +217,21 @@ class CompileTests(unittest.TestCase):
                 else:
                     self.assertEqual(self.compiled_rows(), expected)
 
+    def test_parent_candidates_by_child_multiplicity(self):
+        for children in (1,):
+            for candidates in (0, 1, 2, 3):
+                with self.subTest(children=children, candidates=candidates):
+                    paths = [f"child{i}/child.zip" for i in range(children)]
+                    paths.extend(f"parent{i}/base.zip" for i in range(candidates))
+                    self.games = [dict(system="arcade", title=f"Game {i}", path=path)
+                                  for i, path in enumerate(paths)]
+                    self.spec["entries"] = [dict(mame_short_name="child", parent_short_name="base")]
+                    self.build()
+                    # Children sort first, so the sole candidate has index 'children'.
+                    child = (7, 0, 0, children, 1) if candidates == 1 else (15, 0, 0, 65535, 0)
+                    root = (3, 0, 0, 65535, 0)
+                    self.assertEqual(self.compiled_rows(), [child] * children + [root] * candidates)
+
     def test_output_path_traversal(self):
         nested = self.root / "deep" / "inside"
         nested.mkdir(parents=True)
