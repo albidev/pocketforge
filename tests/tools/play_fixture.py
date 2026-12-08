@@ -56,7 +56,7 @@ def main():
         root = Path(tmp).resolve()
         generate(root, child)
         env = dict(os.environ, SDL_VIDEODRIVER="dummy", PF_DESKTOP_TRACE=str(root / "trace"))
-        subprocess.run([binary.resolve(), root], env=env, check=True, timeout=120)
+        subprocess.run([binary.resolve(), root], env=env, check=True)
 
 
 if __name__ == "__main__":

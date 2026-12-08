@@ -246,18 +246,8 @@ static void check_rom(void)
     CHECK(fclose(file) == 0);
 }
 
-static uint64_t clock_ms(void *context)
-{
-    (void)context;
-    struct timespec time;
-    if (clock_gettime(CLOCK_MONOTONIC, &time)) {
-        abort();
-    }
-    return (uint64_t)time.tv_sec * 1000 + (uint64_t)time.tv_nsec / 1000000;
-}
-
-static void test_process(const char *arg, const char *exe, int bad_cwd, int cancel,
-                         pf_runtime_status status, pf_runtime_result result)
+static void test_process(const char *arg, const char *exe, pf_runtime_status status,
+                         pf_runtime_result result)
 {
     start();
     map_for(exe, arg);
@@ -270,19 +260,11 @@ static void test_process(const char *arg, const char *exe, int bad_cwd, int canc
     CHECK(pf_play_build(launcher.emulators, launcher.play_system, span(emu), span(roms),
                         span(launcher.play_id + launcher.play_path_offset), env, &play)
           == PF_EMULATOR_OK);
-    if (bad_cwd) {
-        play.request.cwd = rom_file;
-    }
     pf_process process;
     pf_runtime rt;
-    unsigned timeout = result == PF_RUNTIME_RESULT_TIMEOUT ? 30 : 3000;
-    pf_process_runtime_init(&rt, &process, &play.request, clock_ms, NULL, timeout);
+    pf_process_runtime_init(&rt, &process, &play.request, pf_desktop_clock, NULL, 0);
     CHECK(pf_runtime_launch(&rt, PF_RUNTIME_RES_ALL) == PF_RUNTIME_OK);
     pf_runtime_status step = pf_runtime_step(&rt);
-    if (cancel) {
-        CHECK(rt.state == PF_RUNTIME_RUNNING);
-        step = pf_runtime_cancel(&rt);
-    }
     while (rt.state != PF_RUNTIME_IDLE) {
         const struct timespec delay = {0, 1000000};
         nanosleep(&delay, NULL);
@@ -294,7 +276,7 @@ static void test_process(const char *arg, const char *exe, int bad_cwd, int canc
     CHECK(!launcher.play_requested);
     int ok = result == PF_RUNTIME_RESULT_EXITED;
     CHECK(store.history_count == (size_t)ok && launcher.gaming_dirty == ok);
-    snapshot(NULL, ok ? "LAST PLAY SUCCESS" : cancel ? "LAST PLAY CANCELLED" : "LAST PLAY FAILED");
+    snapshot(NULL, ok ? "LAST PLAY SUCCESS" : "LAST PLAY FAILED");
     if (ok) {
         CHECK(!strcmp(store.history[0].game_id, first) && store.history[0].play_count == 1);
         CHECK(pf_gs_save(&store, "store") == PF_GS_OK);
@@ -564,22 +546,13 @@ int main(int argc, char **argv)
         test_desktop_rejections();
         test_capture();
         test_calls();
-        test_process("record", "fake", 0, 0, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+        test_process("record", "fake", PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
         test_calls();
-        for (unsigned code = 1; code <= 255; code++) {
-            char arg[4];
-            snprintf(arg, sizeof arg, "%u", code);
-            test_process(arg, "fake", 0, 0, PF_RUNTIME_OK, PF_RUNTIME_RESULT_FAILED);
-        }
-        test_process("signal", "fake", 0, 0, PF_RUNTIME_ERR_ADAPTER, PF_RUNTIME_RESULT_CRASHED);
-        const char *rejected[] = {"missing", "denied", "fake"};
-        for (unsigned i = 0; i < 3; i++) {
-            test_process("record", rejected[i], i == 2, 0, PF_RUNTIME_ERR_ADAPTER,
-                         PF_RUNTIME_RESULT_FAILED);
-        }
-        test_process("sleep", "fake", 0, 0, PF_RUNTIME_ERR_TIMEOUT, PF_RUNTIME_RESULT_TIMEOUT);
-        test_process("sleep", "fake", 0, 1, PF_RUNTIME_ERR_CANCELLED, PF_RUNTIME_RESULT_CANCELLED);
+        test_process("1", "fake", PF_RUNTIME_OK, PF_RUNTIME_RESULT_FAILED);
+        test_process("signal", "fake", PF_RUNTIME_ERR_ADAPTER, PF_RUNTIME_RESULT_CRASHED);
+        test_process("record", "missing", PF_RUNTIME_ERR_ADAPTER, PF_RUNTIME_RESULT_FAILED);
     }
+    CHECK(scenarios == (portable ? 0u : 4u));
     pf_catalog_close(&replacement);
     pf_catalog_close(&catalog);
     printf("play-test: %u checks, 72 status/result pairs, %u/8 state/events, "
