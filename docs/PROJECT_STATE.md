@@ -3,10 +3,14 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q27 fix round 2 (REVIEW, `q27-sample-app`) covers 35 actions, SDL expose and wait failure,
+  and a failed final flush. At `acbb4da` [CI][q27-mips] verified all 13 toolchain lock entries,
+  ran both static mipsel sample binaries under `qemu-mipsel` and matched the shared 16-frame
+  fixture. Physical execution remains open.
 - Q27 fix round 1 (REVIEW, `q27-sample-app`) moves both backends into the SDK loop.
   Host and sanitizer checks passed 16 sample frames, 12/12 lifecycle phase/events, 14 SDL key
   bindings and an 800×480 letterbox readback. All 18 behavioral mutants failed at runtime.
-  The revised loop awaits pinned QEMU. Device execution remains open. [SDK](SDK.md)
+  The revised loop passed pinned QEMU at `acbb4da`. Device execution remains open. [SDK](SDK.md)
 - Q27 (REVIEW, `q27-sample-app`) shares one v0 scoreboard between the SDL and headless runners.
   Host and sanitizer runs matched 16 hashes at both SDL sizes and covered 12/12 lifecycle pairs.
   At `89e9198` the maintainer and CI run 48062769476 passed the pinned QEMU sample gate.
@@ -155,6 +159,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
 
 [q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
+[q27-mips]: https://github.com/albidev/pocketforge/actions/runs/48065347856/job/147473845595
 
 ## Code map
 | Path | Responsibility |

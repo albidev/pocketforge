@@ -58,6 +58,25 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q27 fix round 2 (2026-12-08, `q27-sample-app`, REVIEW)
+
+- The SDK test dispatches 35 actions and checks 36 presentations, 36 polls and STOPPED.
+  The SDL harness checks cached pixels on expose and exit 1 on wait failure. The CLI test
+  checks exit 1 and empty stderr when the last flush reaches a read-only stdout descriptor.
+  All four reviewer mutants failed runtime assertions.
+- Host check and ASan/UBSan exited 0. Both passed 16 sample frames, 63 launcher hashes,
+  12/12 lifecycle phase/events, nine actions, six exit scenarios and all 14 SDL key bindings.
+  Host check ran 246 Python tests. The desktop builds and GCC 15 checks on six C files exited 0.
+  The width check found zero added lines over 100 characters.
+- At `acbb4da` the [pinned CI job][q27-mips] verified all 13 toolchain lock entries and ran
+  both static mipsel binaries, `headless` and `sample-test`, under `qemu-mipsel`. The shared
+  16-frame fixture matched. The lifecycle suite passed 12/12 phase/events.
+- The round-2 MIPS dry run includes the scoreboard in the 4 KiB frame sweep at all three
+  optimization levels. Docker exited 126 on socket access. The round-2 pinned run, physical
+  execution and wider D03 remain open.
+
+[q27-mips]: https://github.com/albidev/pocketforge/actions/runs/48065347856/job/147473845595
+
 ### Q27 fix round 1 (2026-12-08, `q27-sample-app`, REVIEW)
 
 - The SDK now initializes, dispatches and presents frames for both backends. Ten loop cases
@@ -74,7 +93,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   zero added lines over 100 characters. All 18 behavioral mutants failed at runtime.
   Assigning RUNNING in the invalid-action branch was equivalent for every valid entry phase.
 - The maintainer verified desktop and pinned QEMU at `89e9198` (see below). Docker socket
-  access exited 126 here. The revised loop and golden await the pinned rerun and hosted SDL CI.
+  access exited 126 here. The pinned rerun and hosted SDL CI subsequently passed at `acbb4da`.
   Device execution and the wider D03 workflow remain open.
 
 ### Q27 — SDK sample (2026-12-08, `q27-sample-app`, REVIEW)

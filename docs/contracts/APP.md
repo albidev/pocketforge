@@ -78,9 +78,11 @@ If the final stdout flush fails, the runner exits 1 with empty stderr.
 
 The host tests exercise all 12 table cells and re-entry from each callback. The SDL and headless
 backends link the same app source. The pinned QEMU gate compares the same fixture byte for byte.
-At `89e9198` the maintainer and CI run 48062769476 verified both cross binaries under QEMU
-with the shared golden (16 frames, 12/12 phase/events, nine actions and six exit scenarios).
-The SDK-owned loop added after that revision awaits a pinned rerun. Host tests use SDL dummy
-video. This v0 interface leaves process launch, capability grants,
+At `acbb4da` the [pinned CI job][q27-mips] verified all 13 toolchain lock entries and ran the
+static mipsel `headless` and `sample-test` under `qemu-mipsel`. The SDK-owned loop matched
+the shared 16-frame fixture and passed 12/12 phase/events, nine actions and six exit scenarios.
+Host tests use SDL dummy video. This v0 interface leaves process launch, capability grants,
 resource leases, suspend/resume, hardware input and framebuffer ownership to later integration.
 Physical execution and restoration require separate evidence. See [RUNTIME.md](RUNTIME.md).
+
+[q27-mips]: https://github.com/albidev/pocketforge/actions/runs/48065347856/job/147473845595
