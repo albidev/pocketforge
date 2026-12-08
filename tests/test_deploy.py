@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from transaction_fsync import atomic, exercise
+
 from pocketforge import deploy
 from pocketforge.cli import main as cli_main
 
@@ -87,8 +89,11 @@ class DeployTests(unittest.TestCase):
         return self.state(deploy.GENERATIONS, generation, deploy.PAYLOAD_DIR, name)
 
     def assert_code(self, code, call, *args, **kwargs):
+        before = None if "hook" in kwargs else snapshot(self.base)
         with self.assertRaises(deploy.DeployError) as caught:
             call(*args, **kwargs)
+        if before is not None:
+            self.assertEqual(before, snapshot(self.base))
         self.assertEqual(code, caught.exception.status, str(caught.exception))
         return caught.exception
 
@@ -100,6 +105,25 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(before, snapshot(target))
 
     # --- target selection -------------------------------------------------
+
+    def test_directory_publication_after_chmod(self):
+        path = self.target / "packages"
+        # Observe the shared creator before chmod, including the Q13 default path.
+        for temporary in (None, ".packages.new"):
+            def stop(created, mode):
+                self.assertEqual(0, created.stat().st_mode & 0o777)
+                self.assertEqual(temporary is None, path.exists())
+                raise RuntimeError("before chmod")
+
+            mask = os.umask(0o777)
+            try:
+                with mock.patch.object(os, "chmod", stop):
+                    with self.assertRaisesRegex(RuntimeError, "before chmod"):
+                        options = {"temporary": temporary} if temporary else {}
+                        deploy._plain_dir(self.target, path.name, create=True, **options)
+            finally:
+                os.umask(mask)
+            (self.target / (temporary or path.name)).rmdir()
 
     def test_wrong_targets_are_refused_without_writes(self):
         empty = self.base / "empty"
@@ -124,7 +148,8 @@ class DeployTests(unittest.TestCase):
         link = self.base / "target-link"
         link.symlink_to(self.target, target_is_directory=True)
         self.assert_code("TARGET_SYMLINK", deploy.plan, link, TARGET_ID, self.source)
-        self.assert_code("TARGET_TYPE", deploy.plan, Path("/dev/null"), TARGET_ID, self.source)
+        self.assert_code("TARGET_TYPE", deploy.plan, self.target / deploy.MARKER,
+                         TARGET_ID, self.source)
         with mock.patch.object(deploy.os.path, "ismount", return_value=True):
             self.assert_refused_without_writes("TARGET_MOUNT")
         for root in ("/Volumes/x", "/media/usb/x", "/mnt/sd", "/run/media/u/x", "/"):
@@ -194,6 +219,184 @@ class DeployTests(unittest.TestCase):
         payload.unlink()
         payload.mkdir()  # listed payload that is not a regular file
         self.assert_refused_without_writes("MANIFEST_INVALID")
+
+    def test_additional_selection_refusals(self):
+        write_marker(self.target, kind=1)
+        self.assert_refused_without_writes("TARGET_MARKER")
+        write_marker(self.target)
+        self.assert_code("NOT_DEPLOYED", deploy.verify, self.target, TARGET_ID)
+        apps = self.source / "apps"
+        moved = self.base / "moved"
+        apps.rename(moved)
+        apps.symlink_to(moved)
+        self.assert_refused_without_writes("MANIFEST_INVALID")
+
+    def test_missing_and_unreadable_generation_files(self):
+        gen = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        generation = self.state(deploy.GENERATIONS, gen)
+        payload = generation / deploy.PAYLOAD_DIR
+        moved = self.base / "moved"
+        payload.rename(moved)
+        self.assert_code("VERIFY_FAILED", deploy.verify, self.target, TARGET_ID)
+        moved.rename(payload)
+        leaf = self.gen_file(gen, "apps/demo.bin")
+        read = Path.read_bytes
+
+        def denied(path):
+            if path == leaf:
+                raise PermissionError("cannot read payload")
+            return read(path)
+
+        before = snapshot(self.target)
+        with mock.patch.object(Path, "read_bytes", denied):
+            with self.assertRaises(deploy.DeployError) as caught:
+                deploy.verify(self.target, TARGET_ID)
+        self.assertEqual("VERIFY_FAILED", caught.exception.status)
+        self.assertEqual(before, snapshot(self.target))
+        generation.rename(moved)
+        self.assert_code("STATE_INVALID", deploy.verify, self.target, TARGET_ID)
+
+    def test_exclusive_generation_collision(self):
+        old = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+        token = deploy.uuid.uuid4()
+        collision = self.state(deploy.GENERATIONS, "g-" + token.hex)
+        collision.mkdir()
+        before = []
+
+        def observe(event):
+            if event == "journal_staging_durable":
+                before.append(snapshot(self.base))
+
+        with mock.patch.object(deploy.uuid, "uuid4", return_value=token):
+            self.assert_code("STATE_INVALID", deploy.apply, self.target, TARGET_ID,
+                             self.source, hook=observe)
+        self.assertEqual([snapshot(self.base)], before)
+        self.assertEqual(old, deploy.verify(self.target, TARGET_ID)["generation"])
+
+    def test_self_consistent_staged_subset(self):
+        before = []
+
+        def subset(event):
+            if event == "manifest_durable":
+                journal = json.loads(self.state(deploy.JOURNAL).read_bytes())
+                gen = journal["next"]
+                manifest = self.state(deploy.GENERATIONS, gen, deploy.GENERATION_MANIFEST)
+                record = json.loads(manifest.read_bytes())
+                name = "config/demo.json"
+                del record["files"][name]
+                self.gen_file(gen, name).unlink()
+                manifest.write_text(json.dumps(record))
+                before.append(snapshot(self.base))
+
+        self.assert_code("VERIFY_FAILED", deploy.apply, self.target, TARGET_ID,
+                         self.source, hook=subset)
+        self.assertEqual([snapshot(self.base)], before)
+
+    def test_recovery_record_expansion_refusal(self):
+        def stop(event):
+            if event == "journal_staging_durable":
+                raise RuntimeError("staging")
+
+        with self.assertRaisesRegex(RuntimeError, "staging"):
+            deploy.apply(self.target, TARGET_ID, self.source, hook=stop)
+        journal = self.state(deploy.JOURNAL)
+        with mock.patch.object(deploy, "MAX_JSON_BYTES", journal.stat().st_size):
+            self.assert_code("STATE_INVALID", deploy.recover, self.target, TARGET_ID)
+
+    def test_apply_fsync_by_caller(self):
+        state = deploy.STATE_DIR
+        gens = state + "/generations"
+        gen = gens + "/generation"
+        files = gen + "/files"
+        total = 0
+        boundaries = 0
+        for previous in (None, "installed"):
+            with self.subTest(previous=previous):
+                if previous:
+                    deploy.apply(self.target, TARGET_ID, self.source)
+                    mutate_source(self.source)
+                expected = [] if previous else [state, ".", gens, state]
+                journal_visible = len(expected) + 1
+                expected.extend([*atomic(state), gen, gens, files, gen])
+                for subdir in ("apps", "config"):
+                    parent = files + "/" + subdir
+                    expected.extend([parent, files, *atomic(parent)])
+                expected.extend([*atomic(gen), *atomic(state), *atomic(state), *atomic(state)])
+
+                def run():
+                    return deploy.apply(self.target, TARGET_ID, self.source)
+
+                def retry(index):
+                    if index < journal_visible:
+                        status = "ALREADY_COMMITTED" if previous else "NOTHING_TO_RECOVER"
+                    elif index == len(expected) - 1:
+                        status = "ALREADY_COMMITTED"
+                    else:
+                        status = "ROLLED_BACK"
+                    self.assertEqual(status, deploy.recover(self.target, TARGET_ID)["status"])
+                    if previous or status == "ALREADY_COMMITTED":
+                        verified = deploy.verify(self.target, TARGET_ID)
+                        self.assertEqual("VERIFIED", verified["status"])
+                        generation = verified["generation"]
+                        if previous and index != len(expected) - 1:
+                            self.assertEqual(original, self.gen_file(generation, name).read_bytes())
+                    else:
+                        self.assert_code("NOT_DEPLOYED", deploy.verify, self.target, TARGET_ID)
+
+                name = "apps/demo.bin"
+                original = (FIXTURE / "source" / name).read_bytes()
+                syncs, changes = exercise(self, self.target, run, expected, retry)
+                total += syncs
+                boundaries += changes
+                shutil.rmtree(self.target)
+                shutil.copytree(FIXTURE / "target", self.target)
+        print(f"Deploy apply fsync EIO: {total} rows across first and repeat apply")
+        print(f"Rename/unlink EIO boundaries: {boundaries}")
+
+    def test_recover_fsync_by_phase(self):
+        state = deploy.STATE_DIR
+        total = 0
+        boundaries = 0
+        for previous in (False, True):
+            for event in ("journal_staging_durable", "journal_verified_durable", "activated",
+                          "journal_committed_durable"):
+                with self.subTest(previous=previous, event=event):
+                    shutil.rmtree(self.target)
+                    shutil.copytree(FIXTURE / "target", self.target)
+                    old = None
+                    if previous:
+                        old = deploy.apply(self.target, TARGET_ID, self.source)["generation"]
+
+                    def stop(name):
+                        if name == event:
+                            raise RuntimeError("interruption")
+
+                    with self.assertRaisesRegex(RuntimeError, "interruption"):
+                        deploy.apply(self.target, TARGET_ID, self.source, hook=stop)
+                    expected = []
+                    if event in ("activated", "journal_committed_durable"):
+                        expected.extend(atomic(state) if old else [state])
+                    expected.extend(atomic(state))
+
+                    def run():
+                        return deploy.recover(self.target, TARGET_ID, rollback_committed=True)
+
+                    def retry(index):
+                        self.assertEqual("ROLLED_BACK", run()["status"])
+                        if old:
+                            verified = deploy.verify(self.target, TARGET_ID)
+                            self.assertEqual(old, verified["generation"])
+                        else:
+                            self.assert_code("NOT_DEPLOYED", deploy.verify, self.target, TARGET_ID)
+                        before = snapshot(self.target)
+                        self.assertEqual("ROLLED_BACK", run()["status"])
+                        self.assertEqual(before, snapshot(self.target))
+
+                    syncs, changes = exercise(self, self.target, run, expected, retry)
+                    total += syncs
+                    boundaries += changes
+        print(f"Deploy recovery fsync EIO: {total} rows across eight interrupted layouts")
+        print(f"Rename/unlink EIO boundaries: {boundaries}")
 
     def test_unknown_home_directory_is_a_json_error(self):
         nobody = "~pf_no_such_user_6284"
@@ -786,8 +989,10 @@ class DeployTests(unittest.TestCase):
                                side_effect=deploy.storage.StorageError("read_only", "synthetic")):
             mutate_source(self.source)
             plan_id = deploy.plan(self.target, TARGET_ID, self.source)["plan_id"]
+            before = snapshot(self.base)
             code, out = cli("deploy", "apply", "--target", str(self.target), "--target-id", TARGET_ID,
                             "--source", str(self.source), "--confirm", "--plan-id", plan_id)
+            self.assertEqual(before, snapshot(self.base))
         self.assertEqual((2, "ERROR", "IO_ERROR"), (code, out["status"], out["code"]))
 
 

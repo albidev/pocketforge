@@ -78,6 +78,21 @@ def main(argv=None):
     apps_list = sub.add_parser("apps-list", help="Validate and list a compiled app index")
     apps_list.add_argument("index")
     apps_index.error = apps_list.error = _raise_usage
+    operations = ("apps-install", "apps-remove", "apps-rollback", "apps-recover")
+    for name in operations:
+        operation = sub.add_parser(name, allow_abbrev=False)
+        operation.error = _raise_usage
+        operation.add_argument("--target", required=True, help="explicit marked host directory")
+        operation.add_argument("--target-id", required=True, help="ID in the target marker")
+        if name == "apps-install":
+            operation.add_argument("source", metavar="PACKAGE")
+            operation.add_argument("--allow-downgrade", action="store_true")
+        if name in ("apps-remove", "apps-rollback"):
+            operation.add_argument("app_id", metavar="APP_ID")
+        if name == "apps-remove":
+            operation.add_argument("--purge-data", action="store_true")
+        if name in ("apps-install", "apps-remove"):
+            operation.add_argument("--dry-run", action="store_true")
     metadata_cmd = sub.add_parser("metadata", help="Offline provider metadata tools")
     metadata_cmd.error = _raise_usage
     metadata_sub = metadata_cmd.add_subparsers(dest="metadata_action", required=True)
@@ -114,12 +129,23 @@ def main(argv=None):
         args = parser.parse_args(argv)
     except _UsageError as exc:
         tokens = sys.argv[1:] if argv is None else list(argv)
-        if tokens[:1] in (["deploy"], ["metadata"], ["apps-index"], ["apps-list"]):
+        if tokens and tokens[0] in (*operations, "deploy", "metadata", "apps-index", "apps-list"):
             print(json.dumps({"status": "ERROR", "code": "USAGE_INVALID", "message": str(exc)}, indent=2))
         else:
             parser.print_usage(sys.stderr)
             print(f"{parser.prog}: error: {exc}", file=sys.stderr)
         return 2
+    if args.command in operations:
+        from . import packages
+        options = vars(args).copy()
+        function = getattr(packages, options.pop("command").removeprefix("apps-"))
+        try:
+            result = function(**options)
+        except deploy.DeployError as exc:
+            print(json.dumps({"status": "ERROR", "code": exc.status, "message": str(exc)}))
+            return 2
+        print(json.dumps(result))
+        return 0
     if args.command in ("apps-index", "apps-list"):
         try:
             if args.command == "apps-index":

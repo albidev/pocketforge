@@ -428,7 +428,15 @@ CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-p
 CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator test-process
 CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
 CHECK_TARGETS += test-metadata-host-cc
-check: $(CHECK_TARGETS)
+.PHONY: test-packages
+test-packages:
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p test_packages.py -v
+
+.PHONY: test-package-fixture
+test-package-fixture:
+	bash tests/q15c-ext4-fixture.sh
+
+check: $(CHECK_TARGETS) test-packages test-package-fixture
 ifeq ($(SDL2_AVAILABLE),yes)
 check: test-desktop-frames test-desktop-play-trace
 test-sanitize: test-desktop-play-trace-san
