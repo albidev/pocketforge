@@ -28,6 +28,43 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
   orders with a selected or missing index. Host tests passed 10,669 Applications checks and all
   seven Applications SDL sessions. Physical validation and app execution remain open.
   [Registry and launcher](contracts/APP_REGISTRY.md)
+- Q27 (DONE, PR #39 `40005db`) merged after review round 9 approved fix round 8 and the
+  maintainer's SDK wording fix. Host, sanitizer and pinned QEMU evidence is recorded below;
+  device execution remains open. [SDK](SDK.md)
+- Q27 fix round 7 (REVIEW, `q27-sample-app`) tests immediate stdout write failure and both
+  final-flush paths. All 25 mutants failed runtime assertions. The maintainer reported a
+  pinned QEMU pass at `7f94d27`. Round-seven QEMU and physical execution remain open.
+  [Queue evidence](EXECUTION_QUEUE.md#q27-fix-round-7-2026-12-08-q27-sample-app-review)
+- Q27 fix round 6 (REVIEW, `q27-sample-app`) checks continued delivery of all nine actions
+  and documents SIGPIPE on a closed stdout pipe. Host and sanitizer suites matched 16 sample
+  and 63 launcher hashes. All 21 sampled stale replays failed at presentation. The pinned QEMU
+  job passed at `64bef38`. Round-six QEMU and physical execution remain open.
+  [Queue evidence](EXECUTION_QUEUE.md#q27-fix-round-6-2026-12-08-q27-sample-app-review)
+- Q27 fix round 5 (REVIEW, `q27-sample-app`) distinguishes all 595 earlier-poll replays.
+  Every compiled replay failed at presentation. Host and sanitizer suites matched 16 sample
+  and 63 launcher hashes. The pinned QEMU run for this revision remains open.
+  [Queue evidence](EXECUTION_QUEUE.md#q27-fix-round-5-2026-12-08-q27-sample-app-review)
+- Q27 fix round 4 (REVIEW, `q27-sample-app`) reserves four distinct actions for polls 32–35.
+  All three stale-action replays failed at presentation. The host suite matched 16 sample frames
+  and 63 launcher hashes.
+  [Queue evidence](EXECUTION_QUEUE.md#q27-fix-round-4-2026-12-08-q27-sample-app-review)
+- Q27 fix round 3 (REVIEW, `q27-sample-app`) checks all 35 delivered actions at presentation.
+  Three boundary mutants failed the new assertion. On PR merge `bd87256`, run 48068273447
+  passed the pinned QEMU and SDL jobs. Physical execution and the wider D03 workflow remain open.
+  [Queue evidence](EXECUTION_QUEUE.md#q27-fix-round-3-2026-12-08-q27-sample-app-review)
+- Q27 fix round 2 (REVIEW, `q27-sample-app`) covers 35 actions, SDL expose and wait failure,
+  and a failed final flush. At `acbb4da` [CI][q27-mips] verified all 13 toolchain lock entries,
+  ran both static mipsel sample binaries under `qemu-mipsel` and matched the shared 16-frame
+  fixture. Physical execution remains open.
+- Q27 fix round 1 (REVIEW, `q27-sample-app`) moves both backends into the SDK loop.
+  Host and sanitizer checks passed 16 sample frames, 12/12 lifecycle phase/events, 14 SDL key
+  bindings and an 800×480 letterbox readback. All 18 behavioral mutants failed at runtime.
+  The revised loop passed pinned QEMU at `acbb4da`. Device execution remains open. [SDK](SDK.md)
+- Q27 (REVIEW, `q27-sample-app`) shares one v0 scoreboard between the SDL and headless runners.
+  Host and sanitizer runs matched 16 hashes at both SDL sizes and covered 12/12 lifecycle pairs.
+  At `89e9198` the maintainer and CI run 48062769476 passed the pinned QEMU sample gate.
+  A02 is desktop + QEMU verified at that head. Device execution remains open.
+  [SDK](SDK.md)
 - Q15c (DONE, PR #41 `ea4ec9e`) merged after review round 8 approved fix round 7 (both
   generations damaged during `ready`/`committed` recovery). Physical durability and the
   FAT/exFAT device strategy remain open. [Recovery evidence](Q15C_RECOVERY_TESTS.md)
@@ -220,6 +257,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 [q15c-r2-host]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492887774
 [q15c-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492888184
 [q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
+[q27-mips]: https://github.com/albidev/pocketforge/actions/runs/48065347856/job/147473845595
 
 ## Code map
 | Path | Responsibility |
