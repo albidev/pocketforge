@@ -58,6 +58,25 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15c fix round 2 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- A first install publishes a mode-0700 package root. Recovery distinguishes an absent journal
+  from an inaccessible lookup. Five first-install mkdir interruptions recovered and reinstalled.
+- A claimant now stops rollback before it can cancel a committed purge. Recovery completed the
+  original purge after the refusal. macOS preflight refused immutable and append-only saves.
+  Linux flag checks used synthetic statx results. [Package contract](contracts/PACKAGES.md)
+- Recovery synced the inferred backup rename before the first retired-file unlink. On first
+  install, the package-root and target syncs preceded the first journal write.
+- Host check exited 0 with 304 Python tests, including 57 package tests. Full discovery passed
+  310 tests. The deploy gate exited 0 with all 41 original tests and one new regression.
+  Package tests covered 84 transaction seams, six recovery seams and 9/9 recovery state pairs.
+  Host and sanitizer gates exited 0 with 63 frame hashes, 1,090 Play checks and 18 SDL runs each.
+- All 12 code mutants failed runtime assertions, including both reviewer survivors. The missing
+  CI citation failed the separate documentation check. The added-line length gate found zero.
+- Ubuntu and macOS exchange and the pinned MIPS SDK passed at `a8247d4`. [CI run][q15c-ci]
+  Round-2 Linux execution and pinned MIPS remain open (local Docker socket denied, exit 126).
+  FAT/exFAT, device storage strategy, physical durability and Q10/Q21 coordination remain open.
+
 ### Q15c fix round 1 (2026-12-08, `q15c-package-manager`, REVIEW)
 
 - Recovery repairs mode-000 directories in an aborted stage. Purge checks removal permissions
@@ -73,9 +92,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - All 11 reviewer mutation variants and the maintainer's backup-alias replay failed runtime
   assertions. The maintainer's edit matches the reviewer's backup-hardlink mutant. The added-line
   length check found zero over 100 characters. No C or desktop sources changed.
-- Docker socket access was denied (exit 126). Pinned MIPS/QEMU, Linux exchange, power-loss and
-  physical validation, Q10/Q21 app-update coordination and the device storage strategy remain open.
-  Subsequent CI at `a8247d4` passed the real update/rollback tests on Ubuntu via `renameat2`
+- The local Docker socket denied access (exit 126). Subsequent CI at `a8247d4` passed the real
+  update/rollback tests on Ubuntu via `renameat2`
   and macOS via `renamex_np`, plus the pinned MIPS SDK job. FAT/exFAT, device strategy and
   physical durability remain open. A05/W07 stays open. [CI run][q15c-ci]
 
