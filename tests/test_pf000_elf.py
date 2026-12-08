@@ -143,11 +143,17 @@ class ElfGate(unittest.TestCase):
         header = "Hex dump of section '.dynstr':\n"
         row = "0x00000448 0061{}62 6300                       .a.bc.\n"
         base = base.replace("494 (bytes)", "6 (bytes)") + header
-        self.check_report(base + row.format("20"), True, "exports=25", *options)
+        for byte in ("00", "20", "5c", "5e", "7e"):
+            with self.subTest(byte=byte):
+                self.check_report(base + row.format(byte), True, "exports=25", *options)
         for byte in ("09", "0a", "1f", "5d", "7f", "80", "ff"):
             with self.subTest(byte=byte):
                 self.check_report(base + row.format(byte), False, ".dynstr", *options)
         self.check_report(base, False, ".dynstr", *options)
+        for size in (5, 7):
+            with self.subTest(size=size):
+                mismatch = base.replace(" 6 (bytes)\n", f" {size} (bytes)\n")
+                self.check_report(mismatch + row.format("20"), False, ".dynstr", *options)
 
     def test_complete_export_name(self):
         data = CAPTURE.with_name("review-renamed.readelf").read_text()
