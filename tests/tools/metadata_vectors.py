@@ -135,7 +135,7 @@ def generated():
     yield "golden.pfc", catalog_base
     # One two-bit reference status per seeded mutation.
     statuses = [classify(v, catalog_base) for v in fuzz(base)]
-    yield "fuzz.bin", bytes(sum(statuses[i + j] << (2 * j) for j in range(4))
+    yield "fuzz.status", bytes(sum(statuses[i + j] << (2 * j) for j in range(4))
                             for i in range(0, len(statuses), 4))
     for valid, filename in ((True, "valid.txt"), (False, "malformed.txt")):
         lines = []

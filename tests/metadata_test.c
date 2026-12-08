@@ -160,7 +160,7 @@ int main(int argc, char **argv) {
     size_t size = load(argv[1], "golden", ".pfm", blob, sizeof(blob));
     size_t length = load(argv[1], "golden", ".pfc", pfc, sizeof(pfc));
     unsigned char statuses[1001];
-    CHECK(load(argv[1], "fuzz", ".bin", statuses, sizeof(statuses)) == 1000);
+    CHECK(load(argv[1], "fuzz", ".status", statuses, sizeof(statuses)) == 1000);
     uint32_t seed = 2608;
     for (unsigned i = 0; i < 4000; ++i) {
         seed = 1664525u * seed + 1013904223u;
