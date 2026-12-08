@@ -508,13 +508,17 @@ test-sample-desktop test-sample-desktop-san:
 	mkdir -p build/$@
 	$(HOST_CC) $(SAMPLE_EXTRA) $(SAMPLE_SDL_CFLAGS) -DSDL_CreateWindow=sample_test_window \
 		-DSDL_RenderPresent=sample_test_present -DSDL_WaitEvent=sample_test_wait \
-		-c apps/sample/desktop.c -o build/$@/desktop.o
+		-Dpf_app_run=sample_test_run -c apps/sample/desktop.c -o build/$@/desktop.o
 	$(HOST_CC) $(SAMPLE_EXTRA) $(SAMPLE_SDL_CFLAGS) $(SAMPLE_SRC) tests/sample_desktop_test.c \
 		build/$@/desktop.o -o build/$@/desktop $(SAMPLE_SDL_LIBS)
 	SDL_VIDEODRIVER=dummy build/$@/desktop > build/$@/native.txt
 	cmp $(SAMPLE_FIXTURES)/frames.txt build/$@/native.txt
 	PF_SAMPLE_TEST_DOUBLE=1 SDL_VIDEODRIVER=dummy build/$@/desktop > build/$@/scaled.txt
 	cmp $(SAMPLE_FIXTURES)/frames.txt build/$@/scaled.txt
+	@for last in escape backspace x quit close; do \
+		PF_SAMPLE_TEST_END=$$last SDL_VIDEODRIVER=dummy build/$@/desktop || exit 1; \
+	done
+	@echo "sample events: 14 key bindings, repeat, quit, close, 800x480 repaint"
 	@echo "sample desktop: native and double-size SDL readbacks match the golden"
 
 ifeq ($(SDL2_AVAILABLE),yes)
