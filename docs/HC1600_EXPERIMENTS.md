@@ -551,6 +551,36 @@ No speculative analog research, firmware edits or additional media writes
 required for current-session testing. DIAG-004 source checkpoint #46 remains
 unchanged. No release or merge performed by this evidence update.
 
+
+### REA-056 — PF-LAUNCHER-001 R0 physical acceptance (9/9 PASS)
+
+Maintainer reports all nine planned physical checks PASS on the R36S-V3.0
+stock H.OS content-mode bridge:
+
+| Acceptance check | Result |
+|---|---|
+| D-pad navigation across four Home cards | PASS |
+| A opens modes | PASS |
+| B returns to Home | PASS |
+| X is not interpreted as A | PASS |
+| FN causes no unintended action | PASS |
+| SELECT+START opens stock menu | PASS |
+| Quit returns to H.OS | PASS |
+| PocketForge relaunch | PASS |
+| Stock game launch | PASS |
+
+This completes the R0 physical navigation/lifecycle acceptance for the
+reported session, in addition to the earlier Home render photo. It does not
+establish full production launcher acceptance, save preservation, repeated
+cold-boot stability, actual game launching from PocketForge, catalog loading,
+application registry, transport or proportional analog input. Exact installed
+binary hash and full integrated build/QEMU logs remain to be collected.
+The existing DESKTOP label is a known UI issue. Preserve this working R0
+source and binary checkpoint before any next experiment. Next slice R1:
+read-only catalog attachment through the existing SDK, with Play disabled
+until stock handoff is separately validated. No further SD writes, firmware
+changes or merge performed by this documentation update.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are

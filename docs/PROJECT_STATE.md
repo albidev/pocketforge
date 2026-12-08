@@ -3,6 +3,8 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Physical lab handoff — 2026-12-08
+- REA-056 R0: maintainer reports PF-LAUNCHER-001 physical acceptance 9/9 PASS, including navigation, X isolation, FN, stock Quit/relaunch and stock game launch. Real shared SDK Home works under H.OS. Catalog, actual Play, save preservation, exact artifact readback and stable boot remain open. See [R0 acceptance](HC1600_EXPERIMENTS.md#rea-056--pf-launcher-001-r0-physical-acceptance-99-pass).
+
 - REA-056: maintainer photo confirms the first physical PF-LAUNCHER-001 shared SDK Home render on HC1600 with all four mode cards. Catalog/backend attachment and navigation/lifecycle acceptance remain open. See [launcher evidence](HC1600_EXPERIMENTS.md#rea-056--first-shared-sdk-launcher-render-on-physical-hc1600). No storage reliability or production release claim.
 
 - REA-055: physical DIAG-006 photos confirm empty proc input/sysfs input inventories, absent /dev/input (ENOENT), zero evdev/joystick scan, and registered major 13 INPUT in /proc/devices. IPC attached. Standard Linux analog discovery negative on this runtime; proportional analog capability remains unknown. Preserve DIAG-004 digital checkpoint, continue launcher integration; see [runtime evidence](HC1600_EXPERIMENTS.md#rea-055--diag-006-physical-runtime-inventory-2026-12-08).
