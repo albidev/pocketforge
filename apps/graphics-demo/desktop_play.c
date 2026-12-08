@@ -54,7 +54,7 @@ static pf_emulator_span span(const char *text)
 /* Q07 checks every existing hop below the chosen root. The host owns the tree during launch. */
 static int regular_input(const char *root, pf_emulator_span relative)
 {
-    char path[PF_STORAGE_MAX_PATH];
+    static char path[PF_STORAGE_MAX_PATH];
     struct stat info;
     return pf_storage_join(root, relative.data, relative.length, path, sizeof path) == PF_STORAGE_OK
         && stat(path, &info) == 0 && S_ISREG(info.st_mode);
@@ -80,7 +80,7 @@ void pf_desktop_play(pf_launcher *state, const char *emulator_root, const char *
         return;
     }
     char *env[] = {"LANG=C", NULL};
-    pf_play_plan play;
+    static pf_play_plan play;
     pf_runtime runtime = {0};
     pf_process process;
     pf_runtime_status status = PF_RUNTIME_ERR_ARGUMENT;

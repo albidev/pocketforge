@@ -145,6 +145,19 @@ GAMING_STATE_TEST = -DPF_GS_TEST_REVISION_SEED=-2 $(GAMING_STATE_SRC)
 EMULATOR_FIXTURES = tests/fixtures/emulator
 EMULATOR_SRC = sdk/src/emulator.c sdk/src/catalog.c sdk/src/storage_id.c tests/emulator_test.c
 .PHONY: test-emulator test-emulator-frames test-emulator-frames-mipsel
+SDL2_AVAILABLE := $(shell pkg-config --exists sdl2 2>/dev/null && echo yes)
+.PHONY: test-desktop-frames
+test-desktop-frames: FRAME_CC = $(HOST_CC)
+test-desktop-frames:
+	mkdir -p build
+	@for opt in -O0 -O2 -Os; do \
+		for src in apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c; do \
+			$(FRAME_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $$opt \
+				-Wframe-larger-than=4096 -c $$src -o build/$@.o || exit 1; \
+		done; \
+	done
+	@echo "desktop-frames: 6 host compilations"
+
 test-emulator-frames: FRAME_CC = $(HOST_CC)
 test-emulator-frames-mipsel: FRAME_CC = $(CROSS_CC) $(CROSS_FLAGS)
 test-emulator-frames test-emulator-frames-mipsel:
@@ -234,7 +247,7 @@ test-sdk-mipsel: test-emulator-frames-mipsel
 		-o build/launcher-portable-mipsel
 	@# 32-bit stack frames of the launcher core, unoptimized and with inlining.
 	@for opt in -O0 -O2 -Os; do \
-		for src in $(LAUNCHER_CORE); do \
+		for src in $(LAUNCHER_CORE) apps/graphics-demo/desktop_play.c; do \
 			$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
 				-c $$src -o build/launcher-frame-mipsel.o || exit 1; done; done
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(EMULATOR_SRC) -o build/emulator-test-mipsel

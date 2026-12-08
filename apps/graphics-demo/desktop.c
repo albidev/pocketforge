@@ -41,7 +41,8 @@ int main(int argc,char **argv) {
     if (SDL_RenderSetLogicalSize(renderer,640,480)!=0) goto done;
     texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB888,SDL_TEXTUREACCESS_STATIC,640,480);
     if (!texture) goto done;
-    pf_launcher state={0};
+    static pf_launcher state;
+    memset(&state, 0, sizeof state);
     if(options.catalog_path){
         pf_catalog_status status=pf_catalog_open_status(&catalog,options.catalog_path);
         if(status!=PF_CATALOG_OK){
@@ -58,7 +59,7 @@ int main(int argc,char **argv) {
             }
         }
     }
-    pf_desktop_emulators emulators;
+    static pf_desktop_emulators emulators;
     state.emulators = pf_desktop_load_emulators(&emulators,options.emulator_file,stderr);
     gaming=pf_desktop_open_gaming(&state,&options,stderr);
     SDL_GameController *pad=NULL;
