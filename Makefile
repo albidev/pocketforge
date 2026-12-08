@@ -1,6 +1,7 @@
 CROSS_CC ?= mipsel-linux-gnu-gcc
 READELF ?= mipsel-linux-gnu-readelf
 QEMU ?= qemu-mipsel
+QEMU_LD_PREFIX ?= /usr/mipsel-linux-gnu
 # qemu-user reads QEMU_CPU: emulate the 74Kf, the closest QEMU model to the device's
 # reported 74Kc core (FPU presence on the device is unverified; see docs/TOOLCHAIN.md).
 export QEMU_CPU ?= 74Kf
@@ -337,3 +338,49 @@ toolchain-verify:
 	sh toolchain/verify.sh check toolchain/versions.lock
 toolchain-repro:
 	sh toolchain/repro.sh
+
+# PF-000 uses the public Libretro v1 interface and its own static RGB565 surface.
+PF000_CORE = cores/pf000/core.c
+PF000_TEST = tests/pf000_frontend_test.c
+PF000_FIXTURES = tests/fixtures/pf000
+.PHONY: test-pf000 test-pf000-sanitize
+test-pf000:
+	mkdir -p build
+	$(PYTHON) $(PF000_FIXTURES)/generate.py --check
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(PF000_CORE) $(PF000_TEST) -o build/pf000-test
+	./build/pf000-test $(PF000_FIXTURES)
+
+test-pf000-sanitize:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(PF000_CORE) $(PF000_TEST) \
+		-o build/pf000-test-san
+	./build/pf000-test-san $(PF000_FIXTURES)
+
+check: test-pf000
+test-sanitize: test-pf000-sanitize
+
+PF000_MIPS = -march=mips32 -mabi=32 -EL -mhard-float -mfp32
+PF000_SO = build/pf000_libretro.so
+.PHONY: pf000-mipsel test-pf000-mipsel test-pf000-elf
+pf000-mipsel:
+	mkdir -p build
+	$(CROSS_CC) $(GRAPHICS_FLAGS) $(PF000_MIPS) -Wframe-larger-than=4096 -fPIC -shared -Os \
+		-ffreestanding -nostdlib -Wl,-z,defs,--version-script=cores/pf000/exports.map \
+		$(PF000_CORE) -o $(PF000_SO)
+	LC_ALL=C $(READELF) -W -h -d --dyn-syms -V -x .MIPS.abiflags -x .dynstr $(PF000_SO) \
+		> build/pf000.readelf
+	LC_ALL=C awk -v require_dynstr=1 -f toolchain/pf000-abi.awk build/pf000.readelf
+
+test-pf000-mipsel: pf000-mipsel
+	$(CROSS_CC) $(GRAPHICS_FLAGS) $(PF000_MIPS) -DPF000_DLOPEN $(PF000_TEST) \
+		-ldl -o build/pf000-test-mipsel
+	QEMU_LD_PREFIX="$(QEMU_LD_PREFIX)" $(QEMU) build/pf000-test-mipsel \
+		$(PF000_FIXTURES) ./$(PF000_SO)
+
+test-sdk-mipsel: test-pf000-mipsel
+test-pf000-elf:
+	$(PYTHON) -m unittest discover -s tests -p test_pf000_elf.py
+test-pf000: test-pf000-elf test-pf000-prefix
+.PHONY: test-pf000-prefix
+test-pf000-prefix:
+	$(PYTHON) -m unittest discover -s tests -p test_pf000_make.py
