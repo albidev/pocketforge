@@ -393,7 +393,8 @@ metadata-fixtures:
 test-metadata: metadata-fixtures
 	mkdir -p build
 	$(PYTHON) tests/fixtures/metadata/generate.py --check
-	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_metadata*.py' -v
+	HOST_CC="$(HOST_CC)" PYTHONPATH=src $(PYTHON) -m unittest discover \
+		-s tests -p 'test_metadata*.py' -v
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(METADATA_SRC) -o build/metadata-test
 	./build/metadata-test $(METADATA_FIX)
 

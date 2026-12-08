@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import struct
 import subprocess
 import tempfile
@@ -296,7 +297,8 @@ class CompileTests(unittest.TestCase):
 
         # Depth is a wire proof. The public C reader checks it on every edge during open.
         lib = self.root / "metadata.so"
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared",
+        compiler = shlex.split(os.environ.get("HOST_CC") or os.environ.get("CC") or "cc")
+        subprocess.run([*compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared",
                         "-Isdk/include", "sdk/src/metadata.c", "-o", str(lib)],
                        cwd=Path(__file__).resolve().parents[1], check=True)
         reader = ctypes.CDLL(str(lib)).pf_metadata_open
