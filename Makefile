@@ -85,7 +85,8 @@ test-launcher-portable:
 		|| [ "$$(grep -cF 'fopen(path,"rb")' sdk/src/catalog.c)" -ne 1 ]; then \
 		echo "launcher-portable: catalog.c needs exactly one fopen(path,\"rb\")"; exit 1; fi
 	@echo "launcher-portable: ok"
-DESKTOP_SRC = apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c
+DESKTOP_APPS = apps/graphics-demo/desktop_apps.c
+DESKTOP_SRC = $(DESKTOP_APPS) apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c
 DESKTOP_SRC += sdk/src/runtime.c sdk/src/process_posix.c
 .PHONY: desktop test-graphics
 desktop:
@@ -110,7 +111,7 @@ test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD)
 		-c apps/graphics-demo/desktop_play.c -o build/$@-play.o
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) -pthread \
 		$(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c build/$@.o \
-		build/$@-play.o tests/desktop_play_trace.c \
+		build/$@-play.o $(DESKTOP_APPS) tests/desktop_play_trace.c \
 		-o build/$@ $$(pkg-config --libs sdl2)
 	PYTHONPATH=src $(PLAY_DRIVER) build/$@ $(PLAY_CHILD)
 
@@ -162,12 +163,12 @@ test-desktop-frames: FRAME_CC = $(HOST_CC)
 test-desktop-frames:
 	mkdir -p build
 	@for opt in -O0 -O2 -Os; do \
-		for src in apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c; do \
+		for src in $(DESKTOP_APPS) apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c; do \
 			$(FRAME_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $$opt \
 				-Wframe-larger-than=4096 -c $$src -o build/$@.o || exit 1; \
 		done; \
 	done
-	@echo "desktop-frames: 6 host compilations"
+	@echo "desktop-frames: 9 host compilations"
 
 test-emulator-frames: FRAME_CC = $(HOST_CC)
 test-emulator-frames-mipsel: FRAME_CC = $(CROSS_CC) $(CROSS_FLAGS)
@@ -219,9 +220,10 @@ test-gaming-state-python:
 .PHONY: test-desktop-gaming
 test-desktop-gaming:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/desktop_gaming_test.c \
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) $(DESKTOP_APPS) tests/desktop_gaming_test.c \
 		-o build/desktop-gaming-test
 	./build/desktop-gaming-test tests/fixtures
+	PYTHONPATH=src $(PYTHON) tests/tools/apps_fixture.py build/desktop-gaming-test
 
 # Q06 app-manifest contract: deterministic fixtures + stdlib validator tests.
 .PHONY: test-manifest
@@ -311,7 +313,7 @@ test-sanitize: test-search-fixture build/process/fake-child
 		-o build/gaming-state-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) \
-		tests/desktop_gaming_test.c -o build/desktop-gaming-test-san
+		$(DESKTOP_APPS) tests/desktop_gaming_test.c -o build/desktop-gaming-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/transport.c \
 		tests/transport_test.c -o build/transport-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(REGISTRY_SRC) -o build/registry-test-san
@@ -329,6 +331,7 @@ test-sanitize: test-search-fixture build/process/fake-child
 	./build/storage-test-san $(STORAGE_FIXTURES)
 	./build/gaming-state-test-san $(GAMING_STATE_FIXTURES)
 	./build/desktop-gaming-test-san tests/fixtures
+	PYTHONPATH=src $(PYTHON) tests/tools/apps_fixture.py build/desktop-gaming-test-san
 	$(call build_process_test,$(HOST_CC) $(SANITIZE_FLAGS),build/process-test-san)
 	./build/process-test-san build/process
 	./build/runtime-test-san tests/fixtures

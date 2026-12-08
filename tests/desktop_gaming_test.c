@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "../apps/graphics-demo/gaming_store.h"
+#include "../apps/graphics-demo/desktop_apps.h"
 
 #define CHECK(cond) do{ if(!(cond)){ \
     fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#cond); failures++; \
@@ -17,10 +18,12 @@ static int failures;
 
 static void test_options(void){
     char *full[]={"desk","--rom-root-id","xtra","--gaming-root","g","cat.pfc",NULL};
+    char *apps[] = {"desk", "--apps-index", "sample.pfa"};
     char *plain[]={"desk","cat.pfc",NULL};
     char *unknown[]={"desk","--bogus",NULL};
     char *extra[]={"desk","a.pfc","b.pfc",NULL};
     pf_desktop_options options;
+    CHECK(pf_desktop_parse_args(3, apps, &options, NULL) == 0);
     CHECK(pf_desktop_parse_args(6,full,&options,NULL)==0);
     CHECK(options.rom_root_id&&!strcmp(options.rom_root_id,"xtra"));
     CHECK(options.gaming_root&&!strcmp(options.gaming_root,"g"));
@@ -251,7 +254,47 @@ static void test_other_rom_root(const char *root){
     free(gaming);
 }
 
+static int test_apps_files(const char *dir)
+{
+    static unsigned char bytes[PF_REGISTRY_MAX_BYTES + 1];
+    static pf_launcher launcher;
+    static const struct {
+        const char *leaf;
+        pf_apps_status status;
+    } cases[] = {
+        {"index", PF_APPS_READY}, {"overflow", PF_APPS_INVALID}, {"future", PF_APPS_VERSION},
+        {"garbage", PF_APPS_INVALID}, {"empty", PF_APPS_READY}, {"linked", PF_APPS_UNAVAILABLE},
+        {"fifo", PF_APPS_UNAVAILABLE}, {"packages", PF_APPS_UNAVAILABLE},
+        {"missing", PF_APPS_UNAVAILABLE}
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        char path[512];
+        snprintf(path, sizeof path, "%s/%s", dir, cases[i].leaf);
+        char *args[] = {"desk", "--apps-index", path};
+        pf_desktop_options options;
+        CHECK(pf_desktop_parse_args(3, args, &options, NULL) == 0);
+        launcher = (pf_launcher){0};
+        pf_desktop_attach_apps(&launcher, options.apps_index, bytes);
+        CHECK(launcher.apps_status == cases[i].status);
+        pf_launcher_input(&launcher, PF_RIGHT);
+        pf_launcher_input(&launcher, PF_ACCEPT);
+        pf_screen screen = cases[i].status == PF_APPS_READY ? PF_SCREEN_APPS : PF_SCREEN_APPS_ERROR;
+        CHECK(pf_launcher_screen(&launcher) == screen);
+        if (!i) {
+            CHECK(launcher.registry.count == 128);
+            pf_launcher_input(&launcher, PF_ACCEPT);
+            CHECK(pf_launcher_screen(&launcher) == PF_SCREEN_APP_DETAILS);
+            CHECK(!strcmp(launcher.app_directory, "sample.a000"));
+        }
+    }
+    printf("desktop apps-index: 9 file cases, %d failures\n", failures);
+    return failures != 0;
+}
+
 int main(int argc,char **argv){
+    if (argc == 3 && !strcmp(argv[1], "--apps")) {
+        return test_apps_files(argv[2]);
+    }
     if(argc>2){
         return 2;
     }
