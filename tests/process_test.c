@@ -257,16 +257,16 @@ static void open_late_fd(void) {
     }
 }
 
-static void test_atfork_descriptor(void) {
+static void test_atfork_descriptor(int faults) {
     char *args[] = {"/alias", "cloexec", "512", NULL};
-    setup("descriptor opened during fork", args);
+    setup_adapter(faults ? "atfork descriptor with fallback" : "descriptor opened during fork",
+                  args, faults);
     struct rlimit original;
     CHECK(getrlimit(RLIMIT_NOFILE, &original) == 0);
     late_limit = original;
     late_limit.rlim_cur = 513;
     struct rlimit low = original;
     low.rlim_cur = 64;
-    CHECK(pthread_atfork(open_late_fd, NULL, NULL) == 0);
     CHECK(setrlimit(RLIMIT_NOFILE, &low) == 0);
     add_late_fd = 1;
     finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
@@ -790,7 +790,9 @@ int pf_test_waitid(idtype_t type, id_t pid, siginfo_t *info, int options) {
     return waitid(type, pid, info, options);
 }
 
-enum pipe_fault { PIPE_OK, SPLIT_READ, SPLIT_WRITE, TRUNCATE, READ_ERROR, READ_NO_ERRNO, INTERRUPT };
+enum pipe_fault {
+    PIPE_OK, SPLIT_READ, SPLIT_WRITE, TRUNCATE, READ_ERROR, READ_NO_ERRNO, INTERRUPT
+};
 static enum pipe_fault pipe_fault;
 
 ssize_t pf_test_read(int fd, void *buffer, size_t count) {
@@ -1116,7 +1118,11 @@ int main(int argc, char **argv) {
     test_probe();
     test_exits();
     test_transport();
-    test_atfork_descriptor();
+    CHECK(pthread_atfork(open_late_fd, NULL, NULL) == 0);
+    test_atfork_descriptor(0);
+#ifdef __linux__
+    test_atfork_descriptor(1);
+#endif
     test_descriptor_edges();
     test_validation();
     test_start_races();
