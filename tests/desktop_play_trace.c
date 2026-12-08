@@ -24,7 +24,8 @@ static enum input input;
 static long elapsed_ms;
 static unsigned samples;
 static uint64_t start_sample;
-static uint64_t poll_sample;
+static uint64_t second_sample;
+static const long deadline_ms = 21600000;
 
 static unsigned payloads_released;
 static unsigned payloads_queued;
@@ -148,19 +149,20 @@ static uint64_t trace_clock(void *context)
         }
         push(SDL_KEYDOWN, SDLK_BACKSPACE);
     }
+    uint64_t now;
     if (elapsed_ms < 0) {
-        uint64_t sample = pf_desktop_clock(context);
+        now = pf_desktop_clock(context);
         if ((input == CLOCK_START && samples == 1) || (input == CLOCK_POLL && samples == 2)) {
-            CHECK(sample == UINT64_MAX);
+            CHECK(now == UINT64_MAX);
         }
-        return sample;
+    } else {
+        const uint64_t epoch = 700000;
+        now = samples == 1 ? epoch : epoch + (uint64_t)elapsed_ms;
     }
-    const uint64_t epoch = 700000;
-    uint64_t now = samples == 1 ? epoch : epoch + (uint64_t)elapsed_ms;
     if (samples == 1) {
         start_sample = now;
     } else if (samples == 2) {
-        poll_sample = now;
+        second_sample = now;
     }
     return now;
 }
@@ -211,9 +213,12 @@ static void run(char *map, long elapsed, enum input events, const char *expected
     }
     CHECK(plays == !!expected);
     CHECK(details == (exits ? 2 : 3));
-    if (elapsed >= 0) {
-        CHECK(samples >= 2 && poll_sample - start_sample == (uint64_t)elapsed);
-        printf("Q10 first poll elapsed: %" PRIu64 " ms\n", poll_sample - start_sample);
+    /* Q21 cancellation cleanup also samples this clock. */
+    long expected_elapsed = events == QUIT || events == ESCAPE ? deadline_ms : elapsed;
+    if (expected_elapsed >= 0) {
+        CHECK(samples >= 2 && second_sample - start_sample == (uint64_t)expected_elapsed);
+        printf("Play clock advance at second sample: %" PRIu64 " ms\n",
+               second_sample - start_sample);
     }
     CHECK(fclose(trace) == 0);
     static pf_gaming_state store;
@@ -230,12 +235,12 @@ int main(int argc, char **argv)
     const char *cancel = "action=play status=CANCELLED result=CANCELLED\n";
     run("valid.pfem", -1, NORMAL, ok, 1);
     run("invalid.pfem", -1, NORMAL, NULL, 1);
-    run("waiting.pfem", -1, QUIT, cancel, 1);
-    run("waiting.pfem", -1, ESCAPE, cancel, 1);
+    run("waiting.pfem", deadline_ms, QUIT, cancel, 1);
+    run("waiting.pfem", deadline_ms, ESCAPE, cancel, 1);
     run("valid.pfem", -1, DISCARD, ok, 2);
-    run("valid.pfem", 21599999, NORMAL, ok, 3);
-    run("valid.pfem", 21600000, FINAL_POLL, timeout, 3);
-    run("valid.pfem", 21600001, NORMAL, timeout, 3);
+    run("valid.pfem", deadline_ms - 1, NORMAL, ok, 3);
+    run("valid.pfem", deadline_ms, FINAL_POLL, timeout, 3);
+    run("valid.pfem", deadline_ms + 1, NORMAL, timeout, 3);
     run("valid.pfem", -1, EXIT_BACK, ok, 4);
     run("valid.pfem", -1, EXIT_QUIT, ok, 5);
     run("valid.pfem", -1, CLOCK_START, timeout, 5);
