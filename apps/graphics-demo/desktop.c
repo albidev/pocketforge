@@ -1,3 +1,4 @@
+#define _FILE_OFFSET_BITS 64
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -5,6 +6,7 @@
 #include "pf_graphics.h"
 #include "pf_launcher.h"
 #include "gaming_store.h"
+#include "desktop_play.h"
 static uint32_t pixels[640*480];
 /* Optional e2e trace (PF_DESKTOP_TRACE=path): one line per handled action with
  * the resulting launcher state and frame hash. Desktop adapter only; off by default. */
@@ -56,6 +58,8 @@ int main(int argc,char **argv) {
             }
         }
     }
+    pf_desktop_emulators emulators;
+    state.emulators = pf_desktop_load_emulators(&emulators,options.emulator_file,stderr);
     gaming=pf_desktop_open_gaming(&state,&options,stderr);
     SDL_GameController *pad=NULL;
     for(int i=0;i<SDL_NumJoysticks();i++) if(SDL_IsGameController(i)){pad=SDL_GameControllerOpen(i);if(pad)break;}
@@ -97,6 +101,7 @@ int main(int argc,char **argv) {
             }
             if(action>=0){
                 pf_launcher_input(&state,(pf_action)action);
+                pf_desktop_play(&state,options.emulator_root,options.rom_root,trace_file);
                 pf_desktop_save_gaming_if_dirty(&state,options.gaming_root);
                 pf_launcher_draw(&surface,&state);
                 trace(trace_file,seq++,pf_launcher_action_name((pf_action)action),&state,&surface);

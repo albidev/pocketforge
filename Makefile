@@ -77,10 +77,13 @@ test-launcher-portable:
 		|| [ "$$(grep -cF 'fopen(path,"rb")' sdk/src/catalog.c)" -ne 1 ]; then \
 		echo "launcher-portable: catalog.c needs exactly one fopen(path,\"rb\")"; exit 1; fi
 	@echo "launcher-portable: ok"
+DESKTOP_SRC = apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c
+DESKTOP_SRC += sdk/src/runtime.c sdk/src/process_posix.c
 .PHONY: desktop test-graphics
 desktop:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $(GRAPHICS_SRC) apps/graphics-demo/desktop.c -o build/graphics-desktop $$(pkg-config --libs sdl2)
+	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $(GRAPHICS_SRC) \
+		-pthread $(DESKTOP_SRC) -o build/graphics-desktop $$(pkg-config --libs sdl2)
 test-graphics:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test
