@@ -684,3 +684,44 @@ class Transactions(Fixture):
         self.assertEqual(rc, 2)
         self.assertTrue(output.getvalue().isascii())
         self.assertEqual(json.loads(output.getvalue())["code"], "SOURCE_INVALID")
+
+    def test_public_directory_at_every_rename(self):
+        self.success("install", self.src)
+        observed = set()
+        old_inode = self.live.stat().st_ino
+
+        def observe(function):
+            def rename(*args, **kwargs):
+                result = function(*args, **kwargs)
+                self.assertTrue(self.live.is_dir(), "public package absent after a rename")
+                version = json.loads((self.live / "manifest.json").read_bytes())["version"]
+                self.assertEqual(b"inert:" + version.encode(),
+                                 (self.live / "bin/demo.pfapp").read_bytes())
+                observed.add(version)
+                return result
+            return rename
+
+        with (mock.patch.object(os, "rename", observe(os.rename)),
+              mock.patch.object(os, "replace", observe(os.replace)),
+              mock.patch.object(packages, "_exchange", observe(packages._exchange))):
+            self.success("install", self.update)
+        self.assertEqual({"1.0.0", "2.0.0"}, observed)
+        self.assertEqual(old_inode, (self.live.parent / ("." + ID + ".previous")).stat().st_ino)
+
+    def test_wire_widths(self):
+        descriptor = self.src / "package.json"
+        for digits in (10, 11):
+            descriptor.write_bytes(b'{"format_version":' + b"9" * digits + b"}")
+            self.error("FORMAT_VERSION_UNSUPPORTED", "install", self.src)
+        self.record["files"][1]["sha256"] += "a"
+        descriptor.write_bytes(encoded(self.record))
+        self.error("PACKAGE_INVALID", "install", self.src)
+        marker = json.loads(self.marker.read_bytes())
+        for size in (64, 65):
+            target_id = "h" * size
+            self.marker.write_bytes(encoded(marker | {"target_id": target_id}))
+            if size == 64:
+                self.assertEqual("NOTHING_TO_RECOVER",
+                                 self.success("recover", "--target-id", target_id))
+            else:
+                self.error("TARGET_ID", "recover", "--target-id", target_id)

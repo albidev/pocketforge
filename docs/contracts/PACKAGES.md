@@ -1,0 +1,164 @@
+# Host directory packages v1
+
+Q15c manages app software beneath an explicitly selected host target. Consumers read
+`packages/<id>/`. App-owned writable data lives in `data/apps/<id>/`.
+[Storage](STORAGE.md) defines these roots. [App registry](APP_REGISTRY.md) defines discovery.
+
+## Package directory
+
+The root contains the regular files `package.json` and `manifest.json`. All remaining entries
+must be declared payload files or directories needed to reach them. Empty extra directories,
+missing files, symlinks (including dangling links), FIFOs and other special entries are errors.
+
+The package descriptor uses strict UTF-8 JSON with unique keys and standard JSON constants.
+The common JSON envelope limit is 1,048,576 bytes including whitespace. Within that envelope,
+an integer `format_version` above 1 returns `FORMAT_VERSION_UNSUPPORTED` before any v1 field,
+size or grammar rule, including for integers too wide to convert. V1 integer tokens are at most
+ten digits. Boolean and floating-point values cannot stand in for integers.
+
+| Field | Required v1 value |
+|---|---|
+| `format_version` | Integer 1 |
+| `id` | Exact Q06 manifest ID |
+| `version` | Exact Q06 manifest version, including any build metadata |
+| `files` | Array of 1–128 file records, including the record for `manifest.json` |
+
+These four fields are the complete schema. Every file record also has exactly four fields.
+
+| Field | Required value |
+|---|---|
+| `path` | Q07-safe relative NFC path of at most 256 UTF-8 bytes |
+| `size` | Integer byte length, from zero through 8,388,608 inclusive |
+| `sha256` | 64 lowercase hexadecimal digits, computed over the exact file bytes |
+| `mode` | JSON string `"0644"` or `"0755"`, applied on installation |
+
+The sum of listed sizes must be at most 33,554,432 bytes. Sort records in ascending UTF-8
+path order. Use the Q13 canonical caseless component check for duplicate paths, conflicting
+directory spellings and file/directory conflicts. Reserve the first components `package.json`
+and `.disabled` under the same comparison. The descriptor has no self-record and is installed
+with mode 0644. All payload source modes are ignored. Directories created by the manager are
+private to their owner. Package contents, including executable files, are always handled as data.
+
+The listed manifest must pass [Q06 validation](APP_MANIFEST.md), including ABI and runtime
+compatibility. Its entrypoint and all declared assets must name listed files. Validation
+checks the entire source inventory and retains its exact verified bytes before any target
+write. Source and target must be separate ordinary host directories. An input file sharing
+a device/inode pair with the selected active package or its retained backup is refused.
+Regular files are opened without following leaf symlinks or waiting on FIFOs, checked by
+descriptor, then read with a one-byte overrun limit.
+
+## Commands
+
+Each command requires both the existing marked host directory and its marker ID. The Q13
+marker, protected kinds, path/identity mount exclusions, symlink and overlap rules apply.
+A missing target is an error. Only a real transaction may create the managed `packages/` root
+and its package subdirectories. [Deploy](DEPLOY.md) specifies target selection.
+
+```text
+pf apps-install --target DIR --target-id ID PACKAGE [--allow-downgrade] [--dry-run]
+pf apps-remove --target DIR --target-id ID APP_ID [--purge-data] [--dry-run]
+pf apps-rollback --target DIR --target-id ID APP_ID
+pf apps-recover --target DIR --target-id ID
+```
+
+- Install compares Q06-valid SemVer strings by numeric major/minor/patch, then prerelease.
+  A release follows its prereleases. Compare prerelease identifiers left to right, numeric
+  before nonnumeric, numerics by value and other identifiers by ASCII order. A shorter equal
+  prefix comes first. Ignore build metadata for ordering. Equal precedence returns
+  `ALREADY_INSTALLED` without writing. Lower precedence requires `--allow-downgrade`.
+- Update retains the displaced version at `packages/.<id>.previous`. Rollback restores that
+  package and retains the displaced active version. A fresh install has no previous version.
+  Activating an absent ID consumes any retained backup for that ID. A new visible directory
+  must fit the Q15a limit of 128, including other participating directories.
+- Remove detaches the active package and retains it for rollback. By default it leaves the
+  entire data tree untouched. Only `--purge-data` on removal authorizes deleting that ID's
+  data after detachment. Rolling back such a removal restores software only.
+- Dry run performs input, installed-state and policy checks without creating directories,
+  lock files, staging or journal records. It returns `writes: 0` for `DRY_RUN`. It cannot
+  predict a subsequent filesystem write or exchange failure.
+
+## Activation and recovery
+
+All four operations hold an exclusive nonblocking advisory lock on the selected target
+directory descriptor. Coordinate other writers, registry builds, app-data writers, mounts
+and directory moves separately. The host target must be privately controlled and free of
+nested mounts, including bind mounts. An open directory handle gives readers one generation
+for subsequent relative opens. Independent path lookups spanning activation can see different
+generations. Registry publication and consumer snapshot semantics follow Q15a.
+
+One transaction at a time owns `packages/.package-journal.json`. It uses Q13's strict reader,
+atomic journal writer, directory sync, generation ID and event hooks. Q07 persists files through
+a same-directory temporary file, file sync, replacement and parent sync. Staging applies each
+declared mode and syncs the file again. New directories and their parents are synced.
+Q15a skips all staging, retired and backup names because they start with a dot.
+
+The journal has exactly `format_version` (integer 1), `target_id`, `id`, `transaction`
+(`g-` followed by 32 lowercase hex digits), `state`, `old`, `new`, `prior` and `purge`.
+Each generation reference is null for absence or the lowercase SHA-256 of its exact descriptor
+bytes. The descriptor binds all payload paths, sizes, digests and modes. Old and new must
+differ. The purge boolean may be true only when the new generation is absent.
+
+1. Persist `staging` before creating `.<transaction>/`. Copy the verified source snapshot
+   there, then reopen the complete stage and check inventory, modes and bytes.
+2. Persist `ready`. Publish a first install with one rename, or detach a removal with one
+   rename into the hidden stage slot. Replacing an active directory uses atomic exchange
+   (Darwin `renamex_np` with `RENAME_SWAP`, Linux `renameat2` with `RENAME_EXCHANGE`).
+   Readers can resolve the live name to a complete directory throughout replacement. An
+   unsupported exchange fails and leaves the old package active. Sync the parent.
+3. Persist `committed`. Verify and rename the prior backup into `.retired-<transaction>`
+   before reclamation. Rename the displaced active generation into the backup slot and sync
+   the parent. Delete retired contents and any explicitly purged data. Remove the journal
+   and sync its parent. At rest there is at most one retained package per ID.
+
+Recovery fully verifies the visible package before comparing its descriptor with the journal.
+An absent live directory compares as null. The rename or exchange determines the outcome.
+
+| Durable phase | Live equals old | Live equals new | Other live generation |
+|---|---|---|---|
+| staging | Discard partial stage | STATE_INVALID | STATE_INVALID |
+| ready | Discard stage | Finish committed cleanup | STATE_INVALID |
+| committed | STATE_INVALID | Finish committed cleanup | STATE_INVALID |
+
+Finishing cleanup requires the verified displaced generation in the stage or its backup slot.
+An interrupted cleanup can resume after the backup rename or partway through deletion.
+Before the first journal write and after final journal removal, recovery returns
+`NOTHING_TO_RECOVER`. Empty infrastructure or a hidden Q07 temporary file can survive a
+process exit. A file-sync or directory-sync error can be reported after visibility changes.
+Run recovery before starting another operation. The test hook receives an event name, may
+raise to simulate interruption, and has no return-value protocol.
+
+## Results and errors
+
+Commands emit one ASCII-escaped JSON object on stdout. Exit 0 carries `status`, `target_id`
+and the app `id` when known. Success statuses are `INSTALLED`, `UPDATED`, `ALREADY_INSTALLED`,
+`REMOVED`, `ROLLED_BACK`, `RECOVERED`, `NOTHING_TO_RECOVER` and `DRY_RUN`.
+Exit 2 carries `status: "ERROR"`, a stable `code` and a diagnostic `message`.
+
+| Code | Condition |
+|---|---|
+| USAGE_INVALID | Missing or invalid command arguments |
+| TARGET_INVALID / TARGET_ID | Unavailable target or invalid requested ID syntax |
+| TARGET_TYPE / TARGET_SYMLINK / TARGET_MOUNT | Ineligible target location or type |
+| TARGET_MARKER / TARGET_MISMATCH | Invalid or absent marker, or requested ID mismatch |
+| TARGET_PROTECTED / TARGET_KIND | Prohibited media kind or unknown kind |
+| TARGET_BUSY | Another package operation holds the target lock |
+| SOURCE_INVALID | Ineligible, overlapping or aliased source |
+| FORMAT_VERSION_UNSUPPORTED | Future package format |
+| PACKAGE_INVALID | Invalid descriptor, manifest, inventory, referenced path or bounds |
+| CHECKSUM_MISMATCH | Source byte length or digest differs from its record |
+| APP_ID_INVALID | Removal or rollback argument violates Q06 ID grammar |
+| REGISTRY_FULL | Adding this directory would exceed Q15a capacity |
+| DOWNGRADE_REFUSED | Lower precedence without explicit downgrade |
+| NOT_INSTALLED / NO_BACKUP | Required active or retained package absent |
+| RECOVERY_REQUIRED | Unfinished package transaction |
+| STATE_INVALID | Unsafe or inconsistent installed package, directory, journal or backup |
+| IO_ERROR | Storage, locking, rename, durability or other host operation failed |
+
+## Evidence and open decisions
+
+Generated host fixtures exercise both sides of each package bound, strict input validation,
+atomic replacement, retention, recovery retries and PFA1 discovery. Tree snapshots include
+bytes, permissions, identities and modification times. The evidence covers macOS process
+interruption. Linux filesystem exchange, QEMU, physical deployment and power-loss durability
+have separate gates. Signing, publisher trust, dependencies, data migration, launch policy
+and device storage mapping remain open. A05/W07 integration remains open.
