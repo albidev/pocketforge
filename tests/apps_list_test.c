@@ -142,6 +142,25 @@ static void test_replacement(void)
     CHECK(!strcmp(state.app_directory, "app.024"));
 }
 
+static void test_browsing_shrink(void)
+{
+    static unsigned char replacement[8 + 2 * PF_REGISTRY_RECORD_SIZE];
+    pf_registry view;
+    open_apps(4, 21);
+    for (unsigned i = 0; i < 3; ++i) {
+        pf_launcher_input(&state, PF_DOWN);
+    }
+    CHECK(state.app_index == 3);
+    size_t size = apps_seed(replacement, 2, 21);
+    CHECK(pf_registry_open(&view, replacement, size) == PF_REGISTRY_OK);
+    pf_launcher_set_registry(&state, PF_APPS_READY, &view);
+    CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS);
+    CHECK(state.app_index == 1);
+    pf_launcher_draw(&surface, &state);
+    label(34, pf_list_row_y(1) + 10, "Demo 022", 2, PF_COLOR_TEXT, PF_COLOR_FOCUS, 34);
+    label(616 - 11 * 6, PF_LIST_HINT_Y, "PAGE 1 OF 1", 1, PF_COLOR_MUTED, PF_COLOR_BG, 11);
+}
+
 static void test_content(void)
 {
     static const char *const reasons[] = {
@@ -290,6 +309,17 @@ static void test_bounds(void)
     CHECK(!strcmp(state.app_directory, (char *)directory));
     pf_launcher_input(&state, PF_BACK);
     CHECK(state.app_index == 1);
+
+    pf_launcher_input(&state, PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state) == PF_SCREEN_APP_DETAILS);
+    static unsigned char replacement[8 + 2 * PF_REGISTRY_RECORD_SIZE];
+    size_t last_byte = (size_t)(directory - bytes) + 254;
+    memcpy(replacement, bytes, size);
+    replacement[last_byte] = 254;
+    CHECK(pf_registry_open(&view, replacement, size) == PF_REGISTRY_OK);
+    pf_launcher_set_registry(&state, PF_APPS_READY, &view);
+    CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS);
+    CHECK(state.app_index == 0);
     pf_launcher_set_registry(&state, PF_APPS_OFF, NULL);
     directory[255] = 255;
     CHECK(pf_registry_open(&view, bytes, size) == PF_REGISTRY_INVALID);
@@ -330,6 +360,7 @@ int main(int argc, char **argv)
     test_navigation();
     test_identity();
     test_replacement();
+    test_browsing_shrink();
     test_content();
     unsigned distinct = test_errors(argv[1]);
     test_bounds();
