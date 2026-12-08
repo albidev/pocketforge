@@ -110,7 +110,12 @@ never signals a reused group ID. A start timeout can precede group creation, so 
 signals the still-owned child directly. On Darwin an empty, exiting group can report EPERM.
 With trusted descendants that remain signalable, EPERM plus an observed leader exit is benign.
 Without that group-wide assumption the leader status alone cannot establish descendant exit.
-EPERM observation retries consume the current phase budget, up to 50 ms.
+For a Darwin group signal that returns EPERM, retry the non-reaping observation against the
+current phase's host monotonic deadline. A fast Q10 clock can end the ordinary TERM grace wait,
+but cannot shorten the observation window. TERM has up to 50 ms from the start of cancellation.
+KILL has the remainder of the 250 ms cleanup budget, shared with reaping. A terminal poll
+already observed the leader exit. An unconfirmed denial records EPERM, subject to the cleanup
+timeout and clock diagnostics below.
 
 The 50 ms TERM budget begins before the signal attempt. The 250 ms cleanup budget begins
 before escalation and covers EPERM observation and reaping. Cancellation budgets total 300 ms.
@@ -133,6 +138,8 @@ resource restoration, post-validation file changes, exec errors, exit signals, u
 children and ECHILD. A grandchild records receipt of SIGTERM and holds a file lock until death.
 The test signal hook waits for the grandchild's TERM acknowledgement before allowing KILL.
 Virtual wall time and injected Q10 samples exercise grace edges and cancellation budgets.
+Darwin fault tests advance Q10 time by a full grace interval per sample. They check an exit at
+each phase deadline, a live TERM denial, and deferred reap one millisecond past the KILL budget.
 A second adapter build injects EINTR during exec and wait to exercise deferred reaping.
 Fast-cancel tests retain the owned PID and observe ECHILD after synchronous or deferred reap.
 The suite watchdog bounds this observation. The Linux fault build forces the procfs fallback.

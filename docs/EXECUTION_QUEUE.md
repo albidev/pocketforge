@@ -46,6 +46,25 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q21 — Fourth process adapter review (2026-12-08, `q21-process-adapter`, REVIEW)
+
+- At `9c0b167`, 500 instrumented Darwin fast cancels produced zero failures. All 59 group
+  EPERMs came from cleanup's SIGKILL. In 57 cases waitid first returned no status, then saw
+  the exit on poll two. The other two saw it on poll one. The reported CI failure is consistent
+  with this race. Its log lacks per-signal and waitid traces to establish the exact timing.
+- The old SIGKILL path had a 50 ms host cap. Only SIGTERM also consulted the injected clock.
+  Deterministic delayed-exit tests failed on both old paths. Darwin now checks the pinned leader
+  against the original host deadline for that phase. Tests cover exit at 50 and 250 ms, a live
+  TERM denial at the grace limit, and deferred reap for an exit visible at 251 ms.
+- Host check and ASan/UBSan exited 0 with 106 process scenarios, 63 frame hashes and 11/11
+  Q10 state/event pairs (9,022 assertions). Check passed 221 Python cases and the portable
+  launcher link. Desktop and GCC 15 syntax for both changed C files exited 0.
+- All 500 runs of the complete process suite passed with six concurrent runners (53,000
+  scenarios, exit 0). Tests killed all four compiled mutants covering unconditional forgiveness,
+  unconditional denial, removal of the monotonic bound, and a 50 ms KILL observation limit.
+- Ubuntu CI and pinned MIPS/QEMU verification remain open. Local Docker socket access failed
+  (126). Q20, Q24 and physical handoff remain open.
+
 ### Q21 — Third process adapter review (2026-12-08, `q21-process-adapter`, REVIEW)
 
 - The child frees stdin before the descriptor sweep. The forced-fallback test fills fds 0–4
