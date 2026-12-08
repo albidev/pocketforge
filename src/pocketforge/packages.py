@@ -415,6 +415,9 @@ def _finish(directory, journal, hook, sync_dir):
             (directory / backup_name).rename(directory / retired_name)
             sync_dir(directory)
             deploy._event(hook, "prior_retired")
+        elif retired and not stage:
+            # No displaced generation will rename and sync this parent before reclamation.
+            sync_dir(directory)
         if stage:
             stage.rename(directory / backup_name)
             sync_dir(directory)

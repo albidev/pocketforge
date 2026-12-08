@@ -1210,6 +1210,28 @@ class Transactions(Fixture):
         self.assert_generation(backup, "2.0.0")
         retired, = root.glob(".retired-*")
         self.assert_generation(retired, "1.0.0")
+        self.assert_recovery_syncs_before_retired_unlink()
+        self.assert_package_state(None, "2.0.0")
+
+    def test_recovery_syncs_retirement_without_displaced_active(self):
+        self.success("install", self.src)
+        self.success("remove", ID)
+        root = self.live.parent
+
+        def stop(path):
+            if path == root and any(root.glob(".retired-*")):
+                raise RuntimeError("before retirement sync")
+            deploy._fsync_dir(path)
+
+        with self.assertRaisesRegex(RuntimeError, "before retirement sync"):
+            packages.install(self.target, "host", self.update, sync_dir=stop)
+        retired, = root.glob(".retired-*")
+        self.assert_generation(retired, "1.0.0")
+        self.assert_recovery_syncs_before_retired_unlink()
+        self.assert_package_state("2.0.0", None)
+
+    def assert_recovery_syncs_before_retired_unlink(self):
+        root = self.live.parent
         events = []
         fsync, unlink = os.fsync, os.unlink
 
@@ -1227,7 +1249,6 @@ class Transactions(Fixture):
             self.assertEqual("RECOVERED", self.success("recover"))
         self.assertIn("unlink demo.pfapp", events)
         self.assertEqual("synced packages", events[0], events)
-        self.assert_package_state(None, "2.0.0")
 
     def test_committed_purge_syncs_absent_data_before_forget(self):
         self.success("install", self.src)

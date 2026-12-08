@@ -151,6 +151,8 @@ When discarding an aborted stage, recovery restores owner access to mode-000 sta
 directories left between mkdir and chmod, including nested directories.
 When recovery finds the displaced generation already in the backup slot, it verifies that
 generation and syncs the package root before reclaiming retired files or continuing a purge.
+If install activated an absent ID, recovery can find its prior backup already retired.
+It syncs the package root before deleting any retired contents in that case too.
 An interrupted cleanup can resume after the backup rename or partway through deletion.
 Before the first journal write and after final journal removal, recovery returns
 `NOTHING_TO_RECOVER`. Empty infrastructure or a hidden Q07 temporary file can survive a
