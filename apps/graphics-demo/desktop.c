@@ -35,16 +35,25 @@ static void release_event_payload(const SDL_Event *event)
 #endif
 }
 
-static int play_quit_requested(void *context)
+static int drain_events(void)
 {
-    int *running = context;
+    int quit = 0;
     SDL_Event event;
-    SDL_PumpEvents();
     while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) > 0) {
         release_event_payload(&event);
         if (quit_event(&event)) {
-            *running = 0;
+            quit = 1;
         }
+    }
+    return quit;
+}
+
+static int play_quit_requested(void *context)
+{
+    int *running = context;
+    SDL_PumpEvents();
+    if (drain_events()) {
+        *running = 0;
     }
     return !*running;
 }
@@ -167,6 +176,9 @@ done:
     free(gaming);
     pf_catalog_close(&catalog);
     if (rc) fprintf(stderr,"%s\n",SDL_GetError());
+    if (SDL_WasInit(SDL_INIT_EVENTS)) {
+        drain_events();
+    }
     if (texture) SDL_DestroyTexture(texture);
     if (renderer) SDL_DestroyRenderer(renderer);
     if (window) SDL_DestroyWindow(window);

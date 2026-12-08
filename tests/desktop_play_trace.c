@@ -88,6 +88,7 @@ void pf_test_present(SDL_Renderer *renderer)
 {
     SDL_RenderPresent(renderer);
     push(SDL_QUIT, 0);
+    push_payloads();
 }
 
 pf_runtime_status pf_test_step(pf_runtime *runtime)
