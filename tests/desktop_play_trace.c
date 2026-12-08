@@ -17,7 +17,7 @@
     } \
 } while (0)
 
-enum input { NORMAL, DISCARD, QUIT, ESCAPE, FINAL_POLL };
+enum input { NORMAL, DISCARD, QUIT, ESCAPE, FINAL_POLL, EXIT_BACK };
 static enum input input;
 static long elapsed_ms;
 static unsigned samples;
@@ -88,12 +88,25 @@ void pf_test_present(SDL_Renderer *renderer)
     push(SDL_QUIT, 0);
 }
 
+pf_runtime_status pf_test_step(pf_runtime *runtime)
+{
+    pf_runtime_status status = pf_runtime_step(runtime);
+    if (runtime->last_result == PF_RUNTIME_RESULT_EXITED && input == EXIT_BACK) {
+        push(SDL_KEYDOWN, SDLK_BACKSPACE);
+    }
+    return status;
+}
+
 static uint64_t trace_clock(void *context)
 {
     samples++;
     unsigned inject_at = input == FINAL_POLL ? 2 : 1;
-    if (samples == inject_at && input != NORMAL) {
+    if (samples == inject_at && input != NORMAL && input != EXIT_BACK) {
         if (input == DISCARD) {
+            SDL_Event event = {0};
+            event.type = SDL_CONTROLLERBUTTONDOWN;
+            event.cbutton.button = SDL_CONTROLLER_BUTTON_B;
+            CHECK(SDL_PushEvent(&event) == 1);
             push_payloads();
         }
         push(SDL_KEYDOWN, SDLK_RETURN);
@@ -187,6 +200,7 @@ int main(int argc, char **argv)
     run("valid.pfem", 21599999, NORMAL, ok, 3);
     run("valid.pfem", 21600000, FINAL_POLL, timeout, 3);
     run("valid.pfem", 21600001, NORMAL, timeout, 3);
-    puts("desktop-play-trace: 8 SDL dummy runs, 3 successes, 2 cancels, 2 timeouts, 1 invalid");
+    run("valid.pfem", -1, EXIT_BACK, ok, 4);
+    puts("desktop-play-trace: 9 SDL dummy runs, 4 successes, 2 cancels, 2 timeouts, 1 invalid");
     return 0;
 }

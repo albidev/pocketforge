@@ -102,9 +102,11 @@ test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD)
 		-Dmain=pf_test_desktop_main -DSDL_Init=pf_test_sdl_init \
 		-DSDL_RenderPresent=pf_test_present -DSDL_free=pf_test_free \
 		-c apps/graphics-demo/desktop.c -o build/$@.o
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) -Dpf_runtime_step=pf_test_step \
+		-c apps/graphics-demo/desktop_play.c -o build/$@-play.o
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) -pthread \
 		$(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c build/$@.o \
-		apps/graphics-demo/desktop_play.c tests/desktop_play_trace.c \
+		build/$@-play.o tests/desktop_play_trace.c \
 		-o build/$@ $$(pkg-config --libs sdl2)
 	PYTHONPATH=src $(PLAY_DRIVER) build/$@ $(PLAY_CHILD)
 
