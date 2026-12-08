@@ -12,7 +12,10 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
   At `8df409f`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,554
   Applications checks. [Run 48070649737, job 147492305103][q15b-r3-mips]
   Round 4 host tests cover a new directory at the retained slot and Gaming with a missing index.
-  Round-4 QEMU, physical device validation and app execution remain open.
+  At `dc3480e`, pinned QEMU passed 10,554 Applications checks. [Round-4 job][q15b-r4-mips]
+  Round 5 checks each replacement row's directory and label and exercises both catalog argument
+  orders with a selected or missing index. Host tests passed 10,669 Applications checks and all
+  seven Applications SDL sessions. Round-5 QEMU, physical validation and app execution remain open.
   [Registry and launcher](contracts/APP_REGISTRY.md)
 - Q24 (DONE host, PR #36 merge `4fdd710`) runs explicitly mapped host emulators from Details;
   only a clean exit updates history. Merge head `ea4fc04` passed host, sanitizer, desktop,
@@ -158,6 +161,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 
 [q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
 [q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103
+[q15b-r4-mips]: https://github.com/albidev/pocketforge/actions/runs/48072748607/job/147499634420
 [q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
 
 ## Code map

@@ -58,6 +58,26 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15b fix round 5 (2026-12-08, `q15b-apps-list`, REVIEW)
+
+- Seven READY reloads cover the moved duplicate and empty list, rename and removal in Details,
+  both browsing shrinks, and replacement at byte 255. Every overlapping slot must change both
+  directory and label. Two scratch fixtures reused one field at slot 1 and failed the respective
+  guard. The tests check both fields of every replacement row and the empty list count.
+- Two SDL catalog cases (valid and missing index) each run catalog-first and index-first.
+  All four visit Applications, return Home and open the populated Gaming Platforms frame.
+- RED before GREEN, using the reviewer's four mutants. Both stale-byte mutants returned
+  `app.022 / Demo 022` at slot 1 instead of `app.023 / Demo 023`. Both lost-catalog mutants
+  reached Mode (`75b6191f`) instead of Platforms (`1a6aca38`). All four failed at runtime.
+- The standalone list and trace gates, host check, sanitizers, desktop build and GCC 15 syntax
+  checks (11 C files) exited 0. Host and sanitizers each passed 10,669 Applications checks,
+  27/27 screen/event pairs, 1,090 Play checks and 25 SDL sessions (7 Applications, 18 Play).
+  All 72 frozen frames matched, with 0 mismatches across 12,000 gaming actions. The frame file
+  is byte-identical to `dc3480e` and retains all 63 base rows.
+- At `dc3480e`, pinned CI passed 10,554 Applications checks under QEMU.
+  [Run 48072748607, job 147499634420][q15b-r4-mips]
+  Local Docker exited 126. Round-5 QEMU, physical validation, app execution and grants remain open.
+
 ### Q15b fix round 4 (2026-12-08, `q15b-apps-list`, REVIEW)
 
 - After a four-to-three shrink, slot 1 opens the replacement directory `app.023`. The stale
@@ -97,6 +117,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
 [q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
 [q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103
+[q15b-r4-mips]: https://github.com/albidev/pocketforge/actions/runs/48072748607/job/147499634420
 
 ### Q15b fix round 2 (2026-12-08, `q15b-apps-list`, REVIEW)
 
