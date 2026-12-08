@@ -12,7 +12,7 @@ import stat
 import sys
 import uuid
 
-from . import deploy, manifest, storage
+from . import deploy, manifest, registry, storage
 from .registry import MAX_APPS, _directory
 
 MAX_FILES = 128
@@ -183,15 +183,25 @@ def _dir(parent, name, **options):
 def _available_slot(directory, app_id):
     if directory is None:
         return
-    count = 0
-    with os.scandir(directory) as entries:
-        for entry in entries:
-            if deploy._fold(entry.name) == app_id:
-                _bad_state(f"conflicting package directory: {entry.name}")
-            if not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False):
-                count += 1
-    if count >= MAX_APPS:
-        deploy._fail("REGISTRY_FULL", "install would exceed the PFA1 directory limit")
+    others = []
+    with _directory(directory) as fd:
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                if entry.name == app_id:
+                    continue
+                if deploy._fold(entry.name) == app_id:
+                    _bad_state(f"conflicting package directory: {entry.name}")
+                if entry.name.startswith(".") or not entry.is_dir(follow_symlinks=False):
+                    continue
+                others.append(entry.name)
+                if len(others) >= MAX_APPS:
+                    deploy._fail("REGISTRY_FULL", "install would exceed the PFA1 directory limit")
+        protected = registry._InputIdentities()
+        for name in sorted(others, key=os.fsencode):
+            if os.path.ismount(directory / name):
+                _bad_state(f"unexpected mount: {name}")
+            if registry._entry(fd, name, protected)["id"] == app_id:
+                deploy._fail("APP_ID_CLAIMED", f"{name} already claims {app_id}")
 
 
 def _state_package(directory, name, app_id):
@@ -420,6 +430,7 @@ def install(target, target_id, source, *, dry_run=False, allow_downgrade=False, 
         backup = _state_package(directory, "." + app_id + ".previous", app_id)
         if any(pkg and new.identities & pkg.identities for pkg in (old, backup)):
             deploy._fail("SOURCE_INVALID", "source file aliases a managed target file")
+        _available_slot(directory, app_id)
         if old:
             incoming = _version_key(new.record["version"])
             current = _version_key(old.record["version"])
@@ -427,8 +438,6 @@ def install(target, target_id, source, *, dry_run=False, allow_downgrade=False, 
                 return _report("ALREADY_INSTALLED", target_id, app_id)
             if incoming < current and not allow_downgrade:
                 deploy._fail("DOWNGRADE_REFUSED", "use --allow-downgrade for an older version")
-        else:
-            _available_slot(directory, app_id)
         prior = _digest(backup)
         if dry_run:
             return dict(_report("DRY_RUN", target_id, app_id), writes=0)
@@ -476,8 +485,7 @@ def rollback(target, target_id, app_id, *, hook=None, sync_dir=deploy._fsync_dir
         if not backup:
             deploy._fail("NO_BACKUP", "no retained generation for this ID")
         old = _state_package(directory, app_id, app_id)
-        if not old:
-            _available_slot(directory, app_id)
+        _available_slot(directory, app_id)
         if _digest(old) == _digest(backup):
             _bad_state("backup and active generations are identical")
         _transact(root, target_id, app_id, old, backup, _digest(backup), False, hook, sync_dir)

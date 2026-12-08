@@ -69,7 +69,8 @@ pf apps-recover --target DIR --target-id ID
 - Update retains the displaced version at `packages/.<id>.previous`. Rollback restores that
   package and retains the displaced active version. A fresh install has no previous version.
   Activating an absent ID consumes any retained backup for that ID. A new visible directory
-  must fit the Q15a limit of 128, including other participating directories.
+  must fit the Q15a limit of 128, including other participating directories. Install (including
+  dry run) and rollback refuse activation if another Q15a directory already claims the app ID.
 - Remove detaches the active package and retains it for rollback. By default it leaves the
   entire data tree untouched. Only `--purge-data` on removal authorizes deleting that ID's
   data after detachment. Both dry run and apply check directory traversal and removal access
@@ -160,6 +161,7 @@ Exit 2 carries `status: "ERROR"`, a stable `code` and a diagnostic `message`.
 | CHECKSUM_MISMATCH | Source byte length or digest differs from its record |
 | APP_ID_INVALID | Removal or rollback argument violates Q06 ID grammar |
 | REGISTRY_FULL | Adding this directory would exceed Q15a capacity |
+| APP_ID_CLAIMED | Another visible directory claims this ID under Q15a discovery |
 | DOWNGRADE_REFUSED | Lower precedence without explicit downgrade |
 | NOT_INSTALLED / NO_BACKUP | Required active or retained package absent |
 | RECOVERY_REQUIRED | Unfinished package transaction |

@@ -903,6 +903,26 @@ class Transactions(Fixture):
             self.error("SOURCE_INVALID", "install", third, *dry)
             self.assertEqual(tree, snapshot(self.target))
 
+    def test_existing_registry_id_claim(self):
+        self.live.parent.mkdir()
+        alternate = self.live.parent / "alternate.app"
+        for state in ("fresh", "active", "removed"):
+            if state == "active":
+                self.success("install", self.src)
+            if state == "removed":
+                self.success("remove", ID)
+            package(alternate)
+            self.assertIn((ID, "1.0.0", "DUPLICATE" if state == "active" else "ID_MISMATCH"),
+                          self.indexed())
+            tree = snapshot(self.target)
+            for dry in (["--dry-run"], []):
+                self.error("APP_ID_CLAIMED", "install", self.update, *dry)
+                self.assertEqual(tree, snapshot(self.target))
+            if state == "removed":
+                self.error("APP_ID_CLAIMED", "rollback", ID)
+                self.assertEqual(tree, snapshot(self.target))
+            shutil.rmtree(alternate)
+
     def test_wire_widths(self):
         descriptor = self.src / "package.json"
         for digits in (10, 11):
