@@ -708,6 +708,38 @@ class Transactions(Fixture):
         self.assertEqual({"1.0.0", "2.0.0"}, observed)
         self.assertEqual(old_inode, (self.live.parent / ("." + ID + ".previous")).stat().st_ino)
 
+    def test_mode_zero_stage_recovery(self):
+        self.success("install", self.src)
+        neighbor = self.live.parent / ".unowned"
+        neighbor.mkdir()
+        neighbor.chmod(0)
+        self.addCleanup(neighbor.chmod, 0o700)
+        source = self.base / "nested"
+        package(source, "3.0.0", extra={"a/b/c": b"nested"})
+        for depth in (0, 1, 2):
+            chmod = os.chmod
+
+            def interrupt(path, mode):
+                parts = Path(path).relative_to(self.live.parent).parts
+                if parts[0].startswith(".g-") and len(parts) == depth + 1:
+                    self.assertEqual(0, stat.S_IMODE(path.stat().st_mode))
+                    raise RuntimeError("after mkdir")
+                chmod(path, mode)
+
+            mask = os.umask(0o777)
+            try:
+                with mock.patch.object(os, "chmod", interrupt):
+                    with self.assertRaisesRegex(RuntimeError, "after mkdir"):
+                        packages.install(self.target, "host", source)
+            finally:
+                os.umask(mask)
+            self.assertEqual("RECOVERED", self.success("recover"))
+            self.assertEqual("DRY_RUN", self.success("install", source, "--dry-run"))
+            self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
+            self.assertEqual({ID, ".unowned"}, {p.name for p in self.live.parent.iterdir()})
+            self.assertEqual(0, stat.S_IMODE(neighbor.stat().st_mode))
+            self.assertEqual(b"persist", self.save.read_bytes())
+
     def test_wire_widths(self):
         descriptor = self.src / "package.json"
         for digits in (10, 11):

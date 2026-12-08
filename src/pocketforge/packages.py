@@ -305,19 +305,22 @@ def _data(root, app_id):
     return parent
 
 
-def _reject_mounts(path):
+def _reject_mounts(path, *, aborted_stage=False):
     pending = [path]
     while pending:
         directory = pending.pop()
         if os.path.ismount(directory):
             _bad_state("refusing to traverse a mounted directory")
+        if aborted_stage and stat.S_IMODE(os.lstat(directory).st_mode) == 0:
+            # mkdir under umask 0777 can stop before the staging chmod.
+            os.chmod(directory, 0o700)
         with os.scandir(directory) as entries:
             pending.extend(entry.path for entry in entries if entry.is_dir(follow_symlinks=False))
 
 
-def _discard(path):
+def _discard(path, *, aborted_stage=False):
     if path is not None:
-        _reject_mounts(path)
+        _reject_mounts(path, aborted_stage=aborted_stage)
         try:
             shutil.rmtree(path)
         except RecursionError as exc:
@@ -474,7 +477,7 @@ def recover(target, target_id, *, hook=None):
         live = _digest(_state_package(directory, app_id, app_id))
         phase = journal["state"]
         if phase != "committed" and live == journal["old"]:
-            _discard(_dir(directory, "." + journal["transaction"]))
+            _discard(_dir(directory, "." + journal["transaction"]), aborted_stage=True)
             _forget(directory, hook)
         elif phase != "staging" and live == journal["new"]:
             if phase == "ready":
