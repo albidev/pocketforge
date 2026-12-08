@@ -77,13 +77,24 @@ def _reject_constant(name):
     raise ValueError(f"non-standard JSON constant {name}")
 
 
-def _read_json(path, code):
-    """Strict JSON: regular non-symlink file, bounded size, UTF-8, no duplicate keys, no NaN."""
+def _read_regular(path, limit, *, parent=None, mode=None):
+    """Read a bounded ordinary file without following its leaf or waiting on a FIFO."""
+    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+    fd = os.open(path, flags, dir_fd=parent)
     try:
-        if not stat.S_ISREG(os.lstat(path).st_mode):
-            _fail(code, f"{path.name} is not a regular file")
-        with open(path, "rb") as handle:
-            data = handle.read(MAX_JSON_BYTES + 1)
+        actual = os.fstat(fd).st_mode
+        if not stat.S_ISREG(actual) or (mode is not None and stat.S_IMODE(actual) != mode):
+            raise ValueError(f"{path} has the wrong type or mode")
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            return handle.read(limit + 1)
+    finally:
+        os.close(fd)
+
+
+def _read_json(path, code):
+    """Strict bounded JSON shared by target selection and transaction recovery."""
+    try:
+        data = _read_regular(path, MAX_JSON_BYTES)
         if len(data) > MAX_JSON_BYTES:
             _fail(code, f"{path.name} exceeds {MAX_JSON_BYTES} bytes")
         return json.loads(data.decode("utf-8"), object_pairs_hook=_unique_pairs,
@@ -199,7 +210,7 @@ def _fold(component):
     return unicodedata.normalize("NFC", unicodedata.normalize("NFD", nfd.casefold()))
 
 
-def _check_names(names, code="MANIFEST_INVALID"):
+def _check_names(names, code="MANIFEST_INVALID", reserved=RESERVED_FIRST_SEGMENTS):
     """Reject reserved names and any two paths a case-insensitive or normalizing file
     system (FAT/exFAT, APFS) could treat as the same entry, component by component.
     `code` is MANIFEST_INVALID for a source manifest and STATE_INVALID for state records."""
@@ -213,7 +224,7 @@ def _check_names(names, code="MANIFEST_INVALID"):
             _fail(code, f"payload path must be Unicode NFC: {name!r}")
         parts = name.split("/")
         folded = [_fold(part) for part in parts]
-        if folded[0] in RESERVED_FIRST_SEGMENTS:
+        if folded[0] in reserved:
             _fail(code, f"reserved payload path: {name}")
         for depth in range(1, len(parts)):
             exact = "/".join(parts[:depth])
