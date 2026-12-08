@@ -32,6 +32,7 @@ def generate(root, child):
     (root / "games.pfc").write_bytes(compile_catalog(games))
     (root / "replaced.pfc").write_bytes(compile_catalog(games[1:]))
     (root / "valid.pfem").write_text("PFEM 1\narcade\tfake\t\trecord\t{rom}\n")
+    (root / "failing.pfem").write_text("PFEM 1\narcade\tfake\t\t1\t{rom}\n")
     (root / "waiting.pfem").write_text("PFEM 1\narcade\tfake\t\tsleep\t{rom}\n")
     (root / "invalid.pfem").write_text("PFEM 1\nnes\tfake\t\t{rom}\nbroken\n")
     # Two rows leave room to exercise the exact file limit with legal literal arguments.

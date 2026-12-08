@@ -22,6 +22,7 @@ enum input { NORMAL, DISCARD, QUIT, ESCAPE, FINAL_POLL, EXIT_BACK, EXIT_QUIT,
              CLOCK_START, CLOCK_POLL, PLAY_CLOSE, MAIN_CLOSE };
 static Uint32 launcher_id;
 static enum input input;
+static const char success[] = "action=play status=OK result=EXITED\n";
 static long elapsed_ms;
 static unsigned samples;
 static uint64_t start_sample;
@@ -209,6 +210,61 @@ static void trace_delay(void)
     pf_desktop_delay();
 }
 
+static void expect_line(FILE *trace, const char *expected)
+{
+    char line[256];
+    CHECK(fgets(line, sizeof line, trace));
+    if (strcmp(line, expected)) {
+        fprintf(stderr, "expected %sreceived %s", expected, line);
+        exit(1);
+    }
+}
+
+static void expect_frame(FILE *trace, unsigned seq, const char *action, const char *screen,
+                         unsigned game, const char *hash)
+{
+    char line[128];
+    int n = snprintf(line, sizeof line,
+                     "seq=%u action=%s screen=%s selected=0 platform=0 game=%u hash=%s\n",
+                     seq, action, screen, game, hash);
+    CHECK(n > 0 && (size_t)n < sizeof line);
+    expect_line(trace, line);
+}
+
+static int cancels_play(enum input events)
+{
+    return events == QUIT || events == ESCAPE || events == PLAY_CLOSE;
+}
+
+static void check_trace(enum input events, const char *expected)
+{
+    static int has_history;
+    FILE *trace = fopen(getenv("PF_DESKTOP_TRACE"), "r");
+    CHECK(trace);
+    expect_frame(trace, 0, "start", "home", 0, "3266a369");
+    if (events != MAIN_CLOSE) {
+        expect_frame(trace, 1, "accept", "platforms", 0, has_history ? "0481ab79" : "c76bcaa1");
+        expect_frame(trace, 2, "accept", "games", 1, "bbb5c574");
+        expect_frame(trace, 3, "accept", "details", 1, expected ? "589f0b07" : "b5f45c78");
+        expect_frame(trace, 4, "down", "details", 1, expected ? "86eba771" : "d72efcf7");
+        const char *result_hash = "d72efcf7";
+        if (expected) {
+            expect_line(trace, expected);
+            if (!strcmp(expected, success)) {
+                has_history = 1;
+                result_hash = "4cb5c8da";
+            } else {
+                result_hash = "da699b7a";
+            }
+        }
+        if (!cancels_play(events) && events != EXIT_QUIT) {
+            expect_frame(trace, 5, "accept", "details", 1, result_hash);
+        }
+    }
+    CHECK(fgetc(trace) == EOF && !ferror(trace));
+    CHECK(fclose(trace) == 0);
+}
+
 static void run(char *map, long elapsed, enum input events, const char *expected, unsigned count)
 {
     char *emu = realpath("emu", NULL);
@@ -225,42 +281,14 @@ static void run(char *map, long elapsed, enum input events, const char *expected
     CHECK(payloads_released == payloads_queued);
     free(roms);
     free(emu);
-    FILE *trace = fopen(getenv("PF_DESKTOP_TRACE"), "r");
-    CHECK(trace);
-    char line[256];
-    int plays = 0;
-    int details = 0;
-    int exits = events == QUIT || events == ESCAPE || events == PLAY_CLOSE || events == EXIT_QUIT;
-    while (fgets(line, sizeof line, trace)) {
-        CHECK(!strstr(line, "action=back"));
-        if (plays && exits) {
-            CHECK(!strstr(line, "action="));
-        }
-        if (strstr(line, "action=play")) {
-            if (!expected || strcmp(line, expected)) {
-                fprintf(stderr, "unexpected trace: %s", line);
-            }
-            CHECK(expected && !strcmp(line, expected));
-            plays++;
-        }
-        if (strstr(line, "screen=details")) {
-            details++;
-        }
-    }
-    CHECK(plays == !!expected);
-    if (events == MAIN_CLOSE) {
-        CHECK(!details && !samples);
-    } else {
-        CHECK(details == (exits ? 2 : 3));
-    }
+    check_trace(events, expected);
     /* Q21 cancellation cleanup also samples this clock. */
-    long expected_elapsed = events == QUIT || events == ESCAPE ? deadline_ms : elapsed;
+    long expected_elapsed = cancels_play(events) ? deadline_ms : elapsed;
     if (expected_elapsed >= 0) {
         CHECK(samples >= 2 && second_sample - start_sample == (uint64_t)expected_elapsed);
         printf("Play clock advance at second sample: %" PRIu64 " ms\n",
                second_sample - start_sample);
     }
-    CHECK(fclose(trace) == 0);
     static pf_gaming_state store;
     CHECK(pf_gs_load(&store, "store") == PF_GS_OK);
     CHECK(store.history_count == 1 && store.history[0].play_count == count);
@@ -270,25 +298,26 @@ static void run(char *map, long elapsed, enum input events, const char *expected
 int main(int argc, char **argv)
 {
     CHECK(argc == 2 && chdir(argv[1]) == 0);
-    const char *ok = "action=play status=OK result=EXITED\n";
+    const char *failed = "action=play status=OK result=FAILED\n";
     const char *timeout = "action=play status=TIMEOUT result=TIMEOUT\n";
     const char *cancel = "action=play status=CANCELLED result=CANCELLED\n";
-    run("valid.pfem", -1, NORMAL, ok, 1);
+    run("valid.pfem", -1, NORMAL, success, 1);
+    run("failing.pfem", -1, NORMAL, failed, 1);
     run("invalid.pfem", -1, NORMAL, NULL, 1);
     run("valid.pfem", -1, MAIN_CLOSE, NULL, 1);
     run("waiting.pfem", deadline_ms, PLAY_CLOSE, cancel, 1);
     run("waiting.pfem", deadline_ms, QUIT, cancel, 1);
     run("waiting.pfem", deadline_ms, ESCAPE, cancel, 1);
-    run("valid.pfem", -1, DISCARD, ok, 2);
-    run("valid.pfem", deadline_ms - 1, NORMAL, ok, 3);
+    run("valid.pfem", -1, DISCARD, success, 2);
+    run("valid.pfem", deadline_ms - 1, NORMAL, success, 3);
     run("valid.pfem", deadline_ms, FINAL_POLL, timeout, 3);
     run("valid.pfem", deadline_ms + 1, NORMAL, timeout, 3);
-    run("valid.pfem", -1, EXIT_BACK, ok, 4);
-    run("valid.pfem", -1, EXIT_QUIT, ok, 5);
+    run("valid.pfem", -1, EXIT_BACK, success, 4);
+    run("valid.pfem", -1, EXIT_QUIT, success, 5);
     run("valid.pfem", -1, CLOCK_START, timeout, 5);
     run("valid.pfem", -1, CLOCK_POLL, timeout, 5);
-    run("valid.pfem", -1, NORMAL, ok, 6);
-    puts("desktop-play-trace: 15 SDL dummy runs, 6 successes, 3 cancels, 4 timeouts, "
-         "1 invalid, 1 main close");
+    run("valid.pfem", -1, NORMAL, success, 6);
+    puts("desktop-play-trace: 16 SDL dummy runs, 6 successes, 3 cancels, 4 timeouts, "
+         "1 failed exit, 1 invalid, 1 main close");
     return 0;
 }
