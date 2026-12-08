@@ -207,6 +207,22 @@ mapping remain open. No SD change or device access. Next inspect stock
 libc imports/exports and mapping profiles offline; use synthetic host tests
 only until a separately approved live diagnostic is possible.
 
+
+### REA-048 — Stock libc IPC symbol inspection
+
+Maintainer readelf output confirms stock cubegm libc exports ftok, shmget,
+shmat, shmdt and __errno_location at default GLIBC_2.0, and shmctl at
+GLIBC_2.0 (nondefault) and GLIBC_2.2 (default). cubevol imports ftok,
+shmget and shmat at GLIBC_2.0. LLVM reports a DT_MIPS_UNREFEXTNO warning
+for cubevol; no loader failure established. Symbol availability is not
+full ABI compatibility: inspect exact candidate imports, version needs,
+MIPS ABI and shmid_ds layout before integration. Generic joystick.cpd
+profile 0000_0000 repeats a 13-entry sequence with distinct A/B/X/Y and
+TL1/TR1 labels; ui.cfg contains two numeric rows and a final 1. Their
+runtime applicability is unknown. No configuration edits, hardware writes
+or new physical tests. Next gate: synthetic host and MIPS/QEMU reader tests,
+standalone shared-library import audit, then stock ABI validation.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are
