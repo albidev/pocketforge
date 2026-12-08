@@ -383,11 +383,31 @@ test-transport:
 	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test
 	./build/transport-test tests/fixtures
 
-# Q08b offline metadata provider contract: synthetic provider fixtures + validator/build tests.
-.PHONY: test-metadata
-test-metadata:
+# Q08b provider and Q26 PFM1 share this host gate and synthetic data.
+METADATA_SRC = sdk/src/metadata.c tests/metadata_test.c
+METADATA_FIX = build/metadata-fixtures
+.PHONY: test-metadata metadata-fixtures test-metadata-san test-metadata-mipsel
+metadata-fixtures:
+	PYTHONPATH=src $(PYTHON) tests/tools/metadata_vectors.py $(METADATA_FIX)
+
+test-metadata: metadata-fixtures
 	$(PYTHON) tests/fixtures/metadata/generate.py --check
-	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_metadata.py' -v
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p 'test_metadata*.py' -v
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(METADATA_SRC) -o build/metadata-test
+	./build/metadata-test $(METADATA_FIX)
+
+test-sanitize: test-metadata-san
+test-metadata-san: metadata-fixtures
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(METADATA_SRC) -o build/metadata-test-san
+	./build/metadata-test-san $(METADATA_FIX)
+
+test-sdk-mipsel: test-metadata-mipsel
+test-metadata-mipsel: metadata-fixtures
+	@for opt in -O0 -Os; do \
+		$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
+			-c sdk/src/metadata.c -o build/metadata-frame-mipsel.o || exit 1; done
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(METADATA_SRC) -o build/metadata-test-mipsel
+	$(QEMU) build/metadata-test-mipsel $(METADATA_FIX)
 
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
