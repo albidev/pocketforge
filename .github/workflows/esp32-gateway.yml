@@ -56,6 +56,15 @@ jobs:
           cd firmware/esp32/gateway
           python3 -m pip install 'cryptography>=44,<47'
           python3 -m unittest -v test_simulator test_client test_vault_cli test_clock_cli
+  crypto-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libmbedtls-dev
+      - run: |
+          cd firmware/esp32/gateway
+          cc -std=c11 -Wall -Wextra -Werror -I. -I../main ../main/provision_aead.c provision_auth.c vault.c test_provision_aead.c -lmbedcrypto -o /tmp/pf-aead
+          /tmp/pf-aead
   mips-client:
     runs-on: ubuntu-latest
     steps:
