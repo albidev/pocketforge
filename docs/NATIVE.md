@@ -24,7 +24,7 @@ PF-000 exercises the standard Libretro frontend boundary with a no-game RGB565 p
 frontend under `qemu-mipsel` to open it and run the same vectors. Set `QEMU_LD_PREFIX` to
 override the default loader prefix of `/usr/mipsel-linux-gnu`.
 
-Q25 host evidence covers direct linkage, macOS dlopen/dlclose, 20 frozen vectors, 229 frames
+Q25 host evidence covers direct linkage, macOS dlopen/dlclose, 20 frozen vectors, 230 frames
 and polls, two log messages and 16/16 load-state/event pairs. The mock also checks delayed
 registration, clearing and restoring all three frame callbacks, and four deinit lifetime cases.
 A captured host frame was reviewed at 320 × 240 and scaled to 640 × 480. An independent LLVM
@@ -36,8 +36,8 @@ exports=25 DT_NEEDED=none
 version needs=none imports@version=none
 ```
 
-At `82d2215` the maintainer reported `check=0 san=0 desktop=0 gcc15=0 mips=0`, including
-`make test-sdk-mipsel` in the pinned `pocketforge-mips:dev` image.
+The maintainer reported `check=0 san=0 desktop=0 gcc15=0 mips=0` at both `82d2215` and `9125dbc`,
+including `make test-sdk-mipsel` in the pinned `pocketforge-mips:dev` image.
 The earlier pinned run at `5639b0e` produced the following output.
 
 ```text
@@ -49,6 +49,9 @@ PF-000: 224 frames, 224 polls, 20 frozen vectors, 2 logs
 The frozen `tests/fixtures/pf000/mipsel.readelf` is the 3,868-byte GNU report from that build.
 The round-2 host checks cover init before delayed registration, exact dependency and export
 names, and independent ISA-extension and ASE words using synthetic readelf reports.
+Round 3 adds video before init with both input callbacks after load, single-line table records,
+raw dynamic string validation and an independent flags2 test. The Clang/LLD o32 build passed
+the updated ELF gate. The pinned QEMU run for round 3 remains open.
 The stock `filelist.xml` and exact NES exports were unavailable and still require inspection
 for gate 1. Gates 3–5 remain blocked. Stock loader acceptance, physical display and input,
 return to the stock launcher, gaming and saves, and physical USB remain unvalidated.

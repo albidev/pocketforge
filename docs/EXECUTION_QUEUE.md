@@ -46,6 +46,28 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q25 — PF-000 review round 3 (2026-12-08, `q25-pf000-core`, REVIEW)
+
+- Findings 10/12. Both multiline tests initially returned 0 instead of 1. The checker now
+  rejects the dependency continuation on line 24 and the export continuation on line 57.
+  The cross-build also checks the raw dynamic strings. GNU and LLVM positive reports pass.
+- The supplied dependency capture contains `extra]`. The supplied export object's newline
+  occurs only in the static symbol strings. Its dynamic export is plain `retro_run`.
+  The synthetic export fixture inserts the intended continuation into the dynamic symbol table.
+- Findings 13/14. The mock loads with video already registered, accepts both input callbacks
+  after load and presents frame zero. Clearing only flags2 in the negative report makes it pass.
+  Omitting delayed init, rejecting mixed registration and ignoring flags2 each failed a runtime
+  assertion (3/3 review mutants killed).
+- Local `make check`, ASan/UBSan, desktop build, GCC 15 syntax (direct and dlopen), macOS
+  dlopen, Clang/LLD o32 build and ABI layout check exited 0. PF-000 passed 230 frames and polls,
+  20 frozen vectors, two logs, 16/16 lifecycle pairs and four callback lifetime checks.
+  All 18 ELF tests, the QEMU recipe test and full Python discovery (182 tests) passed.
+  Host and sanitizer checks passed 46 launcher hashes and 60 catalog cases. The added-line check
+  against `0e28adc` found zero lines over 100 characters.
+- The maintainer reported `check=0 san=0 desktop=0 gcc15=0 mips=0` at `9125dbc`. For this
+  round Docker exited 126 at the socket before QEMU started. The pinned rerun, gate 1 stock
+  file-list/export inspection, physical gates 3–5 and parents D01/D04 remain open.
+
 ### Q25 — PF-000 review round 2 (2026-12-08, `q25-pf000-core`, REVIEW)
 
 - The mock initializes before loading with delayed frame callbacks. Host and ASan/UBSan each
