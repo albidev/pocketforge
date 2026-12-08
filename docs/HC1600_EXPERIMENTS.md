@@ -246,6 +246,24 @@ Integrated MIPS/QEMU, stock ABI layout and physical validation remain pending.
 No deployment, source publication, or SD writes in this step. FN mapping
 remains a hypothesis; do not intercept or remap stock shortcuts.
 
+
+### REA-050 — DIAG-003 integrated MIPS preflight
+
+Maintainer reports integrated core and standalone IPC reader regression PASS
+under QEMU, including all 64 bits, FN candidate, fallback and detach/relaunch.
+Candidate SHA256 9b13e9b45cc159b24c13607c6d1f5223a363a99159da41aa4cae47dc93a4bd34.
+25 Libretro exports; only libc.so.6 and six expected GLIBC_2.0/2.2 imports.
+ABI probe: shmid_ds 72 bytes, ipc_perm 36, shm_segsz offset 36, nattch offset
+60, size_t/time_t 4. Upstream Linux v4.4 MIPS shmbuf.h and generic ipcbuf.h
+(Kbuild selects generic ipcbuf) agree with these O32 offsets. Stock shmctl
+GLIBC_2.2 disassembly forwards the buffer and sets IPC_64. This is static
+compatibility evidence, not proof of vendor kernel or loader behavior.
+Installed DIAG-002 hash ab1fd897508bd8d67b3ae070a405e1dd1426b3ba47113593910d577c9f9ac6d5
+confirmed before proposed single-core replacement. No new physical test or
+SD write yet. A controlled maintainer-approved trial must preserve V4 backup;
+stop on recurring splash freeze and do not infer IPC failure before launch.
+FN bit 16 and producer liveness still unverified.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are
