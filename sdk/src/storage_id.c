@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static int valid_utf8(const unsigned char *s,size_t n){
+int pf_storage_valid_utf8(const unsigned char *s,size_t n){
     size_t i=0;
     while(i<n){
         unsigned c=s[i]; size_t len; uint32_t cp,min;
@@ -27,7 +27,7 @@ static int valid_utf8(const unsigned char *s,size_t n){
 int pf_storage_valid_relative(const char *path,size_t length){
     size_t start=0;
     if(!path||!length||length>PF_STORAGE_MAX_RELATIVE||path[0]=='/'
-       ||!valid_utf8((const unsigned char *)path,length))return 0;
+       ||!pf_storage_valid_utf8((const unsigned char *)path,length))return 0;
     for(size_t i=0;i<=length;i++){
         if(i<length&&(path[i]=='\0'||path[i]=='\\'||path[i]==':'))return 0;
         if(i==length||path[i]=='/'){
