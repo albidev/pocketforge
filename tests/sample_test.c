@@ -7,6 +7,7 @@
 #include "pf_text.h"
 #include "../apps/sample/sample.h"
 #include <fcntl.h>
+#include <limits.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <stdio.h>
@@ -131,6 +132,38 @@ static void test_lifecycle(int exit_value, int exit_on_init)
     CHECK(runner.app == &callbacks);
     CHECK(runner.surface == &surface);
     CHECK(runner.state == &p);
+}
+
+static void test_rebind(void)
+{
+    static const pf_app callbacks = {init, handle, draw, exiting};
+    static const pf_action invalid[] = {
+        (pf_action)-1, (pf_action)(PF_ACTION_COUNT + 1), (pf_action)(UINT_MAX - 1)
+    };
+    pf_app_runner r = {0};
+    uint32_t pixels[2] = {0};
+    for (unsigned session = 0; session < 2; ++session) {
+        probe p = {0};
+        pf_surface surface = {&pixels[session], 1, 1, 1};
+        r.app = &callbacks;
+        r.surface = &surface;
+        r.state = &p;
+        p.runner = &r;
+        CHECK(pf_app_frame(&r, NULL) == PF_APP_DRAWN);
+        expect_trace(&p, "IED");
+        for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+            CHECK(pf_app_frame(&r, &invalid[i]) == PF_APP_INVALID);
+            CHECK(r.phase == PF_APP_RUNNING && pixels[session] == 1);
+            CHECK(r.app == &callbacks && r.state == &p && r.surface == &surface);
+            expect_trace(&p, "");
+        }
+        p.exit_value = 1;
+        CHECK(pf_app_frame(&r, &accept) == PF_APP_EXITED);
+        expect_trace(&p, "AE");
+        CHECK(r.phase == PF_APP_STOPPED);
+        r = (pf_app_runner){0};
+    }
+    CHECK(pixels[0] == 1 && pixels[1] == 1);
 }
 
 typedef struct {
@@ -302,6 +335,7 @@ static void test_golden_frames(const char *fixture_dir)
 
 int main(int argc, char **argv)
 {
+    test_rebind();
     test_run();
     const int exits[] = {1, -1, 2};
     for (size_t i = 0; i < sizeof exits / sizeof exits[0]; ++i) {
