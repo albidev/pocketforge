@@ -9,6 +9,33 @@
 #include <sys/stat.h>
 #include <time.h>
 
+static pf_emulator_status read_map(pf_desktop_emulators *storage, FILE *input)
+{
+    char *bytes = storage->bytes;
+    size_t size = fread(bytes, 1, PF_EMULATOR_MAX_FILE + 1, input);
+    if (size <= PF_EMULATOR_MAX_FILE || memchr(bytes, '\n', size)) {
+        return pf_emulator_parse(&storage->map, bytes, size);
+    }
+
+    /* Ask Q20 if this unfinished line could be a valid future version. Only its
+     * remaining digits and line ending matter. Never buffer an unbounded line. */
+    bytes[size] = '\n';
+    pf_emulator_status status = pf_emulator_parse(&storage->map, bytes, size + 1);
+    if (status != PF_EMULATOR_UNSUPPORTED) {
+        return PF_EMULATOR_CORRUPT;
+    }
+    int ch = fgetc(input);
+    if (bytes[size - 1] != '\r') {
+        while (ch >= '0' && ch <= '9') {
+            ch = fgetc(input);
+        }
+        if (ch == '\r') {
+            ch = fgetc(input);
+        }
+    }
+    return ch == '\n' ? status : PF_EMULATOR_CORRUPT;
+}
+
 const pf_emulator_map *pf_desktop_load_emulators(pf_desktop_emulators *storage,
                                                  const char *file, FILE *err)
 {
@@ -22,12 +49,9 @@ const pf_emulator_map *pf_desktop_load_emulators(pf_desktop_emulators *storage,
     const char *failure = "IO";
     FILE *input = fopen(file, "rb");
     if (input) {
-        size_t size = fread(storage->bytes, 1, sizeof storage->bytes, input);
-        int over = fgetc(input) != EOF;
+        pf_emulator_status status = read_map(storage, input);
         int failed = ferror(input);
         if (!fclose(input) && !failed) {
-            pf_emulator_status status = over ? PF_EMULATOR_LIMIT
-                : pf_emulator_parse(&storage->map, storage->bytes, size);
             if (status == PF_EMULATOR_OK) {
                 return &storage->map;
             }

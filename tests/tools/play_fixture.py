@@ -38,6 +38,16 @@ def generate(root, child):
     assert len(full) == 4096
     (root / "full.pfem").write_bytes(full)
     (root / "over.pfem").write_bytes(full + b"x")
+    versions = {
+        "future": b"PFEM 2\n" + b"x" * 4096,
+        "malformed": b"PFEM 01\n" + b"x" * 4096,
+        "long": b"\xef\xbb\xbfPFEM " + b"9" * 8192 + b"\r\n",
+        "unterminated": b"PFEM " + b"9" * 8192,
+        "split-cr": b"PFEM " + b"9" * 4091 + b"\r\n",
+        "bad-cr": b"PFEM " + b"9" * 4091 + b"\r9\n",
+    }
+    for name, data in versions.items():
+        (root / f"{name}.pfem").write_bytes(data)
 
 
 def main():

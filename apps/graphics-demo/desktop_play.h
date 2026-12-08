@@ -5,7 +5,7 @@
 
 typedef struct {
     pf_emulator_map map;
-    char bytes[PF_EMULATOR_MAX_FILE];
+    char bytes[PF_EMULATOR_MAX_FILE + 2];
 } pf_desktop_emulators;
 
 const pf_emulator_map *pf_desktop_load_emulators(pf_desktop_emulators *storage,
