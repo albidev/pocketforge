@@ -76,15 +76,16 @@ static void service_input(pf_connected_menu *m,pf_action a){
         }
         return;
     }
-    if(a==PF_BACK){m->page=0;return;}
-    if(a==PF_UP&&m->service_focus)m->service_focus--;
-    if(a==PF_DOWN&&m->service_focus<m->service_count)m->service_focus++;
+    if(a==PF_BACK){m->service_health=0;m->page=0;return;}
+    if(a==PF_UP&&m->service_focus){m->service_focus--;m->service_health=0;m->service_result=0;}
+    if(a==PF_DOWN&&m->service_focus<m->service_count){m->service_focus++;m->service_health=0;m->service_result=0;}
     if(!m->service_valid)return;
     if(a==PF_ACCEPT){
         if(m->service_focus==m->service_count&&m->service_count<8){memset(&m->service_edit,0,sizeof m->service_edit);m->service_edit.port=443;strcpy(m->service_edit.path,"/");m->service_field=0;m->service_mode=1;}
         else if(m->service_focus<m->service_count){m->service_request=2;m->service_result=0;}
     }
     if(a==PF_SEARCH&&m->service_focus<m->service_count)m->service_mode=3;
+    if(a==PF_RIGHT&&m->service_focus<m->service_count){m->service_request=5;m->service_health=0;m->service_result=0;}
 }
 void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
     if(m->page>6)m->page=0;
@@ -278,7 +279,7 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
                 pf_text_draw_fit(s,PF_MARGIN+12,y+12,i==m->service_count?"ADD SERVICE":m->service_names[i],2,PF_COLOR_TEXT,32);
             }
         }
-        pf_footer(s,"SELECT",m->service_valid&&!m->service_request,PF_COLOR_CONNECTED,m->service_result==-2?"OUTCOME UNKNOWN":m->service_result==-1?"REQUEST REFUSED":"Y DELETE");return;
+        pf_footer(s,"SELECT",m->service_valid&&!m->service_request,PF_COLOR_CONNECTED,m->service_result==-2?"OUTCOME UNKNOWN":m->service_result==-1?"REQUEST REFUSED":m->service_health==1?"TAILNET OFFLINE":m->service_health==2?"CLOCK REQUIRED":m->service_health==3?"CA REQUIRED":m->service_health==4?"TCP FAILED":m->service_health==5?"TLS FAILED":m->service_health==6?"RESOURCE ERROR":m->service_health==7?"TLS VERIFIED":"RIGHT TEST / Y DELETE");return;
     }
     if(m->page>=2&&m->page<=4){
         pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,sections[m->page-1],3,PF_COLOR_CONNECTED);
