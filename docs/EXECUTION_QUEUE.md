@@ -46,6 +46,23 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15a — Review fixes, round 3 (2026-12-08, q15a-app-registry, REVIEW)
+
+- At the reviewed round-2 tip `02d061c`, the maintainer reported a pinned-image pass with
+  `check=0 san=0 desktop=0 gcc15=0 mips=0`.
+- Both Python writers reject strided input before creating a temporary file. They set mode 0600
+  before writing. Under umask 0777, `apps-list` read the index published by `apps-index`.
+- Round-3 host check, ASan/UBSan, desktop build and GCC 15 syntax on all three slice C files
+  exited 0. Full Python discovery passed 208 tests, including 34 registry and 26 storage tests.
+  All 46 launcher frame hashes matched. Unsanitized reader parity agreed on 4,000 mutations
+  (26 accepted). The separate C sanitizer run passed 12,082 registry assertions.
+- All three reviewer mutants failed assertions in the 60-test registry and storage suite. Each
+  published over a real hard link after losing an earlier unknown identity, discarding a known
+  marker on read-open failure, or treating marker metadata denial as absence.
+- Round-3 QEMU awaits the parent run (local Docker socket denied, exit 126). Physical validation,
+  review, launcher integration, package lifecycle and reference apps remain open. Local checkpoints
+  use a handoff bundle because the sandbox denied the worktree index lock.
+
 ### Q15a — Review fixes, round 2 (2026-12-08, q15a-app-registry, REVIEW)
 
 - A forced short write to a typed buffer now returns `io` on a failed retry and preserves the
