@@ -39,7 +39,44 @@ static void service_regression(void){
     assert(mock.deletes==2&&!m.service_request&&m.service_result==-2&&!m.service_valid);
     pf_io_worker_destroy(&w);
 }
+#ifdef PF_SECURE_CLIENT
+typedef struct {int calls,saves,fail;} secure_mock;
+static int secure_exchange(void *ctx,const char *cmd,char *r,size_t cap){
+    secure_mock *m=ctx;m->calls++;
+    assert(!strstr(cmd,"Example123"));
+    const char *v="OK VAULT";
+    if(!strcmp(cmd,"CFG MODE\n"))v="CFG PROTECTED";
+    else if(!strcmp(cmd,"VAULT STATUS\n"))v="VAULT PROTECTED";
+    else if(!strcmp(cmd,"VAULT CHALLENGE\n"))v="CHALLENGE 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    else if(!strcmp(cmd,"VAULT SAVE\n")){m->saves++;if(m->fail)return -1;}
+    else assert(!strncmp(cmd,"VAULT BEGIN ",12)||!strncmp(cmd,"VAULT DATA ",11));
+    size_t n=strlen(v);assert(n<cap);memcpy(r,v,n);return (int)n;
+}
+static void secure_regression(void){
+    for(int fail=0;fail<2;fail++){
+        secure_mock mock={0};mock.fail=fail;
+        pf_client c={secure_exchange,&mock,1,0};pf_io_worker w;
+        pf_connected_menu m={0};m.page=1;m.wifi_editor=3;m.wifi_save_requested=1;
+        strcpy(m.selected_ssid,"Home");strcpy(m.password.value,"Example123");
+        unsigned char key[32];memset(key,42,sizeof key);
+        assert(!pf_io_worker_init(&w,&c));
+        struct timespec delay={0,1000000};int rc=0;
+        for(int i=0;i<2000&&!rc;i++){rc=pf_io_worker_submit_secure(&w,&m,key);if(!rc)nanosleep(&delay,NULL);}
+        assert(rc==1);
+        for(unsigned i=0;i<sizeof key;i++)assert(!key[i]);
+        rc=0;
+        for(int i=0;i<2000&&!rc;i++){rc=pf_io_worker_take(&w,&m);if(!rc)nanosleep(&delay,NULL);}
+        assert(rc==1&&mock.saves==1&&!m.wifi_save_requested&&m.wifi_save_result==(fail?-2:1));
+        for(unsigned i=0;i<sizeof w.owner_key;i++)assert(!w.owner_key[i]);
+        for(unsigned i=0;i<sizeof m.password.value;i++)assert(!m.password.value[i]);
+        pf_io_worker_destroy(&w);
+    }
+}
+#endif
 int main(void){
+#ifdef PF_SECURE_CLIENT
+    secure_regression();
+#endif
     service_regression();
     pf_client c={exchange,NULL,1,0};pf_io_worker w;
     pf_connected_menu m={0};m.page=1;m.wifi_scan_requested=1;
