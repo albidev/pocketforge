@@ -310,6 +310,22 @@ explicit backend capability only after these checks; do not merge aliased
 Libretro and native masks or claim analog support from digital bits. Keep the
 source import, tests and physical gate distinct.
 
+
+### REA-052 — DIAG-004 native decoder regression
+
+Maintainer clarified that DIAG-003 still displayed X/Y as A/B in its
+Libretro grid despite the distinct native bit observations. DIAG-004 changes
+the diagnostic digital display to use the decoded native word 0 when IPC
+is available, with separate Libretro fallback. No merging of aliased masks.
+The maintainer verified source package hashes and reports GCC MIPS/QEMU
+PASS for missing IPC fallback, independent X/Y and shoulders, simultaneous
+pairs, release, ignored word 1/unknown bits, all 64 raw bits, FN candidate,
+no shutdown, detach/relaunch, and standalone IPC reader tests. Candidate
+SHA256 13e1678d996abbdfe814914e549a71ad5c44b8266f7fec94e519ce6a0f702a3f.
+Physical decoder behavior, analog proportional axes and latest lifecycle
+remain open. No new physical test or SD write performed by this documentation
+update. Do not equate synthetic mapping tests with physical acceptance.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are
