@@ -75,7 +75,11 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   length check found zero over 100 characters. No C or desktop sources changed.
 - Docker socket access was denied (exit 126). Pinned MIPS/QEMU, Linux exchange, power-loss and
   physical validation, Q10/Q21 app-update coordination and the device storage strategy remain open.
-  A05/W07 stays open.
+  Subsequent CI at `a8247d4` passed the real update/rollback tests on Ubuntu via `renameat2`
+  and macOS via `renamex_np`, plus the pinned MIPS SDK job. FAT/exFAT, device strategy and
+  physical durability remain open. A05/W07 stays open. [CI run][q15c-ci]
+
+[q15c-ci]: https://github.com/albidev/pocketforge/actions/runs/48067329540
 
 ### Q15c — host package transactions (2026-12-08, `q15c-package-manager`, REVIEW)
 

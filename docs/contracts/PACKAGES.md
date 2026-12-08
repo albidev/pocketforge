@@ -191,7 +191,12 @@ Exit 2 carries `status: "ERROR"`, a stable `code` and a diagnostic `message`.
 
 Generated host fixtures exercise both sides of each package bound, strict input validation,
 atomic replacement, retention, recovery retries and PFA1 discovery. Tree snapshots include
-bytes, permissions, identities and modification times. The evidence covers macOS process
-interruption. Linux filesystem exchange, QEMU, physical deployment and power-loss durability
-have separate gates. Signing, publisher trust, dependencies, data migration, launch policy
-and device storage mapping remain open. A05/W07 integration remains open.
+bytes, permissions, identities and modification times. At `a8247d4`, the real update/rollback
+exchange tests passed on Ubuntu via `renameat2` and macOS via `renamex_np`. The pinned MIPS
+SDK job also passed. The package transaction suite runs on the hosts. [CI run][q15c-ci]
+
+FAT/exFAT exchange, device storage strategy, deployment and physical durability remain open.
+Signing, publisher trust, dependencies, data migration, launch policy and A05/W07 integration
+also remain open.
+
+[q15c-ci]: https://github.com/albidev/pocketforge/actions/runs/48067329540

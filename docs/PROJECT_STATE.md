@@ -6,7 +6,9 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Q15c fix round 1 (REVIEW, `q15c-package-manager`) repairs aborted package stages and permits
   software rollback after partial data reclamation. The macOS host suite passed 48 package
   tests across 84 transaction seams, six recovery seams and 9/9 recovery state pairs.
-  Linux exchange, device storage strategy and Q10/Q21 update coordination remain open.
+  At `a8247d4`, CI passed update/rollback exchange on Ubuntu (`renameat2`) and macOS
+  (`renamex_np`), and the pinned MIPS SDK job. FAT/exFAT, device storage strategy,
+  physical durability and Q10/Q21 update coordination remain open. [CI run][q15c-ci]
   [Packages](contracts/PACKAGES.md)
 - Q15c (REVIEW, `q15c-package-manager`) adds host package install, update, removal and rollback
   on marked directories. All 38 package tests passed, including 68 interruption points and 9/9
@@ -154,6 +156,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Q13 host-only deploy transaction (PR #16 merged `15ad760`): `docs/contracts/DEPLOY.md`, stdlib `src/pocketforge/deploy.py`, explicit marked host-directory target and target ID, manifest SHA-256/size validation, dry-run, immutable generations, retained backup, journaled activation and rollback/recovery. `make check` passed including 41 deploy tests (after five independent review rounds: state-tree symlink escape, strict JSON and complete record schemas, payload namespace, case/Unicode-aliased names (canonical caseless matching), record sizes within read limits, overlap and protected mount roots compared by file-system identity (case/NFC aliases), exact verify that fails on unlistable directories, and recovery that never reports success without a verified generation; `plan_id` binds apply to the reviewed plan). Every apply and rollback seam interruption recovers to whole-old or whole-new state; unrelated synthetic saves remain byte-identical. Mutation checks: 21/22 (round 1, one equivalent), 22/22 (round 2), 16/16 (round 3), 7/7 (round 4) and 5/5 (round 5) reintroduced defects caught. Host software evidence only; no physical SD/NOR writes or hardware validation, and HC1600 mount mapping remains unconfirmed.
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
 
+[q15c-ci]: https://github.com/albidev/pocketforge/actions/runs/48067329540
 [q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
 
 ## Code map
