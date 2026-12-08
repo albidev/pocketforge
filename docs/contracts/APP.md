@@ -72,6 +72,7 @@ Init selects player one and zeros all three scores. On each drawn frame, write t
 `pf_surface_hash` as eight lowercase hexadecimal digits and a newline to stdout, starting with
 the initial frame. End after the script or the first exit request. B contributes zero frames.
 Normal completion exits 0. A detected processing or stdio error exits 1.
+If the final stdout flush fails, the runner exits 1 with empty stderr.
 
 ## Evidence and open decisions
 

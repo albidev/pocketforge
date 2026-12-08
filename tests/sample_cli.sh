@@ -43,4 +43,10 @@ if [ "$before" != "$after" ] || [ "$(printf '%s\n' "$after" | wc -l)" -ne 1 ]; t
     echo 'exit_suffix: expected only the initial frame' >&2
     exit 1
 fi
-echo 'sample CLI: 9 rejected scripts, 32/33-byte boundary, exit suffix'
+rc=0
+"$@" B 1<"$capture/stdout" 2>"$capture/stderr" || rc=$?
+if [ "$rc" -ne 1 ] || [ -s "$capture/stderr" ]; then
+    echo "flush_failure: expected exit 1 and empty stderr (rc=$rc)" >&2
+    exit 1
+fi
+echo 'sample CLI: 9 rejected scripts, 32/33-byte boundary, exit suffix, flush failure'
