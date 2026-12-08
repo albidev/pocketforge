@@ -3,6 +3,11 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q15c fix round 4 (REVIEW, `q15c-package-manager`) verified `IO_ERROR` at all ten package
+  sync calls on macOS, including install retry and recovery with a retired backup. All 42
+  deploy tests passed. Ubuntu CI now requires real immutable and append-only save checks on
+  disposable ext4. That run, round-four MIPS/QEMU and physical durability remain open.
+  [Packages](contracts/PACKAGES.md)
 - Q15c fix round 3 (REVIEW, `q15c-package-manager`) syncs the target before an install retry
   journals and syncs a retired backup before recovery reclaims it. macOS passed 60 package
   tests, including the legacy root repair, and all 42 deploy tests. Two native Linux tests

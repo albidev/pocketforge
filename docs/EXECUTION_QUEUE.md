@@ -58,6 +58,38 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15c fix round 4 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- A repeated target sync failure left the published root empty and the save intact. Install
+  succeeded once the fault cleared. A failed recovery sync retained the complete retirement,
+  journal and save. The next recovery returned `RECOVERED`. [Packages](contracts/PACKAGES.md)
+- The trace recorded EIO at all ten direct sync calls. Each corresponding ignore-error mutant
+  failed the runtime test below. Line numbers refer to `src/pocketforge/packages.py` at `6456329`.
+
+| Line | Sync after | Covering test |
+|---|---|---|
+| 312 | Staged file chmod | `test_staged_file_mode_sync_failure` |
+| 387 | Tree deletion | `test_all_crash_seams` |
+| 392 | Journal unlink | `test_all_crash_seams` |
+| 416 | Prior backup retirement | `test_all_crash_seams` |
+| 420 | Inferred retirement | `test_recovery_syncs_retirement_without_displaced_active` |
+| 423 | Backup rename | `test_all_crash_seams` |
+| 429 | Inferred backup rename | `test_recovery_syncs_backup_before_retired_unlink` |
+| 438 | Already absent purge data | `test_committed_purge_syncs_absent_data_before_forget` |
+| 454 | Published root on retry | `test_retry_syncs_published_root_before_journal` |
+| 477 | Activation | `test_all_crash_seams` |
+
+- Ubuntu CI now runs the loader and flagged-save tests on a disposable ext4 loopback fixture.
+  Setting `PF_REQUIRE_LINUX_FLAGS=1` on macOS produced two failures. The default produced two
+  skips. Removing the statx loader failed `test_native_statx_loader` with a simulated Linux
+  libc export. Workflow YAML parsing and both shell syntax checks exited 0.
+- macOS host check exited 0 with 310 Python tests, including two Linux skips. The package gate
+  exited 0 with 61 passes, two skips, 84 transaction seams, six recovery seams and 9/9 state
+  pairs. The Q13 deploy gate exited 0 with all 42 passes. Host and sanitizer gates exited 0
+  with 63 frame hashes, 1,090 Play checks and 18 SDL runs each.
+- The real Linux flag run awaits CI. Docker socket access failed (126) before MIPS/QEMU ran.
+  FAT/exFAT, device storage strategy, physical durability and Q10/Q21 coordination remain open.
+
 ### Q15c fix round 3 (2026-12-08, `q15c-package-manager`, REVIEW)
 
 - Repairing a confirmed manager-owned legacy root with `chmod 700`, recovery and reinstall

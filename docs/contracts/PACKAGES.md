@@ -111,6 +111,8 @@ sets mode 0700, then renames it to `packages`. A retry removes an interrupted, e
 directory before recreating it. Every install transaction syncs the target before journaling,
 including retries that find `packages/` already published. An inaccessible journal lookup
 returns `IO_ERROR`.
+If the target sync fails on a retry, the command returns `IO_ERROR` before writing a journal.
+An empty published root stays empty and the save stays intact. A later install can retry the sync.
 If a legacy `packages/` root is inaccessible, first confirm it is a manager-owned directory
 in the selected target. Restore owner access with `chmod 700` on that directory, run
 `pf apps-recover` with the same target and target ID, then retry the install.
@@ -155,6 +157,8 @@ When recovery finds the displaced generation already in the backup slot, it veri
 generation and syncs the package root before reclaiming retired files or continuing a purge.
 If install activated an absent ID, recovery can find its prior backup already retired.
 It syncs the package root before deleting any retired contents in that case too.
+If this sync fails, recovery returns `IO_ERROR` and retains the retired tree and committed
+journal. Recovery retries the sync before reclaiming the tree.
 An interrupted cleanup can resume after the backup rename or partway through deletion.
 Before the first journal write and after final journal removal, recovery returns
 `NOTHING_TO_RECOVER`. Empty infrastructure or a hidden Q07 temporary file can survive a
