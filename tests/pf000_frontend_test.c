@@ -335,6 +335,9 @@ static void callback_changes(void)
     API(deinit)();
 
     API(set_environment)(environment);
+    unsigned before_init = log_requests;
+    API(init)();
+    CHECK(log_requests == before_init + 1);
     unsigned before = formats;
     CHECK(API(load_game)(NULL));
     CHECK(formats == before + 1);
