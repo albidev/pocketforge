@@ -65,6 +65,10 @@ jobs:
           cd firmware/esp32/gateway
           cc -std=c11 -Wall -Wextra -Werror -I. -I../main ../main/provision_aead.c provision_auth.c vault.c test_provision_aead.c -lmbedcrypto -o /tmp/pf-aead
           /tmp/pf-aead
+          mkdir -p /tmp/pf-esp-stub
+          printf '#include <stddef.h>\nvoid esp_fill_random(void *,size_t);\n' > /tmp/pf-esp-stub/esp_random.h
+          cc -std=c11 -Wall -Wextra -Werror -I/tmp/pf-esp-stub -I../main ../main/provision_crypto.c test_provision_hmac.c -lmbedcrypto -o /tmp/pf-hmac
+          /tmp/pf-hmac "$(python3 -c 'import hmac; print(hmac.digest(bytes(range(32)),bytes(range(48)),"sha256").hex())')"
           cc -std=c11 -Wall -Wextra -Werror -I../main ../main/service_tls.c test_service_tls.c -lmbedtls -lmbedx509 -lmbedcrypto -o /tmp/pf-tls
           work=$(mktemp -d)
           cd "$work"
