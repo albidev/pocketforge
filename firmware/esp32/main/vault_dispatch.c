@@ -18,6 +18,9 @@ static void reset(void){
     pf_provision_crypto_clear(&auth_key);pf_provision_crypto_clear(&aead_key);
     memset(reference,0,sizeof reference);
 }
+void pf_vault_tick(uint32_t now,int busy){
+    if(busy||(challenge.active&&(uint32_t)(now-challenge.started)>=60000u))reset();
+}
 const char *pf_vault_dispatch(const char *cmd,uint32_t now,int entropy_ready,int busy,char *out,size_t cap){
     const pf_vault_backend *v=pf_vault_nvs_backend();
     if(challenge.active&&(uint32_t)(now-challenge.started)>=60000u)reset();
