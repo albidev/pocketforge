@@ -310,6 +310,31 @@ class CompileTests(unittest.TestCase):
                 self.side.write_text(json.dumps(side))
                 self.error("SIDECAR_INVALID")
 
+    def test_mame_short_name_cannot_conflict(self):
+        self.games = [dict(system="arcade", title="A", path="a.zip")]
+        self.spec["entries"] = [dict(mame_short_name="a")]
+        providers = []
+        for name in ("B", "A"):
+            self.spec["provenance"]["provider_name"] = name
+            provider = self.root / name
+            provider.write_text(json.dumps(self.spec))
+            providers.append(provider)
+        self.cat.write_bytes(catalog.compile_catalog(self.games))
+        metadata.build_sidecar(self.cat, "main", providers, str(self.side))
+        side = json.loads(self.side.read_bytes())
+        self.assertEqual(side["conflicts"], [])
+        game = side["games"][0]
+        kept = game["metadata"]["mame_short_name"]
+        self.assertEqual(kept, dict(value="a", confidence="declared",
+                                    provenance={"provider_index": 0}))
+        rejected = dict(kept, value="b", provenance={"provider_index": 1})
+        side["conflicts"].append(dict(game_id=game["game_id"], field="mame_short_name",
+                                      kept=kept, rejected=rejected))
+        self.side.write_text(json.dumps(side))
+        status, result = self.compile()
+        self.assertEqual(status, 2)
+        self.assertEqual(result["errors"][0]["code"], "SIDECAR_INVALID")
+
     def test_conflict_requires_selected_declaration(self):
         self.games = [dict(system="nes", path="Title (Japan).nes", title="Title")]
         self.build()

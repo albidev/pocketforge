@@ -510,18 +510,9 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
                     "confidence": "declared",
                     "provenance": provider_ref,
                 }
-                if data["mame_short_name"]["confidence"] == "unknown":
-                    data["mame_short_name"] = mame
-                elif data["mame_short_name"]["value"] != mame["value"]:
-                    conflicts.append(
-                        {
-                            "game_id": gid,
-                            "field": "mame_short_name",
-                            "kept": data["mame_short_name"],
-                            "rejected": mame,
-                        }
-                    )
-                elif provider_index < data["mame_short_name"]["provenance"]["provider_index"]:
+                current = data["mame_short_name"]
+                if (current["confidence"] == "unknown"
+                        or provider_index < current["provenance"]["provider_index"]):
                     data["mame_short_name"] = mame
                 parent = entry.get("parent_short_name")
                 if parent is not None:

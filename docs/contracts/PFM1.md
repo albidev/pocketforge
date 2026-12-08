@@ -89,7 +89,8 @@ It copies selected region/language evidence and resolves parents without travers
 For regions or languages without a declaration, the compiler re-derives filename evidence from
 the catalog stem. Each conflict must retain the selected declared value or set. Its recorded
 winner can have a higher registry index if a later identical declaration won the provenance
-tie-break. Contradictions return SIDECAR_INVALID.
+tie-break. Contradictions return SIDECAR_INVALID. A conflict with field `mame_short_name`
+also returns SIDECAR_INVALID because every matching MAME key equals the arcade filename stem.
 An absent, foreign or duplicate game cannot silently acquire another game's metadata.
 The PFC1 and sidecar remain read-only. Publication uses the existing metadata parent and input
 identity checks and Q07 pinned-directory atomic replacement. See [METADATA.md](METADATA.md).

@@ -49,6 +49,10 @@ The writer resolves the parent once, opens that canonical directory with directo
 
 This guarantees that retargeting the selected parent symlink after the path check cannot redirect the write into a protected input: a retarget observed before writing is refused, and operations after opening remain bound to the checked directory. Protected input identities are snapshots; a hostile process replacing an input file itself after its snapshot is out of scope, as are hostile concurrent directory-entry races beyond the final destination identity check and physical power-loss durability (see Q07 [STORAGE.md](STORAGE.md)). If directory `fsync` fails after replacement, the new sidecar may already be visible; reread and validate the target, as Q07 requires for post-rename durability errors. A valid existing regular output is replaced atomically; catalog, provider files and ROMs remain read-only. No output is written on validation failure.
 
+A `mame_short_name` declaration matches only the exact arcade filename stem. File-key
+entries cannot declare this field. All matching declarations therefore agree on its value,
+and `mame_short_name` is invalid as a sidecar conflict field.
+
 Each optional `sha1`/`crc32` attached to a matching entry is retained under the game's metadata with declared confidence and a full provenance reference; PocketForge does not read or hash ROM bytes. Differing provider checksum declarations follow the same earlier-provider conflict rule as other fields.
 
 ## CLI result and stable codes

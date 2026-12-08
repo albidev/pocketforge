@@ -11,7 +11,8 @@ NO_PARENT = 65535
 MAX_SIDECAR_BYTES = 64 * 1024 * 1024
 REGIONS = ("Asia", "China", "Europe", "Japan", "USA", "World")
 SET_FIELDS = {"regions": REGIONS, "languages": metadata.LANGUAGES}
-FIELDS = {"sha1", "crc32", "mame_short_name", "parent_short_name", *SET_FIELDS}
+CONFLICT_FIELDS = {"sha1", "crc32", "parent_short_name", *SET_FIELDS}
+FIELDS = {"mame_short_name", *CONFLICT_FIELDS}
 ROW = struct.Struct("<BB23sHH")
 
 
@@ -104,7 +105,7 @@ def conflict_ids(raw, by_id, providers):
         gid = item["game_id"]
         field = item["field"]
         require(isinstance(gid, str) and gid in by_id, "unknown conflict game")
-        require(isinstance(field, str) and field in FIELDS, "unknown conflict field")
+        require(isinstance(field, str) and field in CONFLICT_FIELDS, "invalid conflict field")
         kept = evidence(field, item["kept"], providers, conflict=True)
         rejected = evidence(field, item["rejected"], providers, conflict=True)
         require(kept != rejected, "identical conflict alternatives")
