@@ -148,7 +148,8 @@ class DeployTests(unittest.TestCase):
         link = self.base / "target-link"
         link.symlink_to(self.target, target_is_directory=True)
         self.assert_code("TARGET_SYMLINK", deploy.plan, link, TARGET_ID, self.source)
-        self.assert_code("TARGET_TYPE", deploy.plan, Path("/dev/null"), TARGET_ID, self.source)
+        self.assert_code("TARGET_TYPE", deploy.plan, self.target / deploy.MARKER,
+                         TARGET_ID, self.source)
         with mock.patch.object(deploy.os.path, "ismount", return_value=True):
             self.assert_refused_without_writes("TARGET_MOUNT")
         for root in ("/Volumes/x", "/media/usb/x", "/mnt/sd", "/run/media/u/x", "/"):
@@ -316,8 +317,8 @@ class DeployTests(unittest.TestCase):
                 expected = [] if previous else [state, ".", gens, state]
                 journal_visible = len(expected) + 1
                 expected.extend([*atomic(state), gen, gens, files, gen])
-                for name in ("apps", "config"):
-                    parent = files + "/" + name
+                for subdir in ("apps", "config"):
+                    parent = files + "/" + subdir
                     expected.extend([parent, files, *atomic(parent)])
                 expected.extend([*atomic(gen), *atomic(state), *atomic(state), *atomic(state)])
 
@@ -980,8 +981,10 @@ class DeployTests(unittest.TestCase):
                                side_effect=deploy.storage.StorageError("read_only", "synthetic")):
             mutate_source(self.source)
             plan_id = deploy.plan(self.target, TARGET_ID, self.source)["plan_id"]
+            before = snapshot(self.base)
             code, out = cli("deploy", "apply", "--target", str(self.target), "--target-id", TARGET_ID,
                             "--source", str(self.source), "--confirm", "--plan-id", plan_id)
+            self.assertEqual(before, snapshot(self.base))
         self.assertEqual((2, "ERROR", "IO_ERROR"), (code, out["status"], out["code"]))
 
 

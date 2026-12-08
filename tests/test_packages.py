@@ -277,12 +277,12 @@ class Transactions(Fixture):
                 for row in command("apps-list", output)[1]["entries"]]
 
     def error(self, code, verb, *args, preflight=True):
-        before = snapshot(self.target) if preflight else None
+        before = snapshot(self.base) if preflight else None
         status, result = self.do(verb, *args)
         self.assertEqual(2, status, result)
         self.assertEqual(code, result["code"])
         if preflight:
-            self.assertEqual(before, snapshot(self.target))
+            self.assertEqual(before, snapshot(self.base))
 
     def test_explicit_target_all_commands(self):
         for verb, arguments in (("install", [self.src]), ("remove", [ID]),
@@ -1763,7 +1763,9 @@ class Transactions(Fixture):
             ("replace", two, one, one), ("rollback", two, one, one),
             ("restore", None, one, one), ("reinstall", None, one, two),
             ("remove", one, None, None), ("purge", two, one, None),
-            ("absent data", two, one, None), ("cancel purge", None, two, two),
+            ("absent data", two, one, None), ("cancel committed", None, two, two),
+            ("cancel prior_retired", None, two, two), ("cancel backup_saved", None, two, two),
+            ("cancel purged", None, two, two),
         )
         total = 0
         for caller, old, prior, new in cases:
@@ -1772,16 +1774,20 @@ class Transactions(Fixture):
                 purge = caller in ("purge", "absent data")
                 if caller != "first":
                     self.success("install", self.src)
-                if old == two or caller == "cancel purge":
+                cancel = caller.startswith("cancel ")
+                if old == two or cancel:
                     self.success("install", self.update)
                 if caller in ("restore", "reinstall"):
                     self.success("remove", ID)
                 if caller == "absent data":
                     shutil.rmtree(self.save.parent)
-                cancel = caller == "cancel purge"
+                cleanup = []
                 if cancel:
-                    self.interrupt_purge("committed")
-                expected = [p] * 4 if cancel else []
+                    event = caller.split()[1]
+                    self.interrupt_purge(event)
+                    remaining = {"committed": 4, "prior_retired": 3, "backup_saved": 3, "purged": 2}
+                    cleanup = [p] * remaining[event]
+                expected = list(cleanup)
                 if caller == "first":
                     expected.extend((p, "."))
                 elif new:
@@ -1810,7 +1816,7 @@ class Transactions(Fixture):
 
                 def run():
                     args = self.target, "host"
-                    if caller in ("restore", "rollback", "cancel purge"):
+                    if caller in ("restore", "rollback") or cancel:
                         return packages.rollback(*args, ID)
                     if new:
                         source = self.src if new == one else self.update
@@ -1818,12 +1824,13 @@ class Transactions(Fixture):
                     return packages.remove(*args, ID, purge_data=purge)
 
                 def retry(index):
-                    pending_purge = cancel and index < 3
+                    pending_purge = index < len(cleanup) - 1
                     pending = journal_published <= index < len(expected) - 1
                     status = "RECOVERED" if pending or pending_purge else "NOTHING_TO_RECOVER"
                     self.assertEqual(status, self.success("recover"))
                     activated = index >= activation
-                    purged = caller == "absent data" or (purge and activated) or pending_purge
+                    purged = (caller in ("absent data", "cancel purged")
+                              or (purge and activated) or pending_purge)
                     self.assert_package_state(new if activated else old,
                                               old if activated else prior, purged=purged)
                     self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
@@ -1856,6 +1863,16 @@ class Transactions(Fixture):
             ("prior_retired", "reinstall", [p, p, p]),
             ("activated", "reinstall", [*atomic(p), p, p, p]),
             ("activated", "first", [*atomic(p), p]),
+            ("activated", "update", [*atomic(p), p, p]),
+            ("committed", "update", [p, p]),
+            ("backup_saved", "update", [p, p]),
+            ("ready", "restore", [p, p]),
+            ("activated", "restore", [*atomic(p), p, p, p]),
+            ("prior_retired", "restore", [p, p, p]),
+            ("ready", "rollback", [p, p]),
+            ("activated", "rollback", [*atomic(p), p, p, p, p]),
+            ("prior_retired", "rollback", [p, p, p]),
+            ("backup_saved", "rollback", [p, p, p]),
             ("committed", "rollback", [p, p, p, p]),
         )
         total = 0
@@ -1866,7 +1883,7 @@ class Transactions(Fixture):
                     self.success("install", self.src)
                 if operation in ("purge", "rollback"):
                     self.success("install", self.update)
-                if operation == "reinstall":
+                if operation in ("reinstall", "restore"):
                     self.success("remove", ID)
 
                 def stop(name):
@@ -1876,7 +1893,7 @@ class Transactions(Fixture):
                 with self.assertRaisesRegex(RuntimeError, "interruption"):
                     if operation in ("remove", "purge"):
                         packages.remove(self.target, "host", ID, purge_data=True, hook=stop)
-                    elif operation == "rollback":
+                    elif operation in ("rollback", "restore"):
                         packages.rollback(self.target, "host", ID, hook=stop)
                     else:
                         packages.install(self.target, "host", self.update, hook=stop)
@@ -1887,10 +1904,17 @@ class Transactions(Fixture):
                 def retry(index):
                     status = "NOTHING_TO_RECOVER" if index == len(expected) - 1 else "RECOVERED"
                     self.assertEqual(status, recover()["status"])
+                    aborted = event in ("staging", "file:manifest.json", "ready")
                     if operation == "purge":
                         self.assert_package_state(None, "2.0.0", purged=True)
                     elif operation == "rollback":
-                        self.assert_package_state("1.0.0", "2.0.0")
+                        versions = ("2.0.0", "1.0.0") if aborted else ("1.0.0", "2.0.0")
+                        self.assert_package_state(*versions)
+                    elif operation == "restore":
+                        versions = (None, "1.0.0") if aborted else ("1.0.0", None)
+                        self.assert_package_state(*versions)
+                    elif operation == "update" and not aborted:
+                        self.assert_package_state("2.0.0", "1.0.0")
                     else:
                         live = "2.0.0" if operation in ("first", "reinstall") else "1.0.0"
                         self.assert_package_state(live, None)
