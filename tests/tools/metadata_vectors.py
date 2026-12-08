@@ -94,6 +94,8 @@ def fixtures():
         yield "sha" + str(length), index(cat, [row()]), cat, 0
     for version in (b"2", b"10", b"9999999999", b"1" * 11, b"2" * 42):
         yield "future" + version.decode(), b"PFM" + version + b"\n", b"", 2
+    yield "carriage_return", blob[:4] + b"\r" + blob[5:], pfc, 1
+    yield "no_future_lf", b"PFM12345", pfc, 1
     for k, version in enumerate((b"0", b"01", b"", b"+1")):
         yield "badversion" + str(k), b"PFM" + version + b"\n", pfc, 1
     for n in (0, 3, 4, 5, 40, len(blob) - 1):
@@ -103,6 +105,8 @@ def fixtures():
     yield "digest", blob, pfc[:-2] + b"Y\0", 3
     yield "count", blob, empty, 3
     yield "catalogmagic", blob, b"AAAA" + pfc[4:], 3
+    wrong_magic = b"PFC2" + pfc[4:]
+    yield "catalogmagic_last", index(wrong_magic, rows), wrong_magic, 3
     yield "catalogshort", blob, b"PFC1", 3
     for name, offset in (("badpfc_count", 4), ("badpfc_pool", 8)):
         malformed = bytearray(pfc)
@@ -130,6 +134,8 @@ def fixtures():
         if name == "depthoverflow":
             changed[2] = row(7, parent=1, depth=65535)
         yield name, index(pfc, changed), pfc, 1
+    resolved = rows[:3] + [row(7, parent=1, depth=1)]
+    yield "nonarcade_resolved", index(pfc, resolved), pfc, 1
     yield "nonarcadeclone", index(pfc, rows[:3] + [row(15)]), pfc, 1
 
 

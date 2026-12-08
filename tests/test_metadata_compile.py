@@ -373,3 +373,45 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(self.side.stat().st_size, 79_230_180)
         self.error("LIMIT_EXCEEDED")
         self.assertFalse(self.out.exists())
+
+    def test_duplicate_game_id(self):
+        side = json.loads(self.side.read_bytes())
+        side["games"].append(side["games"][0])
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID")
+
+    def test_checksum_hex_syntax(self):
+        baseline = self.side.read_bytes()
+        for field, width in (("sha1", 40), ("crc32", 8)):
+            for position in (0, 1):
+                with self.subTest(field=field, game=position):
+                    side = json.loads(baseline)
+                    side["games"][position]["metadata"][field] = dict(
+                        value="a" * (width - 1) + "g", confidence="declared",
+                        provenance={"provider_index": 0},
+                    )
+                    self.side.write_text(json.dumps(side))
+                    self.error("SIDECAR_INVALID")
+
+    def test_identical_conflict_values(self):
+        side = json.loads(self.side.read_bytes())
+        game = next(g for g in side["games"] if g["metadata"]["regions"][0]["value"] == "USA")
+        selected = game["metadata"]["regions"]
+        side["conflicts"] = [dict(game_id=game["game_id"], field="regions",
+                                  kept=selected, rejected=selected)]
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID")
+
+    def test_declared_set_has_one_provider(self):
+        side = json.loads(self.side.read_bytes())
+        side["providers"].append(dict(side["providers"][0], version="2"))
+        field = side["games"][1]["metadata"]
+        field["languages"] = [
+            dict(confidence="declared", value=value, provenance={"provider_index": 0})
+            for value in ("en", "ja")
+        ]
+        self.side.write_text(json.dumps(side))
+        self.assertEqual(self.compile()[0], 0)
+        field["languages"][1]["provenance"]["provider_index"] = 1
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID")
