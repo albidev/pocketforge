@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q26 fix round 9 (REVIEW, `q26-metadata-index`) rejects four malformed sidecars. Public
+  compiler tests killed 44/44 compound-condition mutants and 43/43 caller and field-kind mutants.
+  Six conditions admit only constrained truth pairs. Host and sanitizer suites passed 417,465
+  PFM1 checks each. Round-9 QEMU and physical validation remain open. [PFM1](contracts/PFM1.md)
 - Q26 fix round 8 (REVIEW, `q26-metadata-index`) covers provider and catalog cycles, registry
   references and malformed sidecars. Public CLI tests killed 96/96 guard mutations across
   77 source locations. All 28 earlier and current review replays failed at runtime. Host

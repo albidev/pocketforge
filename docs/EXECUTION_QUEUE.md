@@ -58,6 +58,25 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q26 fix round 9 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- Items 25–28 reject an empty region conflict alternative, an extra declared scalar provenance
+  key, filename-derived CRC32 and an invalid root on a bound empty catalog. All four mutants
+  passed the original 93 tests. Each new witness failed its mutant with `0 != 2` (make exit 2).
+  HEAD returned SIDECAR_INVALID with the fresh destination absent. The four green gates passed
+  94, 95, 96 and 97 tests at `0c38558`, `19ef1ba`, `e106770` and `8a1c8fd`, respectively.
+- The [condition inventory](#condition-witnesses-and-mutations) records 44 compound-predicate
+  conditions. All 44 forcing mutants failed a named CLI status or code assertion. A trace of
+  public inputs showed 38 unique-cause pairs and six constrained operands. Another 43 caller
+  and field-kind mutants failed status or code assertions. All 32 round-3–9 replays failed.
+- Host check, metadata and ASan/UBSan exited 0. Check and metadata passed 110 metadata Python
+  tests. All three passed 58 vectors, 4,000 parity iterations and 417,465 C checks. Check and
+  sanitizers each passed 63 launcher hashes and 18 SDL sessions. All 11 fixture hashes matched.
+  GCC 15 syntax and added-line width checks passed. The compiler and its contracts are unchanged.
+- The shared index denied index.lock. Local commits are available in the named branch bundle.
+  MIPS/QEMU was not run (no docker, socket access exited 126). Physical validation, HC1600
+  timing, region/clone UI and G03/G04 remain open.
+
 ### Q26 fix round 8 (2026-12-08, `q26-metadata-index`, REVIEW)
 
 - Item 22 (`d29a9b5`). A single provider declares both cycle edges. Only one endpoint is in
@@ -96,105 +115,112 @@ one mutation and the public test that killed it.
 The code column gives the error observed on the unmodified compiler for that witness.
 Ranges include the conditional and raise. Repeated lines distinguish predicates or error codes.
 
-|File:line|Guard disabled|Error code|Killing test|
-|---|---|---|---|
-|metadata_index.py:20-21|require raises|SIDECAR_INVALID|test_duplicate_game_id|
-|metadata_index.py:25|exact object fields|SIDECAR_INVALID|test_record_fields|
-|metadata_index.py:29|array type|SIDECAR_INVALID|test_sidecar_array_types|
-|metadata_index.py:34|index lower bound|SIDECAR_INVALID|test_scalar_reference_bounds|
-|metadata_index.py:34|index upper bound|SIDECAR_INVALID|test_scalar_reference_bounds|
-|metadata_index.py:34|integer index|SIDECAR_INVALID|test_provider_reference_bounds|
-|metadata_index.py:34|registry index|SIDECAR_INVALID|test_provider_reference_bounds|
-|metadata_index.py:38|set array|SIDECAR_INVALID|test_set_evidence_shapes|
-|metadata_index.py:39|nonempty set|SIDECAR_INVALID|test_declared_set_rejections|
-|metadata_index.py:39|set cardinality|SIDECAR_INVALID|test_evidence_count_limit|
-|metadata_index.py:43|evidence fields|SIDECAR_INVALID|test_evidence_member_types|
-|metadata_index.py:45|value byte limit|LIMIT_EXCEEDED|test_sidecar_text_limits|
-|metadata_index.py:45|value text|SIDECAR_INVALID|test_evidence_member_types|
-|metadata_index.py:47|one confidence|SIDECAR_INVALID|test_set_evidence_shapes|
-|metadata_index.py:50|declared branch|SIDECAR_INVALID|test_record_fields|
-|metadata_index.py:51|provenance fields|SIDECAR_INVALID|test_record_fields|
-|metadata_index.py:52|declared index|SIDECAR_INVALID|test_provider_reference_bounds|
-|metadata_index.py:53|one provenance|SIDECAR_INVALID|test_region_set_has_one_provider|
-|metadata_index.py:54|filename context|SIDECAR_INVALID|test_conflict_claims|
-|metadata_index.py:55|filename source|SIDECAR_INVALID|test_set_evidence_shapes|
-|metadata_index.py:57|unknown kind|SIDECAR_INVALID|test_unknown_confidence|
-|metadata_index.py:57|unknown or conflict|SIDECAR_INVALID|test_set_evidence_shapes|
-|metadata_index.py:60|set validation|SIDECAR_INVALID|test_declared_set_rejections|
-|metadata_index.py:61|set vocabulary/unique|SIDECAR_INVALID|test_declared_set_rejections|
-|metadata_index.py:62|checksum validation|SIDECAR_INVALID|test_checksum_hex_syntax|
-|metadata_index.py:64|checksum grammar|SIDECAR_INVALID|test_checksum_hex_syntax|
-|metadata_index.py:71|games array|SIDECAR_INVALID|test_sidecar_array_types|
-|metadata_index.py:72|game fields|SIDECAR_INVALID|test_record_fields|
-|metadata_index.py:74|ID type|SIDECAR_INVALID|test_game_identity_fields|
-|metadata_index.py:74|unique string ID|SIDECAR_INVALID|test_duplicate_game_id|
-|metadata_index.py:78|Q07 game ID validation|Unreachable|Upstream guarantees below|
-|metadata_index.py:80|catalog system|CATALOG_MISMATCH|test_game_identity_fields|
-|metadata_index.py:80-81|catalog identity|CATALOG_MISMATCH|test_sidecar_structures|
-|metadata_index.py:82|metadata fields|SIDECAR_INVALID|test_metadata_field_keys|
-|metadata_index.py:83|game evidence|SIDECAR_INVALID|test_checksum_hex_syntax|
-|metadata_index.py:86|filename check|SIDECAR_INVALID|test_filename_evidence_matches_catalog|
-|metadata_index.py:87|filename tags|SIDECAR_INVALID|test_filename_evidence_matches_catalog|
-|metadata_index.py:90|MAME check|SIDECAR_INVALID|test_invalid_parent_declarations|
-|metadata_index.py:91|arcade stem|SIDECAR_INVALID|test_invalid_parent_declarations|
-|metadata_index.py:93|named child|SIDECAR_INVALID|test_invalid_parent_declarations|
-|metadata_index.py:96-97|extra game|CATALOG_MISMATCH|test_sidecar_structures|
-|metadata_index.py:103|conflicts array|SIDECAR_INVALID|test_sidecar_array_types|
-|metadata_index.py:104|conflict exact keys|SIDECAR_INVALID|test_conflict_record_fields|
-|metadata_index.py:104|conflict fields|SIDECAR_INVALID|test_sidecar_structures|
-|metadata_index.py:107|conflict ID|SIDECAR_INVALID|test_foreign_conflict_id|
-|metadata_index.py:107|conflict ID type|SIDECAR_INVALID|test_conflict_record_fields|
-|metadata_index.py:108|conflict field|SIDECAR_INVALID|test_mame_short_name_cannot_conflict|
-|metadata_index.py:108|field type|SIDECAR_INVALID|test_conflict_record_fields|
-|metadata_index.py:109|kept claim|SIDECAR_INVALID|test_conflict_claims|
-|metadata_index.py:110|rejected claim|SIDECAR_INVALID|test_conflict_claims|
-|metadata_index.py:111|distinct claims|SIDECAR_INVALID|test_identical_conflict_values|
-|metadata_index.py:113|declared winner|SIDECAR_INVALID|test_conflict_requires_selected_declaration|
-|metadata_index.py:116|registry tie|SIDECAR_INVALID|test_conflict_provenance_after_tie|
-|metadata_index.py:118|selected value|SIDECAR_INVALID|test_inconsistent_conflict|
-|metadata_index.py:124|warnings array|SIDECAR_INVALID|test_sidecar_array_types|
-|metadata_index.py:125|warning object|SIDECAR_INVALID|test_record_fields|
-|metadata_index.py:127|warning shape|SIDECAR_INVALID|test_warning_names|
-|metadata_index.py:129|parent byte limit|LIMIT_EXCEEDED|test_sidecar_text_limits|
-|metadata_index.py:129|parent text|SIDECAR_INVALID|test_warning_names|
-|metadata_index.py:131|warning code|SIDECAR_INVALID|test_sidecar_structures|
-|metadata_index.py:132|warning fields|SIDECAR_INVALID|test_record_fields|
-|metadata_index.py:133|child byte limit|LIMIT_EXCEEDED|test_sidecar_text_limits|
-|metadata_index.py:133|child text|SIDECAR_INVALID|test_warning_names|
-|metadata_index.py:134|warning index|SIDECAR_INVALID|test_provider_reference_bounds|
-|metadata_index.py:140|JSON string limit|LIMIT_EXCEEDED|test_sidecar_string_limits|
-|metadata_index.py:140|strict JSON decoder|SIDECAR_INVALID|test_json_envelope|
-|metadata_index.py:141|envelope object|SIDECAR_INVALID|test_json_envelope|
-|metadata_index.py:142|integer version|SIDECAR_INVALID|test_sidecar_structures|
-|metadata_index.py:143-144|version dispatch|SIDECAR_VERSION|test_sidecar_structures|
-|metadata_index.py:145-146|legacy digest|SIDECAR_UNBOUND|test_binding_and_legacy|
-|metadata_index.py:147|envelope fields|SIDECAR_INVALID|test_sidecar_structures|
-|metadata_index.py:150|digest grammar|SIDECAR_INVALID|test_sidecar_catalog_digest|
-|metadata_index.py:152-153|digest equality|CATALOG_MISMATCH|test_sidecar_catalog_digest|
-|metadata_index.py:155|root grammar|SIDECAR_INVALID|test_sidecar_structures|
-|metadata_index.py:156|registry array|SIDECAR_INVALID|test_sidecar_array_types|
-|metadata_index.py:158|provider byte limit|LIMIT_EXCEEDED|test_sidecar_text_limits|
-|metadata_index.py:158|schema|SIDECAR_INVALID|test_output_case_alias_and_missing_provenance|
-|metadata_index.py:159|game validation|SIDECAR_INVALID|test_duplicate_game_id|
-|metadata_index.py:160|conflict validation|SIDECAR_INVALID|test_foreign_conflict_id|
-|metadata_index.py:161|warning validation|SIDECAR_INVALID|test_record_fields|
-|metadata_index.py:164|JSON error mapping|SIDECAR_INVALID|test_strict_sidecar_json|
-|metadata_index.py:164|duplicate member|SIDECAR_INVALID|test_json_envelope|
-|metadata_index.py:164|no provenance|SIDECAR_INVALID|test_output_case_alias_and_missing_provenance|
-|metadata_index.py:164|provider errors|SIDECAR_INVALID|test_warning_names|
-|metadata_index.py:165|translate error|SIDECAR_INVALID|test_json_envelope|
-|metadata_index.py:166|propagate error|LIMIT_EXCEEDED|test_sidecar_string_limits|
-|metadata_index.py:180-181|active node|PARENT_CYCLE|test_builder_parent_cycles|
-|metadata_index.py:189|PFC1 read bound|LIMIT_EXCEEDED|test_compiler_inputs|
-|metadata_index.py:189|regular input|IO_ERROR|test_regular_inputs|
-|metadata_index.py:191|PFC1 decoder|CATALOG_INVALID|test_compiler_inputs|
-|metadata_index.py:192-193|PFC1 error mapping|CATALOG_INVALID|test_compiler_inputs|
-|metadata_index.py:194-195|record limit|LIMIT_EXCEEDED|test_compiler_count_boundary|
-|metadata_index.py:197|regular input|IO_ERROR|test_regular_inputs|
-|metadata_index.py:197|sidecar read bound|LIMIT_EXCEEDED|test_sidecar_read_limit_before_json|
-|metadata_index.py:198|sidecar validation|SIDECAR_UNBOUND|test_binding_and_legacy|
-|metadata_index.py:205|resolved graph|PARENT_CYCLE|test_builder_parent_cycles|
-|metadata_index.py:215|atomic publication|OUTPUT_INVALID|test_compiler_inputs|
+Round 9 adds condition counts to this inventory. I denotes `metadata_index.py` and M denotes
+`metadata.py`. Counts describe a decision once, including when several historical rows name
+the same predicate. Calls to `keys`, `reference` and the text shape check use the shared
+predicate count. Individual byte limits have a single comparison. Zero denotes a delegated
+validator, call or propagation without a new local predicate. The 18 compound decisions and
+their per-condition witnesses follow the reachability notes below.
+
+|Site|Guard disabled|Error code|Round-8 witness|conditions|
+|---|---|---|---|---:|
+|I:20-21|require raises|SIDECAR_INVALID|test_duplicate_game_id|1|
+|I:25|exact object fields|SIDECAR_INVALID|test_record_fields|2|
+|I:29|array type|SIDECAR_INVALID|test_sidecar_array_types|1|
+|I:34|index lower bound|SIDECAR_INVALID|test_scalar_reference_bounds|3|
+|I:34|index upper bound|SIDECAR_INVALID|test_scalar_reference_bounds|3|
+|I:34|integer index|SIDECAR_INVALID|test_provider_reference_bounds|3|
+|I:34|registry index|SIDECAR_INVALID|test_provider_reference_bounds|3|
+|I:38|set array|SIDECAR_INVALID|test_set_evidence_shapes|1|
+|I:39|nonempty set|SIDECAR_INVALID|test_declared_set_rejections|2|
+|I:39|set cardinality|SIDECAR_INVALID|test_evidence_count_limit|2|
+|I:43|evidence fields|SIDECAR_INVALID|test_evidence_member_types|2|
+|I:45|value byte limit|LIMIT_EXCEEDED|test_sidecar_text_limits|1|
+|I:45|value text|SIDECAR_INVALID|test_evidence_member_types|3|
+|I:47|one confidence|SIDECAR_INVALID|test_set_evidence_shapes|2|
+|I:50|declared branch|SIDECAR_INVALID|test_record_fields|1|
+|I:51|provenance fields|SIDECAR_INVALID|test_record_fields|2|
+|I:52|declared index|SIDECAR_INVALID|test_provider_reference_bounds|3|
+|I:53|one provenance|SIDECAR_INVALID|test_region_set_has_one_provider|1|
+|I:54|filename context|SIDECAR_INVALID|test_conflict_claims|3|
+|I:55|filename source|SIDECAR_INVALID|test_set_evidence_shapes|1|
+|I:57|unknown kind|SIDECAR_INVALID|test_unknown_confidence|5|
+|I:57|unknown or conflict|SIDECAR_INVALID|test_set_evidence_shapes|5|
+|I:60|set validation|SIDECAR_INVALID|test_declared_set_rejections|1|
+|I:61|set vocabulary/unique|SIDECAR_INVALID|test_declared_set_rejections|2|
+|I:62|checksum validation|SIDECAR_INVALID|test_checksum_hex_syntax|2|
+|I:64|checksum grammar|SIDECAR_INVALID|test_checksum_hex_syntax|1|
+|I:71|games array|SIDECAR_INVALID|test_sidecar_array_types|1|
+|I:72|game fields|SIDECAR_INVALID|test_record_fields|2|
+|I:74|ID type|SIDECAR_INVALID|test_game_identity_fields|2|
+|I:74|unique string ID|SIDECAR_INVALID|test_duplicate_game_id|2|
+|I:78|Q07 game ID validation|Unreachable|Upstream guarantees below|0|
+|I:80|catalog system|CATALOG_MISMATCH|test_game_identity_fields|3|
+|I:80-81|catalog identity|CATALOG_MISMATCH|test_sidecar_structures|3|
+|I:82|metadata fields|SIDECAR_INVALID|test_metadata_field_keys|2|
+|I:83|game evidence|SIDECAR_INVALID|test_checksum_hex_syntax|0|
+|I:86|filename check|SIDECAR_INVALID|test_filename_evidence_matches_catalog|1|
+|I:87|filename tags|SIDECAR_INVALID|test_filename_evidence_matches_catalog|1|
+|I:90|MAME check|SIDECAR_INVALID|test_invalid_parent_declarations|1|
+|I:91|arcade stem|SIDECAR_INVALID|test_invalid_parent_declarations|2|
+|I:93|named child|SIDECAR_INVALID|test_invalid_parent_declarations|2|
+|I:96-97|extra game|CATALOG_MISMATCH|test_sidecar_structures|1|
+|I:103|conflicts array|SIDECAR_INVALID|test_sidecar_array_types|1|
+|I:104|conflict exact keys|SIDECAR_INVALID|test_conflict_record_fields|2|
+|I:104|conflict fields|SIDECAR_INVALID|test_sidecar_structures|2|
+|I:107|conflict ID|SIDECAR_INVALID|test_foreign_conflict_id|2|
+|I:107|conflict ID type|SIDECAR_INVALID|test_conflict_record_fields|2|
+|I:108|conflict field|SIDECAR_INVALID|test_mame_short_name_cannot_conflict|2|
+|I:108|field type|SIDECAR_INVALID|test_conflict_record_fields|2|
+|I:109|kept claim|SIDECAR_INVALID|test_conflict_claims|0|
+|I:110|rejected claim|SIDECAR_INVALID|test_conflict_claims|0|
+|I:111|distinct claims|SIDECAR_INVALID|test_identical_conflict_values|1|
+|I:113|declared winner|SIDECAR_INVALID|test_conflict_requires_selected_declaration|0|
+|I:116|registry tie|SIDECAR_INVALID|test_conflict_provenance_after_tie|1|
+|I:118|selected value|SIDECAR_INVALID|test_inconsistent_conflict|1|
+|I:124|warnings array|SIDECAR_INVALID|test_sidecar_array_types|1|
+|I:125|warning object|SIDECAR_INVALID|test_record_fields|1|
+|I:127|warning shape|SIDECAR_INVALID|test_warning_names|1|
+|I:129|parent byte limit|LIMIT_EXCEEDED|test_sidecar_text_limits|1|
+|I:129|parent text|SIDECAR_INVALID|test_warning_names|3|
+|I:131|warning code|SIDECAR_INVALID|test_sidecar_structures|1|
+|I:132|warning fields|SIDECAR_INVALID|test_record_fields|2|
+|I:133|child byte limit|LIMIT_EXCEEDED|test_sidecar_text_limits|1|
+|I:133|child text|SIDECAR_INVALID|test_warning_names|3|
+|I:134|warning index|SIDECAR_INVALID|test_provider_reference_bounds|3|
+|I:140|JSON string limit|LIMIT_EXCEEDED|test_sidecar_string_limits|1|
+|I:140|strict JSON decoder|SIDECAR_INVALID|test_json_envelope|0|
+|I:141|envelope object|SIDECAR_INVALID|test_json_envelope|1|
+|I:142|integer version|SIDECAR_INVALID|test_sidecar_structures|1|
+|I:143-144|version dispatch|SIDECAR_VERSION|test_sidecar_structures|1|
+|I:145-146|legacy digest|SIDECAR_UNBOUND|test_binding_and_legacy|1|
+|I:147|envelope fields|SIDECAR_INVALID|test_sidecar_structures|2|
+|I:150|digest grammar|SIDECAR_INVALID|test_sidecar_catalog_digest|2|
+|I:152-153|digest equality|CATALOG_MISMATCH|test_sidecar_catalog_digest|1|
+|I:155|root grammar|SIDECAR_INVALID|test_sidecar_structures|2|
+|I:156|registry array|SIDECAR_INVALID|test_sidecar_array_types|1|
+|I:158|provider byte limit|LIMIT_EXCEEDED|test_sidecar_text_limits|1|
+|I:158|schema|SIDECAR_INVALID|test_output_case_alias_and_missing_provenance|0|
+|I:159|game validation|SIDECAR_INVALID|test_duplicate_game_id|0|
+|I:160|conflict validation|SIDECAR_INVALID|test_foreign_conflict_id|0|
+|I:161|warning validation|SIDECAR_INVALID|test_record_fields|0|
+|I:164|JSON error mapping|SIDECAR_INVALID|test_strict_sidecar_json|3|
+|I:164|duplicate member|SIDECAR_INVALID|test_json_envelope|3|
+|I:164|no provenance|SIDECAR_INVALID|test_output_case_alias_and_missing_provenance|3|
+|I:164|provider errors|SIDECAR_INVALID|test_warning_names|3|
+|I:165|translate error|SIDECAR_INVALID|test_json_envelope|0|
+|I:166|propagate error|LIMIT_EXCEEDED|test_sidecar_string_limits|0|
+|I:180-181|active node|PARENT_CYCLE|test_builder_parent_cycles|1|
+|I:189|PFC1 read bound|LIMIT_EXCEEDED|test_compiler_inputs|1|
+|I:189|regular input|IO_ERROR|test_regular_inputs|1|
+|I:191|PFC1 decoder|CATALOG_INVALID|test_compiler_inputs|0|
+|I:192-193|PFC1 error mapping|CATALOG_INVALID|test_compiler_inputs|1|
+|I:194-195|record limit|LIMIT_EXCEEDED|test_compiler_count_boundary|1|
+|I:197|regular input|IO_ERROR|test_regular_inputs|1|
+|I:197|sidecar read bound|LIMIT_EXCEEDED|test_sidecar_read_limit_before_json|1|
+|I:198|sidecar validation|SIDECAR_UNBOUND|test_binding_and_legacy|0|
+|I:205|resolved graph|PARENT_CYCLE|test_builder_parent_cycles|0|
+|I:215|atomic publication|OUTPUT_INVALID|test_compiler_inputs|0|
 
 All local rejection exits are reachable. Line 78 also calls Q07 game_id. Its independent
 root rejection is unreachable here after line 155. The PFC1 reader already guarantees a
@@ -204,6 +230,190 @@ and over-file-cap rejections cannot be reached through compile. The PFC1 reader 
 sets the byte cap to a small valid fixture's size and then appends one byte. JSON decoding
 rejects lone surrogates before text-field validation. The publication test uses a missing parent.
 A directory fsync can fail after replacement, as documented in the storage contract.
+
+#### Condition witnesses and mutations
+
+I and M refer to the unchanged compiler and shared metadata module at `3b09c9a`. Each bit is
+the truth value of an operand in source order. The checksum membership has a bit per checksum
+kind. Error translation has a bit for the prefix and each of the two named error codes.
+A named-set lookup contributes one Boolean. The additional field-kind mutations remove individual
+members of SET_FIELDS and CONFLICT_FIELDS to check dispatch for each allowed field.
+The trace evaluated the pure operand expressions on actual CLI inputs. An `x` indicates an
+undefined operand on that input. Witness names in the pair table omit the common `test_` prefix.
+A repeated witness exercises both inputs. Each invalid CLI observation had an exact asserted
+code and an absent destination. I:80 reports CATALOG_MISMATCH. I:164 compares a propagated
+LIMIT_EXCEEDED with a mapped SIDECAR_INVALID. Other rejections report SIDECAR_INVALID.
+
+|Site|Operand|Truth pair|First witness|Second witness|
+|---|---:|---|---|---|
+|I:25|1|11/0x|schema_object_conditions|same|
+|I:25|2|11/10|schema_object_conditions|same|
+|I:34|1|111/011|empty|provider_reference_bounds|
+|I:34|2|111/101|empty|provider_reference_bounds|
+|I:34|3|111/110|empty|provider_reference_bounds|
+|I:39|1|11/01|empty_rejected_region_set|same|
+|I:39|2|11/10|evidence_count_limit|same|
+|I:47|1|00/10|confidence_agreement_conditions|same|
+|I:47|2|00/01|confidence_agreement_conditions|same|
+|I:54|1|111/011|filename_confidence_conditions|same|
+|I:54|2|111/101|compiled_region_masks|filename_checksum_source|
+|I:54|3|111/110|compiled_region_masks|conflict_evidence_conditions|
+|I:57|1|11111/01111|conflict_evidence_conditions|same|
+|I:57|2|11111/10111|unknown_evidence_conditions|same|
+|I:57|3|11111/11011|unknown_evidence_conditions|same|
+|I:57|4|11111/11101|unknown_evidence_conditions|same|
+|I:57|5|11111/11110|unknown_evidence_conditions|same|
+|I:61|1|11/01|exact_bytes|declared_set_rejections|
+|I:61|2|11/10|exact_bytes|declared_set_rejections|
+|I:62|1|00/10|exact_bytes|checksum_hex_syntax|
+|I:62|2|00/01|exact_bytes|checksum_hex_syntax|
+|I:74|1|11/01|exact_bytes|game_identity_fields|
+|I:74|2|11/10|exact_bytes|duplicate_game_id|
+|I:80|1|000/1xx|catalog_row_conditions|same|
+|I:80|2|000/010|catalog_row_conditions|same|
+|I:80|3|000/001|catalog_row_conditions|same|
+|I:91|1|11/01|parent_name_conditions|same|
+|I:91|2|11/10|parent_name_conditions|same|
+|I:93|1|00/10|parent_name_conditions|same|
+|I:93|2|00/01|parent_name_conditions|same|
+|I:107|1|11/00|conflict_reference_conditions|same|
+|I:107|2|11/10|conflict_reference_conditions|same|
+|I:108|1|11/00|conflict_reference_conditions|same|
+|I:108|2|11/10|conflict_reference_conditions|same|
+|I:150|1|11/0x|bound_envelope_types|same|
+|I:150|2|11/10|empty|sidecar_catalog_digest|
+|I:155|1|11/0x|bound_envelope_types|same|
+|I:155|2|11/10|empty_catalog_root_grammar|same|
+|I:164|1|000/100|sidecar_text_limits|strict_sidecar_json|
+|I:164|2|000/010|sidecar_text_limits|json_envelope|
+|I:164|3|000/001|sidecar_text_limits|output_case_alias_and_missing_provenance|
+|M:110|1|000/100|text_guard_conditions|same|
+|M:110|2|000/010|text_guard_conditions|same|
+|M:110|3|000/001|text_guard_conditions|same|
+
+Thirty-eight pairs differ in exactly one operand. Six have an input constraint.
+
+- I:25, I:150 and I:155 validate a type before a method or regex requiring that type. JSON
+  arrays have no `keys()`. The string patterns cannot match a non-string JSON value.
+- At I:80 a missing lookup returns None. Both field comparisons require a row.
+- At I:107 and I:108, the lookup domains contain only strings. A non-string cannot also be
+  a member. An unhashable array additionally requires short-circuit evaluation.
+
+The table below gives the named public assertion that killed each forcing mutant. The exact
+source substitutions are in `tests/tools/metadata_conditions.py`. All 87 rows ran in separate
+scratch trees through `make test-metadata`. A status or code assertion in the named test was
+required even when another test also raised an exception. The Make target runs its Python
+suite before regenerating vectors so a generator exception cannot hide the public result.
+The three M:110 mutations affect the compiler's copy of the shared validator while the builder
+continues to construct valid controls. Cases for I:109 and I:110 isolate the claim role.
+I:113 revalidates the selected claim with the same conflict-mode decision as I:54 and I:57.
+The graph traversal loop and PFM1 flag calculation at I:175 and I:212 are outside the
+round-8 rejection predicate inventory. The cycle rejection at I:180 remains in that inventory.
+
+Run `python tests/tools/metadata_conditions.py` to replay the table. An optional source line
+selects a subset. For example, `python tests/tools/metadata_conditions.py 54` runs five mutants.
+
+|Site|Mutated condition|KILLED by|Actual / expected|
+|---|---|---|---|
+|I:25|keys|test_extra_declared_scalar_provenance|0/2|
+|I:25|object|test_extra_declared_scalar_provenance|2/0|
+|I:34|integer|test_provider_reference_bounds|0/2|
+|I:34|lower|test_scalar_reference_bounds|0/2|
+|I:34|upper|test_scalar_reference_bounds|0/2|
+|I:38|languages|test_conflict_evidence_conditions|2/0|
+|I:38|regions|test_conflict_evidence_conditions|2/0|
+|I:38|set|test_conflict_evidence_conditions|2/0|
+|I:39|lower|test_empty_rejected_region_set|0/2|
+|I:39|upper|test_evidence_count_limit|0/2|
+|I:43|fields|test_schema_object_conditions|0/2|
+|I:43|object|test_schema_object_conditions|2/0|
+|I:47|first|test_confidence_agreement_conditions|2/0|
+|I:47|matches|test_confidence_agreement_conditions|0/2|
+|I:50|declared|test_extra_declared_scalar_provenance|2/0|
+|I:51|fields|test_schema_object_conditions|0/2|
+|I:51|object|test_schema_object_conditions|2/0|
+|I:52|integer|test_provider_reference_bounds|0/2|
+|I:52|lower|test_scalar_reference_bounds|0/2|
+|I:52|upper|test_scalar_reference_bounds|0/2|
+|I:54|filename|test_filename_confidence_conditions|0/2|
+|I:54|languages|test_filename_confidence_conditions|2/0|
+|I:54|outside-conflict|test_conflict_evidence_conditions|0/2|
+|I:54|regions|test_filename_confidence_conditions|2/0|
+|I:54|set|test_filename_checksum_source|0/2|
+|I:57|outside-conflict|test_conflict_evidence_conditions|0/2|
+|I:57|unknown-kind|test_unknown_evidence_conditions|0/2|
+|I:57|unknown-value|test_unknown_evidence_conditions|0/2|
+|I:58|singleton|test_unknown_evidence_conditions|0/2|
+|I:58|unknown-source|test_unknown_evidence_conditions|0/2|
+|I:59|set|test_unknown_evidence_conditions|2/0|
+|I:60|languages|test_conflict_evidence_conditions|0/2|
+|I:60|regions|test_conflict_evidence_conditions|0/2|
+|I:60|set|test_conflict_evidence_conditions|0/2|
+|I:61|unique|test_declared_set_rejections|0/2|
+|I:61|vocabulary|test_conflict_evidence_conditions|0/2|
+|I:62|crc32|test_checksum_hex_syntax|0/2|
+|I:62|sha1|test_checksum_hex_syntax|0/2|
+|I:63|width|test_conflict_evidence_conditions|2/0|
+|I:66|set|test_extra_declared_scalar_provenance|2/0|
+|I:72|fields|test_schema_object_conditions|0/2|
+|I:72|object|test_schema_object_conditions|2/0|
+|I:74|fresh|test_duplicate_game_id|0/2|
+|I:74|string|test_game_identity_fields|CM/SI|
+|I:80|missing|test_catalog_row_conditions|2/0|
+|I:80|system|test_catalog_row_conditions|0/2|
+|I:80|title|test_catalog_row_conditions|0/2|
+|I:82|fields|test_schema_object_conditions|0/2|
+|I:82|object|test_schema_object_conditions|2/0|
+|I:86|inferred|test_filename_evidence_matches_catalog|0/2|
+|I:90|named|test_invalid_parent_declarations|0/2|
+|I:91|arcade|test_invalid_parent_declarations|0/2|
+|I:91|stem|test_invalid_parent_declarations|0/2|
+|I:93|named|test_parent_name_conditions|2/0|
+|I:93|parentless|test_parent_name_conditions|0/2|
+|I:104|fields|test_schema_object_conditions|0/2|
+|I:104|object|test_schema_object_conditions|2/0|
+|I:107|member|test_conflict_reference_conditions|2/0|
+|I:107|string|test_conflict_reference_conditions|2/0|
+|I:108|crc32|test_conflict_evidence_conditions|2/0|
+|I:108|languages|test_conflict_evidence_conditions|2/0|
+|I:108|member|test_conflict_reference_conditions|2/0|
+|I:108|parent_short_name|test_conflict_evidence_conditions|2/0|
+|I:108|regions|test_conflict_evidence_conditions|2/0|
+|I:108|sha1|test_conflict_evidence_conditions|2/0|
+|I:108|string|test_conflict_reference_conditions|2/0|
+|I:109|kept-context|test_conflict_validation_order|LE/SI|
+|I:110|rejected-context|test_conflict_evidence_conditions|0/2|
+|I:127|dangling|test_empty_catalog_root_grammar|2/0|
+|I:132|fields|test_schema_object_conditions|0/2|
+|I:132|object|test_schema_object_conditions|2/0|
+|I:134|integer|test_provider_reference_bounds|0/2|
+|I:134|lower|test_provider_reference_bounds|0/2|
+|I:134|upper|test_provider_reference_bounds|0/2|
+|I:145|unbound|test_empty_catalog_root_grammar|2/0|
+|I:147|fields|test_schema_object_conditions|0/2|
+|I:147|object|test_schema_object_conditions|2/0|
+|I:150|string|test_bound_envelope_types|2/0|
+|I:150|syntax|test_sidecar_catalog_digest|CM/SI|
+|I:155|string|test_bound_envelope_types|2/0|
+|I:155|syntax|test_empty_catalog_root_grammar|0/2|
+|I:164|key_duplicate|test_json_envelope|KD/SI|
+|I:164|provenance_missing|test_output_case_alias_and_missing_provenance|PM/SI|
+|I:164|provider|test_strict_sidecar_json|PJI/SI|
+|M:110|empty|test_text_guard_conditions|0/2|
+|M:110|nul|test_text_guard_conditions|0/2|
+|M:110|type|test_text_guard_conditions|2/0|
+
+SI denotes SIDECAR_INVALID, CM denotes CATALOG_MISMATCH and LE denotes LIMIT_EXCEEDED.
+PJI denotes PROVIDER_JSON_INVALID, KD denotes KEY_DUPLICATE and PM denotes PROVENANCE_MISSING.
+The earlier replay table below identifies the other 28 review mutants. Four more failed their
+round-9 witnesses with `0 != 2`.
+
+|Replay mutant|Site|KILLED by|
+|---|---|---|
+|39-empty-conflict-set|I:39|test_empty_rejected_region_set|
+|51-extra-scalar-provenance-key|I:51|test_extra_declared_scalar_provenance|
+|54-filename-evidence-scalar|I:54|test_filename_checksum_source|
+|155-root-grammar-empty-catalog|I:155|test_empty_catalog_root_grammar|
 
 #### Earlier survivor replay
 
