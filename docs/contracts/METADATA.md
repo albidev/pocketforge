@@ -29,11 +29,13 @@ Preserve case. For example, `Base.v2.zip` yields `Base.v2`, while `parent.`, `.b
 
 The sidecar has a top-level `providers` registry containing each distinct complete provenance block (`provider_name`, `version`, `license`, `source_description`, `date`), sorted by canonical JSON serialization. Each declared metadata value and both sides of each conflict reference this registry with `provenance: { "provider_index": N }`; the index always addresses the exact full provenance object, so providers with the same name but different versions/licenses remain distinct. The stable registry order preserves byte determinism when conflict-free providers are supplied in a different order. CLI provider order still controls precedence: earliest differing declaration wins and both conflict values reference their full provenance.
 
-Example sidecar fragment:
+Example v1 sidecar fragment for a synthetic one-game catalog. The complete file also carries
+the root ID, conflicts, warnings and all metadata fields.
 
 ```json
 {
   "format_version": 1,
+  "catalog_sha256": "047e7bea37de7dfd1fb56f5398365cca45cce212e34304f511e18ff212a66132",
   "providers": [{"date":"2026-12-06","license":"CC0-1.0","provider_name":"Synthetic Gazetteer","source_description":"Synthetic data","version":"1"}],
   "games": [{"game_id":"game:v1:main:7:FC/pixel.nes","system":"nes","title":"Pixel Run","metadata":{"languages":[{"value":"fr","confidence":"declared","provenance":{"provider_index":0}}]}}]
 }
@@ -50,6 +52,11 @@ This guarantees that retargeting the selected parent symlink after the path chec
 Each optional `sha1`/`crc32` attached to a matching entry is retained under the game's metadata with declared confidence and a full provenance reference; PocketForge does not read or hash ROM bytes. Differing provider checksum declarations follow the same earlier-provider conflict rule as other fields.
 
 ## CLI result and stable codes
+
+`catalog_sha256` is an additive v1 sidecar field. Compiling a sidecar built before Q26
+returns SIDECAR_UNBOUND. Regenerate it with the original catalog, root ID and providers
+in their original order, then compile it. The check command accepts provider inputs.
+See [build and compile commands](PFM1.md#host-compilation).
 
 Both subcommands print one JSON result to stdout. `metadata check` exits 0 valid, 1 invalid provider, 2 I/O failure. `metadata build` exits 0 success and 2 for invalid catalog/provider/output or I/O errors. Argument errors print JSON `USAGE_INVALID` and exit 2. Empty catalog/provider path strings are rejected as `IO_ERROR` (they never mean the current directory); empty output is `OUTPUT_INVALID`. JSON CLI output uses ASCII escapes for diagnostics, so lone-surrogate text in rejected provider keys is still one valid UTF-8 JSON result. Result errors use these stable codes: `PROVIDER_JSON_INVALID`, `PROVIDER_SCHEMA_INVALID`, `PROVENANCE_MISSING`, `LIMIT_EXCEEDED`, `VOCABULARY_UNKNOWN`, `KEY_DUPLICATE`, `CATALOG_INVALID`, `OUTPUT_INVALID`, `IO_ERROR`, and `USAGE_INVALID`. Duplicate entry match keys report `KEY_DUPLICATE`; JSON member duplicates report the same code. A malformed provider schema has no special guessed defaults. Provider validation and building are read-only except the explicitly selected output sidecar.
 
