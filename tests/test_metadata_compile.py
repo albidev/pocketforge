@@ -51,20 +51,24 @@ class CompileTests(unittest.TestCase):
         return status, json.loads(buf.getvalue())
 
     def error(self, code, *args):
-        # A previous successful compile can leave an index in place. Check rejection
-        # against a fresh destination so an old index cannot mask accidental publication.
-        output = self.out
-        if "-o" in args:
-            output = Path(args[args.index("-o") + 1])
-        elif code != "OUTPUT_INVALID" and output.exists():
+        def check(destination_args):
+            status, result = self.compile(*destination_args)
+            self.assertEqual(status, 2)
+            self.assertEqual(result["errors"][0]["code"], code)
+            return result["errors"][0]["message"]
+
+        if code == "OUTPUT_INVALID":
+            return check(args)
+        output = Path(args[args.index("-o") + 1]) if "-o" in args else self.out
+        if output.is_file():
+            previous = output.read_bytes()
+            check(args)
+            self.assertEqual(output.read_bytes(), previous)
             output = self.root / "rejected.pfm"
             args = (*args, "-o", str(output))
-        status, result = self.compile(*args)
-        self.assertEqual(status, 2)
-        self.assertEqual(result["errors"][0]["code"], code)
-        if code != "OUTPUT_INVALID":
-            self.assertFalse(os.path.lexists(output), output)
-        return result["errors"][0]["message"]
+        message = check(args)
+        self.assertFalse(os.path.lexists(output), output)
+        return message
 
     def compiled_rows(self):
         status, result = self.compile()
@@ -373,6 +377,12 @@ class CompileTests(unittest.TestCase):
                 self.assertEqual(self.error("SIDECAR_INVALID"), message)
                 self.assertFalse(self.out.exists())
 
+    def test_strict_sidecar_json(self):
+        for raw in (b"[", b'{"a":"\xff"}', b'{"a":NaN}', br'{"a":"\ud800"}'):
+            with self.subTest(raw=raw):
+                self.side.write_bytes(raw)
+                self.error("SIDECAR_INVALID")
+
     def test_record_fields(self):
         baseline = json.loads(self.side.read_bytes())
         claims = [dict(value=v, confidence="declared", provenance={"provider_index": 0})
@@ -530,6 +540,94 @@ class CompileTests(unittest.TestCase):
                 side["games"][0]["game_id"] = "x" * size
                 self.side.write_text(json.dumps(side))
                 self.error(code)
+
+    def test_game_identity_fields(self):
+        baseline = self.side.read_bytes()
+        for pos in (0, 1):
+            for field, value, code in (("game_id", 7, "SIDECAR_INVALID"),
+                                       ("system", [], "CATALOG_MISMATCH"),
+                                       ("title", {}, "CATALOG_MISMATCH")):
+                with self.subTest(position=pos, field=field):
+                    side = json.loads(baseline)
+                    side["games"][pos][field] = value
+                    self.side.write_text(json.dumps(side))
+                    self.error(code)
+
+    def test_conflict_record_fields(self):
+        side = json.loads(self.side.read_bytes())
+        game = next(g for g in side["games"] if g["metadata"]["regions"][0]["value"] == "USA")
+        kept = game["metadata"]["regions"]
+        valid = dict(game_id=game["game_id"], field="regions", kept=kept,
+                     rejected=[dict(kept[0], value="Asia")])
+        cases = (
+            (dict(valid, extra=True), "invalid sidecar object fields"),
+            ({k: v for k, v in valid.items() if k != "kept"}, "invalid sidecar object fields"),
+            ([], "invalid sidecar object fields"),
+            (dict(valid, game_id=[]), "unknown conflict game"),
+            (dict(valid, field=[]), "invalid conflict field"),
+            (dict(valid, field="other"), "invalid conflict field"),
+        )
+        for pos in (0, 1):
+            for malformed, message in cases:
+                with self.subTest(position=pos, record=malformed):
+                    side["conflicts"] = [valid, valid]
+                    side["conflicts"][pos] = malformed
+                    self.side.write_text(json.dumps(side))
+                    self.assertEqual(self.error("SIDECAR_INVALID"), message)
+
+    def test_scalar_reference_bounds(self):
+        baseline = self.side.read_bytes()
+        for index in (-1, len(json.loads(baseline)["providers"])):
+            with self.subTest(index=index):
+                side = json.loads(baseline)
+                side["games"][0]["metadata"]["crc32"] = dict(
+                    confidence="declared", value="a" * 8, provenance={"provider_index": index})
+                self.side.write_text(json.dumps(side))
+                self.assertEqual(self.error("SIDECAR_INVALID"), "invalid provider reference")
+
+    def test_unknown_confidence(self):
+        baseline = self.side.read_bytes()
+        for field in ("regions", "crc32"):
+            with self.subTest(field=field):
+                side = json.loads(baseline)
+                claim = dict(value="unknown", confidence="guess", provenance={"source": "none"})
+                side["games"][0]["metadata"][field] = [claim] if field == "regions" else claim
+                self.side.write_text(json.dumps(side))
+                self.assertEqual(self.error("SIDECAR_INVALID"), "invalid evidence")
+
+    def test_sidecar_text_limits(self):
+        baseline = self.side.read_bytes()
+        for site in ("claim", "child", "parent", "registry"):
+            for size in (metadata.MAX_STRING_BYTES, metadata.MAX_STRING_BYTES + 1):
+                with self.subTest(site=site, size=size):
+                    side = json.loads(baseline)
+                    value = "x" * size
+                    warning = dict(code="PARENT_DANGLING", provider_index=0,
+                                   mame_short_name="child", parent_short_name="missing")
+                    side["warnings"] = [warning]
+                    if site == "claim":
+                        fields = side["games"][0]["metadata"]
+                        fields["parent_short_name"] = dict(confidence="declared", value=value,
+                                                           provenance={"provider_index": 0})
+                    elif site == "registry":
+                        side["providers"][0]["provider_name"] = value
+                    else:
+                        key = "mame_short_name" if site == "child" else "parent_short_name"
+                        warning[key] = value
+                    self.side.write_text(json.dumps(side))
+                    if size == metadata.MAX_STRING_BYTES:
+                        self.assertEqual(self.compile()[0], 0)
+                    else:
+                        self.error("LIMIT_EXCEEDED")
+
+    def test_metadata_root_limit(self):
+        root = "r" * 32
+        metadata.build_sidecar(self.cat, root, [self.provider], str(self.side))
+        self.assertEqual(self.compile()[0], 0)
+        side = json.loads(self.side.read_bytes())
+        side["rom_root_id"] = root + "r"
+        self.side.write_text(json.dumps(side))
+        self.assertEqual(self.error("SIDECAR_INVALID"), "invalid root ID")
 
     def test_input_byte_limits(self):
         from pocketforge.metadata_index import MAX_SIDECAR_BYTES
