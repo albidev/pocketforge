@@ -260,7 +260,7 @@ test-sdk-mipsel: test-emulator-frames-mipsel
 		-o build/launcher-portable-mipsel
 	@# 32-bit stack frames of the launcher core, unoptimized and with inlining.
 	@for opt in -O0 -O2 -Os; do \
-		for src in $(LAUNCHER_CORE) apps/graphics-demo/desktop_play.c; do \
+		for src in $(LAUNCHER_CORE) sdk/src/widgets.c apps/graphics-demo/desktop_play.c; do \
 			$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
 				-c $$src -o build/launcher-frame-mipsel.o || exit 1; done; done
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(EMULATOR_SRC) -o build/emulator-test-mipsel
