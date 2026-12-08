@@ -52,6 +52,12 @@ static unsigned fail_clock_at;
 static int fail_clock_errno = EFAULT;
 static uint64_t wall;
 static int deny_groups;
+#ifdef __APPLE__
+static int denied_signal;
+static unsigned exit_delay;
+static uint64_t denied_at;
+static int observing_denial;
+#endif
 static uint64_t escalation;
 static unsigned fragment_delay;
 static unsigned reap_delay;
@@ -821,6 +827,16 @@ int pf_test_nanosleep(const struct timespec *duration, struct timespec *remainin
 }
 
 int pf_test_kill(pid_t pid, int sig) {
+#ifdef __APPLE__
+    if (denied_signal && pid < 0) {
+        observing_denial = sig == denied_signal;
+        if (observing_denial) {
+            denied_at = wall;
+            errno = EPERM;
+            return -1;
+        }
+    }
+#endif
     if (deny_groups && pid < 0) {
         if (sig == SIGKILL) {
             escalation = wall;
@@ -853,6 +869,12 @@ int pf_test_kill(pid_t pid, int sig) {
             CHECK(close(fd) == 0);
             term_acknowledged = 1;
         }
+#ifdef __APPLE__
+        if (denied_signal == SIGKILL && sig == SIGTERM) {
+            siginfo_t info;
+            CHECK(waitid(P_PID, (id_t)-pid, &info, WEXITED | WNOWAIT) == 0);
+        }
+#endif
         if (sig == SIGKILL || !strcmp(scenario, "sleep") || term_acknowledged) {
             siginfo_t info;
             CHECK(waitid(P_PID, (id_t)-pid, &info, WEXITED | WNOWAIT) == 0);
@@ -863,6 +885,16 @@ int pf_test_kill(pid_t pid, int sig) {
 }
 
 int pf_test_waitid(idtype_t type, id_t pid, siginfo_t *info, int options) {
+#ifdef __APPLE__
+    if (observing_denial) {
+        unsigned budget = denied_signal == SIGTERM ? PF_PROCESS_GRACE_MS : PF_PROCESS_REAP_MS;
+        CHECK(wall - denied_at <= budget);
+    }
+    if (observing_denial && wall - denied_at < exit_delay) {
+        info->si_pid = 0;
+        return 0;
+    }
+#endif
     if (deny_groups && (!escalation || wall - escalation < 40)) {
         info->si_pid = 0;
         return 0;
@@ -941,6 +973,11 @@ int pf_test_execve(const char *path, char *const argv[], char *const envp[]) {
 }
 
 pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
+#ifdef __APPLE__
+    if (options == WNOHANG && observing_denial && wall - denied_at < exit_delay) {
+        return 0;
+    }
+#endif
     if (options == WNOHANG && reap_delay) {
         wall += reap_delay;
         reap_delay = 0;
@@ -971,6 +1008,57 @@ pid_t pf_test_waitpid(pid_t pid, int *status, int options) {
 }
 
 #ifdef __APPLE__
+static void test_delayed_group_exit(void) {
+    const struct {
+        const char *name;
+        int sig;
+        unsigned delay_ms;
+        unsigned budget;
+    } cases[] = {
+        {"TERM delayed exit", SIGTERM, PF_PROCESS_GRACE_MS, PF_PROCESS_GRACE_MS},
+        {"KILL delayed exit", SIGKILL, PF_PROCESS_REAP_MS, PF_PROCESS_REAP_MS},
+        {"TERM denial on live group", SIGTERM, PF_PROCESS_GRACE_MS + 1, PF_PROCESS_GRACE_MS},
+        {"KILL deferred exit", SIGKILL, PF_PROCESS_REAP_MS + 1, PF_PROCESS_REAP_MS}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char *args[] = {"/alias", "sleep", output, NULL};
+        setup_adapter(cases[i].name, args, 1);
+        start();
+        wait_lock(1);
+        pid_t pid = process.pid;
+        denied_signal = cases[i].sig;
+        exit_delay = cases[i].delay_ms;
+        /* For a benign TERM denial, the leader is already exiting when cancel sends TERM. */
+        if (denied_signal == SIGTERM && exit_delay <= cases[i].budget) {
+            CHECK(kill(pid, SIGTERM) == 0);
+            siginfo_t info;
+            CHECK(waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT) == 0);
+        }
+        virtual_time = 1;
+        wall = 0;
+        tick = PF_PROCESS_GRACE_MS;
+        CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
+        int expected = 0;
+        if (exit_delay > cases[i].budget) {
+            expected = denied_signal == SIGTERM ? EPERM : ETIMEDOUT;
+        }
+        CHECK(process.cleanup_errno == expected);
+        CHECK(wall - denied_at == cases[i].budget);
+        restored_state(PF_RUNTIME_RESULT_CANCELLED);
+        if (expected == ETIMEDOUT) {
+            CHECK(process.wait_status == -1);
+        } else {
+            CHECK(WIFSIGNALED(process.wait_status));
+            CHECK(WTERMSIG(process.wait_status) == (expected == EPERM ? SIGKILL : SIGTERM));
+        }
+        observing_denial = 0;
+        denied_signal = 0;
+        virtual_time = 0;
+        wait_released(pid);
+        CHECK(unlink(output) == 0);
+    }
+}
+
 static void test_retry_budget(void) {
     char *args[] = {"/alias", "ignore", output, NULL};
     setup_adapter("Darwin signal retry budget", args, 1);
@@ -1245,6 +1333,7 @@ int main(int argc, char **argv) {
     test_exec_without_errno();
     test_pre_exec_exit();
 #ifdef __APPLE__
+    test_delayed_group_exit();
     test_retry_budget();
 #endif
     test_deferred_reap();

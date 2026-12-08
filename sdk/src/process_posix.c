@@ -511,7 +511,7 @@ static void pause_ms(void) {
 #ifdef __APPLE__
 /* Darwin can return EPERM for an exiting group before it publishes the leader's wait
  * status. Keep the PID reserved and distinguish that interval from a live denial. */
-static int group_exited(pf_process *p, struct interval *wall, const uint64_t *grace) {
+static int group_exited(pf_process *p, struct interval *wall, unsigned budget) {
     pid_t leader = p->pid;
     do {
         siginfo_t info = {0};
@@ -522,8 +522,7 @@ static int group_exited(pf_process *p, struct interval *wall, const uint64_t *gr
         } else if (errno != EINTR) {
             return 0;
         }
-        if (!remaining_ms(wall, PF_PROCESS_GRACE_MS)
-            || (grace && p->clock(p->clock_context) - *grace >= PF_PROCESS_GRACE_MS)) {
+        if (!remaining_ms(wall, budget)) {
             break;
         }
         pause_ms();
@@ -532,13 +531,13 @@ static int group_exited(pf_process *p, struct interval *wall, const uint64_t *gr
 }
 #endif
 
-static void signal_group(pf_process *p, int sig, struct interval *wall, const uint64_t *grace) {
+static void signal_group(pf_process *p, int sig, struct interval *wall) {
     (void)wall;
-    (void)grace;
     if (kill(-p->pid, sig) < 0 && errno != ESRCH) {
         int error = failure_errno();
 #ifdef __APPLE__
-        if (error == EPERM && (!wall || group_exited(p, wall, grace))) {
+        unsigned budget = sig == SIGTERM ? PF_PROCESS_GRACE_MS : PF_PROCESS_REAP_MS;
+        if (error == EPERM && (!wall || group_exited(p, wall, budget))) {
             return;
         }
 #endif
@@ -550,7 +549,7 @@ static void cancel(void *context) {
     pf_process *p = context;
     uint64_t start_ms = p->clock(p->clock_context);
     struct interval wall = begin_interval();
-    signal_group(p, SIGTERM, &wall, &start_ms);
+    signal_group(p, SIGTERM, &wall);
     while (p->clock(p->clock_context) - start_ms < PF_PROCESS_GRACE_MS
            && remaining_ms(&wall, PF_PROCESS_GRACE_MS)) {
         pause_ms();
@@ -594,7 +593,7 @@ static pf_runtime_adapter_status poll_child(void *context) {
     if (!info.si_pid) {
         return PF_RUNTIME_ADAPTER_RUNNING;
     }
-    signal_group(p, SIGKILL, NULL, NULL);
+    signal_group(p, SIGKILL, NULL);
     int done = reap(p);
     if (done == 0) {
         return PF_RUNTIME_ADAPTER_RUNNING;
@@ -618,7 +617,7 @@ static pf_runtime_adapter_status cleanup(void *context) {
             kill(p->pid, SIGKILL);
         }
         if (p->group_possible) {
-            signal_group(p, SIGKILL, &wall, NULL);
+            signal_group(p, SIGKILL, &wall);
         }
         while (reap(p) == 0) {
             if (!remaining_ms(&wall, PF_PROCESS_REAP_MS)) {
