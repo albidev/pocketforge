@@ -171,6 +171,52 @@ class CompileTests(unittest.TestCase):
         self.build()
         self.assertEqual(self.compiled_rows()[2], (4, 16, 1 << 37, 1, 1))
 
+    def test_compiled_parent_resolution(self):
+        child = ("arcade", "child.zip")
+        base = ("arcade", "dir/base.zip")
+        nes = ("nes", "base.nes")
+        root = (3, 0, 0, 65535, 0)
+        dangling = (15, 0, 0, 65535, 0)
+        resolved = (7, 0, 0, 1, 1)
+        link = ("child", "base")
+        # Games are in catalog order. Links are exact provider declarations.
+        cases = (
+            ("no parent declaration", [child], [], [root]),
+            ("absent stem", [child], [link], [dangling]),
+            ("only a non-arcade stem matches", [child, nes], [link], [dangling, root]),
+            ("undeclared parent found by stem", [child, base], [link], [resolved, root]),
+            ("exact extensionless name", [child, ("arcade", "base")], [link], [resolved, root]),
+            ("declared parent found by stem", [child, base], [link, ("base", None)],
+             [resolved, root]),
+            ("basename with extension is not the stem", [child, base], [("child", "base.zip")],
+             [dangling, root]),
+            ("case mismatch", [child, base], [("child", "Base")], [dangling, root]),
+            ("two arcade candidates", [child, base, ("arcade", "other/base.rom")], [link],
+             [dangling, root, root]),
+            ("non-arcade duplicate ignored", [child, base, nes], [link], [resolved, root, root]),
+            ("self-parent", [child], [("child", "child")], "PARENT_CYCLE"),
+            ("two-node cycle", [child, base], [link, ("base", "child")], "PARENT_CYCLE"),
+            ("trail ends at dangling parent", [child, base], [link, ("base", "missing")],
+             [resolved, dangling]),
+            ("trail joins memoized depth", [base, child, ("arcade", "leaf.zip")],
+             [link, ("leaf", "child")], [root, (7, 0, 0, 0, 1), (7, 0, 0, 1, 2)]),
+        )
+        for branch, games, links, expected in cases:
+            with self.subTest(branch=branch):
+                self.games = [dict(system=system, path=path, title=f"Game {i}")
+                              for i, (system, path) in enumerate(games)]
+                self.spec["entries"] = []
+                for name, parent in links:
+                    entry = dict(mame_short_name=name)
+                    if parent is not None:
+                        entry["parent_short_name"] = parent
+                    self.spec["entries"].append(entry)
+                self.build()
+                if isinstance(expected, str):
+                    self.error(expected)
+                else:
+                    self.assertEqual(self.compiled_rows(), expected)
+
     def test_output_path_traversal(self):
         nested = self.root / "deep" / "inside"
         nested.mkdir(parents=True)
@@ -356,6 +402,48 @@ class CompileTests(unittest.TestCase):
         shallow = bytearray(blob)
         struct.pack_into("<H", shallow, 41 + 27, 43)
         self.assertEqual(reader(ctypes.byref(view), bytes(shallow), len(blob), pfc, len(pfc)), 1)
+
+    def test_compiled_parent_depth_limit(self):
+        # Generate the boundary sidecar from two real builder rows. Matching a provider
+        # against every node of the full chain in the builder would take quadratic time.
+        self.games = [dict(system="arcade", title=name, path=name) for name in ("Child", "Parent")]
+        self.spec["entries"] = [dict(mame_short_name="Child", parent_short_name="Parent"),
+                                dict(mame_short_name="Parent")]
+        self.build()
+        side = json.loads(self.side.read_bytes())
+        child, root = sorted(side.pop("games"), key=lambda row: row["title"])
+        cases = (
+            ("maximum depth", 65534, (7, 0, 0, 1, 65534)),
+            ("one edge over the game limit", 65535, "LIMIT_EXCEEDED"),
+        )
+        for branch, depth, expected in cases:
+            with self.subTest(branch=branch):
+                names = [f"n{i:05}" for i in range(depth + 1)]
+                games = [dict(system="arcade", title=name, path=name) for name in names]
+                pfc = catalog.compile_catalog(games)
+                self.cat.write_bytes(pfc)
+                side["catalog_sha256"] = hashlib.sha256(pfc).hexdigest()
+                rows = []
+                for i, name in enumerate(names):
+                    template = root if i == depth else child
+                    fields = template["metadata"].copy()
+                    fields["mame_short_name"] = dict(fields["mame_short_name"], value=name)
+                    if i < depth:
+                        fields["parent_short_name"] = dict(fields["parent_short_name"],
+                                                           value=names[i + 1])
+                    rows.append(dict(template, game_id=f"game:v1:main:0:{name}",
+                                     title=name, metadata=fields))
+                self.side.write_text(json.dumps(dict(side, games=rows), separators=(",", ":")))
+                rows.clear()
+                if isinstance(expected, str):
+                    self.error(expected)
+                else:
+                    records = self.compiled_rows()
+                    self.assertEqual(len(records), depth + 1)
+                    self.assertEqual(records[0], expected)
+                    for i in range(1, depth):
+                        self.assertEqual(records[i], (7, 0, 0, i + 1, depth - i))
+                    self.assertEqual(records[-1], (3, 0, 0, 65535, 0))
 
     def test_checksum_only_conflict_flag(self):
         self.games = [dict(system="arcade", title="A", path="a.zip")]
