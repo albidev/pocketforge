@@ -784,6 +784,22 @@ class Transactions(Fixture):
         self.assertEqual(b"persist", self.save.read_bytes())
         self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
 
+    def test_reader_generation_limit(self):
+        self.success("install", self.src)
+        third = self.base / "third"
+        package(third, "3.0.0")
+        with packages._directory(self.live) as first:
+            def read_generation():
+                fd = os.open("manifest.json", os.O_RDONLY | os.O_NONBLOCK, dir_fd=first)
+                with os.fdopen(fd, "rb") as stream:
+                    return json.loads(stream.read())["version"]
+
+            self.success("install", self.update)
+            self.assertEqual("1.0.0", read_generation())
+            self.success("install", third)
+            with self.assertRaises(FileNotFoundError):
+                read_generation()
+
     def test_wire_widths(self):
         descriptor = self.src / "package.json"
         for digits in (10, 11):

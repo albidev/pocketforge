@@ -87,9 +87,12 @@ pf apps-recover --target DIR --target-id ID
 All four operations hold an exclusive nonblocking advisory lock on the selected target
 directory descriptor. Coordinate other writers, registry builds, app-data writers, mounts
 and directory moves separately. The host target must be privately controlled and free of
-nested mounts, including bind mounts. An open directory handle gives readers one generation
-for subsequent relative opens. Independent path lookups spanning activation can see different
-generations. Registry publication and consumer snapshot semantics follow Q15a.
+nested mounts, including bind mounts. Only the live generation and one previous generation
+are retained at rest. A reader holding the v1 directory open can resolve its files after
+updating to v2. Updating to v3 reclaims v1, so a later relative open on that same handle
+can fail with ENOENT. Independent path lookups spanning activation can see different generations.
+The future Q10/Q21 launcher and process adapter must prevent updates while that app runs.
+Coordination remains open. Registry publication and consumer snapshot semantics follow Q15a.
 
 One transaction at a time owns `packages/.package-journal.json`. It uses Q13's strict reader,
 atomic journal writer, directory sync, generation ID and event hooks. Q07 persists files through
