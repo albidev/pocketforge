@@ -78,7 +78,8 @@ pf apps-recover --target DIR --target-id ID
   before detachment. A later reclamation failure can leave partially deleted data and a
   committed removal journal. Recovery retries deletion. Rollback of the same ID can instead
   finish software cleanup, cancel the pending purge and restore the retained package.
-  Already deleted data stays deleted.
+  Rollback checks the registry claim before changing the pending purge. A refusal preserves
+  the journal, backup layout and data for recovery. Already deleted data stays deleted.
 - Dry run performs input, installed-state and policy checks without creating directories,
   lock files, staging or journal records. It returns `writes: 0` for `DRY_RUN`. It cannot
   predict a subsequent filesystem write or exchange failure.

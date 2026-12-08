@@ -965,6 +965,36 @@ class Transactions(Fixture):
             self.error("SOURCE_INVALID", "install", third, *dry)
             self.assertEqual(tree, snapshot(self.target))
 
+    def test_claimed_active_rollback(self):
+        self.success("install", self.src)
+        self.success("install", self.update)
+        package(self.live.parent / "alternate.app")
+        before = snapshot(self.target)
+        self.error("APP_ID_CLAIMED", "rollback", ID)
+        self.assertEqual(before, snapshot(self.target))
+
+    def test_claimed_pending_purge(self):
+        self.success("install", self.src)
+        self.success("install", self.update)
+
+        def stop(event):
+            if event == "committed":
+                raise RuntimeError("before retirement")
+
+        with self.assertRaisesRegex(RuntimeError, "before retirement"):
+            packages.remove(self.target, "host", ID, purge_data=True, hook=stop)
+        alternate = self.live.parent / "alternate.app"
+        package(alternate)
+        before = snapshot(self.target)
+        self.error("APP_ID_CLAIMED", "rollback", ID)
+        self.assertEqual(before, snapshot(self.target))
+        self.assertEqual("RECOVERED", self.success("recover"))
+        self.assertFalse(self.save.parent.exists())
+        self.assert_generation(self.live, None)
+        self.assert_generation(self.live.parent / ("." + ID + ".previous"), "2.0.0")
+        self.assertEqual({alternate.name, "." + ID + ".previous"},
+                         {path.name for path in self.live.parent.iterdir()})
+
     def test_existing_registry_id_claim(self):
         self.live.parent.mkdir()
         alternate = self.live.parent / "alternate.app"

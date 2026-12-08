@@ -505,6 +505,7 @@ def rollback(target, target_id, app_id, *, hook=None, sync_dir=deploy._fsync_dir
                 deploy._fail("RECOVERY_REQUIRED", "run apps-recover before rollback")
             if _dir(directory, app_id) is not None:
                 _bad_state("committed removal still has an active package")
+            _available_slot(directory, app_id)
             # Finish software cleanup while preserving whatever data remains.
             _finish(directory, journal | {"purge": False}, hook, sync_dir)
         _check_id(app_id, "APP_ID_INVALID")
@@ -512,7 +513,8 @@ def rollback(target, target_id, app_id, *, hook=None, sync_dir=deploy._fsync_dir
         if not backup:
             deploy._fail("NO_BACKUP", "no retained generation for this ID")
         old = _state_package(directory, app_id, app_id)
-        _available_slot(directory, app_id)
+        if not journal:
+            _available_slot(directory, app_id)
         if _digest(old) == _digest(backup):
             _bad_state("backup and active generations are identical")
         _transact(root, target_id, app_id, old, backup, _digest(backup), False, hook, sync_dir)
