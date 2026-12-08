@@ -50,7 +50,7 @@ def package(path, version="1.0.0", extra=None, edit_manifest=None):
 
 class Fixture(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
+        temp = tempfile.TemporaryDirectory(dir=os.environ.get("PF_PACKAGE_FIXTURE_DIR"))
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
         self.src = self.base / "source"
@@ -1003,33 +1003,41 @@ class Transactions(Fixture):
                     finally:
                         os.chflags(path, original)
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "native statx requires Linux")
+    def linux_flags_unavailable(self, reason):
+        if os.environ.get("PF_REQUIRE_LINUX_FLAGS") == "1":
+            self.fail(reason)
+        self.skipTest(reason)
+
     def test_native_statx_loader(self):
         import ctypes
 
+        if not sys.platform.startswith("linux"):
+            self.linux_flags_unavailable("native statx requires Linux")
         native = getattr(ctypes.CDLL(None), "statx", None)
         if native is None:
-            self.skipTest("libc does not export statx")
+            self.linux_flags_unavailable("libc does not export statx")
         self.assertEqual(ctypes.cast(native, ctypes.c_void_p).value,
                          ctypes.cast(packages._statx, ctypes.c_void_p).value)
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux inode flags require Linux")
     def test_purge_linux_flagged_inode(self):
+        if not sys.platform.startswith("linux"):
+            self.linux_flags_unavailable("Linux inode flags require Linux")
         if packages._statx is None:
-            self.skipTest("native statx unavailable")
-        chattr = shutil.which("chattr")
-        if chattr is None:
-            self.skipTest("chattr is unavailable")
+            self.linux_flags_unavailable("native statx unavailable")
+        chattr = shlex.split(os.environ.get("PF_CHATTR", "chattr"))
+        if not chattr or shutil.which(chattr[0]) is None:
+            self.linux_flags_unavailable("chattr is unavailable")
         self.success("install", self.src)
         for flag in ("a", "i"):
             with self.subTest(flag=flag):
-                result = subprocess.run([chattr, "+" + flag, self.save], capture_output=True,
+                self.assertEqual("DRY_RUN", self.success("remove", ID, "--purge-data", "--dry-run"))
+                result = subprocess.run([*chattr, "+" + flag, self.save], capture_output=True,
                                         text=True, env=os.environ | {"LC_ALL": "C"})
                 if result.returncode:
                     reason = result.stderr.strip()
                     if any(s in reason.lower() for s in ("not permitted", "permission denied",
                                                          "not supported")):
-                        self.skipTest(reason)
+                        self.linux_flags_unavailable(reason)
                     self.fail(f"chattr +{flag} failed: {reason}")
                 try:
                     before = snapshot(self.target)
@@ -1037,7 +1045,7 @@ class Transactions(Fixture):
                         self.error("IO_ERROR", "remove", ID, "--purge-data", *dry)
                         self.assertEqual(before, snapshot(self.target))
                 finally:
-                    subprocess.run([chattr, "-" + flag, self.save], check=True)
+                    subprocess.run([*chattr, "-a", "-i", self.save], check=True)
 
     def test_purge_linux_attributes(self):
         self.success("install", self.src)
