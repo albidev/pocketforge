@@ -187,11 +187,15 @@ The portable launcher performs no index file operations.
 
 `make test-apps-list` exercises the portable screens, directory identity, all 20 PFA1 reasons
 and 128 corruption attempts producing 94 distinct malformed indexes in the two-row golden.
-The host loader tests use a CLI-built index. SDL dummy-driver sessions exercise the desktop
-entry point with a selected index, an omitted option and a missing file. When a games catalog
-is present, the trace runs each index case (selected or missing) in both argument orders.
-Applications opens the list or the index error respectively. Both routes return Home and open
-the populated Gaming Platforms screen.
+Reload tests keep Details bound through a same-slot rename, a move and changes in list size.
+They check the displayed title and the focused row after B. Removing the directory returns
+to the first remaining row.
+
+The host loader tests use a CLI-built index. SDL dummy-driver sessions exercise all five
+attachment states through the desktop entry point, alone and with a populated games catalog.
+Each combined session visits Applications, returns Home and opens Gaming Platforms. The catalog
+precedes and follows the index option in separate runs. OFF omits the option and uses the
+default ROM root ID to exercise both catalog positions.
 
 At `a1bd7f1`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,512
 Applications checks. [Run 48065875660][q15b-mips]
@@ -207,9 +211,13 @@ passed 10,554 Applications checks, including focus at an in-range slot after a s
 At the round-4 tip `dc3480e`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and
 passed 10,554 Applications checks. [Run 48072748607, job 147499634420][q15b-r4-mips]
 
+At the round-5 tip `953864f`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and
+passed 10,669 Applications checks. [Run 48075609903, job 147510711588][q15b-r5-mips]
+
 Device validation remains open. App execution, grants, install/remove and search are outside Q15b.
 
 [q15b-mips]: https://github.com/albidev/pocketforge/actions/runs/48065875660/job/147475638864
 [q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
 [q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103
 [q15b-r4-mips]: https://github.com/albidev/pocketforge/actions/runs/48072748607/job/147499634420
+[q15b-r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48075609903/job/147510711588

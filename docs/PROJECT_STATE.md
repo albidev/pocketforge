@@ -3,6 +3,9 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q15b fix round 6 (REVIEW, `q15b-apps-list`) covers six Details reload transitions and all
+  five index states alone and in both catalog argument orders. Round-5 pinned QEMU passed
+  10,669 Applications checks at `953864f`. [Run 48075609903, job 147510711588][q15b-r5-mips]
 - Q15b (REVIEW, `q15b-apps-list`) passed 10,512 Applications checks under QEMU at `a1bd7f1`
   in pinned run 48065875660. Round 2 passed 10,545 on host and caught all four reviewer mutants
   covering catalog and index coexistence, directory identity, focus and read-error cleanup.
@@ -15,7 +18,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
   At `dc3480e`, pinned QEMU passed 10,554 Applications checks. [Round-4 job][q15b-r4-mips]
   Round 5 checks each replacement row's directory and label and exercises both catalog argument
   orders with a selected or missing index. Host tests passed 10,669 Applications checks and all
-  seven Applications SDL sessions. Round-5 QEMU, physical validation and app execution remain open.
+  seven Applications SDL sessions. Physical validation and app execution remain open.
   [Registry and launcher](contracts/APP_REGISTRY.md)
 - Q24 (DONE host, PR #36 merge `4fdd710`) runs explicitly mapped host emulators from Details;
   only a clean exit updates history. Merge head `ea4fc04` passed host, sanitizer, desktop,
@@ -162,6 +165,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 [q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
 [q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103
 [q15b-r4-mips]: https://github.com/albidev/pocketforge/actions/runs/48072748607/job/147499634420
+[q15b-r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48075609903/job/147510711588
 [q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
 
 ## Code map

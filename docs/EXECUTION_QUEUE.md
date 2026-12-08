@@ -58,6 +58,27 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15b fix round 6 (2026-12-08, `q15b-apps-list`, REVIEW)
+
+- Six table rows check reloads while Details is open. They cover unchanged and renamed apps
+  at the same slot, moves, removal, shrink and growth. A same-slot rename must show the new
+  title in Details and on the bound row after B. Existing displaced-row checks still apply.
+- The SDL trace checks all five loader states alone and in both catalog argument orders.
+  A truncated PFA1 and a future envelope select their distinct error frames. OFF omits the
+  index and positions the catalog on either side of the default ROM root ID option.
+- RED on each real make target preceded its clean pass. The same-slot mutant closed Details.
+  The desktop mutant showed Mode (`f988f4af`) for Invalid App Index (`6e856e17`). On replay
+  all six mutants failed runtime assertions, including both stale rows and both lost catalogs.
+- The list and SDL targets, `make check`, sanitizers, desktop build and GCC 15 syntax (11 C
+  files) exited 0. Host and sanitizers each passed 10,956 Applications checks, 27/27 screen/event
+  pairs, 1,090 Play checks and 33 SDL sessions (15 Applications and 18 Play). Each matched all
+  72 frozen frames and reported zero mismatches across 12,000 gaming actions. The frame file
+  is byte-identical to `953864f` and retains all 63 base rows.
+- At `953864f`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,669
+  Applications checks. [Run 48075609903, job 147510711588][q15b-r5-mips]
+  The local Docker command exited 126. Round-6 QEMU, physical validation, app execution and
+  grants remain open.
+
 ### Q15b fix round 5 (2026-12-08, `q15b-apps-list`, REVIEW)
 
 - Seven READY reloads cover the moved duplicate and empty list, rename and removal in Details,
@@ -76,7 +97,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   is byte-identical to `dc3480e` and retains all 63 base rows.
 - At `dc3480e`, pinned CI passed 10,554 Applications checks under QEMU.
   [Run 48072748607, job 147499634420][q15b-r4-mips]
-  Local Docker exited 126. Round-5 QEMU, physical validation, app execution and grants remain open.
+  Local Docker exited 126. Round-5 QEMU subsequently passed at `953864f`. [CI job][q15b-r5-mips]
 
 ### Q15b fix round 4 (2026-12-08, `q15b-apps-list`, REVIEW)
 
@@ -118,6 +139,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 [q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
 [q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103
 [q15b-r4-mips]: https://github.com/albidev/pocketforge/actions/runs/48072748607/job/147499634420
+[q15b-r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48075609903/job/147510711588
 
 ### Q15b fix round 2 (2026-12-08, `q15b-apps-list`, REVIEW)
 
