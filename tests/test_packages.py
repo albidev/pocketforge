@@ -1587,6 +1587,8 @@ class Transactions(Fixture):
             package(source, edit_manifest=field)
             for options in (["--dry-run"], []):
                 with self.subTest(field=field, options=options):
+                    action = "plan" if options else "apply"
+                    self.select_target(source.name + "-" + action)
                     before = snapshot(self.base)
                     status, reply = self.do("install", source, *options)
                     self.assertEqual((2, "PACKAGE_INVALID"), (status, reply.get("code")), reply)
@@ -1768,6 +1770,7 @@ class Transactions(Fixture):
             ("cancel purged", None, two, two),
         )
         total = 0
+        boundaries = 0
         for caller, old, prior, new in cases:
             with self.subTest(caller=caller):
                 self.select_target("sync-" + caller)
@@ -1828,6 +1831,12 @@ class Transactions(Fixture):
                     pending = journal_published <= index < len(expected) - 1
                     status = "RECOVERED" if pending or pending_purge else "NOTHING_TO_RECOVER"
                     self.assertEqual(status, self.success("recover"))
+                    if caller == "first" and index < 0:
+                        self.assertFalse(self.live.parent.exists())
+                        self.assertEqual(b"persist", self.save.read_bytes())
+                        self.assertEqual("INSTALLED", self.success("install", self.src))
+                        self.assert_package_state(one, None)
+                        return
                     activated = index >= activation
                     purged = (caller in ("absent data", "cancel purged")
                               or (purge and activated) or pending_purge)
@@ -1835,8 +1844,11 @@ class Transactions(Fixture):
                                               old if activated else prior, purged=purged)
                     self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
 
-                total += exercise(self, self.target, run, expected, retry)
+                syncs, changes = exercise(self, self.target, run, expected, retry)
+                total += syncs
+                boundaries += changes
         print(f"Package transaction fsync EIO: {total} rows across {len(cases)} callers")
+        print(f"Rename/unlink EIO boundaries: {boundaries}")
 
     def interrupt_purge(self, event):
         def stop(name):
@@ -1876,6 +1888,7 @@ class Transactions(Fixture):
             ("committed", "rollback", [p, p, p, p]),
         )
         total = 0
+        boundaries = 0
         for event, operation, expected in cases:
             with self.subTest(event=event, operation=operation):
                 self.select_target(event + "-" + operation)
@@ -1920,8 +1933,35 @@ class Transactions(Fixture):
                         self.assert_package_state(live, None)
                     self.assertEqual("NOTHING_TO_RECOVER", recover()["status"])
 
-                total += exercise(self, self.target, recover, expected, retry)
+                syncs, changes = exercise(self, self.target, recover, expected, retry)
+                total += syncs
+                boundaries += changes
         print(f"Package recovery fsync EIO: {total} rows across {len(cases)} interrupted layouts")
+        print(f"Rename/unlink EIO boundaries: {boundaries}")
+
+    def test_interrupted_bootstrap_removal_eio(self):
+        for side in ("before", "after"):
+            with self.subTest(side=side):
+                self.select_target("bootstrap-" + side)
+                unfinished = self.target / ".pocketforge-packages.new"
+                unfinished.mkdir(mode=0o700)
+                rmdir = os.rmdir
+                checkpoint = []
+
+                def fail(path):
+                    self.assertEqual(unfinished, path)
+                    if side == "after":
+                        rmdir(path)
+                    checkpoint.append(snapshot(self.base))
+                    raise OSError(errno.EIO, "bootstrap cleanup")
+
+                with mock.patch.object(os, "rmdir", fail):
+                    self.error("IO_ERROR", "install", self.src, preflight=False)
+                self.assertEqual([snapshot(self.base)], checkpoint)
+                self.assertEqual(side == "before", unfinished.exists())
+                self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
+                self.assertEqual("INSTALLED", self.success("install", self.src))
+                self.assert_package_state("1.0.0", None)
 
     def test_wire_widths(self):
         descriptor = self.src / "package.json"

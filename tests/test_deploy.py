@@ -309,6 +309,7 @@ class DeployTests(unittest.TestCase):
         gen = gens + "/generation"
         files = gen + "/files"
         total = 0
+        boundaries = 0
         for previous in (None, "installed"):
             with self.subTest(previous=previous):
                 if previous:
@@ -344,14 +345,18 @@ class DeployTests(unittest.TestCase):
 
                 name = "apps/demo.bin"
                 original = (FIXTURE / "source" / name).read_bytes()
-                total += exercise(self, self.target, run, expected, retry)
+                syncs, changes = exercise(self, self.target, run, expected, retry)
+                total += syncs
+                boundaries += changes
                 shutil.rmtree(self.target)
                 shutil.copytree(FIXTURE / "target", self.target)
         print(f"Deploy apply fsync EIO: {total} rows across first and repeat apply")
+        print(f"Rename/unlink EIO boundaries: {boundaries}")
 
     def test_recover_fsync_by_phase(self):
         state = deploy.STATE_DIR
         total = 0
+        boundaries = 0
         for previous in (False, True):
             for event in ("journal_staging_durable", "journal_verified_durable", "activated",
                           "journal_committed_durable"):
@@ -387,8 +392,11 @@ class DeployTests(unittest.TestCase):
                         self.assertEqual("ROLLED_BACK", run()["status"])
                         self.assertEqual(before, snapshot(self.target))
 
-                    total += exercise(self, self.target, run, expected, retry)
+                    syncs, changes = exercise(self, self.target, run, expected, retry)
+                    total += syncs
+                    boundaries += changes
         print(f"Deploy recovery fsync EIO: {total} rows across eight interrupted layouts")
+        print(f"Rename/unlink EIO boundaries: {boundaries}")
 
     def test_unknown_home_directory_is_a_json_error(self):
         nobody = "~pf_no_such_user_6284"
