@@ -2,6 +2,11 @@
 import argparse
 import getpass
 import re
+import secrets
+import hmac
+
+def derive(key, domain, client, device):
+    return hmac.digest(hmac.digest(key, domain, 'sha256'), client+device, 'sha256')
 
 def provision(exchange, reference, key, secret):
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -11,10 +16,15 @@ def provision(exchange, reference, key, secret):
         raise ValueError("invalid key or credential length")
     if exchange("HELLO 1")!="OK 1" or exchange("VAULT STATUS")!="VAULT PROTECTED":
         raise RuntimeError("protected vault unavailable")
-    response=exchange("VAULT CHALLENGE")
+    client=secrets.token_bytes(32)
+    response=exchange("VAULT CHALLENGE2 "+client.hex())
     if not re.fullmatch(r"CHALLENGE [0-9a-f]{64}",response):
         raise RuntimeError("challenge rejected")
-    nonce=bytes.fromhex(response[10:])
+    device=bytes.fromhex(response[10:])
+    proof=exchange("VAULT PROOF2")
+    if not re.fullmatch(r"PROOF [0-9a-f]{64}",proof) or not hmac.compare_digest(bytes.fromhex(proof[6:]),derive(key,b"PF-DEVICE-PROOF-V2",client,device)):
+        raise RuntimeError("device authentication failed")
+    nonce=derive(key,b"PF-DEVICE-IV-V2",client,device)
     aad=b"PF-VAULT-PUT-V1\0"+nonce+reference.encode("ascii").ljust(16,b"\0")
     envelope=AESGCM(key).encrypt(nonce[:12],secret,aad)
     def stage(command):
