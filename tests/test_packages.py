@@ -443,17 +443,24 @@ class Transactions(Fixture):
             expected.extend(("sync:forgotten", "finished"))
             self.assertEqual(expected, events)
             total += len(events)
-            for event in events:
-                with self.subTest(verb=verb, event=event):
+            faults = [(event, RuntimeError) for event in events]
+            faults.extend((event, OSError) for event in events if event.startswith("sync:"))
+            for event, fault in faults:
+                with self.subTest(verb=verb, event=event, fault=fault.__name__):
                     shutil.rmtree(self.target)
                     shutil.copytree(baseline, self.target)
 
                     def crash(name):
                         if name == event:
+                            if fault is OSError:
+                                raise OSError(errno.EIO, event)
                             raise RuntimeError("interruption")
 
-                    with self.assertRaisesRegex(RuntimeError, "interruption"):
-                        run(crash)
+                    if fault is OSError:
+                        self.rejected("IO_ERROR", run, crash)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "interruption"):
+                            run(crash)
                     reached = set(expected[:expected.index(event) + 1])
                     active = "sync:ready" in reached
                     retired = prior and "sync:committed" in reached
@@ -840,7 +847,10 @@ class Transactions(Fixture):
 
         with mock.patch.object(os, "fsync", fail_target):
             self.error("IO_ERROR", "install", self.src)
-        self.assertEqual([], list(root.iterdir()))
+            self.assertEqual([], list(root.iterdir()))
+            self.error("IO_ERROR", "install", self.src)
+            self.assertEqual([], list(root.iterdir()))
+            self.assertEqual(b"persist", self.save.read_bytes())
 
         def observe(fd):
             fsync(fd)
@@ -855,6 +865,27 @@ class Transactions(Fixture):
             result = packages.install(self.target, "host", self.src, hook=journal)
         self.assertEqual(["synced target", "journal"], events)
         self.assertEqual("INSTALLED", result["status"])
+        self.assert_package_state("1.0.0", None)
+
+    def test_staged_file_mode_sync_failure(self):
+        root = self.live.parent
+        fsync = os.fsync
+
+        def fail_executable(fd):
+            info = os.fstat(fd)
+            if stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o755:
+                raise OSError(errno.EIO, "staged executable sync failed")
+            fsync(fd)
+
+        with mock.patch.object(os, "fsync", fail_executable):
+            self.error("IO_ERROR", "install", self.src)
+        journal = json.loads((root / packages.JOURNAL).read_bytes())
+        self.assertEqual("staging", journal["state"])
+        stage = "." + journal["transaction"]
+        self.assert_generation(root / stage, "1.0.0", files=["bin/demo.pfapp"])
+        self.assert_package_state(None, None, hidden=(packages.JOURNAL, stage))
+        self.assertEqual("RECOVERED", self.success("recover"))
+        self.assertEqual("INSTALLED", self.success("install", self.src))
         self.assert_package_state("1.0.0", None)
 
     def test_first_install_mkdir_interruptions(self):
@@ -1262,6 +1293,20 @@ class Transactions(Fixture):
 
     def assert_recovery_syncs_before_retired_unlink(self):
         root = self.live.parent
+        retired, = root.glob(".retired-*")
+        before = snapshot(self.target)
+
+        def fail_retirement_parent(path):
+            if path == root and retired.exists():
+                raise OSError(errno.EIO, "retired generation parent sync failed")
+            deploy._fsync_dir(path)
+
+        self.rejected("IO_ERROR", packages.recover, self.target, "host",
+                      sync_dir=fail_retirement_parent)
+        self.assertEqual(before, snapshot(self.target))
+        self.assertEqual("committed", json.loads((root / packages.JOURNAL).read_bytes())["state"])
+        self.assert_generation(retired, "1.0.0")
+        self.assertEqual(b"persist", self.save.read_bytes())
         events = []
         fsync, unlink = os.fsync, os.unlink
 
@@ -1292,6 +1337,15 @@ class Transactions(Fixture):
         with self.assertRaisesRegex(RuntimeError, "before purge"):
             packages.remove(self.target, "host", ID, purge_data=True, hook=stop)
         shutil.rmtree(self.save.parent)
+        before = snapshot(self.target)
+
+        def fail_purge_parent(path):
+            if path == parent:
+                raise OSError(errno.EIO, "purge parent sync failed")
+            deploy._fsync_dir(path)
+
+        self.rejected("IO_ERROR", packages.recover, self.target, "host", sync_dir=fail_purge_parent)
+        self.assertEqual(before, snapshot(self.target))
         syncs = []
 
         def observe(path):
