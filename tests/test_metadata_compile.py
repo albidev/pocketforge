@@ -249,3 +249,9 @@ class CompileTests(unittest.TestCase):
                                       kept=claim("Europe"), rejected=claim("Japan")))
         self.side.write_text(json.dumps(side))
         self.error("SIDECAR_INVALID")
+
+    def test_existing_host_output_names(self):
+        # Q08b accepts a host filename containing punctuation outside Q07 game-ID grammar.
+        side = self.root / "host:metadata.json"
+        metadata.build_sidecar(self.cat, "main", [self.provider], str(side))
+        self.assertEqual(self.compile("--sidecar", str(side), "-o", str(self.root / "a:b"))[0], 0)

@@ -372,7 +372,10 @@ def _atomic_sidecar(output, data, protected):
         if (selected_parent.st_dev, selected_parent.st_ino) != parent_identity:
             _fail("OUTPUT_INVALID", "output parent path changed during validation")
 
-        storage.atomic_write_at(directory_fd, absolute.name, data, input_identities)
+        # Path.name is already a single host basename. Q07 game-ID path grammar would
+        # also reject legal host output names such as "games:metadata.json".
+        storage._replace_at(directory_fd, absolute.name, memoryview(data), input_identities,
+                            require_single_link=False)
     except (storage.StorageError, OSError, TypeError, NotImplementedError, ValueError) as exc:
         _fail("OUTPUT_INVALID", f"atomic sidecar write failed: {exc}")
     finally:
