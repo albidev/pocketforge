@@ -224,6 +224,26 @@ static void test_transport(void) {
     CHECK(close(fd) == 0);
 }
 
+static void test_report_at_three(void) {
+    char *args[] = {"/alias", "cloexec", "3", NULL};
+    setup("original report writer at fd 3", args);
+    int input = fcntl(STDIN_FILENO, F_DUPFD, 4);
+    CHECK(input >= 4);
+    int flags = fcntl(3, F_GETFD);
+    int saved = -1;
+    if (flags >= 0) {
+        saved = fcntl(3, F_DUPFD, 4);
+        CHECK(saved >= 4 && close(3) == 0);
+    }
+    CHECK(close(STDIN_FILENO) == 0);
+    finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(dup2(input, STDIN_FILENO) == STDIN_FILENO && close(input) == 0);
+    if (saved >= 0) {
+        CHECK(dup2(saved, 3) == 3 && fcntl(3, F_SETFD, flags) == 0);
+        CHECK(close(saved) == 0);
+    }
+}
+
 static void test_descriptor_edges(void) {
     char *args[] = {"/alias", "closed-stdout", NULL};
     setup_adapter("closed stdout at exec boundary", args, 1);
@@ -1123,6 +1143,7 @@ int main(int argc, char **argv) {
 #ifdef __linux__
     test_atfork_descriptor(1);
 #endif
+    test_report_at_three();
     test_descriptor_edges();
     test_validation();
     test_start_races();
