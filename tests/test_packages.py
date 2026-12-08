@@ -1559,6 +1559,18 @@ class Transactions(Fixture):
                     self.assertEqual((2, "PACKAGE_INVALID"), (status, reply.get("code")), reply)
                     self.assertEqual(before, snapshot(self.base))
 
+    def test_retained_descriptor_mode_refuses_rollback(self):
+        self.success("install", self.src)
+        self.success("install", self.update)
+        self.assert_package_state("2.0.0", "1.0.0")
+        descriptor = self.live.parent / ("." + ID + ".previous") / "package.json"
+        descriptor.chmod(0o600)
+        before = snapshot(self.base)
+        status, reply = self.do("rollback", ID)
+        self.assertEqual((2, "STATE_INVALID"), (status, reply.get("code")), reply)
+        self.assertEqual(before, snapshot(self.base))
+        self.assertEqual([(ID, "2.0.0", "OK")], self.indexed())
+
     def test_wire_widths(self):
         descriptor = self.src / "package.json"
         # No ten-digit integer fits a v1 size. Check its parsed value before field validation.
