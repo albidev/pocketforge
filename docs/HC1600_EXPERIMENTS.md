@@ -527,6 +527,30 @@ symbol/export, target, hash and rollback checks. Never patch ELF metadata.
 Full stock symbol audit and integrated test logs still required, no hardware
 acceptance or SD writes. Stock loader compatibility remains unproven.
 
+
+### REA-056 — First shared SDK launcher render on physical HC1600
+
+Maintainer reports PF-LAUNCHER-001 running and supplied a physical photo
+showing the actual PocketForge Home on R36S-V3.0: Gaming, Applications,
+Developer and Connected cards, Gaming focused, A SELECT/B BACK footer.
+The existing DESKTOP badge remains visible; replace with a truthful
+platform label in a subsequent reviewed SDK change. Empty/unconnected
+sections reported, consistent with the first slice having no attached
+catalog, app registry, emulator map or persistence. Photo confirms native
+launcher rendering, not the contents of individual mode screens.
+The ISA preflight issue was resolved sufficiently for this observed launch;
+exact final preflight log, installed SHA256, full SDK/QEMU frame parity logs,
+physical navigation, X isolation, FN and stock Quit/relaunch/game/save checks
+are not yet supplied. Do not mark those gates PASS. This is a separate
+experimental content-mode bridge, not full production launcher acceptance.
+Next: complete current-session navigation and lifecycle checks without
+additional SD writes; record candidate hash and import exact adapter source
+and tests separately. Then attach a real read-only catalog through the
+existing SDK and keep Play disabled until a safe stock handoff is verified.
+No speculative analog research, firmware edits or additional media writes
+required for current-session testing. DIAG-004 source checkpoint #46 remains
+unchanged. No release or merge performed by this evidence update.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are

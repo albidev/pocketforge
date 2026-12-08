@@ -3,6 +3,8 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Physical lab handoff — 2026-12-08
+- REA-056: maintainer photo confirms the first physical PF-LAUNCHER-001 shared SDK Home render on HC1600 with all four mode cards. Catalog/backend attachment and navigation/lifecycle acceptance remain open. See [launcher evidence](HC1600_EXPERIMENTS.md#rea-056--first-shared-sdk-launcher-render-on-physical-hc1600). No storage reliability or production release claim.
+
 - REA-055: physical DIAG-006 photos confirm empty proc input/sysfs input inventories, absent /dev/input (ENOENT), zero evdev/joystick scan, and registered major 13 INPUT in /proc/devices. IPC attached. Standard Linux analog discovery negative on this runtime; proportional analog capability remains unknown. Preserve DIAG-004 digital checkpoint, continue launcher integration; see [runtime evidence](HC1600_EXPERIMENTS.md#rea-055--diag-006-physical-runtime-inventory-2026-12-08).
 
 - REA-053: maintainer confirms left thumbstick mirrors D-pad, right mirrors ABXY (up X/down B/left Y/right A); down-right B+A. Native digital aliases cannot recover independent stick identity or proportional axes. See [confirmed mapping](HC1600_EXPERIMENTS.md#rea-053--integrated-thumbstick-digital-aliases-maintainer-confirmed). Analog capability discovery remains open.
