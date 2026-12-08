@@ -257,7 +257,7 @@ test-sdk-mipsel: test-emulator-frames-mipsel
 		-o build/launcher-portable-mipsel
 	@# 32-bit stack frames of the launcher core, unoptimized and with inlining.
 	@for opt in -O0 -O2 -Os; do \
-		for src in $(LAUNCHER_CORE) apps/graphics-demo/desktop_play.c; do \
+		for src in $(LAUNCHER_CORE) apps/graphics-demo/desktop_play.c sdk/src/app.c; do \
 			$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
 				-c $$src -o build/launcher-frame-mipsel.o || exit 1; done; done
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(EMULATOR_SRC) -o build/emulator-test-mipsel
@@ -467,10 +467,14 @@ SAMPLE_FLAGS = $(GRAPHICS_FLAGS) -Wframe-larger-than=4096
 SAMPLE_FIXTURES = tests/fixtures/sample
 SAMPLE_SCRIPT = UADADDAUALRA<Y>BA
 
-.PHONY: sample-headless test-sample test-sample-sanitize test-sample-mipsel
+.PHONY: sample-headless sample-golden test-sample test-sample-sanitize test-sample-mipsel
 sample-headless:
 	mkdir -p build
 	$(HOST_CC) $(SAMPLE_FLAGS) $(SAMPLE_SRC) apps/sample/headless.c -o build/sample-headless
+
+sample-golden: sample-headless
+	build/sample-headless '$(SAMPLE_SCRIPT)' > build/sample-golden.txt
+	cp build/sample-golden.txt $(SAMPLE_FIXTURES)/frames.txt
 
 test-sample test-sample-sanitize: SAMPLE_CC = $(HOST_CC)
 test-sample-sanitize: SAMPLE_EXTRA = $(SANITIZE_FLAGS)

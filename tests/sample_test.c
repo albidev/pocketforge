@@ -3,6 +3,8 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE
 #include "pf_app.h"
+#include "pf_widgets.h"
+#include "pf_text.h"
 #include "../apps/sample/sample.h"
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -27,16 +29,23 @@ typedef struct {
 } probe;
 
 static const pf_action accept = PF_ACCEPT;
-static const pf_action unknown = (pf_action)91;
+static const pf_action unknown = (pf_action)PF_ACTION_COUNT;
 
 static void record(probe *p, char event)
 {
     pf_app_runner *r = p->runner;
+    pf_app_runner before = *r;
+    size_t length = p->length;
+    pf_action action = p->action;
+    int exit_value = p->exit_value;
     const pf_action *events[] = {NULL, &accept, &unknown};
     for (size_t i = 0; i < 3; ++i) {
         CHECK(pf_app_frame(r, events[i]) == PF_APP_BUSY);
         CHECK(r->phase == PF_APP_DISPATCHING);
-        CHECK(r->state == p);
+        CHECK(r->state == before.state);
+        CHECK(r->surface == before.surface);
+        CHECK(r->app == before.app);
+        CHECK(p->length == length && p->action == action && p->exit_value == exit_value);
     }
     CHECK(p->length + 1 < sizeof p->trace);
     p->trace[p->length++] = event;
@@ -126,7 +135,7 @@ static void test_scoreboard(void)
     static const unsigned expected[] = {0, 2, 0, 2, 1, 1, 1, 0, 2, 1};
     CHECK(sizeof expected / sizeof expected[0] == PF_ACTION_COUNT + 1);
     for (unsigned i = 0; i <= PF_ACTION_COUNT; ++i) {
-        sample_state state;
+        sample_state state = {2, {5, 6, 7}, 1};
         sample_app.init(&state);
         CHECK(state.selected == 0);
         CHECK(!sample_app.exit_requested(&state));
@@ -145,6 +154,29 @@ static void test_scoreboard(void)
     CHECK(state.scores[0] == UINT32_MAX);
     sample_app.handle(&state, PF_ACCEPT);
     CHECK(state.scores[0] == UINT32_MAX);
+}
+
+static void test_full_score_draw(void)
+{
+    static uint32_t pixels[PF_SCREEN_W * PF_SCREEN_H];
+    static uint32_t expected_pixels[PF_SCREEN_W * PF_SCREEN_H];
+    pf_surface surface = {pixels, PF_SCREEN_W, PF_SCREEN_H, PF_SCREEN_W};
+    pf_surface expected = {expected_pixels, PF_SCREEN_W, PF_SCREEN_H, PF_SCREEN_W};
+    sample_state state = {2, {0, 0, UINT32_MAX}, 0};
+    sample_app.draw(&state, &surface);
+    pf_clear(&expected, PF_COLOR_BG);
+    int y = pf_list_row(&expected, 2, 1);
+    pf_text_draw_right(&expected, 604, y + 12, "4294967295", 2, PF_COLOR_TEXT);
+    for (int row = y; row < y + PF_LIST_ROW_H; ++row) {
+        for (int x = 440; x < PF_SCREEN_W; ++x) {
+            unsigned offset = (unsigned)(row * PF_SCREEN_W + x);
+            CHECK(pixels[offset] == expected_pixels[offset]);
+        }
+    }
+    pf_footer_actions(&expected, "ADD POINT", 0, PF_COLOR_APPLICATIONS, "EXIT", "SCORE FULL");
+    for (int i = PF_FOOTER_RULE_Y * PF_SCREEN_W; i < PF_SCREEN_W * PF_SCREEN_H; ++i) {
+        CHECK(pixels[i] == expected_pixels[i]);
+    }
 }
 
 /* Compare the runner's stdout byte for byte, including the final newline. */
@@ -178,6 +210,7 @@ int main(int argc, char **argv)
         test_lifecycle(exits[i], 1);
     }
     test_scoreboard();
+    test_full_score_draw();
     CHECK(argc == 2);
     test_golden_frames(argv[1]);
     puts("sample lifecycle: 12/12 phase/events, 9 actions, 6 exit scenarios");
