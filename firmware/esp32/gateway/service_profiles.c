@@ -8,6 +8,15 @@ static int token(const char *s,size_t cap,int host){
     }
     return n>0&&n<cap;
 }
+static int dns_host(const char *s){
+    unsigned label=0;
+    for(;*s;s++){
+        if(*s=='.'){if(!label||s[-1]=='-')return 0;label=0;continue;}
+        if(!label&&*s=='-')return 0;
+        if(++label>63)return 0;
+    }
+    return label&&s[-1]!='-';
+}
 static int tailnet(const char *s){
     unsigned v[4]={0};
     for(unsigned i=0;i<4;i++){
@@ -19,7 +28,7 @@ static int tailnet(const char *s){
     return v[0]==100&&v[1]>=64&&v[1]<=127;
 }
 int pf_service_validate(const pf_service_profile *p){
-    if(!p||!p->port||!token(p->id,sizeof p->id,0)||!token(p->host,sizeof p->host,1)||
+    if(!p||!p->port||!token(p->id,sizeof p->id,0)||!token(p->host,sizeof p->host,1)||!dns_host(p->host)||
        !memchr(p->ip,0,sizeof p->ip)||!tailnet(p->ip)||
        !memchr(p->name,0,sizeof p->name)||!p->name[0]||
        !memchr(p->path,0,sizeof p->path)||p->path[0]!='/'||p->path[1]=='/'||
