@@ -9,6 +9,8 @@ No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
 ## Executive status
 
+- REA-054 follow-up: DIAG-005 maintainer reports all zero/UNKNOWN in Linux input discovery. Bounded scan negative; no proportional input demonstrated. Exact counters and digital regression still to confirm. Preserve DIAG-004 baseline; do not infer analog hardware absence.
+
 - DIAG-004 exact source checkpoint is available in [PR #46](https://github.com/albidev/pocketforge/pull/46), commit cfd1891. Do not reconstruct or modify the hardware baseline for subsequent experiments. REA-054 DIAG-005 is a separate host-tested Linux analog capability probe; MIPS and physical gates remain open.
 
 - REA-053: maintainer confirms native thumbstick digital aliases: left stick

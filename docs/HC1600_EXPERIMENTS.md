@@ -419,6 +419,26 @@ this environment. MIPS/QEMU, new libc import audit, real input capabilities,
 physical trial and source publication remain open. No result from this probe
 yet. A negative scan does not prove analog hardware is absent.
 
+
+### REA-054 follow-up — Negative Linux input discovery on hardware
+
+Maintainer reports DIAG-005 discovery display "all zero and UNKNOWN". This
+is negative evidence for the bounded runtime scan, not proof of hardware
+absence. Reinspection of the exact source archive confirms scan of event0..15
+and js0..3 once at load; ENOENT/ENODEV/ENXIO are not counted as errors.
+JS UNKNOWN indicates no successful JSIOCGAXES; LIVE UNKNOWN is an intentional
+IPC liveness label, not a discovery error. If opened, denied and other-error
+counts are all zero, the attempted opens fell in the uncounted missing-device
+category. Exact screen fields, installed binary hash, MIPS regression output,
+IPC status and digital regression were not supplied in this report; do not
+mark those gates PASS. No proportional axes demonstrated. Factory DTS has
+six disabled key_adc nodes, an empty gpio-keys node and a gpio_key_group
+node with a misspelled 'statsu' property; do not infer driver state from the
+latter. Keep DIAG-004 as the validated digital baseline. Next confirm IPC
+attached, digital buttons/FN still respond, and capture discovery summary;
+then consider bounded read-only proc/sysfs inventory (no event grabs or
+GPIO changes). No further deployment needed for current checks.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are
