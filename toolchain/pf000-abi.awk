@@ -7,6 +7,9 @@ function reject(reason) {
 function append(list, item) {
     return list ? list "," item : item
 }
+function bad_line() {
+    reject(section " line " NR ": " $0)
+}
 function legacy(version,    parts, n, j, limit) {
     if (version !~ /^GLIBC_[0-9]+([.][0-9]+)+$/) return 0
     n = split(substr(version, 7), parts, /[.]/)
@@ -31,34 +34,65 @@ $1 == "Type:" && $2 == "DYN" && /Shared object file/ { dyn = 1 }
 $1 == "Machine:" && $2 == "MIPS" && $3 == "R3000" { mips = 1 }
 # EF_MIPS_ARCH_32 | EF_MIPS_ABI_O32 | EF_MIPS_PIC, optionally NOREORDER and CPIC.
 $1 == "Flags:" && $2 ~ /^0x5000100[2367],$/ { flags = 1 }
-/^Dynamic section at offset / {
+# Stay in the table through its separator. A blank inside a name cannot end validation.
+section == "dynamic" || section == "symbols" {
+    complete = section == "dynamic" ? (terminated && dynamic_rows == dynamic) : \
+                                      (symbol_rows == sym_count)
+    if ($0 == "") {
+        if (!complete || separator) bad_line()
+        separator = 1
+        next
+    }
+    if (section == "dynamic" && /^Symbol table '\.dynsym' contains [1-9][0-9]* entries:$/) {
+        if (!complete) bad_line()
+        section = ""
+    } else if (section == "symbols" && (/^Hex dump of section '\.MIPS\.abiflags':$/ ||
+               /^No version information found in this file\.$/ ||
+               /^Version (symbols|needs) section '[^']+' contains [1-9][0-9]* entr(y|ies):$/)) {
+        if (!complete) bad_line()
+        section = ""
+    }
+    if (section && separator) bad_line()
+}
+!section && /^Dynamic section at offset / {
     if (dynamic || $(NF-1) !~ /^[1-9][0-9]*$/) reject("dynamic section header")
     dynamic = $(NF-1)
     section = "dynamic"
+    separator = 0
     next
 }
-/^Symbol table '.dynsym'/ {
-    if (sym_count || $(NF-1) !~ /^[1-9][0-9]*$/) reject("symbol table header")
+!section && /^Symbol table '\.dynsym' contains [1-9][0-9]* entries:$/ {
+    if (sym_count) reject("symbol table header")
     sym_count = $(NF-1)
     section = "symbols"
+    separator = 0
     next
 }
-/^Version needs section / {
+!section && /^Version needs section / {
     if (need_count || $(NF-1) !~ /^[1-9][0-9]*$/) reject("version needs header")
     need_count = $(NF-1)
     section = "needs"
     next
 }
-/^[[:space:]]*$/ || /^Hex dump of section / { section = "" }
-section == "dynamic" && $1 ~ /^0x[[:xdigit:]]+$/ {
+section == "needs" && (/^[[:space:]]*$/ || /^Hex dump of section /) { section = "" }
+section == "dynamic" {
+    if (!dynamic_rows && !dyn_columns && $1 == "Tag" && $2 == "Type" && $3 == "Name/Value" &&
+        NF == 3) {
+        dyn_columns = 1
+        next
+    }
     dynamic_rows++
-    if (terminated || NF < 3 || $2 !~ /^\(.+\)$/) reject("dynamic entry")
+    if (terminated || $1 !~ /^0x[[:xdigit:]]+$/ || $2 !~ /^\([[:alnum:]_]+\)$/ || NF < 3) {
+        bad_line()
+        next
+    }
     if ($2 == "(NULL)") {
         terminated = 1
         if ($1 !~ /^0x0+$/ || $3 !~ /^0x0+$/) reject("dynamic terminator")
     } else if ($2 == "(NEEDED)") {
         lib = $0
-        if (!sub(/^[^[]*\[/, "", lib) || !sub(/\]$/, "", lib)) reject("DT_NEEDED brackets")
+        if (!sub(/^ *0x[[:xdigit:]]+ +\(NEEDED\) +Shared library: \[/, "", lib) ||
+            !sub(/\]$/, "", lib)) bad_line()
         if (lib != "libc.so.6" && lib != "libm.so.6") reject("DT_NEEDED " lib)
         needed = append(needed, lib)
     } else if ($2 == "(VERNEED)") {
@@ -67,9 +101,16 @@ section == "dynamic" && $1 ~ /^0x[[:xdigit:]]+$/ {
         if (need_num || $3 !~ /^[1-9][0-9]*$/) reject("version needs VERNEEDNUM")
         need_num = $3
     }
+    next
 }
-section == "symbols" && $1 ~ /^[0-9]+:$/ {
-    if ($1 + 0 != symbol_rows || NF < 7) reject("symbol table row " $1)
+section == "symbols" {
+    if (!symbol_rows && !sym_columns && $1 == "Num:" && $2 == "Value" && $3 == "Size" &&
+        $4 == "Type" && $5 == "Bind" && $6 == "Vis" && $7 == "Ndx" && $8 == "Name" && NF == 8) {
+        sym_columns = 1
+        next
+    }
+    if ($1 !~ /^[0-9]+:$/ || $1 + 0 != symbol_rows || $2 !~ /^[[:xdigit:]]+$/ ||
+        $3 !~ /^[0-9]+$/ || NF < 7) bad_line()
     if (!symbol_rows && ($2 !~ /^0+$/ || $3 != 0 || $4 != "NOTYPE" || $5 != "LOCAL" ||
                          $6 != "DEFAULT" || $7 != "UND" || NF != 7)) reject("symbol zero")
     if (symbol_rows && $7 == "UND" && NF < 8) reject("unnamed symbol import")
@@ -88,6 +129,7 @@ section == "symbols" && $1 ~ /^[0-9]+:$/ {
             reject("export " name)
         }
     }
+    next
 }
 section == "needs" && $2 == "Version:" {
     if (remaining || $3 != 1 || $4 != "File:" || $6 != "Cnt:" || $7 !~ /^[1-9][0-9]*$/) {

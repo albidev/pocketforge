@@ -106,6 +106,32 @@ class ElfGate(unittest.TestCase):
         data = CAPTURE.with_name("review-with-dep.readelf").read_text()
         self.check_report(data, False, "DT_NEEDED extra libm.so.6")
 
+    def test_multiline_needed(self):
+        data = CAPTURE.with_name("review-multiline.readelf").read_text()
+        self.check_report(data, False, "extra]")
+
+    def test_multiline_export(self):
+        data = CAPTURE.with_name("review-export-multiline.readelf").read_text()
+        self.check_report(data, False, "suffix")
+
+    def test_table_line_boundaries(self):
+        data = CAPTURE.with_name("review-clean.readelf").read_text()
+        self.check_report(data, True, "exports=25 DT_NEEDED=none")
+        for marker in ("(SYMTAB)            0x168", "(SYMENT)            16 (bytes)",
+                       "retro_api_version", "retro_set_environment", "retro_get_memory_size"):
+            for separator in ("\n", "\n\n"):
+                with self.subTest(marker=marker, separator=separator):
+                    self.assertEqual(data.count(marker), 1)
+                    broken = data.replace(marker, marker + separator + "extra]")
+                    self.check_report(broken, False, "extra]")
+
+    def test_name_characters(self):
+        for name in ("libc.so.6", "libm.so.6", "retro_api_version", "retro_set_environment"):
+            for char in ("]", "\t", "\x1b", "\x7f", "\u0080"):
+                with self.subTest(name=name, char=char):
+                    broken = report().replace(name, name + char, 1)
+                    self.check_report(broken, False, name)
+
     def test_complete_export_name(self):
         data = CAPTURE.with_name("review-renamed.readelf").read_text()
         self.check_report(data, False, "export retro_run suffix")
