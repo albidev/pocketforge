@@ -29,7 +29,7 @@ UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
 GS_CORE_SRC = sdk/src/storage_id.c sdk/src/gaming_state_core.c
 # Persistence: atomic writes, slots, realpath/lstat. Apps link it; the launcher does not.
 GS_FS_SRC = sdk/src/storage.c sdk/src/gaming_state.c
-LAUNCHER_CORE = sdk/src/launcher.c sdk/src/launcher_saved.c
+LAUNCHER_CORE = sdk/src/launcher.c sdk/src/launcher_saved.c sdk/src/play.c
 LAUNCHER_SRC = $(UI_SRC) $(LAUNCHER_CORE) sdk/src/catalog.c $(GS_CORE_SRC)
 LAUNCHER_SRC += sdk/src/emulator.c
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
@@ -44,6 +44,13 @@ FILE_CALLS := $(FILE_CALLS)|fsync|mkstemp|realpath|rename|mkdir|unlink|remove|ft
 FILE_CALLS := $(FILE_CALLS)|opendir|readdir|closedir
 FILE_SYMBOLS = '(^|[ _])($(FILE_CALLS))(@|$$)'
 CATALOG_READ_SYMBOLS = '(^|[ _])(fopen|fread|fseek|ftell|fgetc|fclose)(@|$$)'
+PLAY_SRC = $(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c tests/play_test.c
+.PHONY: test-play
+test-play:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) -pthread $(PLAY_SRC) -o build/play-test
+	./build/play-test tests/fixtures
+
 .PHONY: test-saved-lists
 test-saved-lists:
 	mkdir -p build
@@ -283,6 +290,19 @@ test-sanitize: test-search-fixture build/process/fake-child
 
 # Q21 desktop POSIX adapter. Only the test driver is instrumented across exec.
 PROCESS_SRC = sdk/src/runtime.c sdk/src/process_posix.c tests/process_test.c
+.PHONY: test-play-sanitize test-play-mipsel
+test-sanitize: test-play-sanitize
+test-play-sanitize:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) -pthread $(PLAY_SRC) -o build/play-test-san
+	./build/play-test-san tests/fixtures
+
+test-sdk-mipsel: test-play-mipsel
+test-play-mipsel:
+	mkdir -p build
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) -pthread $(PLAY_SRC) -o build/play-test-mipsel
+	$(QEMU) build/play-test-mipsel tests/fixtures
+
 # Link the production adapter plus a waitpid-interrupted copy for the deferred-reap test.
 define build_process_test
 $(1) $(GRAPHICS_FLAGS) -pthread -Dpf_process_runtime_init=pf_test_process_init \
@@ -325,7 +345,7 @@ test-metadata:
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
 CHECK_TARGETS = test-graphics test-launcher test-catalog test-storage test-gaming-state
-CHECK_TARGETS += test-saved-lists
+CHECK_TARGETS += test-saved-lists test-play
 CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
 CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator test-process
 CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
