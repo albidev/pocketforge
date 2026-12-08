@@ -390,11 +390,14 @@ METADATA_FIX = tests/fixtures/pfm1
 metadata-fixtures:
 	PYTHONPATH=src $(PYTHON) tests/tools/metadata_vectors.py $(METADATA_FIX) --check
 
-test-metadata: metadata-fixtures
-	mkdir -p build
+.PHONY: test-metadata-python
+test-metadata-python:
 	$(PYTHON) tests/fixtures/metadata/generate.py --check
 	HOST_CC='$(subst ','"'"',$(HOST_CC))' PYTHONPATH=src $(PYTHON) -m unittest discover \
 		-s tests -p 'test_metadata*.py' -v
+
+test-metadata: test-metadata-python metadata-fixtures
+	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(METADATA_SRC) -o build/metadata-test
 	./build/metadata-test $(METADATA_FIX)
 
