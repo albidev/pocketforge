@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE
 #include <SDL.h>
+#include "tools/apps_seed.h"
 #include "../apps/graphics-demo/desktop_play.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,7 +20,7 @@
 } while (0)
 
 enum input { NORMAL, DISCARD, QUIT, ESCAPE, FINAL_POLL, EXIT_BACK, EXIT_QUIT,
-             CLOCK_START, CLOCK_POLL, PLAY_CLOSE, MAIN_CLOSE };
+             CLOCK_START, CLOCK_POLL, PLAY_CLOSE, MAIN_CLOSE, APP_BROWSE, APP_CARD };
 static Uint32 launcher_id;
 static enum input input;
 static const char success[] = "action=play status=OK result=EXITED\n";
@@ -104,6 +105,16 @@ int pf_test_sdl_init(Uint32 flags)
     CHECK(SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0"));
 #endif
     if (input == MAIN_CLOSE) {
+        return 0;
+    }
+    if (input == APP_BROWSE || input == APP_CARD) {
+        push(SDL_KEYDOWN, SDLK_RIGHT);
+        push(SDL_KEYDOWN, SDLK_RETURN);
+        if (input == APP_BROWSE) {
+            push(SDL_KEYDOWN, SDLK_PAGEDOWN);
+            push(SDL_KEYDOWN, SDLK_RETURN);
+            push(SDL_KEYDOWN, SDLK_BACKSPACE);
+        }
         return 0;
     }
     const SDL_Keycode keys[] = {SDLK_RETURN, SDLK_RETURN, SDLK_RETURN, SDLK_DOWN, SDLK_RETURN};
@@ -225,15 +236,21 @@ static void expect_line(FILE *trace, const char *expected)
     }
 }
 
-static void expect_frame(FILE *trace, unsigned seq, const char *action, const char *screen,
-                         unsigned game, const char *hash)
+static void expect_selection(FILE *trace, unsigned seq, const char *action, const char *screen,
+                             unsigned selected, unsigned game, const char *hash)
 {
     char line[128];
     int n = snprintf(line, sizeof line,
-                     "seq=%u action=%s screen=%s selected=0 platform=0 game=%u hash=%s\n",
-                     seq, action, screen, game, hash);
+                     "seq=%u action=%s screen=%s selected=%u platform=0 game=%u hash=%s\n",
+                     seq, action, screen, selected, game, hash);
     CHECK(n > 0 && (size_t)n < sizeof line);
     expect_line(trace, line);
+}
+
+static void expect_frame(FILE *trace, unsigned seq, const char *action, const char *screen,
+                         unsigned game, const char *hash)
+{
+    expect_selection(trace, seq, action, screen, 0, game, hash);
 }
 
 static void check_trace(enum input events, const char *expected)
@@ -295,9 +312,50 @@ static void run(char *map, long elapsed, enum input events, const char *expected
     CHECK(!strcmp(store.history[0].game_id, "game:v1:main:0:- '\";$ test.zip"));
 }
 
+int pf_test_desktop_main(int argc, char **argv);
+
+static void test_apps_trace(void)
+{
+    static unsigned char bytes[8 + 21 * PF_REGISTRY_RECORD_SIZE];
+    size_t size = apps_seed(bytes, 21, 0);
+    FILE *fixture = fopen("apps.pfa", "wb");
+    CHECK(fixture);
+    CHECK(fwrite(bytes, 1, size, fixture) == size);
+    CHECK(fclose(fixture) == 0);
+
+    const struct {
+        char *path;
+        const char *screen;
+        const char *hash;
+    } cases[] = {
+        {"apps.pfa", "apps", "f254ce4c"},
+        {NULL, "mode", "f988f4af"},
+        {"missing.pfa", "apps-error", "d1ebdaa4"}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        char *args[] = {"desktop", cases[i].path ? "--apps-index" : NULL, cases[i].path, NULL};
+        input = i == 0 ? APP_BROWSE : APP_CARD;
+        CHECK(pf_test_desktop_main(cases[i].path ? 3 : 1, args) == 0);
+        FILE *trace = fopen(getenv("PF_DESKTOP_TRACE"), "r");
+        CHECK(trace);
+        expect_frame(trace, 0, "start", "home", 0, "3266a369");
+        expect_selection(trace, 1, "right", "home", 1, 0, "ee0e7977");
+        expect_selection(trace, 2, "accept", cases[i].screen, 1, 0, cases[i].hash);
+        if (input == APP_BROWSE) {
+            expect_selection(trace, 3, "page-next", "apps", 1, 0, "f5fbe728");
+            expect_selection(trace, 4, "accept", "app-details", 1, 0, "ad195197");
+            expect_selection(trace, 5, "back", "apps", 1, 0, "f5fbe728");
+        }
+        CHECK(fgetc(trace) == EOF && !ferror(trace));
+        CHECK(fclose(trace) == 0);
+    }
+    puts("desktop-apps-trace: 3 SDL dummy runs (selected, omitted and missing index)");
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 2 && chdir(argv[1]) == 0);
+    test_apps_trace();
     const char *failed = "action=play status=OK result=FAILED\n";
     const char *timeout = "action=play status=TIMEOUT result=TIMEOUT\n";
     const char *cancel = "action=play status=CANCELLED result=CANCELLED\n";
