@@ -760,6 +760,9 @@ enum pipe_fault { PIPE_OK, SPLIT_READ, SPLIT_WRITE, TRUNCATE, READ_ERROR, INTERR
 static enum pipe_fault pipe_fault;
 
 ssize_t pf_test_read(int fd, void *buffer, size_t count) {
+    /* The parent is reading the live report pipe. The child already closed its reader. */
+    int flags = fcntl(fd, F_GETFD);
+    CHECK(flags >= 0 && (flags & FD_CLOEXEC));
     if (pipe_fault == READ_ERROR || pipe_fault == INTERRUPT) {
         errno = pipe_fault == READ_ERROR ? EBADF : EINTR;
         pipe_fault = PIPE_OK;
