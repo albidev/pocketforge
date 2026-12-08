@@ -23,7 +23,7 @@ inspect-probe: probe
 test-probe: probe
 	$(QEMU) build/probe-mipsel
 
-HOST_CC ?= cc
+export HOST_CC ?= cc
 UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
 # In-memory ID and favorite routines; no filesystem calls (portable launcher core).
 GS_CORE_SRC = sdk/src/storage_id.c sdk/src/gaming_state_core.c
@@ -393,10 +393,14 @@ metadata-fixtures:
 test-metadata: metadata-fixtures
 	mkdir -p build
 	$(PYTHON) tests/fixtures/metadata/generate.py --check
-	HOST_CC="$(HOST_CC)" PYTHONPATH=src $(PYTHON) -m unittest discover \
+	PYTHONPATH=src $(PYTHON) -m unittest discover \
 		-s tests -p 'test_metadata*.py' -v
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(METADATA_SRC) -o build/metadata-test
 	./build/metadata-test $(METADATA_FIX)
+
+.PHONY: test-metadata-host-cc
+test-metadata-host-cc:
+	$(PYTHON) -m unittest discover -s tests -p test_make_metadata.py -v
 
 test-sanitize: test-metadata-san
 test-metadata-san: metadata-fixtures
@@ -420,6 +424,7 @@ CHECK_TARGETS += test-saved-lists test-play
 CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
 CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator test-process
 CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
+CHECK_TARGETS += test-metadata-host-cc
 check: $(CHECK_TARGETS)
 ifeq ($(SDL2_AVAILABLE),yes)
 check: test-desktop-frames test-desktop-play-trace
