@@ -339,49 +339,77 @@ static void run_apps_trace(int argc, char **argv, const char *screen, const char
     CHECK(fclose(trace) == 0);
 }
 
+/* -Wswitch requires a destination for every pf_apps_status, including future additions. */
+static const char *apps_screen(pf_apps_status status)
+{
+    switch (status) {
+    case PF_APPS_OFF:
+        return "mode";
+    case PF_APPS_READY:
+        return "apps";
+    case PF_APPS_UNAVAILABLE:
+    case PF_APPS_INVALID:
+    case PF_APPS_VERSION:
+        return "apps-error";
+    }
+    abort();
+}
+
+static void write_index(const char *path, const unsigned char *bytes, size_t size)
+{
+    FILE *fixture = fopen(path, "wb");
+    CHECK(fixture);
+    CHECK(fwrite(bytes, 1, size, fixture) == size);
+    CHECK(fclose(fixture) == 0);
+}
+
 static void test_apps_trace(void)
 {
     static unsigned char bytes[8 + 21 * PF_REGISTRY_RECORD_SIZE];
     size_t size = apps_seed(bytes, 21, 0);
-    FILE *fixture = fopen("apps.pfa", "wb");
-    CHECK(fixture);
-    CHECK(fwrite(bytes, 1, size, fixture) == size);
-    CHECK(fclose(fixture) == 0);
+    write_index("apps.pfa", bytes, size);
+    write_index("truncated.pfa", bytes, 4);
+    bytes[3] = 2;
+    write_index("future.pfa", bytes, 4);
 
-    struct {
+    static const struct {
         char *index_path;
-        enum input events;
-        const char *screen;
         const char *hash;
     } cases[] = {
-        {"apps.pfa", APP_BROWSE, "apps", "f254ce4c"},
-        {NULL, APP_CARD, "mode", "f988f4af"},
-        {"missing.pfa", APP_CARD, "apps-error", "d1ebdaa4"},
-        {"apps.pfa", BOTH_CARDS, "apps", "f254ce4c"},
-        {"missing.pfa", BOTH_CARDS, "apps-error", "d1ebdaa4"}
+        [PF_APPS_OFF] = {NULL, "f988f4af"},
+        [PF_APPS_READY] = {"apps.pfa", "f254ce4c"},
+        [PF_APPS_UNAVAILABLE] = {"missing.pfa", "d1ebdaa4"},
+        [PF_APPS_INVALID] = {"truncated.pfa", "6e856e17"},
+        [PF_APPS_VERSION] = {"future.pfa", "a81ffe07"}
     };
+    const size_t count = sizeof cases / sizeof *cases;
+    _Static_assert(sizeof cases / sizeof *cases == PF_APPS_VERSION + 1, "missing loader state");
     unsigned runs = 0;
-    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+    for (size_t i = 0; i < count; ++i) {
+        const char *screen = apps_screen((pf_apps_status)i);
+        CHECK(cases[i].hash);
         char *path = cases[i].index_path;
-        input = cases[i].events;
-        if (input == BOTH_CARDS) {
-            char *orders[][5] = {
-                {"desktop", "games.pfc", "--apps-index", path, NULL},
-                {"desktop", "--apps-index", path, "games.pfc", NULL}
-            };
-            for (size_t j = 0; j < sizeof orders / sizeof *orders; ++j) {
-                run_apps_trace(4, orders[j], cases[i].screen, cases[i].hash);
-                ++runs;
-            }
-        } else {
-            char *args[] = {"desktop", path ? "--apps-index" : NULL, path, NULL};
-            run_apps_trace(path ? 3 : 1, args, cases[i].screen, cases[i].hash);
+        CHECK((path == NULL) == (i == PF_APPS_OFF));
+        char *args[] = {"desktop", path ? "--apps-index" : NULL, path, NULL};
+        input = i == PF_APPS_READY ? APP_BROWSE : APP_CARD;
+        run_apps_trace(path ? 3 : 1, args, screen, cases[i].hash);
+        ++runs;
+
+        /* OFF omits the index. Use the default ROM root ID to exercise both argv orders. */
+        char *flag = path ? "--apps-index" : "--rom-root-id";
+        char *value = path ? path : "main";
+        char *orders[][5] = {
+            {"desktop", "games.pfc", flag, value, NULL},
+            {"desktop", flag, value, "games.pfc", NULL}
+        };
+        input = BOTH_CARDS;
+        for (size_t j = 0; j < sizeof orders / sizeof *orders; ++j) {
+            run_apps_trace(4, orders[j], screen, cases[i].hash);
             ++runs;
         }
     }
-    printf("desktop-apps-trace: %u SDL dummy runs "
-           "(selected, omitted, missing, catalog with selected or missing index in both orders)\n",
-           runs);
+    printf("desktop-apps-trace: %u SDL dummy runs (%zu states alone and in both catalog orders)\n",
+           runs, count);
 }
 
 int main(int argc, char **argv)
