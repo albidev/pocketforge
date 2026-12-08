@@ -271,6 +271,8 @@ class CompileTests(unittest.TestCase):
             (lambda s: s["games"][1].update(title="different"), "CATALOG_MISMATCH"),
             (lambda s: s["providers"][0].update(date="bad"), "SIDECAR_INVALID"),
             (lambda s: s.update(conflicts=[{}]), "SIDECAR_INVALID"),
+            (lambda s: s.update(warnings=[dict(code="OTHER", mame_short_name="child",
+                                              provider_index=0)]), "SIDECAR_INVALID"),
             (lambda s: s["warnings"][0].update(provider_index=False), "SIDECAR_INVALID"),
             (lambda s: s["warnings"][0].update(provider_index=True), "SIDECAR_INVALID"),
             (lambda s: s["games"][1]["metadata"].update(sha1=[]), "SIDECAR_INVALID"),
