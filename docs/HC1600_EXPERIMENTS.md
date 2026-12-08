@@ -264,6 +264,52 @@ SD write yet. A controlled maintainer-approved trial must preserve V4 backup;
 stop on recurring splash freeze and do not infer IPC failure before launch.
 FN bit 16 and producer liveness still unverified.
 
+
+### REA-050 — Physical native input milestone (2026-12-08)
+
+Maintainer reports IPC ATTACHED in DIAG-003 on the physical R36S-V3.0 with
+distinct native bit labels for all 15 tested digital controls. The following
+interprets the two-digit labels as decimal bit indices in word 0, pending an
+explicit raw-word capture. The actual reported labels are retained.
+
+| Physical control | Reported bit | Derived mask (word 0) |
+|---|---:|---|
+| SELECT | 00 | 0x00000001 |
+| START | 03 | 0x00000008 |
+| UP | 04 | 0x00000010 |
+| RIGHT | 05 | 0x00000020 |
+| DOWN | 06 | 0x00000040 |
+| LEFT | 07 | 0x00000080 |
+| L2 | 08 | 0x00000100 |
+| R2 | 09 | 0x00000200 |
+| L1 | 10 | 0x00000400 |
+| R1 | 11 | 0x00000800 |
+| X | 12 | 0x00001000 |
+| A | 13 | 0x00002000 |
+| B | 14 | 0x00004000 |
+| Y | 15 | 0x00008000 |
+| FN | 16 | 0x00010000 |
+
+This supersedes speculative physical shoulder assignments from static analysis:
+0x100/0x200 correspond to physical L2/R2 in the reported mapping, not R1/L1.
+A/B/X/Y and all four shoulders are distinguishable in these individual tests,
+unlike the FC Libretro callback. FN bit 16 is physically reported, but stock
+shortcut ownership is unchanged. Do not intercept FN combinations or write IPC.
+The report supports live native reader operation on this unit; it does not prove
+continuous producer liveness, coherent two-word snapshots, simultaneous input,
+release behavior, analog proportional values, other board revisions or stable SD
+boot. Bits 1/2 and 17–31 are unassigned, not assumed unused. Word 1 and external
+joystick attribution remain unverified. DIAG-003 physical Quit/relaunch and
+stock gaming regression remain open. No new deploy needed for follow-up.
+
+Next: while DIAG-003 is still running, verify word 0/1 identity, neutral and
+release states, A+X / B+Y / L1+L2 / R1+R2 simultaneous masks, and each stick's
+native bit changes and raw analog values. Avoid stock shortcut combinations.
+Then test stock Quit/relaunch. Implement a board-specific decoder behind an
+explicit backend capability only after these checks; do not merge aliased
+Libretro and native masks or claim analog support from digital bits. Keep the
+source import, tests and physical gate distinct.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are

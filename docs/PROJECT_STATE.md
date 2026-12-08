@@ -3,6 +3,7 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Physical lab handoff — 2026-12-08
+- REA-050: DIAG-003 native IPC ATTACHED on real hardware; 15 distinct physical digital bit labels reported (ABXY, shoulders, D-pad, SELECT/START/FN). See [native mapping](HC1600_HARDWARE_LAB.md#rea-050--physical-native-input-milestone-2026-12-08). Word identity, simultaneous/release behavior, proportional analog axes and DIAG-003 lifecycle remain open. No general compatibility or storage stability claim.
 - REA-044: local DIAG-002 passed reported host and MIPS/QEMU checks and rendered on real FC profile. Digital L2/R2 observed, X/Y/L1/R1 zero in photo; analog SEEN flags but stationary crosshairs reported. Proportional input, exact physical mapping and V4 lifecycle remain open. No storage stability claim.
 - Maintainer reports content-mode PF-000 V2 9/10 hardware checks (stock Quit/relaunch and stock game PASS, app shutdown FAIL); local DIAG-001 V3 rendered on R36S-V3.0 HiChip with X->A and Y->B under FC. Not the merged Q25 no-content build; no full launcher/SDK physical acceptance.
 - REA-042 A/B experiment blocked at recurring stock splash freeze on Bliksem even after rollback. Later boot and DIAG-001 FC launch recovered; read-only checks confirmed V3 hash and FC-only configuration. Stable boot remains unproven. Original XB-6 consistently boots. No new physical writes until stable replacement-media baseline and approval. UART, analog axes, save regression and USB remain open.
