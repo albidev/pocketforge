@@ -478,6 +478,8 @@ sample-golden: sample-headless
 	cp build/sample-golden.txt $(SAMPLE_FIXTURES)/frames.txt
 
 test-sample test-sample-sanitize: SAMPLE_CC = $(HOST_CC)
+test-sample test-sample-sanitize: SAMPLE_PIPE_TEST = \
+	$(PYTHON) tests/sample_closed_pipe.py build/$@/headless
 test-sample-sanitize: SAMPLE_EXTRA = $(SANITIZE_FLAGS)
 test-sample-mipsel: SAMPLE_CC = $(CROSS_CC)
 test-sample-mipsel: SAMPLE_EXTRA = $(CROSS_FLAGS)
@@ -489,6 +491,7 @@ test-sample test-sample-sanitize test-sample-mipsel:
 	$(SAMPLE_CC) $(SAMPLE_EXTRA) $(SAMPLE_FLAGS) $(SAMPLE_SRC) tests/sample_test.c \
 		-o build/$@/sample-test
 	sh tests/sample_cli.sh $(SAMPLE_RUN) build/$@/headless
+	$(SAMPLE_PIPE_TEST)
 	$(SAMPLE_RUN) build/$@/headless '$(SAMPLE_SCRIPT)' > build/$@/frames.txt
 	$(SAMPLE_RUN) build/$@/sample-test $(SAMPLE_FIXTURES) < build/$@/frames.txt
 
