@@ -46,6 +46,25 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q23 — Review round 3 (2026-12-08, `q23-gaming-revision`, REVIEW)
+
+- Both Python copy paths start with plays of A and B. Replaying A through the copy must
+  preserve the source history order, counts, sequence numbers and revision. The C/Python parity
+  test checks history order, counts and revision after each successful play in A, B, A.
+- All three reviewer mutants failed the new assertions. The copy mutant changed the source's
+  first entry from B (one play) to A (two plays). Both promotion mutants kept the old revision
+  on the third play. For each mutant the combined make command exited 2 and unittest exited 1.
+- Host check, ASan/UBSan, desktop and GCC 15 syntax each exited 0. The store passed 7,042 C
+  assertions and 35 Python tests, including 45 parity vectors, 500 valid stores and 500 byte
+  mutations. The launcher passed 46 frozen hashes, 63/63 state/event pairs and 12,000 actions.
+- The maintainer verified round 2 at `ec62087`: check=0, san=0, desktop=0, gcc15=0, mips=0
+  (`make test-sdk-mipsel` in the pinned image). CI's merge replay passed the portable link
+  and QEMU SDK tests. [MIPS CI job][q23-r2-mips]
+- Round 3 used the local Git bundle after the linked index lock was denied. Docker socket
+  access was denied locally (exit 126). Physical validation and G05/W03 remain open.
+
+[q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
+
 ### Q23 — Review round 2 (2026-12-08, `q23-gaming-revision`, REVIEW)
 
 - Python stores copy the three history fields into plain entries. The path-only constructor
@@ -59,8 +78,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - At `d6a97e1` the maintainer's check, sanitizer, desktop, GCC 15 and pinned-image MIPS/QEMU
   gates all exited 0. CI's pinned MIPS job passed on the merge replay, including the portable
   link without libatomic. [CI job][q23-mips]
-- Round 2 uses the local Git bundle because the linked index lock was denied. The new C
-  assertions await a pinned-image rerun (local Docker socket denied, exit 126).
+- Round 2 used the local Git bundle because the linked index lock was denied. The maintainer
+  subsequently passed the pinned-image gate at `ec62087`, as recorded in the round 3 entry.
   Physical validation and G05/W03 remain open.
 
 [q23-mips]: https://github.com/albidev/pocketforge/actions/runs/47946618159/job/147073656940

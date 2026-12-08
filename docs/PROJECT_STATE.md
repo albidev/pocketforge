@@ -45,12 +45,20 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
   All four additional mutants failed both suites. Host check, sanitizers, desktop and GCC 15
   passed with 7,042 C store assertions, 35 Python store tests and 46 frozen launcher hashes.
   At `d6a97e1` the maintainer's pinned-image MIPS/QEMU gate and CI's merge replay passed,
-  including the portable link without libatomic. The round 2 tests await a Docker rerun.
+  including the portable link without libatomic. At `ec62087` the maintainer reported check=0,
+  san=0, desktop=0, gcc15=0 and mips=0 (pinned-image `make test-sdk-mipsel`). CI's merge replay
+  passed the portable link and QEMU SDK tests. [MIPS CI job][q23-r2-mips]
   Physical validation and G05/W03 remain open.
+- Q23 review round 3 (`q23-gaming-revision`, REVIEW) checks history isolation on both Python
+  copy paths and the C/Python revision advance when a repeat play promotes an older game.
+  All three reviewer mutants failed runtime assertions. Host and sanitizer checks passed
+  with 7,042 C store assertions and 46 launcher hashes. All 35 Python store tests passed.
 - Q10 runtime coordinator (PR #17 merged `f7d799c`): portable C11 fake-adapter lifecycle with injected clock, single foreground ownership, masked display/input/audio leases, deterministic cleanup and launcher-restored result semantics. Fixes from two independent review rounds are covered by 19 scenarios / 9,022 assertions / 300 seeded sequences (re-entry rejected from every callback and the clock; every callback return domain table-tested); random exploration observed 608 continuing polls and 300 relaunches, and lifecycle matrix coverage is 11/11 reachable state/event pairs. LLVM runtime.c coverage: 100% lines, 97.17% branches. `make check`, ASan/UBSan, and mipsel QEMU gates pass; 13 launcher frame hashes unchanged. No real process adapter or physical restoration is implemented or validated; W04/A04 remain open.
 - Q08b (DONE, PR #20; review rounds 1–2 fixed, formatting-only follow-up, symlinked-TMPDIR test fix): offline provider contract and host sidecar include full provenance registry references, ROM-path filename evidence, exact arcade/file-key matching, filesystem-identity output guards and dirfd-bound atomic replacement, surrogate-safe CLI JSON, empty path rejection, and retained provider checksums. `make check`, 135-test discovery and hash-seed determinism pass; 48/48 review/original mutants killed. Parent-retarget race test changed from RED (catalog overwritten on 736007d) to GREEN (JSON `OUTPUT_INVALID`, catalog byte-identical). G03 remains open; no device representation, licensed-DAT converters, G04 device filters, or physical validation.
 - Q13 host-only deploy transaction (PR #16 merged `15ad760`): `docs/contracts/DEPLOY.md`, stdlib `src/pocketforge/deploy.py`, explicit marked host-directory target and target ID, manifest SHA-256/size validation, dry-run, immutable generations, retained backup, journaled activation and rollback/recovery. `make check` passed including 41 deploy tests (after five independent review rounds: state-tree symlink escape, strict JSON and complete record schemas, payload namespace, case/Unicode-aliased names (canonical caseless matching), record sizes within read limits, overlap and protected mount roots compared by file-system identity (case/NFC aliases), exact verify that fails on unlistable directories, and recovery that never reports success without a verified generation; `plan_id` binds apply to the reviewed plan). Every apply and rollback seam interruption recovers to whole-old or whole-new state; unrelated synthetic saves remain byte-identical. Mutation checks: 21/22 (round 1, one equivalent), 22/22 (round 2), 16/16 (round 3), 7/7 (round 4) and 5/5 (round 5) reintroduced defects caught. Host software evidence only; no physical SD/NOR writes or hardware validation, and HC1600 mount mapping remains unconfirmed.
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
+
+[q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
 
 ## Code map
 | Path | Responsibility |
