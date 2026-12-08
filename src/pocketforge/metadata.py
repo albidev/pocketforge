@@ -386,6 +386,12 @@ def _atomic_sidecar(output, data, protected):
                 pass
 
 
+def filename_stem(path):
+    basename = path.rsplit("/", 1)[-1]
+    dot = basename.rfind(".")
+    return basename[:dot] if 0 < dot < len(basename) - 1 else basename
+
+
 def build_sidecar(catalog_path, root_id, provider_paths, output):
     if not isinstance(catalog_path, (str, os.PathLike)) or not os.fspath(catalog_path):
         _fail("IO_ERROR", "catalog path must be non-empty")
@@ -445,8 +451,9 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
             "parent_short_name": dict(unknown),
             "mame_short_name": dict(unknown),
         }
+        stem = filename_stem(game["path"])
         for field in ("regions", "languages"):
-            values = gaming.metadata(Path(game["path"]).stem)[field]
+            values = gaming.metadata(stem)[field]
             data[field] = [
                 {
                     "value": val
@@ -465,7 +472,7 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
                 if "mame_short_name" in entry:
                     match = (
                         game["system"] == "arcade"
-                        and entry["mame_short_name"] == Path(game["path"]).stem
+                        and entry["mame_short_name"] == stem
                     )
                 else:
                     match = (

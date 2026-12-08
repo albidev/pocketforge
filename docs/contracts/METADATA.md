@@ -22,6 +22,11 @@ All objects reject unknown fields. Input encoding is strict UTF-8; duplicate key
 
 Every `read_catalog()` PFC1 record is emitted exactly once, including records without metadata. Stable game ID is `storage.game_id(root_id, PFC1 system ID, path)` and records are sorted by ID. Sidecar JSON uses UTF-8, sorted object keys, compact separators, deterministic arrays, and one trailing LF. Filename evidence is derived from the catalog ROM path basename (without extension), not the PFC1 display title, because the catalog compiler may strip language/region tags from the title. Rank is never treated as proof or converted to English; absent evidence is emitted explicitly as `{ "value": "unknown", "confidence": "unknown" }`.
 
+For filename evidence and arcade short names, take the basename after the last PFC1 slash.
+Remove the last dot and everything after it only if that dot is neither first nor last.
+Preserve case. For example, `Base.v2.zip` yields `Base.v2`, while `parent.`, `.base` and
+`base` each keep their entire basename.
+
 The sidecar has a top-level `providers` registry containing each distinct complete provenance block (`provider_name`, `version`, `license`, `source_description`, `date`), sorted by canonical JSON serialization. Each declared metadata value and both sides of each conflict reference this registry with `provenance: { "provider_index": N }`; the index always addresses the exact full provenance object, so providers with the same name but different versions/licenses remain distinct. The stable registry order preserves byte determinism when conflict-free providers are supplied in a different order. CLI provider order still controls precedence: earliest differing declaration wins and both conflict values reference their full provenance.
 
 Example sidecar fragment:

@@ -268,3 +268,19 @@ class CompileTests(unittest.TestCase):
             header = struct.pack("<4sIII", b"PFC1", count, 16 + len(table), len(pool))
             self.cat.write_bytes(header + table + pool)
             self.error(expected)
+
+    def test_pfc_filename_stems(self):
+        for filename, stem in (("parent.", "parent."), ("base.v2.ZIP", "base.v2"),
+                               (".hidden", ".hidden"), ("plain", "plain"), ("Base.zip", "Base")):
+            with self.subTest(filename=filename):
+                self.games = [dict(system="arcade", title="A", path="nested/" + filename),
+                              dict(system="arcade", title="B", path="kid.zip")]
+                self.spec["entries"] = [dict(mame_short_name=stem),
+                                        dict(mame_short_name="kid", parent_short_name=stem)]
+                self.build()
+                games = json.loads(self.side.read_bytes())["games"]
+                base = next(g for g in games if g["title"] == "A")
+                self.assertEqual(base["metadata"]["mame_short_name"]["value"], stem)
+                self.assertEqual(self.compile()[0], 0)
+                rows = list(struct.iter_unpack("<BB23sHH", self.out.read_bytes()[41:]))
+                self.assertEqual((rows[1][0], *rows[1][3:]), (7, 0, 1))

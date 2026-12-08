@@ -54,6 +54,11 @@ case-sensitive short name against the final filename stem of every arcade path i
 The parent can lack a provider entry. Zero matches or multiple matches give a dangling clone
 with no parent index. Without a declaration both clone and dangling are clear.
 
+For filename evidence and arcade short names, take the basename after the last PFC1 slash.
+Remove the last dot and everything after it only if that dot is neither first nor last.
+Preserve case. For example, `Base.v2.zip` yields `Base.v2`, while `parent.`, `.base` and
+`base` each keep their entire basename.
+
 A resolved index must be less than count, point to an arcade record and occur on an arcade
 clone. Dangling is set exactly when a clone has no resolved index. A record without a resolved
 index has depth zero. Every resolved record has its parent's depth plus one, compared without

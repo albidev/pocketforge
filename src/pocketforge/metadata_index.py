@@ -1,7 +1,6 @@
 """Compile the Q08b sidecar into the PFM1 borrowed-buffer format."""
 
 import hashlib
-from pathlib import PurePosixPath
 import re
 import struct
 
@@ -82,7 +81,7 @@ def game_records(raw, games, root, providers):
         values = {k: evidence(k, v, providers) for k, v in row["metadata"].items()}
         name = values["mame_short_name"]
         if name is not None:
-            require(game["system"] == "arcade" and name == PurePosixPath(game["path"]).stem,
+            require(game["system"] == "arcade" and name == metadata.filename_stem(game["path"]),
                     "invalid MAME short name")
         require(name is not None or values["parent_short_name"] is None,
                 "parent requires an arcade short name")
@@ -188,7 +187,7 @@ def compile_index(catalog_path, sidecar_path, output):
     names = {}
     for index, game in enumerate(games):
         if game["system"] == "arcade":
-            stem = PurePosixPath(game["path"]).stem
+            stem = metadata.filename_stem(game["path"])
             names[stem] = NO_PARENT if stem in names else index
     parents = [names.get(values["parent_short_name"], NO_PARENT) for _, values in records]
     depths = parent_depths(parents)
