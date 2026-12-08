@@ -1,4 +1,4 @@
-# Input: LC_ALL=C readelf -W -h -d --dyn-syms -V -x .MIPS.abiflags CORE.so
+# Input: LC_ALL=C readelf -W -h -d --dyn-syms -V -x .MIPS.abiflags -x .dynstr CORE.so
 # The make recipe checks readelf's exit before invoking this POSIX awk filter.
 function reject(reason) {
     print "PF-000 ABI rejected: " reason
@@ -46,7 +46,7 @@ section == "dynamic" || section == "symbols" {
     if (section == "dynamic" && /^Symbol table '\.dynsym' contains [1-9][0-9]* entries:$/) {
         if (!complete) bad_line()
         section = ""
-    } else if (section == "symbols" && (/^Hex dump of section '\.MIPS\.abiflags':$/ ||
+    } else if (section == "symbols" && (/^Hex dump of section '\.(MIPS\.abiflags|dynstr)':$/ ||
                /^No version information found in this file\.$/ ||
                /^Version (symbols|needs) section '[^']+' contains [1-9][0-9]* entr(y|ies):$/)) {
         if (!complete) bad_line()
@@ -97,6 +97,8 @@ section == "dynamic" {
         needed = append(needed, lib)
     } else if ($2 == "(VERNEED)") {
         needs++
+    } else if ($2 == "(STRSZ)") {
+        strsz = $3
     } else if ($2 == "(VERNEEDNUM)") {
         if (need_num || $3 !~ /^[1-9][0-9]*$/) reject("version needs VERNEEDNUM")
         need_num = $3
@@ -147,6 +149,24 @@ section == "needs" && $2 == "Name:" {
     versions = append(versions, $3)
     if (!legacy($3)) reject("version need " $3)
 }
+/^Hex dump of section '\.dynstr':$/ {
+    section = ".dynstr"
+    next
+}
+section == ".dynstr" && /^$/ { section = "" }
+section == ".dynstr" {
+    # GNU and LLVM reserve 35 columns for four hex words, then show an ASCII rendering.
+    row = $0
+    if (!sub(/^ *0x[[:xdigit:]]+ /, "", row)) bad_line()
+    bytes = substr(row, 1, 35)
+    gsub(/ /, "", bytes)
+    for (i = 1; i <= length(bytes); i += 2) {
+        byte = tolower(substr(bytes, i, 2))
+        if (byte == "5d" || byte !~ /^(00|[2-6][0-9a-f]|7[0-9a-e])$/) bad_line()
+        strbytes++
+    }
+    next
+}
 /^Hex dump of section '.MIPS.abiflags':/ {
     # The first four words as bytes: v0, ISA 32r1, GPR32, CPR1-32, no CPR2,
     # Val_GNU_MIPS_ABI_FP_DOUBLE, no ISA extension and no ASEs.
@@ -163,6 +183,7 @@ END {
     if (!mips) reject("EM_MIPS")
     if (!flags) reject("e_flags: require MIPS32 o32 PIC")
     if (!abi) reject(".MIPS.abiflags: require MIPS32r1 hard-float double FP32")
+    if (require_dynstr && (!strbytes || strbytes != strsz)) reject("incomplete .dynstr")
     if (!dynamic || dynamic_rows != dynamic || !terminated) reject("incomplete dynamic section")
     if (!sym_count || symbol_rows != sym_count) reject("incomplete symbol table")
     if (needs != (need_files > 0) || need_num != need_files || need_count != need_files ||

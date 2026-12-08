@@ -43,8 +43,8 @@ def report():
 
 
 class ElfGate(unittest.TestCase):
-    def check_report(self, data, ok, reason):
-        result = subprocess.run(["awk", "-f", str(CHECKER)], input=data,
+    def check_report(self, data, ok, reason, *options):
+        result = subprocess.run(["awk", *options, "-f", str(CHECKER)], input=data,
                                 capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0 if ok else 1, result.stdout + result.stderr)
         self.assertIn(reason, result.stdout + result.stderr)
@@ -131,6 +131,20 @@ class ElfGate(unittest.TestCase):
                 with self.subTest(name=name, char=char):
                     broken = report().replace(name, name + char, 1)
                     self.check_report(broken, False, name)
+
+    def test_raw_dynamic_names(self):
+        base = CAPTURE.with_name("review-clean.readelf").read_text()
+        options = ("-v", "require_dynstr=1")
+        self.check_report(base, False, ".dynstr", *options)
+        # The final word is partial. Only the hex column contains the original bytes.
+        header = "Hex dump of section '.dynstr':\n"
+        row = "0x00000448 0061{}62 6300                       .a.bc.\n"
+        base = base.replace("494 (bytes)", "6 (bytes)") + header
+        self.check_report(base + row.format("20"), True, "exports=25", *options)
+        for byte in ("09", "0a", "1f", "5d", "7f", "80", "ff"):
+            with self.subTest(byte=byte):
+                self.check_report(base + row.format(byte), False, ".dynstr", *options)
+        self.check_report(base, False, ".dynstr", *options)
 
     def test_complete_export_name(self):
         data = CAPTURE.with_name("review-renamed.readelf").read_text()

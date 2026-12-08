@@ -272,9 +272,9 @@ pf000-mipsel:
 	$(CROSS_CC) $(GRAPHICS_FLAGS) $(PF000_MIPS) -Wframe-larger-than=4096 -fPIC -shared -Os \
 		-ffreestanding -nostdlib -Wl,-z,defs,--version-script=cores/pf000/exports.map \
 		$(PF000_CORE) -o $(PF000_SO)
-	LC_ALL=C $(READELF) -W -h -d --dyn-syms -V -x .MIPS.abiflags $(PF000_SO) \
+	LC_ALL=C $(READELF) -W -h -d --dyn-syms -V -x .MIPS.abiflags -x .dynstr $(PF000_SO) \
 		> build/pf000.readelf
-	LC_ALL=C awk -f toolchain/pf000-abi.awk build/pf000.readelf
+	LC_ALL=C awk -v require_dynstr=1 -f toolchain/pf000-abi.awk build/pf000.readelf
 
 test-pf000-mipsel: pf000-mipsel
 	$(CROSS_CC) $(GRAPHICS_FLAGS) $(PF000_MIPS) -DPF000_DLOPEN $(PF000_TEST) \
