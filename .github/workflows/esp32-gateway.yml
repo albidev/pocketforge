@@ -65,6 +65,22 @@ jobs:
           cd firmware/esp32/gateway
           cc -std=c11 -Wall -Wextra -Werror -I. -I../main ../main/provision_aead.c provision_auth.c vault.c test_provision_aead.c -lmbedcrypto -o /tmp/pf-aead
           /tmp/pf-aead
+          cc -std=c11 -Wall -Wextra -Werror -I../main ../main/service_tls.c test_service_tls.c -lmbedtls -lmbedx509 -lmbedcrypto -o /tmp/pf-tls
+          work=$(mktemp -d)
+          cd "$work"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=PocketForgeTestCA -addext basicConstraints=critical,CA:TRUE -keyout ca.key -out ca.pem
+          openssl req -new -newkey rsa:2048 -nodes -subj /CN=service.test -keyout server.key -out server.csr
+          printf 'subjectAltName=DNS:service.test\nbasicConstraints=CA:FALSE\n' > ext
+          openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 -extfile ext -out server.pem
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=OtherCA -keyout other.key -out other.pem
+          openssl s_server -accept 127.0.0.1:18443 -cert server.pem -key server.key -www -tls1_2 >server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
+          sleep 2
+          /tmp/pf-tls ca.pem service.test 1 1
+          /tmp/pf-tls ca.pem wrong.test 1 0
+          /tmp/pf-tls other.pem service.test 1 0
+          /tmp/pf-tls ca.pem service.test 0 0
   mips-client:
     runs-on: ubuntu-latest
     steps:
