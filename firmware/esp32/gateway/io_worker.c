@@ -1,4 +1,7 @@
 #include "io_worker.h"
+#ifdef PF_SECURE_CLIENT
+#include "secure_provision.h"
+#endif
 #include "network_status.h"
 #include "profile_client.h"
 #include "pairing.h"
@@ -92,7 +95,18 @@ static void *run(void *arg){
         if(!w->client->ready && !w->mailbox.wifi_save_requested && !w->mailbox.wifi_reboot_requested && w->mailbox.profile_request!=2 && w->mailbox.profile_request!=3 && w->mailbox.service_request!=3 && w->mailbox.service_request!=4 && (w->mailbox.page==3||w->mailbox.page==1||w->mailbox.page==5||w->mailbox.page==6||w->mailbox.page==2))
             pf_client_hello(w->client);
         int mutating=w->mailbox.wifi_save_requested||w->mailbox.wifi_reboot_requested;
-        pf_wifi_adapter_step(&w->adapter,w->client,&w->mailbox);
+        if(w->secure_request){
+            int rc=-1;
+#ifdef PF_SECURE_CLIENT
+            rc=pf_secure_provision_wifi(w->client,w->mailbox.selected_ssid,w->mailbox.password.value,w->owner_key);
+#endif
+            wipe(w->owner_key,sizeof w->owner_key);
+            wipe(&w->mailbox.password,sizeof w->mailbox.password);
+            w->secure_request=0;
+            w->mailbox.wifi_save_requested=0;
+            w->mailbox.wifi_save_result=rc==0?1:rc;
+            w->mailbox.wifi_ready=w->client->ready&&!w->client->opened;
+        }else pf_wifi_adapter_step(&w->adapter,w->client,&w->mailbox);
         if(w->mailbox.page==3){services_step(w->client,&w->mailbox);w->mailbox.wifi_ready=w->client->ready&&!w->client->opened;}
         if(w->mailbox.page==6)profiles_step(w->client,&w->mailbox);
         if(w->mailbox.wifi_editor==3||w->mailbox.page==5||w->mailbox.page==2){
@@ -142,6 +156,20 @@ int pf_io_worker_submit(pf_io_worker *w,const pf_connected_menu *menu){
         w->mailbox=*menu;w->state=1;pthread_cond_signal(&w->wake);rc=1;
     }
     pthread_mutex_unlock(&w->lock);return rc;
+}
+int pf_io_worker_submit_secure(pf_io_worker *w,const pf_connected_menu *menu,unsigned char key[32]){
+#ifndef PF_SECURE_CLIENT
+    (void)w;(void)menu;(void)key;return -1;
+#else
+    if(!w||!menu||!key||menu->page!=1||menu->wifi_editor!=3||!menu->wifi_save_requested)return -1;
+    if(pthread_mutex_trylock(&w->lock))return 0;
+    int rc=0;
+    if(!w->state&&!w->stopping){
+        w->mailbox=*menu;memcpy(w->owner_key,key,32);wipe(key,32);
+        w->secure_request=1;w->state=1;pthread_cond_signal(&w->wake);rc=1;
+    }
+    pthread_mutex_unlock(&w->lock);return rc;
+#endif
 }
 int pf_io_worker_take(pf_io_worker *w,pf_connected_menu *menu){
     if(!w||!menu)return -1;
