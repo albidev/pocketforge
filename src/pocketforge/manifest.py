@@ -126,8 +126,7 @@ def _require_object(value, label):
     return value
 
 
-def _listing_fields(value):
-    app_id = value["id"]
+def _app_id(app_id):
     if not isinstance(app_id, str):
         _fail("TYPE_INVALID", "id must be a string")
     if len(_utf8(app_id, "id")) > MAX_APP_ID_BYTES:
@@ -137,6 +136,10 @@ def _listing_fields(value):
         _fail("APP_ID_INVALID", "id must be lowercase reverse-DNS with valid segments")
     if parts[0] in _RESERVED_ID_SEGMENTS:
         _fail("APP_ID_INVALID", "id must not start with a reserved device name")
+
+
+def _listing_fields(value):
+    _app_id(value["id"])
     _string(value["name"], "name", MAX_NAME_BYTES)
     _semver(value["version"], "version")
     _safe_relative_path(value["entrypoint"], "entrypoint")

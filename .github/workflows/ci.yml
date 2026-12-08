@@ -32,6 +32,29 @@ jobs:
           python-version: '3.11'
       - name: C SDK tests + PFC1 contract (make check)
         run: make check PYTHON=python
+      - name: Check immutable and append-only package saves on ext4
+        if: runner.os == 'Linux'
+        env:
+          PF_CHATTR: sudo chattr
+          PF_REQUIRE_LINUX_FLAGS: '1'
+          PYTHONPATH: src:tests
+        run: |
+          fixture=$(bash tools/q15c-ext4-fixture.sh)
+          echo "Q15C_FIXTURE=$fixture" >> "$GITHUB_ENV"
+          image="$fixture/image"
+          export PF_PACKAGE_FIXTURE_DIR="$fixture/mount"
+          mkfs.ext4 -q "$image"
+          sudo mount -o loop "$image" "$PF_PACKAGE_FIXTURE_DIR"
+          sudo chown "$(id -u):$(id -g)" "$PF_PACKAGE_FIXTURE_DIR"
+          python -m unittest -v \
+            test_packages.Transactions.test_native_statx_loader \
+            test_packages.Transactions.test_purge_linux_flagged_inode
+      - name: Unmount package flag fixture
+        if: always() && runner.os == 'Linux'
+        run: |
+          if [[ -n "${Q15C_FIXTURE:-}" ]] && mountpoint -q "$Q15C_FIXTURE/mount"; then
+            sudo umount "$Q15C_FIXTURE/mount"
+          fi
       - name: Sanitizers (ASan + UBSan)
         run: make test-sanitize
 
