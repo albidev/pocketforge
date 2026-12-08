@@ -126,3 +126,19 @@ jobs:
             firmware/esp32/build/partition_table/partition-table.bin
             firmware/esp32/build/flasher_args.json
           if-no-files-found: error
+  protected-compile:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.3.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile protected variant (never publish flash artifacts)
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          cd firmware/esp32
+          idf.py -B build-protected -D SDKCONFIG=sdkconfig.protected.generated -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.protected-ci' -D PF_PROTECTED_CI=ON set-target esp32s3
+          idf.py -B build-protected -D SDKCONFIG=sdkconfig.protected.generated -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.protected-ci' -D PF_PROTECTED_CI=ON build
+          grep -qx 'CONFIG_NVS_ENCRYPTION=y' sdkconfig.protected.generated
+          grep -qx 'CONFIG_SECURE_FLASH_ENC_ENABLED=y' sdkconfig.protected.generated
+          grep -qx 'CONFIG_PARTITION_TABLE_CUSTOM=y' sdkconfig.protected.generated
+          grep -q 'PF_VAULT_PROVISIONED_BUILD=1' build-protected/compile_commands.json
