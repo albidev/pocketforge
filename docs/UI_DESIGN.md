@@ -155,6 +155,35 @@ list returns focus to its Platforms link. See [Launcher saved lists](contracts/L
 - Connected: actual connection state, optional services, pairing and disconnect; clear offline state.
 - Shared: loading, empty, error, unavailable and confirmation states; consistent back stack and footer.
 
+### Applications list and Details (Q15b)
+
+Home > Applications uses the blue Applications accent. With an attached index, show
+`APPLICATIONS` at x=24, y=82 and `N APPS` at x=604, y=88, right-aligned. Each of seven
+592×38 rows at 42 px pitch shows the manifest name at x=34, ellipsized to 34 scale-2 cells.
+An invalid manifest uses its directory. The state shares the header's right edge. Display
+`OK`, `DISABLED`, `INCOMPATIBLE`, `INVALID`, `ID MISMATCH` or `DUPLICATE` as text. A bar
+marks focus. UP/DOWN move by one. L1/R1 or LEFT/RIGHT page with clamping and slot retention.
+The blue thumb, `PAGE X OF Y` and `L1 R1 PAGE  B BACK` use the shared list geometry.
+A opens Details even for an invalid manifest. B returns to the Applications Home card.
+
+A valid empty index shows `0 APPS` and `NO APPLICATIONS`. An I/O error, invalid index or
+future version shows its index-specific message at x=34, y=144 and disables Details.
+The legacy Mode screen remains the destination when the caller has selected no index.
+
+Details uses the name or directory as its scale-3 title, ellipsized to 32 cells. At y=114,
+142, 170 and 198 show ID, VERSION, ENTRYPOINT and STATE with scale-2 values at x=180 (35 cells).
+At y=225 explain the PFA1 reason. Required capabilities follow at y=281 in bit order, three
+columns at x=24, 224 and 424, with 26 px line spacing. Use the actual capability names, `NONE`
+for a valid empty declaration, and `UNKNOWN` for fields lost to an invalid manifest.
+Unsupported glyphs use the shared visible fallback. The last row and footer mute LAUNCH and
+explain `APP LAUNCH NOT IMPLEMENTED`. A leaves Details in place. B restores the directory's
+list row and page. Y has no action on these screens. [Registry contract](contracts/APP_REGISTRY.md)
+
+The shared list widgets accept an optional mode accent for the thumb and custom paging hint
+text. Their gaming wrappers retain the existing mappings. `pf_list_page_move` returns the
+destination index for a signed page direction, clamping the input and preserving the slot up to
+the last row. An empty list returns zero. The count and index are 32-bit unsigned integers.
+
 ## Performance and accessibility
 Keep renderer C portable and SDL2 confined to desktop adapter. Avoid per-frame heap allocations, unbounded caches and unnecessary redraws. Measure frame pacing and memory on real hardware before setting release performance claims. No background animation during games. Ensure readable contrast, focus cues beyond color, bounded text with ellipsis or fallback, and no clipped content at 640x480.
 

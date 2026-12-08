@@ -152,3 +152,38 @@ does not establish HC1600 compatibility, device timing, physical mounts or durab
 
 Package installation and updates, reference apps, launcher integration, execution, grants,
 signatures, physical deployment and the Q13 activation protocol are outside Q15a.
+
+## Launcher consumption (Q15b)
+
+`pf_launcher_set_registry(state, status, view)` attaches or replaces an index synchronously.
+For `PF_APPS_READY`, pass a view successfully opened by `pf_registry_open`. The launcher copies
+the view descriptor. Keep its backing bytes immutable and alive until replacement or detachment.
+A null launcher is a no-op. A null or cleared READY view or an unknown status selects INVALID.
+The setter returns void. These statuses describe presentation and do not change PFA1 wire codes.
+
+| Attachment | Applications card destination |
+|---|---|
+| PF_APPS_OFF (zero initialization or detach) | Existing Mode screen |
+| PF_APPS_READY | Ordered list, including INVALID rows and the valid zero-entry state |
+| PF_APPS_UNAVAILABLE | APP INDEX UNAVAILABLE |
+| PF_APPS_INVALID | INVALID APP INDEX |
+| PF_APPS_VERSION | UNSUPPORTED APP INDEX VERSION |
+
+The list visits only the visible page of the validated 0–128 rows. Details binds the full raw
+directory basename (up to 255 bytes), including for invalid rows or multiple claims on one ID.
+On replacement, a matching directory keeps Details open at its new position. If the key is gone,
+return to the first row. Replacing the list while browsing clamps the current slot to the new
+range. B from Details restores the bound directory. Attaching an error discards the old view.
+Trace screen values append `apps` (9), `app-details` (10) and `apps-error` (11).
+
+The desktop accepts `--apps-index PATH` independently of a games catalog or gaming storage.
+It opens the selected path with nonblocking I/O, refuses a leaf symlink, checks the descriptor
+for a regular file and reads at most 107,529 bytes, retrying interrupted reads. An open, type
+or read failure selects UNAVAILABLE. The portable reader classifies the captured prefix.
+Thus an oversized v1 index is INVALID and a future PFA envelope is VERSION even if oversized.
+Omitting the flag selects OFF. The portable launcher performs no index file operations.
+
+`make test-apps-list` exercises the portable screens, directory identity, all PFA1 reason
+strings and generated corruptions of the synthetic golden. The desktop gaming test drives the
+option with a CLI-built index. These are host observations. Pinned QEMU and physical evidence
+for Q15b remain open. App execution, grants, install/remove and search are outside this slice.

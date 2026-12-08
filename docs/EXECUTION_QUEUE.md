@@ -31,7 +31,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q23 | G05/W03 | DONE (PR #29 `f32ef39`) | Q09 | Detect gaming-state changes in Details |
 | Q24 | G06/G07 | DONE host (PR #36 `4fdd710`) | Q20,Q21,Q22 | Details Play, clean-exit history |
 | Q25 | D01/D04 | DONE host (PR #31 `c04c037`; stock/physical open) | Q11 | PF-000 diagnostic core and host ABI checks |
-| Q15b | A03 | READY | Q15a,Q05 | Applications list and app details from PFA1; no launch |
+| Q15b | A03 | REVIEW (q15b-apps-list) | Q15a,Q05 | PFA1 Applications list and Details |
 | Q15c | A05/W07 | READY | Q15a,Q13 | Host package install, update, uninstall and rollback |
 | Q26 | G03/G04 | READY | Q08b | Compiled metadata index and strict C reader; no UI |
 | Q27 | A02/D03 | READY | Q05,Q11 | One sample app source for desktop and QEMU mipsel |
@@ -57,6 +57,46 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 ## Progress log
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q15b — Applications list and Details (2026-12-08, `q15b-apps-list`, REVIEW)
+
+- Applications accepts an opened PFA1 or a classified failure. Details binds the directory,
+  shows manifest fields, state, reason and required capabilities, and explains disabled Launch.
+  Desktop accepts an optional `--apps-index PATH`. [Registry](contracts/APP_REGISTRY.md)
+- RED on the base produced three unknown screen names and one rejected desktop option.
+  Two further widget assertions exposed overflow and stale-index paging at UINT32_MAX.
+- Host check and ASan/UBSan each passed 10,461 app checks, 27/27 screen/event pairs, all
+  20 reasons, 128 corruptions of the two-row golden and nine desktop index cases. The CLI
+  generated the 128-row, 107,528-byte index. The portable link passed. The suites retained
+  all 63 base hashes and added nine PNG-reviewed frames. Gaming passed 12,000 navigation
+  actions with zero mismatches, 1,090 Play checks and 18 SDL sessions per suite.
+- Desktop, GCC 15 syntax on ten changed C files, nine host launcher frame compilations and
+  252 Python tests passed. No added lines exceeded 100 characters. The pinned QEMU gate is
+  open (Docker socket denied, exit 126). Physical validation, launch and grants remain open.
+- All 19 compiled scratch mutants failed runtime assertions. `label` checks rendered pixels
+  against expected glyphs. The table gives production line numbers at `f5f856e`.
+
+| Mutation | File:line | Killed by |
+|---|---|---|
+| Ignore directory on restore | launcher_apps.c:35 | test_identity |
+| Keep stale Details | launcher_apps.c:40 | test_identity |
+| B skips the list | launcher_apps.c:67 | test_identity |
+| Y opens Details | launcher_apps.c:73 | test_navigation |
+| R1 pages backward | launcher_apps.c:80 | test_navigation |
+| Drop last page row | launcher_apps.c:147 | test_content / label |
+| Invalid row uses name | launcher_apps.c:89 | test_content / label |
+| Wrong runtime reason | launcher_apps.c:12 | test_content / label |
+| Wrong state label | launcher_apps.c:9 | test_content / label |
+| Omit network requirement | launcher_apps.c:108 | test_content / label |
+| Show every capability | launcher_apps.c:109 | test_content / label |
+| Enable Launch footer | launcher_apps.c:123 | test_content |
+| Label launch as ready | launcher_apps.c:22 | test_content / label |
+| Invalid becomes unavailable | launcher_apps.c:137 | test_errors / label |
+| Move row summary edge | launcher_apps.c:155 | test_content / label |
+| Drop overflow byte | desktop_apps.c:21 | test_apps_files |
+| Skip descriptor type | desktop_apps.c:20 | test_apps_files |
+| Accept symlink leaf | desktop_apps.c:13 | test_apps_files |
+| Lose future version status | desktop_apps.c:37 | test_apps_files |
 
 ### Q24 merged — wave 1 complete (2026-12-08, `main` `4fdd710`, DONE host)
 
