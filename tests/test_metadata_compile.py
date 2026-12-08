@@ -1309,8 +1309,9 @@ class CompileTests(unittest.TestCase):
 
     def test_text_guard_conditions(self):
         baseline = self.side.read_bytes()
+        self.assertEqual(self.compile()[0], 0)
         for site in ("scalar", "set", "warning parent", "warning child", "provider"):
-            for value in (7, "", "a\0b"):
+            for value in (7, ["text"], "", "a\0b"):
                 with self.subTest(site=site, value=value):
                     side = json.loads(baseline)
                     game = next(g for g in side["games"] if g["title"] == "pxrun")
