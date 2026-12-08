@@ -1199,3 +1199,19 @@ class CompileTests(unittest.TestCase):
                         message = self.error("SIDECAR_INVALID")
                         self.assertEqual(message, "invalid provider reference")
                         self.assertFalse(self.out.exists())
+
+    def test_empty_rejected_region_set(self):
+        side = json.loads(self.side.read_bytes())
+        game = next(g for g in side["games"] if g["title"] == "pxrun")
+        kept = game["metadata"]["regions"]
+        valid = dict(game_id=game["game_id"], field="regions", kept=kept,
+                     rejected=[dict(kept[0], value="Asia")])
+        side["conflicts"] = [valid, valid]
+        self.side.write_text(json.dumps(side))
+        self.assertEqual(self.compile()[0], 0)
+        for pos in (0, 1):
+            with self.subTest(position=pos):
+                side["conflicts"] = [valid, valid]
+                side["conflicts"][pos] = dict(valid, rejected=[])
+                self.side.write_text(json.dumps(side))
+                self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
