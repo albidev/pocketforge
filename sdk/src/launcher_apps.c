@@ -107,7 +107,7 @@ static void draw_details(pf_surface *s, const pf_registry_entry *row)
     unsigned slot = 0;
     for (unsigned bit = 0; bit < sizeof capabilities / sizeof *capabilities; ++bit) {
         if (row->required & (1u << bit)) {
-            int x = 34 + (int)(slot % 3) * 194;
+            int x = PF_MARGIN + (int)(slot % 3) * 200;
             int y = 281 + (int)(slot / 3) * 26;
             pf_text_draw(s, x, y, capabilities[bit], 2, PF_COLOR_TEXT);
             ++slot;
@@ -115,7 +115,7 @@ static void draw_details(pf_surface *s, const pf_registry_entry *row)
     }
     if (!slot) {
         const char *text = row->state == PF_APP_INVALID ? "UNKNOWN" : "NONE";
-        pf_text_draw(s, 34, 281, text, 2, PF_COLOR_TEXT);
+        pf_text_draw(s, PF_MARGIN, 281, text, 2, PF_COLOR_TEXT);
     }
     int y = pf_list_row(s, 6, 1);
     pf_text_draw(s, 34, y + 10, "LAUNCH", 2, PF_COLOR_MUTED);

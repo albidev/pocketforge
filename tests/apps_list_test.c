@@ -146,12 +146,12 @@ static void test_content(void)
         label(34, 225, reasons[i], 2, PF_COLOR_MUTED, PF_COLOR_BG, 46);
         if (!i) {
             for (unsigned bit = 0; bit < 9; ++bit) {
-                label(34 + (bit % 3) * 194, 281 + (bit / 3) * 26, caps[bit], 2,
+                label(24 + (bit % 3) * 200, 281 + (bit / 3) * 26, caps[bit], 2,
                       PF_COLOR_TEXT, PF_COLOR_BG, 16);
             }
         } else {
             const char *cap = row.state == PF_APP_INVALID ? "UNKNOWN" : "INPUT";
-            label(34, 281, cap, 2, PF_COLOR_TEXT, PF_COLOR_BG, 16);
+            label(24, 281, cap, 2, PF_COLOR_TEXT, PF_COLOR_BG, 16);
         }
         CHECK(pixels[453 * 640 + 26] == PF_COLOR_BORDER);
         pf_launcher_input(&state, PF_BACK);

@@ -8,6 +8,7 @@
 #include <string.h>
 #include "pf_launcher.h"
 #include "tools/saved_seed.h"
+#include "tools/apps_seed.h"
 #include "pf_widgets.h"
 #include "pf_text.h"
 #include "pf_gaming_state.h"
@@ -3815,6 +3816,9 @@ static uint32_t frame_hash(const char *catalog,const char *actions){
     if(strcmp(actions,"-")){
         for(const char *p=actions;*p;p++){
             const char *map="UDLRABYQW", *hit=strchr(map,*p);
+            if (apps_snap(&s, *p)) {
+                continue;
+            }
             if(strchr("IMES",*p)){
                 if(!gaming||!saved_seed(&s,*p)){
                     exit(2);
