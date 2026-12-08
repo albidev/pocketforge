@@ -7,7 +7,9 @@ offline apart from fetching packages, and none needs credentials, ROMs, firmware
 |---|---|---|---|
 | `test (<os>, <python>)` | Ubuntu, macOS × Python 3.11, 3.13 | `python -m unittest discover -s tests -v`, `pf --help` | Host tooling, PFC1 compiler/validator, shared malformed corpus, fixture freshness |
 | `c-host (<os>)` | Ubuntu (gcc), macOS (clang) | `make check PYTHON=python`, `make test-sanitize` | C SDK graphics/launcher/catalog, storage, runtime and Q16 transport tests with `-Wall -Wextra -Werror`, PFC1 golden + corpus, ASan + UBSan clean. See [TRANSPORT.md](contracts/TRANSPORT.md) for Q16's host-only trust contract. |
-| `desktop-build` | Ubuntu | `make desktop` | SDL2 adapter still compiles with `-Werror`. It is not run: there is no display in CI. |
+| `desktop-build` | Ubuntu | `make desktop test-desktop-frames` | SDL2 build and stack bounds |
+| `desktop-build` | Ubuntu | `make test-desktop-play-trace` | Play with the SDL dummy driver |
+| `desktop-build` | Ubuntu | `make test-desktop-play-trace-san` | Same trace under ASan/UBSan |
 | `mipsel-qemu` | Ubuntu + `toolchain/Dockerfile` image (Debian bookworm, pinned) | `make toolchain-verify`, `make test-native test-probe test-sdk-mipsel`, `make toolchain-repro` inside the image | Toolchain identity matches the lock; portable C core cross-built for MIPS32r2 LE hard-float, run under `qemu-mipsel` (CPU 74Kf); two clean builds byte-identical |
 
 ## Required checks before review

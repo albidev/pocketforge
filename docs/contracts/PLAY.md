@@ -94,10 +94,12 @@ IDLE before the launcher finishes Play. The successful-play history stays unchan
 allows 250 ms for synchronous reaping during cleanup. If the PID is still outstanding, Q21
 may transfer it to its detached waiter. Q10 restoration therefore permits reaping to continue.
 
-After the terminal poll and cleanup, the desktop drains pending input once more. Quit or Escape
-first seen in this drain preserves the committed Q10 result. After EXITED, the launcher records
-success and the desktop saves dirty history to the selected gaming root before exiting. Otherwise
-a normal exit from Play resumes Details. Both SDL loops release owned drop and editing text.
+After the terminal poll and cleanup, the desktop drains pending input before finishing Play.
+This drain continues past Quit or Escape until the queue is empty, releasing owned payloads.
+Quit or Escape first seen here preserves the committed Q10 result. After EXITED, the launcher
+records success and the desktop saves dirty history to the selected gaming root before exiting.
+A normal return from Play resumes Details. On desktop shutdown, the app also releases payloads
+queued behind the Quit or Escape that ended the normal input loop.
 The desktop and its trace compile drop-file handling with SDL 2.0.4 headers. Drop-text handling
 requires SDL 2.0.5 headers and extended editing text requires SDL 2.0.22 headers.
 

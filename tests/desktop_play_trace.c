@@ -103,9 +103,16 @@ pf_runtime_status pf_test_step(pf_runtime *runtime)
             push(SDL_KEYDOWN, SDLK_BACKSPACE);
         } else if (input == EXIT_QUIT) {
             push(SDL_QUIT, 0);
+            push_payloads();
         }
     }
     return status;
+}
+
+void pf_test_play_finished(pf_launcher *state, pf_runtime_status status, pf_runtime_result result)
+{
+    CHECK(payloads_released == payloads_queued);
+    pf_launcher_play_finished(state, status, result);
 }
 
 int pf_test_clock_gettime(clockid_t id, struct timespec *now)
