@@ -220,6 +220,15 @@ test-sdk-mipsel: test-emulator-frames-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-mipsel
 	@for opt in -O0 -O2 -Os; do \
 		$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
+			-c sdk/src/process_posix.c -o build/process-frame-mipsel.o || exit 1; done
+	mkdir -p build/process-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) tests/tools/fake_child.c \
+		-o build/process-mipsel/fake-child
+	$(call build_process_test,$(CROSS_CC) $(CROSS_FLAGS),build/process-test-mipsel)
+	@if $(QEMU) build/process-test-mipsel build/process-mipsel --probe-exec; then \
+		$(QEMU) build/process-test-mipsel build/process-mipsel; else test $$? -eq 77; fi
+	@for opt in -O0 -O2 -Os; do \
+		$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
 			-c sdk/src/registry.c -o build/registry-frame-mipsel.o || exit 1; done
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(REGISTRY_SRC) -o build/registry-test-mipsel
 	$(QEMU) build/registry-test-mipsel $(REGISTRY_FIXTURES)
@@ -238,7 +247,7 @@ test-sdk-mipsel: test-emulator-frames-mipsel
 # Host C tests under AddressSanitizer + UndefinedBehaviorSanitizer (clang or gcc).
 SANITIZE_FLAGS = -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g
 .PHONY: test-sanitize
-test-sanitize: test-search-fixture
+test-sanitize: test-search-fixture build/process/fake-child
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-san
@@ -267,8 +276,31 @@ test-sanitize: test-search-fixture
 	./build/storage-test-san $(STORAGE_FIXTURES)
 	./build/gaming-state-test-san $(GAMING_STATE_FIXTURES)
 	./build/desktop-gaming-test-san tests/fixtures
+	$(call build_process_test,$(HOST_CC) $(SANITIZE_FLAGS),build/process-test-san)
+	./build/process-test-san build/process
 	./build/runtime-test-san tests/fixtures
 	./build/transport-test-san tests/fixtures
+
+# Q21 desktop POSIX adapter. Only the test driver is instrumented across exec.
+PROCESS_SRC = sdk/src/runtime.c sdk/src/process_posix.c tests/process_test.c
+# Link the production adapter plus a waitpid-interrupted copy for the deferred-reap test.
+define build_process_test
+$(1) $(GRAPHICS_FLAGS) -pthread -Dpf_process_runtime_init=pf_test_process_init \
+	-Dclock_gettime=pf_test_clock_gettime -Dnanosleep=pf_test_nanosleep \
+	-DPF_PROCESS_NO_CLOSE_RANGE -Dkill=pf_test_kill -Dwaitid=pf_test_waitid \
+	-Dchdir=pf_test_chdir -Dproc_pidinfo=pf_test_proc_pidinfo \
+	-Dread=pf_test_read -Dwrite=pf_test_write \
+	-Dwaitpid=pf_test_waitpid -Dexecve=pf_test_execve -c sdk/src/process_posix.c -o $(2)-fault.o
+$(1) $(GRAPHICS_FLAGS) -pthread $(PROCESS_SRC) $(2)-fault.o -o $(2)
+endef
+.PHONY: test-process
+build/process/fake-child: tests/tools/fake_child.c
+	mkdir -p build/process
+	$(HOST_CC) $(GRAPHICS_FLAGS) $< -o $@
+
+test-process: build/process/fake-child
+	$(call build_process_test,$(HOST_CC),build/process-test)
+	./build/process-test build/process
 
 # Q10 portable foreground lifecycle and resource lease tests.
 .PHONY: test-runtime
@@ -295,7 +327,7 @@ test-metadata:
 CHECK_TARGETS = test-graphics test-launcher test-catalog test-storage test-gaming-state
 CHECK_TARGETS += test-saved-lists
 CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
-CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator
+CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator test-process
 CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
 check: $(CHECK_TARGETS)
 

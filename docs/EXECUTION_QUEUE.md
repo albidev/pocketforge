@@ -26,7 +26,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q18 | C05–C09/A07 | WAITING | Q10,Q16,Q17 | Optional connected services, gaming isolation |
 | Q19 | D08 | BLOCKED | physical access + approval | Isolated SD-only experimental Linux; not stable release dependency |
 | Q20 | G07/W04 | REVIEW (q20-emulator-map) | Q09,Q10 | PFEM v1 map and explicit argv/cwd |
-| Q21 | G07/W04 | READY | Q10 | Host POSIX process adapter for the runtime; synthetic child only |
+| Q21 | G07/W04 | REVIEW (q21-process-adapter) | Q10 | Host POSIX adapter and synthetic child |
 | Q22 | G05 | REVIEW (q22-favorites-lists) | Q09 | Favorites, Recent and missing games |
 | Q23 | G05/W03 | REVIEW (q23-gaming-revision) | Q09 | Detect gaming-state changes in Details |
 | Q24 | G06/G07 | WAITING | Q20,Q21,Q22 | Play in Details via runtime; history only after a clean exit |
@@ -45,6 +45,101 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q21 — Fourth process adapter review (2026-12-08, `q21-process-adapter`, REVIEW)
+
+- At `9c0b167`, 500 instrumented Darwin fast cancels produced zero failures. All 59 group
+  EPERMs came from cleanup's SIGKILL. In 57 cases waitid first returned no status, then saw
+  the exit on poll two. The other two saw it on poll one. The reported CI failure is consistent
+  with this race. Its log lacks per-signal and waitid traces to establish the exact timing.
+- The old SIGKILL path had a 50 ms host cap. Only SIGTERM also consulted the injected clock.
+  Deterministic delayed-exit tests failed on both old paths. Darwin now checks the pinned leader
+  against the original host deadline for that phase. Tests cover exit at 50 and 250 ms, a live
+  TERM denial at the grace limit, and deferred reap for an exit visible at 251 ms.
+- Host check and ASan/UBSan exited 0 with 106 process scenarios, 63 frame hashes and 11/11
+  Q10 state/event pairs (9,022 assertions). Check passed 221 Python cases and the portable
+  launcher link. Desktop and GCC 15 syntax for both changed C files exited 0.
+- All 500 runs of the complete process suite passed with six concurrent runners (53,000
+  scenarios, exit 0). Tests killed all four compiled mutants covering unconditional forgiveness,
+  unconditional denial, removal of the monotonic bound, and a 50 ms KILL observation limit.
+- Ubuntu CI and pinned MIPS/QEMU verification remain open. Local Docker socket access failed
+  (126). Q20, Q24 and physical handoff remain open.
+
+### Q21 — Third process adapter review (2026-12-08, `q21-process-adapter`, REVIEW)
+
+- The child frees stdin before the descriptor sweep. The forced-fallback test fills fds 0–4
+  and lowers the child's soft limit to 5 at fork. Ubuntu CI exercises procfs directly.
+  The Darwin fault build opens a directory at the same point to exercise EMFILE ordering.
+  Linux reads each getdents64 record length with memcpy and the fd name through bytes.
+- macOS check and ASan/UBSan exited 0 with 102 process scenarios each, 46 frame hashes and
+  11/11 reachable Q10 state/event pairs (9,022 assertions). Check passed 157 Python cases
+  and the portable launcher link. GCC 15 syntax and the desktop build exited 0.
+- Three of four replayed mutants failed assertions for the original fd-3 writer, the highest
+  Darwin slot and a child chdir error with zero errno. The fourth passed all 102 scenarios.
+  Its temporary /dev/null flag was cleared on fd 0 or lost at dup2 before exec. The adapter
+  now opens stdin with its final flags and omits the redundant fcntl.
+- This revision awaits Ubuntu CI and the pinned MIPS gate. Local Docker socket access failed
+  (126). QEMU skipped the process suite at `84a874c` as recorded below. Q20, Q24 and physical
+  handoff remain open.
+
+### Q21 — Second process adapter review (2026-12-08, `q21-process-adapter`, REVIEW)
+
+- The child closes descriptors using its inherited table after fork. The production fixture
+  checks fd 512 opened by a prepare handler. The Linux fault build forces the procfs fallback.
+  The parent checks its live report reader in the fault tests. Fast cancel accepts either reap
+  outcome and observes ECHILD for the owned PID. Failed operations with zero errno report EIO.
+- The 61 and 88 macOS scenario counts below are historical. The review of `b7c7350` recorded
+  94 macOS and 93 Ubuntu process scenarios per suite, 157 Python cases in `make check`, and
+  a MIPS cross-build with the QEMU process suite skipped on nested-exec ENOEXEC.
+- This revision passed 98 macOS process scenarios in both `make check` and ASan/UBSan (exit 0).
+  Host check passed 157 Python cases and the portable launcher link. Both gates passed 46 frame
+  hashes and all 11/11 reachable Q10 pairs (9,022 assertions). GCC 15 syntax checks exited 0.
+- Assertions killed all 17 compiled scratch mutations, including the missing reader CLOEXEC,
+  the pre-fork table sample, the synchronous-only cancellation check and both zero-errno variants.
+- At `84a874c`, CI run 48021759376 passed 98 process scenarios per host suite on macOS and Ubuntu.
+  CI cross-built the adapter for MIPS. QEMU skipped the process suite on nested-exec ENOEXEC.
+  The maintainer recorded check=0, san=0, desktop=0, gcc15=0, mips=0 with the pinned MIPS image.
+  Q20, Q24 and physical handoff remain open.
+
+### Q21 — Historical review fixes (2026-12-08, `q21-process-adapter`, REVIEW)
+
+- Exec inherits descriptors 0 through 2 and requires an absolute argv[0]. The parent confirms
+  the new image before reporting running. Launch diagnostics retain status, stage and errno.
+  Fork blocks signals until the child installs default dispositions. Short pipe operations,
+  pre-exec death and host clock failures have explicit outcomes in the process contract.
+- Signal retries share the 50 ms TERM and 250 ms cleanup budgets. The fixture acknowledges
+  group TERM. Injected time tests the budget edges. Only an exec syscall ENOEXEC skips QEMU.
+- On macOS, `make check`, parallel check and ASan/UBSan each passed 88 process scenarios,
+  46 frame hashes and 11/11 reachable Q10 state/event pairs (9,022 assertions). Each host check
+  passed 157 Python cases. GCC 15 syntax, desktop build and portable launcher link exited 0.
+- Twenty consecutive runs passed (1,760 scenarios). A concurrent run with parallel check passed
+  88 more. The sandbox denied the nice adjustment, so reduced-priority coverage remains open.
+- All 19 compiled scratch mutations failed assertions, including all nine reviewer mutations.
+  Removing the child's pipe-reader close failed the closed-stdout check at the exec boundary.
+  Discarding a read error failed the handshake test. Frozen frame hashes were preserved.
+- Docker socket access was denied (126). Linux CI, MIPS/QEMU, physical restoration and emulator
+  handoff remain open for this revision. No change to G07/W04 completion status.
+
+### Q21 — Historical adapter baseline (2026-12-08, `q21-process-adapter`, REVIEW)
+
+- Q10 can run an explicitly selected host executable with bounded argv/envp, cwd and a child
+  group. A close-on-exec pipe reports setup and exec errors. Group cancellation uses the Q10
+  clock. A reserved waiter collects the owned PID if synchronous cleanup reaches its deadline.
+  See [PROCESS.md](contracts/PROCESS.md).
+- Test-first RED included a rejected first launch, a residual child on a failed spawn and a
+  Darwin group-exit race (EPERM with a SIGTERM wait status). The fork/exec adapter passes 61
+  synthetic scenarios on macOS, including failed exec after validation, interrupted waits,
+  exact environment and argument transport, deferred reaping and both group signals.
+- `make check` and ASan/UBSan exited 0. Both ran the 61 process scenarios, the Q10 suite
+  (9,022 assertions, 19 scenarios, 300 seeded sequences, 11/11 reachable state/event pairs)
+  and 46 launcher frame hashes. Host check also passed 157 Python cases across its subtargets.
+  The portable launcher link and GCC 15 syntax checks passed.
+- Mutation run on source copies used 33 compiled variants. Assertions killed 32. Removing the
+  explicit SIGCHLD-ignore check survived on Darwin, which also sets SA_NOCLDWAIT on SIG_IGN.
+  The distinct ignore policy remains checked for other hosts.
+- Docker socket access was denied (exit 126). MIPS build, frame sizes and nested exec in QEMU
+  await the parent gate. Emulator mapping (Q20), Play (Q24), W05/Q14 and physical handoff remain
+  open. Host evidence only.
 
 ### Q25 — PF-000 review round 4 (2026-12-08, `q25-pf000-core`, REVIEW)
 

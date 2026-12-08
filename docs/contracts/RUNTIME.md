@@ -120,6 +120,8 @@ No conclusions about the HC1600 process model follow from this host state
 machine. These require later adapter and hardware evidence; do not infer them
 from QEMU or fake-adapter tests.
 
+The host POSIX adapter is specified in [PROCESS.md](PROCESS.md).
+
 ## Implementation and evidence boundary
 
 `pf_runtime.h`/`runtime.c` are a C11 state machine with an injected clock and
