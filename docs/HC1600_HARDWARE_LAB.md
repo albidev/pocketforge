@@ -99,6 +99,35 @@ These are static observations, not live IPC validation.
   writes, removal, grabs, or vendor initializer calls. Missing segment
   must remain missing; fall back to Libretro. No SD writes while blocked.
 
+
+### REA-047 — ReadUSBJoy disassembly and host-only IPC reader
+
+The maintainer's stock cubevol disassembly at 0x00403240 confirms reads
+of 8-byte joystick events, type 1/2 branches, signed 16-bit value loads,
+and axis threshold comparisons at -0x58ef and +0x58f0. Effective integer
+thresholds are <= -22768 and >= +22768. The resulting bitmask discards
+proportional position in this USB joystick path. This does not establish
+how the integrated sticks are wired or what the frontend callback returns.
+The factory joystick.cpd is present and identified as a ZIP with nine
+entries: seven apparent mapping profiles, joystick.raw and ui.cfg. Profile
+contents and applicability are not yet inspected. Panel DT values key-do=9,
+key-clk=8, key-tl1=11, key-tr1=7, key-fn=2 are configuration indices, not
+physical pinout or permission to access GPIO.
+
+PF-INPUT-001 host-only candidate reader was created separately from the
+freestanding core. It looks up an existing SysV segment via ftok, checks
+size exactly 8, attaches SHM_RDONLY, samples two separate uint32 words,
+and detaches. Linux native GCC and ASan/UBSan tests passed using synthetic
+segments: missing segment remains missing, 4/12-byte layouts refused,
+raw words and detach/reattach verified. Test fixture alone creates/removes
+its own IPC; production reader does not. No liveness or coherent snapshot
+guarantee. Source archive SHA256
+21944379cb18dd467ad6ed16636792a22ba789e73a1a4a2fb9322809805947ed.
+Source publication, macOS/MIPS/QEMU, stock libc ABI, live IPC and physical
+mapping remain open. No SD change or device access. Next inspect stock
+libc imports/exports and mapping profiles offline; use synthetic host tests
+only until a separately approved live diagnostic is possible.
+
 ## Hardware identity and platform
 
 | Item | Observed |
