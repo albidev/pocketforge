@@ -25,6 +25,10 @@ static int send(pf_client *c,const char *prefix,const char *value,const char *wa
 }
 int pf_provision_wifi(pf_client *c,const char *ssid,const char *password){
     if(!c||!c->ready||c->opened||!c->exchange||!valid(ssid,1,32)||!valid(password,8,63))return -1;
+    char mode[32]={0};
+    int n=c->exchange(c->ctx,"CFG MODE\n",mode,sizeof mode);
+    if(n==13&&!memcmp(mode,"CFG PROTECTED",13))return -1;
+    if(n!=15||memcmp(mode,"CFG DEVELOPMENT",15)){c->ready=0;return -2;}
     int rc=send(c,"CFG CANCEL","","OK CONFIG");
     if(!rc)rc=send(c,"CFG SSID ",ssid,"OK CONFIG");
     if(!rc)rc=send(c,"CFG PASS ",password,"OK CONFIG");
