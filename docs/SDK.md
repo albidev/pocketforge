@@ -5,7 +5,7 @@ in source or binary layout before a stable SDK release.
 
 | Header | Use |
 |---|---|
-| `pf_app.h` | Bind app state and callbacks, start the app and step one action |
+| `pf_app.h` | Bind app state and callbacks, run a session or step one action |
 | `pf_graphics.h` | Draw and hash a caller-owned RGB surface with stride in pixels |
 | `pf_text.h` | Draw bitmap text, fit labels and right-align counts |
 | `pf_input.h` | Use logical handheld actions independently of backend key codes |
@@ -13,9 +13,9 @@ in source or binary layout before a stable SDK release.
 | `pf_widgets.h` | Draw shared headers, footers and list rows, and move list focus |
 
 The scoreboard in `apps/sample/sample.c` implements init, handle, draw and exit_requested.
-Each backend supplies a surface and a separate state instance. It calls `pf_app_frame` once
-with a null action, then once per input. The SDK checks for exit before each draw. The backend
-presents frames that return `PF_APP_DRAWN` and ends the session on `PF_APP_EXITED`.
+Each backend supplies a surface, app state and input/presentation callbacks to `pf_app_run`.
+The SDK initializes the app, presents each drawn frame and dispatches input until the app exits,
+the input ends or a callback fails. `pf_app_frame` remains available for single stepping.
 See the [app contract](contracts/APP.md) for ownership, return codes and re-entry rules.
 
 ## Desktop

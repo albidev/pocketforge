@@ -31,6 +31,8 @@ typedef struct {
 static const pf_action accept = PF_ACCEPT;
 static const pf_action unknown = (pf_action)PF_ACTION_COUNT;
 
+static const pf_app_backend test_backend;
+
 static void record(probe *p, char event)
 {
     pf_app_runner *r = p->runner;
@@ -39,6 +41,7 @@ static void record(probe *p, char event)
     pf_action action = p->action;
     int exit_value = p->exit_value;
     const pf_action *events[] = {NULL, &accept, &unknown};
+    CHECK(pf_app_run(r, &test_backend, p) == PF_APP_RUN_BUSY);
     for (size_t i = 0; i < 3; ++i) {
         CHECK(pf_app_frame(r, events[i]) == PF_APP_BUSY);
         CHECK(r->phase == PF_APP_DISPATCHING);
@@ -130,6 +133,101 @@ static void test_lifecycle(int exit_value, int exit_on_init)
     CHECK(runner.state == &p);
 }
 
+typedef struct {
+    probe *p;
+    unsigned limit;
+    unsigned polls;
+    unsigned presents;
+    pf_app_input last_input;
+    pf_action action;
+    int present_error;
+    int exit_on_action;
+} backend_probe;
+
+static int present(void *context, const pf_surface *surface)
+{
+    backend_probe *b = context;
+    expect_trace(b->p, b->presents ? "AED" : "IED");
+    CHECK(surface == b->p->runner->surface);
+    CHECK(surface->pixels[0] == b->presents + 1);
+    record(b->p, 'P');
+    ++b->presents;
+    return b->presents > b->limit ? b->present_error : 0;
+}
+
+static pf_app_input next_action(void *context, pf_action *action)
+{
+    backend_probe *b = context;
+    expect_trace(b->p, "P");
+    record(b->p, 'N');
+    expect_trace(b->p, "N");
+    CHECK(b->polls == b->presents - 1);
+    CHECK(b->polls <= b->limit);
+    *action = b->action;
+    ++b->polls;
+    if (b->polls <= b->limit) {
+        return PF_APP_INPUT_ACTION;
+    }
+    b->p->exit_value = b->exit_on_action;
+    return b->last_input;
+}
+
+static const pf_app_backend test_backend = {next_action, present};
+
+static void test_run(void)
+{
+    static const pf_app callbacks = {init, handle, draw, exiting};
+    static const struct {
+        unsigned limit;
+        pf_app_input last;
+        pf_action action;
+        int exit_init;
+        int exit_action;
+        int error;
+        pf_app_run_result result;
+        unsigned presents;
+        unsigned polls;
+        const char *trace;
+    } cases[] = {
+        {0, PF_APP_INPUT_END, PF_UP, 0, 0, 0, PF_APP_RUN_INPUT_END, 1, 1, ""},
+        {1, PF_APP_INPUT_END, PF_UP, 0, 0, 0, PF_APP_RUN_INPUT_END, 2, 2, ""},
+        {4, PF_APP_INPUT_END, PF_UP, 0, 0, 0, PF_APP_RUN_INPUT_END, 5, 5, ""},
+        {0, PF_APP_INPUT_ACTION, PF_DOWN, 1, 0, 0, PF_APP_RUN_EXITED, 0, 0, "IE"},
+        {2, PF_APP_INPUT_ACTION, PF_DOWN, 0, 1, 0, PF_APP_RUN_EXITED, 3, 3, "AE"},
+        {0, PF_APP_INPUT_END, PF_UP, 0, 0, -1, PF_APP_RUN_PRESENT_ERROR, 1, 0, "P"},
+        {1, PF_APP_INPUT_END, PF_UP, 0, 0, 2, PF_APP_RUN_PRESENT_ERROR, 2, 1, "P"},
+        {0, PF_APP_INPUT_ERROR, PF_UP, 0, 0, 0, PF_APP_RUN_INPUT_ERROR, 1, 1, ""},
+        {1, (pf_app_input)99, PF_UP, 0, 0, 0, PF_APP_RUN_INPUT_ERROR, 2, 2, ""},
+        {0, PF_APP_INPUT_ACTION, PF_ACTION_COUNT, 0, 0, 0, PF_APP_RUN_INVALID, 1, 1, ""}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        uint32_t pixel = 0;
+        pf_surface surface = {&pixel, 1, 1, 1};
+        probe p = {0};
+        pf_app_runner r = {&callbacks, &p, &surface, PF_APP_NEW};
+        p.runner = &r;
+        p.exit_value = cases[i].exit_init;
+        backend_probe b = {&p, cases[i].limit, 0, 0, cases[i].last, cases[i].action,
+                           cases[i].error, cases[i].exit_action};
+        CHECK(pf_app_run(&r, &test_backend, &b) == cases[i].result);
+        CHECK(b.presents == cases[i].presents);
+        CHECK(b.polls == cases[i].polls);
+        expect_trace(&p, cases[i].trace);
+        CHECK(r.phase == PF_APP_STOPPED);
+        CHECK(pf_app_run(&r, &test_backend, &b) == PF_APP_RUN_EXITED);
+        CHECK(pf_app_frame(&r, &accept) == PF_APP_EXITED);
+        CHECK(r.app == &callbacks && r.state == &p && r.surface == &surface);
+        if (cases[i].limit || cases[i].exit_action) {
+            CHECK(p.action == cases[i].action);
+        }
+        r.phase = PF_APP_RUNNING;
+        CHECK(pf_app_run(&r, &test_backend, &b) == PF_APP_RUN_INVALID);
+        CHECK(r.phase == PF_APP_RUNNING);
+        CHECK(b.presents == cases[i].presents && b.polls == cases[i].polls);
+        expect_trace(&p, "");
+    }
+}
+
 static void test_scoreboard(void)
 {
     static const unsigned expected[] = {0, 2, 0, 2, 1, 1, 1, 0, 2, 1};
@@ -204,6 +302,7 @@ static void test_golden_frames(const char *fixture_dir)
 
 int main(int argc, char **argv)
 {
+    test_run();
     const int exits[] = {1, -1, 2};
     for (size_t i = 0; i < sizeof exits / sizeof exits[0]; ++i) {
         test_lifecycle(exits[i], 0);

@@ -30,4 +30,21 @@ typedef enum {
  * then one logical action per call. Present only DRAWN frames. See docs/contracts/APP.md. */
 pf_app_result pf_app_frame(pf_app_runner *runner, const pf_action *action);
 
+typedef enum {
+    PF_APP_INPUT_END, PF_APP_INPUT_ACTION, PF_APP_INPUT_ERROR
+} pf_app_input;
+
+typedef struct {
+    pf_app_input (*next_action)(void *context, pf_action *action);
+    int (*present)(void *context, const pf_surface *surface);
+} pf_app_backend;
+
+typedef enum {
+    PF_APP_RUN_EXITED, PF_APP_RUN_INPUT_END, PF_APP_RUN_INPUT_ERROR, PF_APP_RUN_PRESENT_ERROR,
+    PF_APP_RUN_INVALID, PF_APP_RUN_BUSY
+} pf_app_run_result;
+
+/* Start a NEW runner. A started run always finishes in STOPPED. See docs/contracts/APP.md. */
+pf_app_run_result pf_app_run(pf_app_runner *runner, const pf_app_backend *backend, void *context);
+
 #endif

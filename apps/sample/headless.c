@@ -27,11 +27,33 @@ static size_t parse(const char *script, pf_action actions[SCRIPT_MAX])
     return i;
 }
 
+typedef struct {
+    pf_action actions[SCRIPT_MAX];
+    size_t count;
+    size_t cursor;
+} script_input;
+
+static pf_app_input next_action(void *context, pf_action *action)
+{
+    script_input *script = context;
+    if (script->cursor == script->count) {
+        return PF_APP_INPUT_END;
+    }
+    *action = script->actions[script->cursor++];
+    return PF_APP_INPUT_ACTION;
+}
+
+static int present(void *context, const pf_surface *surface)
+{
+    (void)context;
+    return printf("%08" PRIx32 "\n", pf_surface_hash(surface)) < 0;
+}
+
 int main(int argc, char **argv)
 {
-    pf_action actions[SCRIPT_MAX];
-    size_t count = argc == 2 ? parse(argv[1], actions) : 0;
-    if (!count) {
+    script_input script = {0};
+    script.count = argc == 2 ? parse(argv[1], script.actions) : 0;
+    if (!script.count) {
         fputs("Expected one script of 1 to 32 actions from UDLRABY<>.\n", stderr);
         return 2;
     }
@@ -39,15 +61,10 @@ int main(int argc, char **argv)
     pf_surface surface = {pixels, PF_SCREEN_W, PF_SCREEN_H, PF_SCREEN_W};
     sample_state state;
     pf_app_runner runner = {&sample_app, &state, &surface, PF_APP_NEW};
-    for (size_t frame = 0; frame <= count; ++frame) {
-        const pf_action *action = frame == 0 ? NULL : &actions[frame - 1];
-        pf_app_result result = pf_app_frame(&runner, action);
-        if (result == PF_APP_EXITED) {
-            break;
-        }
-        if (result != PF_APP_DRAWN || printf("%08" PRIx32 "\n", pf_surface_hash(&surface)) < 0) {
-            return 1;
-        }
+    const pf_app_backend backend = {next_action, present};
+    pf_app_run_result result = pf_app_run(&runner, &backend, &script);
+    if (result != PF_APP_RUN_EXITED && result != PF_APP_RUN_INPUT_END) {
+        return 1;
     }
     return fflush(stdout) == 0 ? 0 : 1;
 }

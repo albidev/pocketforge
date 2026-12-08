@@ -24,45 +24,68 @@ static int key_action(SDL_Keycode key, pf_action *action)
     return 0;
 }
 
+typedef struct {
+    SDL_Window *window;
+    SDL_Renderer *renderer;
+    SDL_Texture *texture;
+} video;
+
+static int repaint(video *v)
+{
+    if (SDL_RenderClear(v->renderer) || SDL_RenderCopy(v->renderer, v->texture, NULL, NULL)) {
+        return 1;
+    }
+    SDL_RenderPresent(v->renderer);
+    return 0;
+}
+
+static int present(void *context, const pf_surface *surface)
+{
+    video *v = context;
+    if (SDL_UpdateTexture(v->texture, NULL, surface->pixels,
+                          surface->stride * (int)sizeof *surface->pixels)) {
+        return 1;
+    }
+    return repaint(v);
+}
+
+static pf_app_input next_action(void *context, pf_action *action)
+{
+    video *v = context;
+    SDL_Event event;
+    while (SDL_WaitEvent(&event)) {
+        if (event.type == SDL_QUIT) {
+            return PF_APP_INPUT_END;
+        }
+        if (event.type == SDL_WINDOWEVENT && event.window.windowID == SDL_GetWindowID(v->window)) {
+            if (event.window.event == SDL_WINDOWEVENT_CLOSE) {
+                return PF_APP_INPUT_END;
+            }
+            if (event.window.event == SDL_WINDOWEVENT_EXPOSED ||
+                event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+                if (repaint(v)) {
+                    return PF_APP_INPUT_ERROR;
+                }
+            }
+        }
+        if (event.type == SDL_KEYDOWN && !event.key.repeat &&
+            key_action(event.key.keysym.sym, action)) {
+            return PF_APP_INPUT_ACTION;
+        }
+    }
+    return PF_APP_INPUT_ERROR;
+}
+
 static int run(SDL_Window *window, SDL_Renderer *renderer, SDL_Texture *texture)
 {
     static uint32_t pixels[PF_SCREEN_W * PF_SCREEN_H];
     pf_surface surface = {pixels, PF_SCREEN_W, PF_SCREEN_H, PF_SCREEN_W};
     sample_state state;
     pf_app_runner runner = {&sample_app, &state, &surface, PF_APP_NEW};
-    pf_app_result frame = pf_app_frame(&runner, NULL);
-    while (frame == PF_APP_DRAWN) {
-        if (SDL_UpdateTexture(texture, NULL, pixels, PF_SCREEN_W * sizeof *pixels) ||
-            SDL_RenderClear(renderer) || SDL_RenderCopy(renderer, texture, NULL, NULL)) {
-            return 1;
-        }
-        SDL_RenderPresent(renderer);
-        SDL_Event event;
-        for (;;) {
-            if (!SDL_WaitEvent(&event)) {
-                return 1;
-            }
-            if (event.type == SDL_QUIT) {
-                return 0;
-            }
-            if (event.type == SDL_WINDOWEVENT && event.window.windowID == SDL_GetWindowID(window)) {
-                if (event.window.event == SDL_WINDOWEVENT_CLOSE) {
-                    return 0;
-                }
-                if (event.window.event == SDL_WINDOWEVENT_EXPOSED ||
-                    event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
-                    break;
-                }
-            }
-            pf_action action;
-            if (event.type == SDL_KEYDOWN && !event.key.repeat &&
-                key_action(event.key.keysym.sym, &action)) {
-                frame = pf_app_frame(&runner, &action);
-                break;
-            }
-        }
-    }
-    return frame == PF_APP_EXITED ? 0 : 1;
+    const pf_app_backend backend = {next_action, present};
+    video v = {window, renderer, texture};
+    pf_app_run_result result = pf_app_run(&runner, &backend, &v);
+    return result == PF_APP_RUN_EXITED || result == PF_APP_RUN_INPUT_END ? 0 : 1;
 }
 
 int main(int argc, char **argv)
