@@ -107,8 +107,16 @@ def safe_join(root, relative):
     return canonical_root.joinpath(*parts)
 
 
-def _write_all(fd, data):
-    view = memoryview(data).cast("B")
+def _byte_view(data):
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        raise StorageError(INVALID, "data must be bytes-like")
+    try:
+        return memoryview(data).cast("B")
+    except (TypeError, ValueError) as error:
+        raise StorageError(INVALID, "data must expose a contiguous byte buffer") from error
+
+
+def _write_all(fd, view):
     while view:
         written = os.write(fd, view)
         if written <= 0:
@@ -130,8 +138,7 @@ def atomic_write_at(parent_fd, name, data, protected, *, require_single_link=Fal
     """Q07 replacement at a pinned directory, excluding observed input (device, inode) pairs."""
     if len(_relative_path(name)) != 1:
         raise StorageError(INVALID, "output must be a single filename")
-    if not isinstance(data, (bytes, bytearray, memoryview)):
-        raise StorageError(INVALID, "data must be bytes-like")
+    data = _byte_view(data)
     try:
         _replace_at(parent_fd, name, data, protected, require_single_link)
     except OSError as error:
@@ -188,8 +195,7 @@ def atomic_write(root, relative, data, *, fault=None):
     after the rename means the new content may already be visible."""
     if fault is not None and fault not in FAULTS:
         raise StorageError(INVALID, "unknown atomic-write fault point")
-    if not isinstance(data, (bytes, bytearray, memoryview)):
-        raise StorageError(INVALID, "data must be bytes-like")
+    data = _byte_view(data)
     target = safe_join(root, relative)
     try:
         if not stat.S_ISREG(os.lstat(target).st_mode):

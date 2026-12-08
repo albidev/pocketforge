@@ -156,6 +156,10 @@ retained valid generation. Never overwrite the sole valid generation before
 its replacement commits. Q07 provides bytes-level atomic replacement, not a
 multi-file transaction or a generation manager.
 
+Both Python writers accept bytes, bytearray and memoryview inputs that can be viewed as a
+contiguous sequence of bytes. They return `invalid` for strided buffers before creating a
+temporary file.
+
 The Python `atomic_write_at(parent_fd, name, data, protected)` entry point accepts a borrowed
 integer directory descriptor suitable for `fsync`, one safe basename, bytes-like data and a set
 of protected (device, inode) pairs. It checks the destination type and identity before creating

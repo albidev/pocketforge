@@ -147,6 +147,19 @@ class PinnedWriteTests(unittest.TestCase):
         self.assertEqual(self.target.read_bytes(), b"old")
         self.assertEqual(list(self.root.glob(".pf-tmp-*")), [])
 
+    def test_strided_buffer_rejected_before_temp_creation(self):
+        data = memoryview(b"abcd")[::2]
+        for writer, args in ((storage.atomic_write_at, (self.parent, "index", data, set())),
+                             (storage.atomic_write, (self.root, "index", data))):
+            with self.subTest(writer=writer.__name__):
+                with mock.patch.object(os, "open", wraps=os.open) as opened:
+                    with self.assertRaises(StorageError) as caught:
+                        writer(*args)
+                self.assertEqual(caught.exception.status, storage.INVALID)
+                self.assertFalse(any(call.args[1] & os.O_CREAT for call in opened.call_args_list))
+                self.assertEqual(self.target.read_bytes(), b"old")
+                self.assertEqual(list(self.root.glob(".pf-tmp-*")), [])
+
     def test_fifo_destination(self):
         self.target.unlink()
         os.mkfifo(self.target)
