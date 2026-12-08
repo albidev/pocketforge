@@ -124,16 +124,17 @@ section == "symbols" {
                          $6 != "DEFAULT" || $7 != "UND" || NF != 7)) reject("symbol zero")
     if (symbol_rows && $7 == "UND" && NF < 8) reject("unnamed symbol import")
     symbol_rows++
+    # readelf emits one separator after Ndx. Preserve every byte of the name after it.
+    name = $0
+    for (i = 1; i <= 7; i++) sub(/^[[:space:]]*[^[:space:]]+[[:space:]]/, "", name)
     if ($7 == "UND") {
-        name = $8
+        # GNU annotates versioned imports with a space and a parenthesized version index.
+        sub(/ \([0-9]+\)$/, "", name)
         if (index(name, "@")) {
             imports = append(imports, name)
             if (!legacy(substr(name, index(name, "@") + 1))) reject("import " name)
         }
     } else if ($5 != "LOCAL" && $6 != "HIDDEN" && $6 != "INTERNAL") {
-        # readelf emits one separator after Ndx. Preserve every byte of the name after it.
-        name = $0
-        for (i = 1; i <= 7; i++) sub(/^[[:space:]]*[^[:space:]]+[[:space:]]/, "", name)
         if (!(name in required) || $4 != "FUNC" || $5 != "GLOBAL" || seen[name]++) {
             reject("export " name)
         }
@@ -153,8 +154,13 @@ section == "needs" && $2 == "Name:" {
         reject("version needs name record")
     }
     remaining--
-    versions = append(versions, $3)
-    if (!legacy($3)) reject("version need " $3)
+    # readelf separates these columns with two spaces. Compact reports use one.
+    gap = ($0 ~ /  Version: [0-9]+$/) ? "  " : " "
+    version = $0
+    sub(/^[[:space:]]*[^[:space:]]+[[:space:]]+Name: /, "", version)
+    sub(gap "Flags: [^:]+ Version: [0-9]+$", "", version)
+    versions = append(versions, version)
+    if (!legacy(version)) reject("version need " version)
 }
 /^Hex dump of section '\.dynstr':$/ {
     section = ".dynstr"

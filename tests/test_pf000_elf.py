@@ -115,6 +115,24 @@ class ElfGate(unittest.TestCase):
             with self.subTest(old=old):
                 self.check_report(report().replace(old, new), False, reason)
 
+    def test_complete_versions(self):
+        for tag, symbol, index in (("2.0", "malloc", 2), ("2.2", "sin", 3)):
+            for suffix in (" ", "  ", "\t", " suffix"):
+                for location in ("import", "version need"):
+                    with self.subTest(tag=tag, suffix=suffix, location=location):
+                        name = "GLIBC_" + tag
+                        entry = f"{symbol}@{name}" if location == "import" else name
+                        marker = entry + f" ({index})" if location == "import" else "Name: " + name
+                        data = report().replace(marker, marker.replace(name, name + suffix))
+                        self.check_report(data, False, location + " " + entry + suffix)
+
+    def test_llvm_trailing_space(self):
+        data = version_report("2.2")
+        data = data.replace("531 (bytes)", "532 (bytes)").replace("2e3200 ", "2e322000")
+        data = data.replace("GLIBC_2.2", "GLIBC_2.2 ")
+        lines = self.check_report(data, False, "version need GLIBC_2.2 ", "-v", "require_dynstr=1")
+        self.assertIn("PF-000 ABI rejected: import pf_probe_version@GLIBC_2.2 ", lines)
+
     def test_allowed(self):
         self.check_report(report(), True, "exports=25")
         self.check_report(report(), True, "sin@GLIBC_2.2")
