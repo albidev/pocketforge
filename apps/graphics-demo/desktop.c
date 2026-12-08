@@ -23,15 +23,27 @@ static int quit_event(const SDL_Event *event)
         && event->key.keysym.sym == SDLK_ESCAPE);
 }
 
+static void release_event_payload(const SDL_Event *event)
+{
+    if (event->type == SDL_DROPFILE || event->type == SDL_DROPTEXT) {
+        SDL_free(event->drop.file);
+    }
+#if SDL_VERSION_ATLEAST(2, 0, 22)
+    if (event->type == SDL_TEXTEDITING_EXT) {
+        SDL_free(event->editExt.text);
+    }
+#endif
+}
+
 static int play_quit_requested(void *context)
 {
     int *running = context;
     SDL_Event event;
     SDL_PumpEvents();
     while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) > 0) {
+        release_event_payload(&event);
         if (quit_event(&event)) {
             *running = 0;
-            break;
         }
     }
     return !*running;
@@ -93,6 +105,7 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
     while (running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
+            release_event_payload(&event);
             if (quit_event(&event)) {
                 running = 0;
                 break;

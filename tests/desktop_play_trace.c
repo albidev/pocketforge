@@ -24,6 +24,41 @@ static unsigned samples;
 static uint64_t start_sample;
 static uint64_t poll_sample;
 
+static unsigned payloads_released;
+static unsigned payloads_queued;
+
+void pf_test_free(void *payload)
+{
+    CHECK(payload);
+    payloads_released++;
+    SDL_free(payload);
+}
+
+static void push_payloads(void)
+{
+    const Uint32 types[] = {SDL_DROPFILE, SDL_DROPTEXT,
+#if SDL_VERSION_ATLEAST(2, 0, 22)
+                            SDL_TEXTEDITING_EXT,
+#endif
+    };
+    for (size_t i = 0; i < sizeof types / sizeof *types; i++) {
+        SDL_Event event = {0};
+        event.type = types[i];
+        char *payload = SDL_strdup("synthetic text");
+        CHECK(payload);
+#if SDL_VERSION_ATLEAST(2, 0, 22)
+        if (event.type == SDL_TEXTEDITING_EXT) {
+            event.editExt.text = payload;
+        } else
+#endif
+        {
+            event.drop.file = payload;
+        }
+        CHECK(SDL_PushEvent(&event) == 1);
+        payloads_queued++;
+    }
+}
+
 static void push(Uint32 type, SDL_Keycode key)
 {
     SDL_Event event = {0};
@@ -40,6 +75,9 @@ int pf_test_sdl_init(Uint32 flags)
     const SDL_Keycode keys[] = {SDLK_RETURN, SDLK_RETURN, SDLK_RETURN, SDLK_DOWN, SDLK_RETURN};
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {
         push(SDL_KEYDOWN, keys[i]);
+        if (i == 0) {
+            push_payloads();
+        }
     }
     return 0;
 }
@@ -55,6 +93,9 @@ static uint64_t trace_clock(void *context)
     samples++;
     unsigned inject_at = input == FINAL_POLL ? 2 : 1;
     if (samples == inject_at && input != NORMAL) {
+        if (input == DISCARD) {
+            push_payloads();
+        }
         push(SDL_KEYDOWN, SDLK_RETURN);
         if (input == QUIT) {
             push(SDL_QUIT, 0);
@@ -91,8 +132,11 @@ static void run(char *map, long elapsed, enum input events, const char *expected
                     "--emulator-root", emu, "--rom-root", roms, NULL};
     input = events;
     samples = 0;
+    payloads_released = 0;
+    payloads_queued = 0;
     elapsed_ms = elapsed;
     CHECK(pf_desktop_run(10, args, trace_clock, trace_delay) == 0);
+    CHECK(payloads_released == payloads_queued);
     free(roms);
     free(emu);
     FILE *trace = fopen(getenv("PF_DESKTOP_TRACE"), "r");
