@@ -942,6 +942,42 @@ class Transactions(Fixture):
                     finally:
                         os.chflags(path, original)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "native statx requires Linux")
+    def test_native_statx_loader(self):
+        import ctypes
+
+        native = getattr(ctypes.CDLL(None), "statx", None)
+        if native is None:
+            self.skipTest("libc does not export statx")
+        self.assertEqual(ctypes.cast(native, ctypes.c_void_p).value,
+                         ctypes.cast(packages._statx, ctypes.c_void_p).value)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux inode flags require Linux")
+    def test_purge_linux_flagged_inode(self):
+        if packages._statx is None:
+            self.skipTest("native statx unavailable")
+        chattr = shutil.which("chattr")
+        if chattr is None:
+            self.skipTest("chattr is unavailable")
+        self.success("install", self.src)
+        for flag in ("a", "i"):
+            with self.subTest(flag=flag):
+                result = subprocess.run([chattr, "+" + flag, self.save], capture_output=True,
+                                        text=True, env=os.environ | {"LC_ALL": "C"})
+                if result.returncode:
+                    reason = result.stderr.strip()
+                    if any(s in reason.lower() for s in ("not permitted", "permission denied",
+                                                         "not supported")):
+                        self.skipTest(reason)
+                    self.fail(f"chattr +{flag} failed: {reason}")
+                try:
+                    before = snapshot(self.target)
+                    for dry in (["--dry-run"], []):
+                        self.error("IO_ERROR", "remove", ID, "--purge-data", *dry)
+                        self.assertEqual(before, snapshot(self.target))
+                finally:
+                    subprocess.run([chattr, "-" + flag, self.save], check=True)
+
     def test_purge_linux_attributes(self):
         self.success("install", self.src)
         import ctypes
