@@ -2,8 +2,11 @@
 #include <assert.h>
 #include <string.h>
 typedef struct { unsigned step,fail; } mock;
+static int protected_exchange(void *ctx,const char *cmd,char *r,size_t cap){
+    (void)ctx;assert(!strcmp(cmd,"CFG MODE\n")&&cap>=13);memcpy(r,"CFG PROTECTED",13);return 13;
+}
 static int exchange(void *ctx,const char *cmd,char *r,size_t cap){
-    mock *m=ctx;unsigned i=++m->step;
+    mock *m=ctx;if(!strcmp(cmd,"CFG MODE\n")){assert(cap>=15);memcpy(r,"CFG DEVELOPMENT",15);return 15;}unsigned i=++m->step;
     const char *expected[]={"CFG CANCEL\n","CFG SSID Home\n","CFG PASS Example123\n","CFG SAVE\n"};
     if(i<=4&&!(m->fail&&i==m->fail+1))assert(!strcmp(cmd,expected[i-1]));
     else assert(!strcmp(cmd,"CFG CANCEL\n"));
@@ -24,6 +27,8 @@ int main(void){
     assert(pf_provision_reboot(&reboot)==-1&&reboot.ready);
     reboot.ctx=NULL;
     assert(pf_provision_reboot(&reboot)==-2&&!reboot.ready);
+    pf_client protected_client={protected_exchange,NULL,1,0};
+    assert(pf_provision_wifi(&protected_client,"Home","Example123")==-1);
     mock m={0};pf_client c={exchange,&m,1,0};
     assert(pf_provision_wifi(&c,"Home","short")==-1&&m.step==0);
     assert(!pf_provision_wifi(&c,"Home","Example123")&&m.step==4);
