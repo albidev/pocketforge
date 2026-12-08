@@ -444,6 +444,21 @@ void app_main(void) {
                 strcmp(cmd,"RECV")==0 || strncmp(cmd,"SEND ",5)==0;
         }
         const char *reply = pf_gateway_feed(&parser, byte, online);
+#if defined(PF_VAULT_PROVISIONED_BUILD) && PF_VAULT_PROVISIONED_BUILD
+        /* Until authenticated command sessions exist, protected builds expose
+         * read-only profile metadata and TLS health, not raw TCP or mutations. */
+        if(byte=='\n' && (stream_request || do_probe || auth ||
+            !strncmp(cmd,"PROFILE SELECT ",15) || !strncmp(cmd,"PROFILE DELETE ",15) ||
+            (!strncmp(cmd,"SERVICE ",8) && strcmp(cmd,"SERVICE LIST") &&
+             strncmp(cmd,"SERVICE GET ",12) && strncmp(cmd,"SERVICE READ ",13) &&
+             strncmp(cmd,"SERVICE HEALTH ",15)))){
+            static const char denied[]="ERR AUTH_REQUIRED\n";
+            usb_serial_jtag_write_bytes(denied,sizeof denied-1,pdMS_TO_TICKS(100));
+            memset(cmd,0,sizeof cmd);
+            continue;
+        }
+#endif
+
         char scan_reply[96];
         if(byte=='\n' && strcmp(cmd,"SCAN START")==0){
             reply="ERR SCAN_UNAVAILABLE\n";
