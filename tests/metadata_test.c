@@ -114,8 +114,10 @@ static void test_bounds(const char *dir, unsigned count) {
         strings[0] = 'X';
         CHECK(snprintf((char *)strings + 2, 6, "%05u", i) == 5);
         unsigned char *r = blob + 41 + i * 29;
-        r[0] = i ? 7 : 3;
-        put32(r + 25, (i << 16) | ((i - 1) & 65535));
+        unsigned depth = count == 65535 ? count - 1 - i : i;
+        unsigned parent = count == 65535 ? i + 1 : i - 1;
+        r[0] = depth ? 7 : 3;
+        put32(r + 25, (depth << 16) | (depth ? parent : 65535u));
     }
     probe(blob, size, pfc, length, count == 65535 ? PF_METADATA_OK : PF_METADATA_INVALID);
     if (count == 65536) {

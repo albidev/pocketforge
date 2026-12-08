@@ -255,3 +255,16 @@ class CompileTests(unittest.TestCase):
         side = self.root / "host:metadata.json"
         metadata.build_sidecar(self.cat, "main", [self.provider], str(side))
         self.assertEqual(self.compile("--sidecar", str(side), "-o", str(self.root / "a:b"))[0], 0)
+
+    def test_compiler_count_boundary(self):
+        # Both catalogs pass strict PFC1 decoding. Only the first may proceed to the sidecar.
+        self.side.unlink()
+        for count, expected in ((65535, "IO_ERROR"), (65536, "LIMIT_EXCEEDED")):
+            table = bytearray()
+            pool = bytearray()
+            for i in range(count):
+                table.extend(struct.pack("<IIII", 0, 2, len(pool), len(pool) + 2))
+                pool.extend(f"X\0{i:05}\0".encode())
+            header = struct.pack("<4sIII", b"PFC1", count, 16 + len(table), len(pool))
+            self.cat.write_bytes(header + table + pool)
+            self.error(expected)

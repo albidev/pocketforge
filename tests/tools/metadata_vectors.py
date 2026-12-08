@@ -104,6 +104,10 @@ def fixtures():
     yield "count", blob, empty, 3
     yield "catalogmagic", blob, b"AAAA" + pfc[4:], 3
     yield "catalogshort", blob, b"PFC1", 3
+    for name, offset in (("badpfc_count", 4), ("badpfc_pool", 8)):
+        malformed = bytearray(pfc)
+        malformed[offset] ^= 1
+        yield name, index(malformed, rows), malformed, 3
     yield "catalogpool", blob[:9] + hashlib.sha256(pfc[:-1]).digest() + blob[41:], pfc[:-1], 3
     for i in (0, 1, 3):
         changed = rows.copy()
@@ -182,6 +186,10 @@ def generated():
         for i in range(count):
             pfc.extend(f"X\0{i:05}\0".encode())
         rows = [row()] + [row(7, parent=i - 1, depth=i) for i in range(1, count)]
+        if count == 65535:
+            # The penultimate edge targets the largest in-catalog index.
+            rows = [row(7, parent=i + 1, depth=count - 1 - i) for i in range(count - 1)]
+            rows.append(row())
         blob = index(pfc, rows)
         assert classify(blob, pfc) == int(count > 65535)
         yield f"max{count}.sha", (blob[9:41].hex() + "\n").encode()
