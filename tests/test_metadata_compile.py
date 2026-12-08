@@ -318,6 +318,30 @@ class CompileTests(unittest.TestCase):
                 self.build()
                 self.assertEqual(self.compiled_rows(), [expected])
 
+    def test_region_source_by_cardinality(self):
+        # Both inputs have the same cardinality. Use different sets when precedence is visible.
+        cases = (
+            ((), (), (3, 0, 0, 65535, 0)),
+            (("Asia",), ("Europe",), (2, 1, 0, 65535, 0)),
+            (("Japan", "USA"), ("China", "World"), (2, 24, 0, 65535, 0)),
+            (("Asia", "China", "Europe", "Japan", "USA", "World"),
+             ("World", "USA", "Japan", "Europe", "China", "Asia"), (2, 63, 0, 65535, 0)),
+        )
+        for source in ("declared", "filename", "both"):
+            for regions, competing, expected in cases:
+                with self.subTest(source=source, count=len(regions)):
+                    tags = competing if source == "both" else regions
+                    suffix = f" ({', '.join(tags)})" if tags and source != "declared" else ""
+                    path = f"game{suffix}.zip"
+                    self.games = [dict(system="arcade", title="Game", path=path)]
+                    self.spec["entries"] = []
+                    if source != "filename":
+                        claims = [dict(value=region, confidence="declared") for region in regions]
+                        self.spec["entries"].append(dict(system="arcade", rom_path=path,
+                                                         regions=claims))
+                    self.build()
+                    self.assertEqual(self.compiled_rows(), [expected])
+
     def test_bad_output_encoding(self):
         self.error("OUTPUT_INVALID", "-o", str(self.root / "\ud800"))
 
