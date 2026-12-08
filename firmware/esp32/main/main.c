@@ -411,6 +411,7 @@ void app_main(void) {
     bool reboot_allowed = false;
     for (;;) {
         TickType_t now = xTaskGetTickCount();
+        pf_vault_tick((uint32_t)(now*portTICK_PERIOD_MS),stream||scan_pending);
         if (scan_pending && atomic_exchange(&scan_done,false)) {
             scan_count=12;
             if(esp_wifi_scan_get_ap_records(&scan_count,scan_records)!=ESP_OK) scan_count=0;
