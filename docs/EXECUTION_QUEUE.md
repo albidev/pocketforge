@@ -46,7 +46,25 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
-### Q21 — Process adapter review fixes (2026-12-08, `q21-process-adapter`, REVIEW)
+### Q21 — Second process adapter review (2026-12-08, `q21-process-adapter`, REVIEW)
+
+- The child closes descriptors using its inherited table after fork. The production fixture
+  checks fd 512 opened by a prepare handler. The Linux fault build forces the procfs fallback.
+  The parent checks its live report reader in the fault tests. Fast cancel accepts either reap
+  outcome and observes ECHILD for the owned PID. Failed operations with zero errno report EIO.
+- The 61 and 88 macOS scenario counts below are historical. The review of `b7c7350` recorded
+  94 macOS and 93 Ubuntu process scenarios per suite, 157 Python cases in `make check`, and
+  a MIPS cross-build with the QEMU process suite skipped on nested-exec ENOEXEC.
+- This revision passed 98 macOS process scenarios in both `make check` and ASan/UBSan (exit 0).
+  Host check passed 157 Python cases and the portable launcher link. Both gates passed 46 frame
+  hashes and all 11/11 reachable Q10 pairs (9,022 assertions). GCC 15 syntax checks exited 0.
+- Assertions killed all 17 compiled scratch mutations, including the missing reader CLOEXEC,
+  the pre-fork table sample, the synchronous-only cancellation check and both zero-errno variants.
+- Ubuntu verification is pending for this revision, including the forced descriptor fallback.
+  Docker socket access failed (126), leaving the MIPS/QEMU rerun to the maintainer. Q20, Q24
+  and physical handoff remain open.
+
+### Q21 — Historical review fixes (2026-12-08, `q21-process-adapter`, REVIEW)
 
 - Exec inherits descriptors 0 through 2 and requires an absolute argv[0]. The parent confirms
   the new image before reporting running. Launch diagnostics retain status, stage and errno.
@@ -65,7 +83,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - Docker socket access was denied (126). Linux CI, MIPS/QEMU, physical restoration and emulator
   handoff remain open for this revision. No change to G07/W04 completion status.
 
-### Q21 — Host POSIX process adapter (2026-12-08, `q21-process-adapter`, REVIEW)
+### Q21 — Historical adapter baseline (2026-12-08, `q21-process-adapter`, REVIEW)
 
 - Q10 can run an explicitly selected host executable with bounded argv/envp, cwd and a child
   group. A close-on-exec pipe reports setup and exec errors. Group cancellation uses the Q10
