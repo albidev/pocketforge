@@ -46,6 +46,30 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q22 review round 2 (2026-12-08, `q22-favorites-lists`, REVIEW)
+
+- With Atari focused, attaching or detaching the store during a catalog gap used to fail
+  the Atari Games assertion (two failures). Both now retain Atari when the catalog returns.
+  The no-catalog Mode screen still consumes A.
+- Mid-navigation snapshot attachment (`ADGA`) showed Recent, hash `26006dc9`. Both snapshot
+  runners now notify the launcher. Early attachment (`GADA`) and `ADGA` produce identical
+  Atari Games PPM bytes, hash `a148dcaf`. Reviewed at 640×480 and 1280×960.
+- Replacing Recent moves the selected Pixelrun to row 0 and opens its exact ID in Details.
+  With exactly seven entries, L1 from row 2 retains row 2 in both Favorites and Recent.
+  The reviewer's two surviving behavioral mutants failed those assertions in scratch.
+- Host `make check`, ASan/UBSan, desktop build, GCC 15 syntax (four C files) and Python
+  discovery (164 tests) exited 0. Portable linkage passed. The launcher passed 12,000
+  actions with zero mismatches, 63/63 launcher and 27/27 saved-list state/event pairs,
+  and 63 frozen frames. The 62 previous vectors, hashes and PPMs match `ade96f9`.
+  GCC 15 passed the 4 KiB frame gate at -O0/-O2/-Os for both launcher sources and the
+  saved-list test.
+- Of nine reviewer mutations replayed, eight failed runtime checks. The equivalent
+  `catalog-refresh-ignores-saved-id` survived because catalog-only refresh keeps store
+  order. Three additional mutations restoring the catalog guard or omitting either
+  snapshot notification failed their respective regressions.
+- MIPS/QEMU not run (no docker). Docker socket denied access, exit 126. Physical
+  validation, independent review and G05 remain open.
+
 ### Q22 review fixes (2026-12-08, `q22-favorites-lists`, REVIEW)
 
 - Platforms retains Atari across attach and detach. Search and available saved-list links
