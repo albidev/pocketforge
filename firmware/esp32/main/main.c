@@ -3,6 +3,9 @@
 #include "service_profiles.h"
 #include "service_health.h"
 #include "vault_dispatch.h"
+#include "vault_nvs.h"
+#include "sdkconfig.h"
+#include "esp_flash_encrypt.h"
 #include "driver/usb_serial_jtag.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -350,7 +353,17 @@ void app_main(void) {
     usb_serial_jtag_driver_config_t cfg = { .tx_buffer_size = 512, .rx_buffer_size = 512 };
     ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&cfg));
     pf_gateway_parser parser = {0};
+    /* Protected builds must never initialize storage on an unencrypted device. */
+#if defined(PF_VAULT_PROVISIONED_BUILD) && PF_VAULT_PROVISIONED_BUILD
+#if defined(CONFIG_NVS_ENCRYPTION) && CONFIG_NVS_ENCRYPTION
+    storage_ready = esp_flash_encryption_enabled() && nvs_flash_init()==ESP_OK;
+    pf_vault_nvs_set_initialized(storage_ready);
+#else
+    storage_ready=false;
+#endif
+#else
     storage_ready = nvs_flash_init() == ESP_OK;
+#endif
     pf_wifi_profiles_init(&profiles);
     if (storage_ready) {load_settings();services_valid=load_services();}
     bool radio_ready = storage_ready && network_init() == ESP_OK;
