@@ -74,7 +74,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - All 12 code mutants failed runtime assertions, including both reviewer survivors. The missing
   CI citation failed the separate documentation check. The added-line length gate found zero.
 - Ubuntu and macOS exchange and the pinned MIPS SDK passed at `a8247d4`. [CI run][q15c-ci]
-  Round-2 Linux execution and pinned MIPS remain open (local Docker socket denied, exit 126).
+  At `bf76ae9`, CI run 48070815624 passed [Ubuntu job 147492887774][q15c-r2-host] and
+  [pinned MIPS/QEMU job 147492888184][q15c-r2-mips]. Real Linux inode flag checks remain open.
   FAT/exFAT, device storage strategy, physical durability and Q10/Q21 coordination remain open.
 
 ### Q15c fix round 1 (2026-12-08, `q15c-package-manager`, REVIEW)
@@ -98,6 +99,8 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   physical durability remain open. A05/W07 stays open. [CI run][q15c-ci]
 
 [q15c-ci]: https://github.com/albidev/pocketforge/actions/runs/48067329540
+[q15c-r2-host]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492887774
+[q15c-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492888184
 
 ### Q15c — host package transactions (2026-12-08, `q15c-package-manager`, REVIEW)
 

@@ -5,8 +5,10 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 ## Observed / reported evidence
 - Q15c fix round 2 (REVIEW, `q15c-package-manager`) preserves a pending purge on rollback
   refusal and checks immutable data before detachment. macOS passed 57 package tests, including
-  first-install mkdir interruptions and both directory-sync ordering regressions. Real Linux
-  flag checks and physical durability remain open. [Packages](contracts/PACKAGES.md)
+  first-install mkdir interruptions and both directory-sync ordering regressions. At `bf76ae9`,
+  CI run 48070815624 passed [Ubuntu job 147492887774][q15c-r2-host] and
+  [pinned MIPS/QEMU job 147492888184][q15c-r2-mips]. Real Linux immutable and append-only
+  checks and physical durability remain open. [Packages](contracts/PACKAGES.md)
 - Q15c fix round 1 (REVIEW, `q15c-package-manager`) repairs aborted package stages and permits
   software rollback after partial data reclamation. The macOS host suite passed 48 package
   tests across 84 transaction seams, six recovery seams and 9/9 recovery state pairs.
@@ -161,6 +163,8 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
 
 [q15c-ci]: https://github.com/albidev/pocketforge/actions/runs/48067329540
+[q15c-r2-host]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492887774
+[q15c-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492888184
 [q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
 
 ## Code map
