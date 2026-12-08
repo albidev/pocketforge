@@ -17,6 +17,10 @@ void pf_header(pf_surface *s, const char *status);
 void pf_footer(pf_surface *s, const char *a_label, int a_enabled, uint32_t accent,
                const char *reason);
 
+/* Same footer with a caller-supplied B action label. */
+void pf_footer_actions(pf_surface *s, const char *a_label, int a_enabled, uint32_t accent,
+                       const char *b_label, const char *reason);
+
 /* Vertical list of PF_LIST_PAGE_ROWS rows per page. */
 /* y of the row in page slot 0..PF_LIST_PAGE_ROWS-1. */
 int pf_list_row_y(unsigned slot);

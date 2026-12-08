@@ -77,16 +77,23 @@ static pf_gaming_state *pf_desktop_open_gaming(pf_launcher *state,
                                                const pf_desktop_options *options,FILE *err){
     state->rom_root_id=options->rom_root_id;
     state->gaming=NULL;
+    state->saved_list=NULL;
     if(!options->gaming_root){
         return NULL;
     }
-    pf_gaming_state *gaming=malloc(sizeof *gaming);
-    if(!gaming){
+    /* One allocation per launcher. Existing callers free its initial store member. */
+    struct desktop_store {
+        pf_gaming_state gaming;
+        pf_launcher_saved_list list;
+    };
+    struct desktop_store *storage=calloc(1,sizeof *storage);
+    if(!storage){
         if(err){
             fprintf(err,"Gaming state allocation failed; favorites disabled.\n");
         }
         return NULL;
     }
+    pf_gaming_state *gaming=&storage->gaming;
     pf_gs_status status=pf_gs_load(gaming,options->gaming_root);
     if(status!=PF_GS_OK&&status!=PF_GS_EMPTY&&status!=PF_GS_FALLBACK){
         if(err){
@@ -97,6 +104,7 @@ static pf_gaming_state *pf_desktop_open_gaming(pf_launcher *state,
         return NULL;
     }
     state->gaming=gaming;
+    state->saved_list=&storage->list;
     return gaming;
 }
 

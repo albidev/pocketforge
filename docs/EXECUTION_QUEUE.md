@@ -27,7 +27,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q19 | D08 | BLOCKED | physical access + approval | Isolated SD-only experimental Linux; not stable release dependency |
 | Q20 | G07/W04 | REVIEW (q20-emulator-map) | Q09,Q10 | PFEM v1 map and explicit argv/cwd |
 | Q21 | G07/W04 | READY | Q10 | Host POSIX process adapter for the runtime; synthetic child only |
-| Q22 | G05 | READY | Q09 | Favorites and Recent lists in the launcher; missing games shown |
+| Q22 | G05 | REVIEW (q22-favorites-lists) | Q09 | Favorites, Recent and missing games |
 | Q23 | G05/W03 | REVIEW (q23-gaming-revision) | Q09 | Detect gaming-state changes in Details |
 | Q24 | G06/G07 | WAITING | Q20,Q21,Q22 | Play in Details via runtime; history only after a clean exit |
 | Q25 | D01/D04 | READY | Q11 | PF-000 host gates 1-2: diagnostic Libretro core, ABI checks |
@@ -45,6 +45,119 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q22 review round 2 (2026-12-08, `q22-favorites-lists`, REVIEW)
+
+- With Atari focused, attaching or detaching the store during a catalog gap used to fail
+  the Atari Games assertion (two failures). Both now retain Atari when the catalog returns.
+  The no-catalog Mode screen still consumes A.
+- Mid-navigation snapshot attachment (`ADGA`) showed Recent, hash `26006dc9`. Both snapshot
+  runners now notify the launcher. Early attachment (`GADA`) and `ADGA` produce identical
+  Atari Games PPM bytes, hash `a148dcaf`. Reviewed at 640×480 and 1280×960.
+- Replacing Recent moves the selected Pixelrun to row 0 and opens its exact ID in Details.
+  With exactly seven entries, L1 from row 2 retains row 2 in both Favorites and Recent.
+  The reviewer's two surviving behavioral mutants failed those assertions in scratch.
+- Host `make check`, ASan/UBSan, desktop build, GCC 15 syntax (four C files) and Python
+  discovery (164 tests) exited 0. Portable linkage passed. The launcher passed 12,000
+  actions with zero mismatches, 63/63 launcher and 27/27 saved-list state/event pairs,
+  and 63 frozen frames. The 62 previous vectors, hashes and PPMs match `ade96f9`.
+  GCC 15 passed the 4 KiB frame gate at -O0/-O2/-Os for both launcher sources and the
+  saved-list test.
+- Of nine reviewer mutations replayed, eight failed runtime checks. The equivalent
+  `catalog-refresh-ignores-saved-id` survived because catalog-only refresh keeps store
+  order. Three additional mutations restoring the catalog guard or omitting either
+  snapshot notification failed their respective regressions.
+- MIPS/QEMU not run (no docker). Docker socket denied access, exit 126. Physical
+  validation, independent review and G05 remain open.
+
+### Q22 review fixes (2026-12-08, `q22-favorites-lists`, REVIEW)
+
+- Platforms retains Atari across attach and detach. Search and available saved-list links
+  retain focus. A removed link falls back to Arcade. Replacing both store and scratch retains
+  the saved Q07 ID even when it moves to another row. The focused ID shares launcher storage
+  with the Details ID because the screens are mutually exclusive.
+- Before the fixes, the replacement probes failed six assertions. The confirmation frame
+  expected `4ca8f9d2` and got `adea5462`. A standalone seed header compile exposed undeclared
+  `strlen`, then an unused helper with the declaration supplied. The header now compiles alone.
+- Host `make check`, ASan/UBSan, desktop build, GCC 15 syntax (six C files) and Python
+  discovery (163 tests) exited 0. Portable link passed. Launcher passed 12,000 actions with
+  zero mismatches, 63/63 launcher and 27/27 saved-list state/event pairs, and 62 frame hashes.
+  All 46 base hash lines match byte-for-byte. Of 62 PPMs compared with `3bc5208`, only
+  `favorites_confirm` changed. Its pixels match the independently drawn CANCEL label.
+  Reviewed at 640×480 and 1280×960. Unavailable list counts and the Recent seed are documented.
+- GCC 15 reported 5,280 bytes of saved-list test stack usage at -O2 before moving two buffers
+  to static storage. Maximum usage now measures 3,168/3,088/3,088 bytes at -O0/-O2/-Os.
+- Six compiled scratch mutants failed runtime assertions or the frozen frame. The first three
+  below reproduce the boundary behaviors described in the review. Paths are under `sdk/src/`.
+
+| Mutant | File and line | Killed by |
+|---|---|---|
+| Exactly seven, R1 jumps to last | launcher.c:702 | test_page_edge_removal |
+| Empty Details return keeps old row | launcher.c:598 | test_empty_after_details |
+| Remove last page, focus jumps to start | launcher_saved.c:30 | test_page_edge_removal |
+| Keep old Platforms row | launcher.c:655 | test_platform_replacement |
+| Keep old favorite row | launcher.c:661 | test_favorite_replacement |
+| Confirmation footer says BACK | launcher.c:1330 | favorites_confirm |
+
+- MIPS/QEMU not run (no docker). Docker socket access was denied, exit 126. Physical
+  validation and G05 remain open. The parent handles Q23 integration and independent review.
+
+### Q22 — Favorites and Recent (2026-12-08, `q22-favorites-lists`, REVIEW)
+
+- Platforms has two opt-in saved lists. An index resolves exact Q07 identities and preserves
+  missing entries. Details restores the saved parent. A second A confirms missing-favorite
+  removal after revalidation. The restart test opens the persisted favorite in Details.
+  See [Launcher saved lists](contracts/LAUNCHER_LISTS.md).
+- RED on baseline behavior: 66 list assertions failed. Desktop restart failed two checks before
+  wiring. A later refresh probe caught two more failures (detach focus and stale confirmation).
+- Host `make check`, ASan/UBSan, desktop build and GCC 15 syntax (six C files) exited 0.
+  Launcher: 12,000 actions, 0 mismatches, 63/63 previous pairs plus 27/27 saved-list pairs
+  (Favorites, Recent, removal confirmation × nine inputs). 62 frozen frames: all 46 old hashes
+  preserved and 16 new synthetic frames reviewed as PNGs. Portable link passed.
+- Native host timings on 10,437 synthetic records spanning 14 platforms. Clang -O2,
+  warm catalog, full lists (1,000/100), one unmatched ID in each. Three runs, 30 input/draw
+  cycles per list per run. Mean timings across each run, in ms:
+
+| List | Entry (input only) | A + draw | B + draw | DOWN + draw |
+|---|---:|---:|---:|---:|
+| Favorites | 17.36–19.48 | 0.329–0.398 | 17.90–18.63 | 0.171–0.183 |
+| Recent | 17.28–19.60 | 0.354–0.376 | 17.36–19.53 | 0.166–0.169 |
+
+- 25/25 compiled mutants killed by assertions or frames. The first run exposed a surviving
+  unsorted history lookup; a three-game newest-first traversal now kills it.
+  Locations below use `sdk/src/` for the two C files and `apps/graphics-demo/` for the header.
+
+| Mutant | File:line | Killed by |
+|---|---|---|
+| Ignore sorted history lookup | launcher_saved.c:71 | `test_history_order` |
+| use current root as main | launcher_saved.c:63 | `test_recent` |
+| skip last store row | launcher_saved.c:68 | `test_recent` |
+| last duplicate wins | launcher_saved.c:74 | `test_saved_duplicate_and_title` |
+| ignore read failure | launcher_saved.c:60 | `test_refresh_guards` |
+| reject capacity | launcher_saved.c:12 | `test_bounds` |
+| forget preferred ID | launcher_saved.c:102 | `test_favorites` |
+| lose neighbor on removal | launcher_saved.c:98 | `test_favorites` |
+| allow stale root at A | launcher.c:72 | `test_refresh_guards` |
+| forget saved parent | launcher.c:555 | `test_favorites` |
+| restore first row | launcher.c:592 | `test_favorites` |
+| skip notification refresh | launcher.c:651 | `test_favorites` |
+| ignore confirmed identity | launcher.c:668 | `test_refresh_guards` |
+| remove rediscovered game | launcher.c:669 | `test_refresh_guards` |
+| remove without persistence | launcher.c:671 | `test_favorites` |
+| accept Y in confirmation | launcher.c:747 | `test_confirm_events` |
+| treat Recent as Favorites | launcher.c:807 | `test_recent` |
+| page one row | launcher.c:693 | `test_list_events` |
+| omit missing subtitle | launcher.c:1299 | `favorites_missing` |
+| show full ID in missing row | launcher.c:1298 | `favorites_missing` |
+| wrong disabled reason | launcher.c:1305 | `recent_missing` |
+| lose save feedback | launcher.c:1272 | `favorites_save_error` |
+| dispatch stale confirmation | launcher.c:742 | `test_refresh_guards` |
+| lose platform on detach | launcher.c:586 | `test_refresh_guards` |
+| omit desktop scratch | gaming_store.h:107 | `test_options_reach_launcher` |
+
+- MIPS/QEMU not run (no docker): daemon socket denied, exit 126. The frame-size gate now
+  covers both launcher sources. Host evidence only; G05, Q23 revision tracking, Q24 Play
+  and physical validation remain open.
 
 ### Q23 — Review round 3 (2026-12-08, `q23-gaming-revision`, REVIEW)
 

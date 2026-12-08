@@ -30,8 +30,17 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
   portable Details screen and opt-in desktop favorites wiring after six review rounds;
   host-tested (ASan/UBSan) and QEMU-tested, 46 launcher frame hashes; see the queue log for
   exact gates. Not physically validated. The larger G05/G06 acceptance remains open:
-  favorites/history list views, device metadata reader, emulator adapter/Play, and physical
-  validation are not implemented.
+  device metadata reader, emulator adapter/Play and physical validation remain open.
+- Q22 (REVIEW, `q22-favorites-lists`) adds opt-in Favorites and newest-first Recent, exact-ID
+  Details return, and confirmed removal of missing favorites. Host and sanitizer suites passed
+  with 62 frozen frames and 27/27 saved-list state/event pairs. QEMU and physical gates remain open.
+- Q22 review fixes preserve platform and saved-game focus across store and scratch replacement.
+  The confirmation footer now shows B CANCEL. Host, sanitizers and 163 Python tests passed,
+  with 62 frozen frames and 6/6 scratch mutants killed. MIPS/QEMU and physical gates remain open.
+- Q22 review round 2 retains Atari across a temporary catalog detach and store change.
+  Early and mid-navigation snapshot attachment now render identical Atari Games frames.
+  Host and sanitizer suites passed with 63 frozen frames. Tests caught both prior surviving
+  behavioral mutants. MIPS/QEMU for this revision and physical validation remain open.
 - Q23 (REVIEW, `q23-gaming-revision`) detects gaming-state API edits in Details even when an
   outside caller restores the same favorites between frames. The in-memory revision preserves
   PFGS 1. Host and sanitizer suites passed, including 7,025 store assertions and 46 launcher
