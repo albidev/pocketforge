@@ -38,11 +38,18 @@ def main():
     parser.add_argument("reference")
     args=parser.parse_args()
     key=bytes.fromhex(getpass.getpass("Provisioned AES key (hex): "))
-    secret=getpass.getpass("Credential: ").encode("utf-8")
+    if args.reference=="wifi_config":
+        ssid=input("Wi-Fi SSID: ").encode("ascii")
+        password=getpass.getpass("Wi-Fi password: ").encode("ascii")
+        if not 1<=len(ssid)<=32 or not 8<=len(password)<=63 or any(not 32<=c<=126 for c in ssid+password):
+            raise ValueError("invalid Wi-Fi configuration")
+        secret=ssid+b"\x00"+password
+    else:
+        secret=getpass.getpass("Credential: ").encode("utf-8")
     with serial.Serial(args.device,115200,timeout=5,write_timeout=5,exclusive=True) as port:
         port.reset_input_buffer()
         provision(lambda cmd:exchange(port,cmd),args.reference,key,secret)
-    print("Credential saved.")
+    print("Configuration saved; reboot required." if args.reference=="wifi_config" else "Credential saved.")
 
 if __name__=="__main__":
     main()
