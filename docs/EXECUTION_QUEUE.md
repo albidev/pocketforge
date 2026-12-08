@@ -52,6 +52,20 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   `q25 r4 check=0 san=0 desk=0 gcc15=0 mips=0 long=0 status=0 head=efc489a`.
   Gate 1 stock file-list/export inspection remains open. Physical gates 3–5 await approval
   and device evidence. D01/D04 remain open.
+- LLVM version reports now pass at GLIBC_2.2 and identify the import and need at GLIBC_2.19.
+  Trailing spaces in either record are rejected. The checker requires `LC_ALL=C` and a raw
+  string dump by default. A host dry run checks both cross-recipe arguments.
+- The mock ran all 8 pre-init callback subsets through load and frame zero. Host, ASan/UBSan
+  and macOS dlopen passed 236 frames and polls, 20 frozen vectors, two logs, 16/16 lifecycle
+  pairs and four callback lifetime checks. The host and sanitizer suites passed 46 launcher
+  hashes and 60 catalog cases each.
+- Local check, sanitizer, desktop and GCC 15 syntax (direct and dlopen) exited 0. Both parent
+  locales (`C`, `en_US.UTF-8`) passed all 23 ELF tests. Both recipe tests and full Python
+  discovery (188 tests) passed. Zero added lines exceed 100 characters against `0e28adc`.
+- All nine scratch mutants failed runtime assertions: both callback subset rejections, both
+  cross-recipe omissions, ignoring a version heading, truncating either version name, making
+  the default dump optional and accepting UTF-8. Docker exited 126 at the socket on this
+  revision. Its pinned QEMU run remains open.
 
 ### Q25 — PF-000 review round 3 (2026-12-08, `q25-pf000-core`, REVIEW)
 
@@ -72,8 +86,9 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   Host and sanitizer checks passed 46 launcher hashes and 60 catalog cases. The added-line check
   against `0e28adc` found zero lines over 100 characters.
 - The maintainer reported `check=0 san=0 desktop=0 gcc15=0 mips=0` at `9125dbc`. For this
-  round Docker exited 126 at the socket before QEMU started. The pinned rerun, gate 1 stock
-  file-list/export inspection, physical gates 3–5 and parents D01/D04 remain open.
+  round Docker exited 126 at the socket before QEMU started. The round-4 entry records the
+  subsequent pinned rerun at `efc489a`. Gate 1 stock file-list/export inspection, physical
+  gates 3–5 and parents D01/D04 remain open.
 
 ### Q25 — PF-000 review round 2 (2026-12-08, `q25-pf000-core`, REVIEW)
 
