@@ -862,6 +862,19 @@ class Transactions(Fixture):
                 self.assertEqual(b"persist", self.save.read_bytes())
                 shutil.rmtree(root)
 
+    def test_legacy_root_repair(self):
+        root = self.live.parent
+        root.mkdir()
+        root.chmod(0)
+        self.addCleanup(root.chmod, 0o700)
+        if not os.access(root, os.X_OK):
+            self.error("IO_ERROR", "install", self.src)
+        root.chmod(0o700)
+        self.assertEqual("NOTHING_TO_RECOVER", self.success("recover"))
+        self.assertEqual("INSTALLED", self.success("install", self.src))
+        self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
+        self.assertEqual(b"persist", self.save.read_bytes())
+
     def test_inaccessible_journal(self):
         self.live.parent.mkdir()
         journal = self.live.parent / packages.JOURNAL
