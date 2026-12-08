@@ -56,6 +56,28 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(result["errors"][0]["code"], code)
         return result["errors"][0]["message"]
 
+    def compiled_rows(self):
+        status, result = self.compile()
+        self.assertEqual(status, 0, result)
+        rows = struct.iter_unpack("<BB23sHH", self.out.read_bytes()[41:])
+        return [(flags, regions, int.from_bytes(languages, "little"), parent, depth)
+                for flags, regions, languages, parent, depth in rows]
+
+    def assert_conflict(self, side, title, field, winner, loser, indices):
+        # PFM1 carries the selected masks and parent. The sidecar carries provider indices.
+        selected, kept, rejected = indices
+
+        def claim(value, index):
+            item = dict(value=value, confidence="declared", provenance={"provider_index": index})
+            return [item] if field in ("languages", "regions") else item
+
+        game = next(g for g in side["games"] if g["title"] == title)
+        self.assertEqual(game["metadata"][field], claim(winner, selected))
+        conflicts = [c for c in side["conflicts"] if c["field"] == field]
+        expected = dict(game_id=game["game_id"], field=field,
+                        kept=claim(winner, kept), rejected=claim(loser, rejected))
+        self.assertEqual(conflicts, [expected])
+
     def test_exact_bytes(self):
         digest = hashlib.sha256(self.cat.read_bytes()).digest()
         self.assertEqual(json.loads(self.side.read_bytes())["catalog_sha256"], digest.hex())
@@ -137,19 +159,17 @@ class CompileTests(unittest.TestCase):
         self.spec["entries"][0]["regions"][0]["value"] = "Europe"
         other.write_text(json.dumps(self.spec))
         metadata.build_sidecar(self.cat, "main", [self.provider, other], str(self.side))
-        self.assertEqual(self.compile()[0], 0)
-        rows = list(struct.iter_unpack("<BB23sHH", self.out.read_bytes()[41:]))
-        self.assertEqual(len(rows), len(self.games))
-        self.assertEqual(sum(bool(r[0] & 16) for r in rows), 1)
-        clone = next(r for r in rows if r[0] & 16)
-        self.assertEqual((clone[0], clone[1], clone[3], clone[4]), (28, 16, 65535, 0))
+        side = json.loads(self.side.read_bytes())
+        self.assert_conflict(side, "pxrun", "regions", "USA", "Europe", (0, 0, 0))
+        self.assertEqual(self.compiled_rows(), [
+            (7, 0, 0, 3, 1), (2, 8, 0, 65535, 0), (2, 8, 0, 65535, 0),
+            (28, 16, 1 << 37, 65535, 0), (15, 0, 0, 65535, 0), (3, 0, 0, 65535, 0),
+        ])
 
     def test_catalog_parent_without_provider_entry(self):
         self.spec["entries"].pop(1)
         self.build()
-        self.assertEqual(self.compile()[0], 0)
-        rows = list(struct.iter_unpack("<BB23sHH", self.out.read_bytes()[41:]))
-        self.assertEqual((rows[2][0], rows[2][3]), (4, 1))
+        self.assertEqual(self.compiled_rows()[2], (4, 16, 1 << 37, 1, 1))
 
     def test_output_path_traversal(self):
         nested = self.root / "deep" / "inside"
@@ -327,10 +347,10 @@ class CompileTests(unittest.TestCase):
                     providers.append(path)
                 self.cat.write_bytes(catalog.compile_catalog(self.games))
                 metadata.build_sidecar(self.cat, "main", providers, str(self.side))
-                conflicts = json.loads(self.side.read_bytes())["conflicts"]
-                self.assertEqual([conflict["field"] for conflict in conflicts], [field])
-                self.assertEqual(self.compile()[0], 0)
-                self.assertEqual(self.out.read_bytes()[41], 19)
+                side = json.loads(self.side.read_bytes())
+                self.assertEqual([c["field"] for c in side["conflicts"]], [field])
+                self.assert_conflict(side, "A", field, "a" * width, "b" * width, (0, 0, 1))
+                self.assertEqual(self.compiled_rows(), [(19, 0, 0, 65535, 0)])
 
     def write_provider(self, name, entry):
         provider = self.root / name
@@ -350,25 +370,28 @@ class CompileTests(unittest.TestCase):
                 index = game["metadata"]["mame_short_name"]["provenance"]["provider_index"]
                 self.assertEqual(index, 0)
                 self.assertEqual(side["providers"][index]["provider_name"], "A")
+                self.assertEqual(side["conflicts"], [])
+                self.assertEqual(self.compiled_rows()[0], (3, 0, 0, 65535, 0))
 
     def test_parent_and_language_only_conflict_flags(self):
         # "child" is the first catalog row. Both proposed parents exist in the catalog.
         cases = (
-            ("parent_short_name", "pxbase", "pxrun", 23),
-            ("languages", [dict(value="en", confidence="declared")],
-             [dict(value="ja", confidence="declared")], 17),
+            ("parent_short_name", "pxbase", "pxrun", (23, 0, 0, 1, 1)),
+            ("languages", "en", "ja", (17, 0, 1 << 37, 65535, 0)),
         )
-        for field, kept, rejected, flags in cases:
+        for field, kept, rejected, expected in cases:
             with self.subTest(field=field):
-                entry = dict(mame_short_name="child")
-                a = self.write_provider("A", {**entry, field: kept})
-                b = self.write_provider("B", {**entry, field: rejected})
-                metadata.build_sidecar(self.cat, "main", [a, b], str(self.side))
+                providers = []
+                for name, value in (("A", kept), ("B", rejected)):
+                    entry = {"mame_short_name": "child", field: value}
+                    if field == "languages":
+                        entry[field] = [dict(value=value, confidence="declared")]
+                    providers.append(self.write_provider(name, entry))
+                metadata.build_sidecar(self.cat, "main", providers, str(self.side))
                 side = json.loads(self.side.read_bytes())
                 self.assertEqual([c["field"] for c in side["conflicts"]], [field])
-                status, result = self.compile()
-                self.assertEqual(status, 0, result)
-                self.assertEqual(self.out.read_bytes()[41], flags)
+                self.assert_conflict(side, "child", field, kept, rejected, (0, 0, 1))
+                self.assertEqual(self.compiled_rows()[0], expected)
 
     def test_sidecar_read_limit_before_json(self):
         data = self.side.read_bytes()
@@ -426,6 +449,7 @@ class CompileTests(unittest.TestCase):
         metadata.build_sidecar(self.cat, "main", providers, str(self.side))
         side = json.loads(self.side.read_bytes())
         self.assertEqual(side["conflicts"], [])
+        self.assertEqual(self.compiled_rows(), [(3, 0, 0, 65535, 0)])
         game = side["games"][0]
         kept = game["metadata"]["mame_short_name"]
         self.assertEqual(kept, dict(value="a", confidence="declared",
@@ -444,7 +468,8 @@ class CompileTests(unittest.TestCase):
         side["conflicts"].append(dict(game_id=game["game_id"], field="crc32", kept=checksum,
                                       rejected=dict(rejected, value="b" * 8)))
         self.side.write_text(json.dumps(side))
-        self.assertEqual(self.compile()[0], 0)
+        self.assert_conflict(side, "A", "crc32", "a" * 8, "b" * 8, (0, 0, 1))
+        self.assertEqual(self.compiled_rows(), [(19, 0, 0, 65535, 0)])
         side["conflicts"].append(impossible)
         self.side.write_text(json.dumps(side))
         self.error("SIDECAR_INVALID")
@@ -471,19 +496,17 @@ class CompileTests(unittest.TestCase):
             path.write_text(json.dumps(self.spec))
             providers.append(path)
         metadata.build_sidecar(self.cat, "main", providers, str(self.side))
-        self.assertEqual(self.compile()[0], 0)
+        self.assertEqual(self.compiled_rows()[2], (18, 16, 0, 65535, 0))
         baseline = self.side.read_bytes()
-        for field in ("sha1", "regions"):
+        for field, winner, loser in (("sha1", "a" * 40, "b" * 40), ("regions", "USA", "Japan")):
             with self.subTest(field=field):
                 side = json.loads(baseline)
+                self.assert_conflict(side, "pxrun", field, winner, loser, (0, 1, 2))
                 conflict = next(c for c in side["conflicts"] if c["field"] == field)
                 game = next(g for g in side["games"] if g["game_id"] == conflict["game_id"])
                 selected = game["metadata"][field]
-                kept = conflict["kept"]
                 if field == "regions":
-                    selected, kept = selected[0], kept[0]
-                self.assertEqual(selected["provenance"]["provider_index"], 0)
-                self.assertEqual(kept["provenance"]["provider_index"], 1)
+                    selected = selected[0]
                 selected["provenance"]["provider_index"] = 2
                 self.side.write_text(json.dumps(side))
                 self.error("SIDECAR_INVALID")
@@ -550,7 +573,7 @@ class CompileTests(unittest.TestCase):
             for value in ("en", "ja")
         ]
         self.side.write_text(json.dumps(side))
-        self.assertEqual(self.compile()[0], 0)
+        self.assertEqual(self.compiled_rows()[1], (0, 8, (1 << 37) | (1 << 74), 65535, 0))
         field["languages"][1]["provenance"]["provider_index"] = 1
         self.side.write_text(json.dumps(side))
         self.error("SIDECAR_INVALID")
