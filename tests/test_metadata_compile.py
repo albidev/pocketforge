@@ -51,9 +51,19 @@ class CompileTests(unittest.TestCase):
         return status, json.loads(buf.getvalue())
 
     def error(self, code, *args):
+        # A previous successful compile can leave an index in place. Check rejection
+        # against a fresh destination so an old index cannot mask accidental publication.
+        output = self.out
+        if "-o" in args:
+            output = Path(args[args.index("-o") + 1])
+        elif code != "OUTPUT_INVALID" and output.exists():
+            output = self.root / "rejected.pfm"
+            args = (*args, "-o", str(output))
         status, result = self.compile(*args)
         self.assertEqual(status, 2)
         self.assertEqual(result["errors"][0]["code"], code)
+        if code != "OUTPUT_INVALID":
+            self.assertFalse(os.path.lexists(output), output)
         return result["errors"][0]["message"]
 
     def compiled_rows(self):
@@ -422,6 +432,105 @@ class CompileTests(unittest.TestCase):
                 self.side.write_text(json.dumps(dict(baseline, **{field: {}})))
                 self.error("SIDECAR_INVALID")
 
+    def test_compiler_inputs(self):
+        original = self.cat.read_bytes()
+        with mock.patch.object(catalog, "MAX_CATALOG_BYTES", len(original)):
+            self.assertEqual(self.compile()[0], 0)
+            self.cat.write_bytes(original + b"x")
+            self.error("LIMIT_EXCEEDED")
+        self.cat.write_bytes(b"bad magic")
+        self.error("CATALOG_INVALID")
+
+        self.cat.write_bytes(original)
+        self.error("IO_ERROR", "--sidecar", str(self.root / "missing"))
+        target = self.root / "missing" / "out"
+        self.error("OUTPUT_INVALID", "-o", str(target))
+        self.assertFalse(target.exists())
+
+    def test_metadata_field_keys(self):
+        baseline = self.side.read_bytes()
+        for pos in (0, 1):
+            for edit in ("missing", "extra", "type"):
+                with self.subTest(position=pos, edit=edit):
+                    side = json.loads(baseline)
+                    game = side["games"][pos]
+                    if edit == "missing":
+                        del game["metadata"]["crc32"]
+                    elif edit == "extra":
+                        game["metadata"]["extra"] = game["metadata"]["crc32"]
+                    else:
+                        game["metadata"] = []
+                    self.side.write_text(json.dumps(side))
+                    self.assertEqual(self.error("SIDECAR_INVALID"), "invalid sidecar object fields")
+
+    def test_evidence_member_types(self):
+        baseline = self.side.read_bytes()
+        for pos in (0, 1):
+            for edit in ("missing", "extra", "type", "empty value", "non-string"):
+                with self.subTest(position=pos, edit=edit):
+                    side = json.loads(baseline)
+                    claims = [dict(value=v, confidence="declared", provenance={"provider_index": 0})
+                              for v in ("Asia", "USA")]
+                    message = "invalid sidecar object fields"
+                    if edit == "missing":
+                        del claims[pos]["value"]
+                    elif edit == "extra":
+                        claims[pos]["extra"] = 1
+                    elif edit == "type":
+                        claims[pos] = []
+                    else:
+                        claims[pos]["value"] = "" if edit == "empty value" else 4
+                        message = "regions must be a non-empty string"
+                    side["games"][0]["metadata"]["regions"] = claims
+                    self.side.write_text(json.dumps(side))
+                    self.assertEqual(self.error("SIDECAR_INVALID"), message)
+
+    def test_conflict_claims(self):
+        baseline = json.loads(self.side.read_bytes())
+        game = next(g for g in baseline["games"] if g["metadata"]["regions"][0]["value"] == "USA")
+        kept = game["metadata"]["regions"]
+        conflict = dict(game_id=game["game_id"], field="regions", kept=kept,
+                        rejected=[dict(kept[0], value="Asia")])
+        for pos in (0, 1):
+            for key in ("kept", "rejected"):
+                with self.subTest(position=pos, claim=key):
+                    baseline["conflicts"] = [dict(conflict), dict(conflict)]
+                    row = baseline["conflicts"][pos]
+                    row[key] = [dict(row[key][0], confidence="filename",
+                                     provenance={"source": "filename"})]
+                    self.side.write_text(json.dumps(baseline))
+                    self.assertEqual(self.error("SIDECAR_INVALID"), "invalid evidence")
+
+    def test_warning_names(self):
+        baseline = self.side.read_bytes()
+        for pos in (0, 1):
+            for code in ("PARENT_DANGLING", "PARENT_CYCLE"):
+                keys = ["mame_short_name"]
+                if code == "PARENT_DANGLING":
+                    keys.append("parent_short_name")
+                for key in keys:
+                    with self.subTest(position=pos, code=code, key=key):
+                        side = json.loads(baseline)
+                        warning = dict(code=code, mame_short_name="child", provider_index=0)
+                        if code == "PARENT_DANGLING":
+                            warning["parent_short_name"] = "missing"
+                        side["warnings"] = [dict(warning), dict(warning)]
+                        side["warnings"][pos][key] = 4
+                        self.side.write_text(json.dumps(side))
+                        message = key + " must be a non-empty string"
+                        self.assertEqual(self.error("SIDECAR_INVALID"), message)
+
+    def test_sidecar_string_limits(self):
+        from pocketforge import storage
+
+        side = json.loads(self.side.read_bytes())
+        limit = storage.MAX_RELATIVE_BYTES + 64
+        for size, code in ((limit, "CATALOG_MISMATCH"), (limit + 1, "LIMIT_EXCEEDED")):
+            with self.subTest(bytes=size):
+                side["games"][0]["game_id"] = "x" * size
+                self.side.write_text(json.dumps(side))
+                self.error(code)
+
     def test_input_byte_limits(self):
         from pocketforge.metadata_index import MAX_SIDECAR_BYTES
 
@@ -563,7 +672,9 @@ class CompileTests(unittest.TestCase):
                     game = next(g for g in side["games"] if g["title"] == title)
                     game["metadata"][field] = claims
                     self.side.write_text(json.dumps(side))
-                    self.error("SIDECAR_INVALID")
+                    message = self.error("SIDECAR_INVALID")
+                    if label == "object instead of array":
+                        self.assertEqual(message, "expected sidecar array")
 
     def test_maximum_declared_sets(self):
         self.games = [dict(system="arcade", title="Game", path="game.zip")]
