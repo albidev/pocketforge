@@ -306,9 +306,12 @@ class CompileTests(unittest.TestCase):
     def test_sidecar_structures(self):
         baseline = json.loads(self.side.read_bytes())
         edits = [
+            (lambda s: s.update(format_version=True), "SIDECAR_INVALID"),
             (lambda s: s.update(format_version=2), "SIDECAR_VERSION"),
             (lambda s: s.update(extra=True), "SIDECAR_INVALID"),
+            (lambda s: s.update(rom_root_id="Main"), "SIDECAR_INVALID"),
             (lambda s: s["games"].pop(), "CATALOG_MISMATCH"),
+            (lambda s: s["games"].append(dict(s["games"][0], game_id="extra")), "CATALOG_MISMATCH"),
             (lambda s: s["games"][1].update(title="different"), "CATALOG_MISMATCH"),
             (lambda s: s["providers"][0].update(date="bad"), "SIDECAR_INVALID"),
             (lambda s: s.update(conflicts=[{}]), "SIDECAR_INVALID"),
@@ -324,6 +327,15 @@ class CompileTests(unittest.TestCase):
             change(side)
             self.side.write_text(json.dumps(side))
             self.error(code)
+
+    def test_sidecar_array_types(self):
+        self.cat.write_bytes(catalog.compile_catalog([]))
+        metadata.build_sidecar(self.cat, "main", [], str(self.side))
+        baseline = json.loads(self.side.read_bytes())
+        for field in ("providers", "games", "conflicts", "warnings"):
+            with self.subTest(field=field):
+                self.side.write_text(json.dumps(dict(baseline, **{field: {}})))
+                self.error("SIDECAR_INVALID")
 
     def test_input_byte_limits(self):
         from pocketforge.metadata_index import MAX_SIDECAR_BYTES
@@ -454,6 +466,11 @@ class CompileTests(unittest.TestCase):
         )]
         self.build()
         self.assertEqual(self.compiled_rows(), [(0, 63, (1 << 32) - 1, 65535, 0)])
+        side = json.loads(self.side.read_bytes())
+        claims = side["games"][0]["metadata"]["regions"]
+        claims.append(claims[0])
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID")
 
     def test_evidence_count_limit(self):
         side = json.loads(self.side.read_bytes())
