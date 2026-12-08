@@ -934,6 +934,7 @@ class Transactions(Fixture):
         import ctypes
         import struct
 
+        self.assertEqual(256, ctypes.sizeof(packages._Statx))
         # Linux statx UAPI offsets. Simulate filesystem support independently of host privilege.
         for flag, supported in ((0x10, 0x10), (0x20, 0x20), (0x10, 0)):
             def statx(dirfd, path, flags, mask, result):
@@ -952,6 +953,25 @@ class Transactions(Fixture):
                                                             "--dry-run"))
             self.assertTrue(self.live.is_dir())
             self.assertEqual(b"persist", self.save.read_bytes())
+
+    def test_purge_linux_statx_errors(self):
+        import ctypes
+
+        self.success("install", self.src)
+        before = snapshot(self.target)
+        for rc, error, allowed in ((-1, errno.ENOSYS, True), (-1, errno.EOPNOTSUPP, True),
+                                   (-1, errno.EACCES, False), (1, errno.EIO, False)):
+            def statx(*args):
+                ctypes.set_errno(error)
+                return rc
+
+            with self.subTest(rc=rc, error=error), mock.patch.object(packages, "_statx", statx):
+                if allowed:
+                    self.assertEqual("DRY_RUN", self.success("remove", ID, "--purge-data",
+                                                            "--dry-run"))
+                else:
+                    self.error("IO_ERROR", "remove", ID, "--purge-data")
+                self.assertEqual(before, snapshot(self.target))
 
     def test_purge_permission_preflight(self):
         self.success("install", self.src)
