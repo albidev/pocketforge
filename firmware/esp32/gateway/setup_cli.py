@@ -32,6 +32,8 @@ def main():
         port.reset_input_buffer()
         if exchange(port,"HELLO 1")!="OK 1":
             raise RuntimeError("handshake failed")
+        if exchange(port,"CFG MODE")!="CFG DEVELOPMENT":
+            raise RuntimeError("legacy provisioning disabled; use protected vault_cli")
         for cmd in ("CFG SSID "+ssid,"CFG PASS "+password,"CFG IP "+str(ip),"CFG PORT "+str(service_port)):
             if exchange(port,cmd)!="OK CONFIG":
                 exchange(port,"CFG CANCEL")
