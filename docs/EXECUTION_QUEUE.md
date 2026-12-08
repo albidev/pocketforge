@@ -32,7 +32,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q24 | G06/G07 | DONE host (PR #36 `4fdd710`) | Q20,Q21,Q22 | Details Play, clean-exit history |
 | Q25 | D01/D04 | DONE host (PR #31 `c04c037`; stock/physical open) | Q11 | PF-000 diagnostic core and host ABI checks |
 | Q15b | A03 | READY | Q15a,Q05 | Applications list and app details from PFA1; no launch |
-| Q15c | A05/W07 | READY | Q15a,Q13 | Host package install, update, uninstall and rollback |
+| Q15c | A05/W07 | REVIEW (q15c-package-manager) | Q15a,Q13 | Host packages and rollback |
 | Q26 | G03/G04 | READY | Q08b | Compiled metadata index and strict C reader; no UI |
 | Q27 | A02/D03 | READY | Q05,Q11 | One sample app source for desktop and QEMU mipsel |
 
@@ -57,6 +57,53 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 ## Progress log
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q15c — host package transactions (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- Install, update, rollback and remove verify exact package trees on marked host targets.
+  Native directory exchange keeps the public ID continuously resolvable during replacement.
+  Uninstall retains one rollback package and keeps app data unless purge is explicit.
+  [Package contract](contracts/PACKAGES.md)
+- Before implementation the package import failed, then the CLI rejected `apps-install`.
+  Further RED cases exposed backup deletion after corruption, a hard-linked input alias,
+  a non-boolean purge and an inaccessible new directory under umask 0777.
+- `make check` exited 0 with 284 Python tests, including 38 package tests and 41 deploy tests.
+  Full Python discovery passed 290 tests. The package tests exercised 64 interrupted transaction
+  calls, four interrupted recovery calls and all 9/9 journal phase and live-generation pairs.
+  Dry-run tree snapshots matched, and interrupted updates indexed as one complete OK version.
+- Host and sanitizer gates both passed 63 launcher hashes, 1,090 Play checks, 18 SDL sessions,
+  9,022 runtime assertions and 2,588 transport assertions. The sanitizer gate covers native code.
+  No C or desktop sources changed. The added-line length check found zero over 100 characters.
+- All 22 scratch mutants failed runtime assertions. Line numbers refer to `packages.py`.
+
+| Mutant | Line | Killing test |
+|---|---|---|
+| Accept future v1 grammar | 51 | test_descriptor_envelope |
+| Accept 129 rows | 56 | test_count_bound |
+| Count path characters | 64 | test_utf8_path_bound |
+| Allow oversized file | 66 | test_file_bound |
+| Allow oversized total | 74 | test_total_bound |
+| Ignore sha-256 | 103 | test_size_and_digest_both_positions |
+| Permit unknown mode | 70 | test_row_grammar_both_positions |
+| Ignore extra entries | 88 | test_inventory |
+| Ignore missing references | 139 | test_manifest_binding_and_references |
+| Allow unsorted rows | 74 | test_reserved_alias_and_order |
+| Stage on dry run | 422 | test_dry_runs_and_invalid_bytes_write_nothing |
+| Allow downgrade | 417 | test_semver_order_and_noop |
+| Purge by default | 445 | test_update_rollback_remove_and_purge |
+| Skip staged reread | 283 | test_reverify_staged_generation |
+| Allow active input alias | 410 | test_installed_input_alias |
+| Accept stale committed state | 476 | test_live_digest_by_journal_phase |
+| Allow full registry | 193 | test_index_capacity_and_spelling |
+| Ignore target lock | 166 | test_all_entry_points_under_lock |
+| Replace exchange with three renames | 383 | test_public_directory_at_every_rename |
+| Ignore byte count | 103 | test_size_and_digest_both_positions |
+| Accept disabled marker | 23 | test_disabled_marker_and_manifest_required |
+| Delete backup before verification | 345 | test_recover_preserves_unexpected_backup |
+
+- The Docker socket denied access (exit 126). Pinned MIPS/QEMU, Linux exchange and physical
+  validation remain open. Package signing and app-data migration remain undecided.
+  A05/W07 remains open. Worktree index locking was denied, so the commits use the bundle handoff.
 
 ### Q24 merged — wave 1 complete (2026-12-08, `main` `4fdd710`, DONE host)
 

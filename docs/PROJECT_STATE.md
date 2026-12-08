@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q15c (REVIEW, `q15c-package-manager`) adds host package install, update, removal and rollback
+  on marked directories. All 38 package tests passed, including 68 interruption points and 9/9
+  recovery state pairs. All 22 mutants failed runtime assertions. Linux exchange, pinned QEMU,
+  physical validation and A05/W07 remain open. [Packages](contracts/PACKAGES.md)
 - Q24 (DONE host, PR #36 merge `4fdd710`) runs explicitly mapped host emulators from Details;
   only a clean exit updates history. Merge head `ea4fc04` passed host, sanitizer, desktop,
   GCC 15 and pinned-image `test-sdk-mipsel` gates plus all 16 CI rows. Wave 1 is complete.
