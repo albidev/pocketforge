@@ -91,16 +91,21 @@ desktop:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $(GRAPHICS_SRC) \
 		-pthread $(DESKTOP_SRC) -o build/graphics-desktop $$(pkg-config --libs sdl2)
-.PHONY: test-desktop-play-trace
-test-desktop-play-trace: $(PLAY_CHILD)
+	@nm build/graphics-desktop > build/graphics-desktop.syms
+	@if grep pf_test_ build/graphics-desktop.syms; then exit 1; fi
+
+.PHONY: test-desktop-play-trace test-desktop-play-trace-san
+test-desktop-play-trace-san: TRACE_FLAGS = $(SANITIZE_FLAGS)
+test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD)
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) -Dmain=pf_test_desktop_main \
-		-DSDL_Init=pf_test_sdl_init -DSDL_RenderPresent=pf_test_present \
-		-c apps/graphics-demo/desktop.c -o build/desktop-events.o
-	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) -pthread $(GRAPHICS_SRC) \
-		sdk/src/runtime.c sdk/src/process_posix.c build/desktop-events.o apps/graphics-demo/desktop_play.c \
-		tests/desktop_play_trace.c -o build/desktop-play-trace $$(pkg-config --libs sdl2)
-	PYTHONPATH=src $(PLAY_DRIVER) build/desktop-play-trace $(PLAY_CHILD)
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) \
+		-Dmain=pf_test_desktop_main -DSDL_Init=pf_test_sdl_init \
+		-DSDL_RenderPresent=pf_test_present -c apps/graphics-demo/desktop.c -o build/$@.o
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) -pthread \
+		$(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c build/$@.o \
+		apps/graphics-demo/desktop_play.c tests/desktop_play_trace.c \
+		-o build/$@ $$(pkg-config --libs sdl2)
+	PYTHONPATH=src $(PLAY_DRIVER) build/$@ $(PLAY_CHILD)
 
 test-graphics:
 	mkdir -p build
@@ -386,6 +391,15 @@ CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-p
 CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator test-process
 CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
 check: $(CHECK_TARGETS)
+ifeq ($(SDL2_AVAILABLE),yes)
+check: test-desktop-frames test-desktop-play-trace
+test-sanitize: test-desktop-play-trace-san
+else
+.PHONY: skip-desktop-sdl
+check test-sanitize: skip-desktop-sdl
+skip-desktop-sdl:
+	@echo "Skipping desktop SDL2 checks (sdl2 unavailable via pkg-config)"
+endif
 
 # Toolchain identity and clean-build repeatability; run inside the toolchain image
 # (see docs/TOOLCHAIN.md). CI job "mipsel-qemu" runs both.
