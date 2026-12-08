@@ -1,14 +1,17 @@
 #!/bin/sh
 # Remaining arguments launch the headless binary, optionally through qemu-user.
 set -eu
+capture=$(mktemp -d build/sample-cli.XXXXXX)
+trap 'rm -f "$capture/stdout" "$capture/stderr"; rmdir "$capture"' EXIT
 
 reject() {
     label=$1
     shift
     rc=0
-    output=$("$@" 2>/dev/null) || rc=$?
-    if [ "$rc" -ne 2 ] || [ -n "$output" ]; then
-        echo "$label: expected exit 2 and no frames, got exit $rc: $output" >&2
+    "$@" >"$capture/stdout" 2>"$capture/stderr" || rc=$?
+    bytes=$(wc -c <"$capture/stdout")
+    if [ "$rc" -ne 2 ] || [ "$bytes" -ne 0 ] || [ ! -s "$capture/stderr" ]; then
+        echo "$label: expected exit 2, empty stdout and diagnostic (exit $rc, stdout $bytes bytes)" >&2
         exit 1
     fi
 }
@@ -20,6 +23,8 @@ reject empty "$@" ''
 reject unknown_first "$@" '?A'
 reject unknown_second "$@" 'A?'
 reject unknown_after_exit "$@" 'B?'
+reject lowercase "$@" u
+reject non_ascii "$@" "$(printf '\377')"
 reject too_long "$@" "${limit}U"
 
 frames=$("$@" "$limit")
@@ -34,4 +39,4 @@ if [ "$before" != "$after" ] || [ "$(printf '%s\n' "$after" | wc -l)" -ne 1 ]; t
     echo 'exit_suffix: expected only the initial frame' >&2
     exit 1
 fi
-echo 'sample CLI: 7 rejected scripts, 32/33-byte boundary, exit suffix'
+echo 'sample CLI: 9 rejected scripts, 32/33-byte boundary, exit suffix'
