@@ -194,6 +194,17 @@ static int present(void *context, const pf_surface *surface)
 
 static pf_app_input next_action(void *context, pf_action *action)
 {
+    /* Each of polls 32 through 35 introduces an action absent from every earlier poll. */
+    static const pf_action long_run[] = {
+        PF_UP, PF_LEFT, PF_ACCEPT, PF_RIGHT, PF_SEARCH,
+        PF_LEFT, PF_RIGHT, PF_UP, PF_SEARCH, PF_ACCEPT,
+        PF_UP, PF_RIGHT, PF_ACCEPT, PF_SEARCH, PF_UP,
+        PF_LEFT, PF_SEARCH, PF_RIGHT, PF_LEFT, PF_ACCEPT,
+        PF_SEARCH, PF_ACCEPT, PF_UP, PF_SEARCH, PF_LEFT,
+        PF_RIGHT, PF_UP, PF_ACCEPT, PF_LEFT, PF_SEARCH,
+        PF_RIGHT, PF_BACK, PF_PAGE_PREV, PF_PAGE_NEXT, PF_DOWN
+    };
+    _Static_assert(sizeof long_run / sizeof long_run[0] == 35, "expected 35 action polls");
     backend_probe *b = context;
     expect_trace(b->p, "P");
     record(b->p, 'N');
@@ -201,7 +212,11 @@ static pf_app_input next_action(void *context, pf_action *action)
     CHECK(b->polls == b->presents - 1);
     CHECK(b->polls <= b->limit);
     ++b->polls;
-    *action = b->polls < b->limit ? (pf_action)(b->polls % PF_ACTION_COUNT) : b->action;
+    if (b->limit == 35 && b->polls <= b->limit) {
+        *action = long_run[b->polls - 1];
+    } else {
+        *action = b->polls < b->limit ? (pf_action)(b->polls % PF_ACTION_COUNT) : b->action;
+    }
     b->sent_action = *action;
     if (b->polls <= b->limit) {
         return PF_APP_INPUT_ACTION;
