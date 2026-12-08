@@ -891,3 +891,39 @@ class CompileTests(unittest.TestCase):
         field["languages"][1]["provenance"]["provider_index"] = 1
         self.side.write_text(json.dumps(side))
         self.error("SIDECAR_INVALID")
+
+    def test_region_set_has_one_provider(self):
+        side = json.loads(self.side.read_bytes())
+        side["providers"].append(dict(side["providers"][0], version="2"))
+        regions = [dict(confidence="declared", value=value, provenance={"provider_index": 0})
+                   for value in ("Asia", "USA")]
+        side["games"][1]["metadata"]["regions"] = regions
+        self.side.write_text(json.dumps(side))
+        self.assertEqual(self.compiled_rows()[1], (2, 17, 0, 65535, 0))
+        regions[1]["provenance"]["provider_index"] = 1
+        self.side.write_text(json.dumps(side))
+        output = self.root / "mixed.pfm"
+        self.error("SIDECAR_INVALID", "-o", str(output))
+        self.assertFalse(output.exists())
+
+    def test_provider_reference_bounds(self):
+        baseline = self.side.read_bytes()
+        count = len(json.loads(baseline)["providers"])
+        for site in ("warning", "declared"):
+            for pos in (0, 1):
+                for index in (-1, count, True, False, 0.0, "0"):
+                    with self.subTest(site=site, position=pos, index=repr(index)):
+                        side = json.loads(baseline)
+                        if site == "warning":
+                            warning = side["warnings"][0]
+                            side["warnings"] = [dict(warning), dict(warning)]
+                            side["warnings"][pos]["provider_index"] = index
+                        else:
+                            claims = [dict(value=v, confidence="declared",
+                                           provenance={"provider_index": 0}) for v in ("en", "ja")]
+                            claims[pos]["provenance"]["provider_index"] = index
+                            side["games"][0]["metadata"]["languages"] = claims
+                        self.side.write_text(json.dumps(side))
+                        message = self.error("SIDECAR_INVALID")
+                        self.assertEqual(message, "invalid provider reference")
+                        self.assertFalse(self.out.exists())
