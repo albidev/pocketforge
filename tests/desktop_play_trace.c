@@ -19,7 +19,8 @@
 } while (0)
 
 enum input { NORMAL, DISCARD, QUIT, ESCAPE, FINAL_POLL, EXIT_BACK, EXIT_QUIT,
-             CLOCK_START, CLOCK_POLL };
+             CLOCK_START, CLOCK_POLL, PLAY_CLOSE, MAIN_CLOSE };
+static Uint32 launcher_id;
 static enum input input;
 static long elapsed_ms;
 static unsigned samples;
@@ -74,11 +75,36 @@ static void push(Uint32 type, SDL_Keycode key)
     CHECK(SDL_PushEvent(&event) == 1);
 }
 
+static void push_close(Uint32 id)
+{
+    SDL_Event event = {0};
+    event.type = SDL_WINDOWEVENT;
+    event.window.event = SDL_WINDOWEVENT_CLOSE;
+    event.window.windowID = id;
+    CHECK(SDL_PushEvent(&event) == 1);
+}
+
+SDL_Renderer *pf_test_renderer(SDL_Window *window, int index, Uint32 flags)
+{
+    launcher_id = SDL_GetWindowID(window);
+    CHECK(launcher_id != 0);
+    if (input == MAIN_CLOSE) {
+        push_close(launcher_id);
+    }
+    return SDL_CreateRenderer(window, index, flags);
+}
+
 /* Queue navigation at startup. End normal sessions after the launcher presents again. */
 int pf_test_sdl_init(Uint32 flags)
 {
     CHECK(flags & SDL_INIT_VIDEO);
     CHECK(SDL_Init(SDL_INIT_VIDEO) == 0);
+#ifdef SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE
+    CHECK(SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0"));
+#endif
+    if (input == MAIN_CLOSE) {
+        return 0;
+    }
     const SDL_Keycode keys[] = {SDLK_RETURN, SDLK_RETURN, SDLK_RETURN, SDLK_DOWN, SDLK_RETURN};
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {
         push(SDL_KEYDOWN, keys[i]);
@@ -91,6 +117,7 @@ int pf_test_sdl_init(Uint32 flags)
 
 void pf_test_present(SDL_Renderer *renderer)
 {
+    CHECK(input != MAIN_CLOSE);
     SDL_RenderPresent(renderer);
     push(SDL_QUIT, 0);
     push_payloads();
@@ -131,6 +158,12 @@ int pf_test_clock_gettime(clockid_t id, struct timespec *now)
 static uint64_t trace_clock(void *context)
 {
     samples++;
+    if (samples == 1 && input == PLAY_CLOSE) {
+        push_close(launcher_id);
+    }
+    if (samples == 1 && input == DISCARD) {
+        push_close(launcher_id + 1);
+    }
     unsigned inject_at = input == FINAL_POLL ? 2 : 1;
     if (samples == inject_at && (input == DISCARD || input == QUIT ||
                                  input == ESCAPE || input == FINAL_POLL)) {
@@ -194,7 +227,7 @@ static void run(char *map, long elapsed, enum input events, const char *expected
     char line[256];
     int plays = 0;
     int details = 0;
-    int exits = events == QUIT || events == ESCAPE || events == EXIT_QUIT;
+    int exits = events == QUIT || events == ESCAPE || events == PLAY_CLOSE || events == EXIT_QUIT;
     while (fgets(line, sizeof line, trace)) {
         CHECK(!strstr(line, "action=back"));
         if (plays && exits) {
@@ -212,7 +245,11 @@ static void run(char *map, long elapsed, enum input events, const char *expected
         }
     }
     CHECK(plays == !!expected);
-    CHECK(details == (exits ? 2 : 3));
+    if (events == MAIN_CLOSE) {
+        CHECK(!details && !samples);
+    } else {
+        CHECK(details == (exits ? 2 : 3));
+    }
     /* Q21 cancellation cleanup also samples this clock. */
     long expected_elapsed = events == QUIT || events == ESCAPE ? deadline_ms : elapsed;
     if (expected_elapsed >= 0) {
@@ -235,6 +272,8 @@ int main(int argc, char **argv)
     const char *cancel = "action=play status=CANCELLED result=CANCELLED\n";
     run("valid.pfem", -1, NORMAL, ok, 1);
     run("invalid.pfem", -1, NORMAL, NULL, 1);
+    run("valid.pfem", -1, MAIN_CLOSE, NULL, 1);
+    run("waiting.pfem", deadline_ms, PLAY_CLOSE, cancel, 1);
     run("waiting.pfem", deadline_ms, QUIT, cancel, 1);
     run("waiting.pfem", deadline_ms, ESCAPE, cancel, 1);
     run("valid.pfem", -1, DISCARD, ok, 2);
@@ -246,6 +285,7 @@ int main(int argc, char **argv)
     run("valid.pfem", -1, CLOCK_START, timeout, 5);
     run("valid.pfem", -1, CLOCK_POLL, timeout, 5);
     run("valid.pfem", -1, NORMAL, ok, 6);
-    puts("desktop-play-trace: 13 SDL dummy runs, 6 successes, 2 cancels, 4 timeouts, 1 invalid");
+    puts("desktop-play-trace: 15 SDL dummy runs, 6 successes, 3 cancels, 4 timeouts, "
+         "1 invalid, 1 main close");
     return 0;
 }

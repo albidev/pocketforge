@@ -93,8 +93,10 @@ exec. The ROM is an input path. The adapter does not open it for writing. The ch
 exactly `LANG=C`. Q21 checks the executable and cwd and executes the PFEM vector directly.
 
 The SDL thread owns the foreground run and Q10 acquires all three host no-op resource leases.
-While Q10 is RUNNING, the desktop consumes launcher input. SDL_QUIT or Escape seen in this
-phase requests synchronous Q10 cancellation. Q10 returns ERR_CANCELLED/CANCELLED and reaches
+While Q10 is RUNNING, the desktop consumes launcher input. SDL_QUIT, Escape or an
+SDL_WINDOWEVENT_CLOSE for the launcher window requests synchronous Q10 cancellation. The main
+loop also exits on these events. A close event for another window is ignored.
+Q10 returns ERR_CANCELLED/CANCELLED and reaches
 IDLE before the launcher finishes Play. The successful-play history stays unchanged. Q21
 allows 250 ms for synchronous reaping during cleanup. If the PID is still outstanding, Q21
 may transfer it to its detached waiter. Q10 restoration therefore permits reaping to continue.

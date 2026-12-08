@@ -100,7 +100,8 @@ test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD)
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) \
 		-Dmain=pf_test_desktop_main -DSDL_Init=pf_test_sdl_init \
-		-DSDL_RenderPresent=pf_test_present -DSDL_free=pf_test_free \
+		-DSDL_CreateRenderer=pf_test_renderer -DSDL_RenderPresent=pf_test_present \
+		-DSDL_free=pf_test_free \
 		-c apps/graphics-demo/desktop.c -o build/$@.o
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) -Dpf_runtime_step=pf_test_step \
 		-Dpf_launcher_play_finished=pf_test_play_finished \

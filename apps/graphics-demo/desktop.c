@@ -17,10 +17,17 @@ static void trace(FILE *f,unsigned long seq,const char *action,const pf_launcher
             (unsigned long)s->game_index,(unsigned long)pf_surface_hash(surface));
     fflush(f);
 }
-static int quit_event(const SDL_Event *event)
+struct desktop_loop {
+    int running;
+    Uint32 window_id;
+};
+
+static int quit_event(const SDL_Event *event, Uint32 window_id)
 {
     return event->type == SDL_QUIT || (event->type == SDL_KEYDOWN
-        && event->key.keysym.sym == SDLK_ESCAPE);
+        && event->key.keysym.sym == SDLK_ESCAPE)
+        || (event->type == SDL_WINDOWEVENT && event->window.event == SDL_WINDOWEVENT_CLOSE
+            && event->window.windowID == window_id);
 }
 
 static void release_event_payload(const SDL_Event *event)
@@ -40,13 +47,13 @@ static void release_event_payload(const SDL_Event *event)
     }
 }
 
-static int drain_events(void)
+static int drain_events(Uint32 window_id)
 {
     int quit = 0;
     SDL_Event event;
     while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) > 0) {
         release_event_payload(&event);
-        if (quit_event(&event)) {
+        if (quit_event(&event, window_id)) {
             quit = 1;
         }
     }
@@ -55,20 +62,21 @@ static int drain_events(void)
 
 static int play_quit_requested(void *context)
 {
-    int *running = context;
+    struct desktop_loop *desktop = context;
     SDL_PumpEvents();
-    if (drain_events()) {
-        *running = 0;
+    if (drain_events(desktop->window_id)) {
+        desktop->running = 0;
     }
-    return !*running;
+    return !desktop->running;
 }
 
 int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(void))
 {
     pf_catalog catalog={0};
     uint32_t *matches=NULL;
-    int rc=1, running=1;
-    pf_desktop_play_loop loop = {clock, delay, play_quit_requested, &running};
+    int rc=1;
+    struct desktop_loop desktop = {.running = 1};
+    pf_desktop_play_loop loop = {clock, delay, play_quit_requested, &desktop};
     unsigned long seq=0;
     const char *trace_path=getenv("PF_DESKTOP_TRACE");
     pf_desktop_options options;
@@ -84,6 +92,7 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER)!=0) goto done;
     window=SDL_CreateWindow("PocketForge | Play. Build. Hack.",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,SDL_WINDOW_RESIZABLE);
     if (!window) goto done;
+    desktop.window_id = SDL_GetWindowID(window);
     renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE);
     if (!renderer) goto done;
     if (SDL_RenderSetLogicalSize(renderer,640,480)!=0) goto done;
@@ -116,12 +125,12 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
     pf_launcher_draw(&surface,&state);
     trace(trace_file,seq++,"start",&state,&surface);
     if (SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0) {if(pad)SDL_GameControllerClose(pad);goto done;}
-    while (running) {
+    while (desktop.running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             release_event_payload(&event);
-            if (quit_event(&event)) {
-                running = 0;
+            if (quit_event(&event, desktop.window_id)) {
+                desktop.running = 0;
                 break;
             }
             int action=-1;
@@ -155,7 +164,7 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
                 pf_launcher_input(&state,(pf_action)action);
                 pf_desktop_play(&state, options.emulator_root, options.rom_root, trace_file, &loop);
                 pf_desktop_save_gaming_if_dirty(&state,options.gaming_root);
-                if (!running) {
+                if (!desktop.running) {
                     break;
                 }
                 pf_launcher_draw(&surface,&state);
@@ -163,7 +172,7 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
                 if(SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0){if(pad)SDL_GameControllerClose(pad);goto done;}
             }
         }
-        if (!running) {
+        if (!desktop.running) {
             break;
         }
         if (SDL_RenderClear(renderer)!=0 || SDL_RenderCopy(renderer,texture,NULL,NULL)!=0) {if(pad)SDL_GameControllerClose(pad);goto done;}
@@ -182,7 +191,7 @@ done:
     pf_catalog_close(&catalog);
     if (rc) fprintf(stderr,"%s\n",SDL_GetError());
     if (SDL_WasInit(SDL_INIT_EVENTS)) {
-        drain_events();
+        drain_events(desktop.window_id);
     }
     if (texture) SDL_DestroyTexture(texture);
     if (renderer) SDL_DestroyRenderer(renderer);
