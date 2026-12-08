@@ -1410,3 +1410,87 @@ class CompileTests(unittest.TestCase):
                                    provenance={"source": "filename"})
         self.side.write_text(json.dumps(side))
         self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_selected_conflict_kind(self):
+        # The game claim passes ordinary evidence validation, then fails the declaration rule
+        # when this game is named as the winner of a conflict.
+        self.games = [dict(system="arcade", title="Game", path="game (USA) (En).zip")]
+        self.build()
+        baseline = self.side.read_bytes()
+        for field, kept, rejected in (("regions", "USA", "Asia"), ("languages", "en", "ja"),
+                                      ("sha1", "1" * 40, "2" * 40), ("crc32", "1" * 8, "2" * 8),
+                                      ("parent_short_name", "parent", "other")):
+            with self.subTest(field=field):
+                side = json.loads(baseline)
+                game = side["games"][0]
+                self.side.write_text(json.dumps(side))
+                self.assertEqual(self.compile()[0], 0)
+                winner = dict(value=kept, confidence="declared", provenance={"provider_index": 0})
+                loser = dict(winner, value=rejected)
+                is_set = field in ("regions", "languages")
+                side["conflicts"] = [dict(game_id=game["game_id"], field=field,
+                                          kept=[winner] if is_set else winner,
+                                          rejected=[loser] if is_set else loser)]
+                self.side.write_text(json.dumps(side))
+                self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_parent_name_conditions(self):
+        game = dict(system="arcade", title="Child", path="child.zip")
+        self.games = [game]
+        self.spec["entries"] = []
+        claim = dict(value="child", confidence="declared", provenance={"provider_index": 0})
+        for system, name, parent, valid in (
+            ("arcade", "child", "base", True),
+            ("nes", "child", "base", False),
+            ("arcade", "other", "base", False),
+            ("arcade", None, "base", False),
+            ("arcade", None, None, True),
+        ):
+            with self.subTest(system=system, name=name, parent=parent):
+                game["system"] = system
+                self.build()
+                side = json.loads(self.side.read_bytes())
+                fields = side["games"][0]["metadata"]
+                if name is not None:
+                    fields["mame_short_name"] = dict(claim, value=name)
+                if parent is not None:
+                    fields["parent_short_name"] = dict(claim, value=parent)
+                self.side.write_text(json.dumps(side))
+                if valid:
+                    self.assertEqual(self.compile()[0], 0)
+                else:
+                    self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_schema_object_conditions(self):
+        side = json.loads(self.side.read_bytes())
+        game = next(g for g in side["games"] if g["title"] == "pxrun")
+        kept = game["metadata"]["regions"]
+        side["conflicts"] = [dict(game_id=game["game_id"], field="regions", kept=kept,
+                                  rejected=[dict(kept[0], value="Asia")])]
+        baseline = json.dumps(side)
+        self.side.write_text(baseline)
+        self.assertEqual(self.compile()[0], 0)
+        index = side["games"].index(game)
+        paths = ((), ("games", index), ("games", index, "metadata"),
+                 ("games", index, "metadata", "mame_short_name"),
+                 ("games", index, "metadata", "mame_short_name", "provenance"),
+                 ("games", index, "metadata", "regions", 0),
+                 ("games", index, "metadata", "regions", 0, "provenance"),
+                 ("conflicts", 0), ("warnings", 0))
+        for path in paths:
+            for edit in ("type", "extra"):
+                with self.subTest(path=path, edit=edit):
+                    side = json.loads(baseline)
+                    obj = side
+                    for part in path:
+                        parent = obj
+                        obj = obj[part]
+                    if edit == "extra":
+                        obj["extra"] = dict(value="unknown", confidence="unknown",
+                                            provenance={"source": "none"})
+                    elif path:
+                        parent[path[-1]] = []
+                    else:
+                        side = []
+                    self.side.write_text(json.dumps(side))
+                    self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
