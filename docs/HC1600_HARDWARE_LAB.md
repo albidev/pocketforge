@@ -1,0 +1,188 @@
+# HC1600 physical lab handoff — 2026-12-08
+
+This is the maintainer's physical experiment record for one R36S clone, not a release
+compatibility claim. Read this and [experiment ledger](HC1600_EXPERIMENTS.md) before any
+HC1600 hardware task. The [static discovery baseline](HC1600_FIRMWARE_FINDINGS.md)
+remains useful but predates this session. Evidence is maintainer terminal output,
+physical observations and a photo of DIAG 001 running; this PR does not rerun them.
+No vendor binaries, personal catalog, dumps, or ROM images are published here.
+
+## Executive status
+
+- Native **content-mode** Libretro execution under stock H.OS is demonstrated on one
+  device and one experimental card. V2 completed 9/10 acceptance checks, including
+  stock Quit, relaunch and a stock game; app-requested shutdown failed.
+- PF-DIAG-001 V3 rendered its diagnostic screen on the real device. RGB565 and some
+  controller callbacks work. Physical X maps to A, Y maps to B; shoulder mapping
+  remains unrecorded in detail. Analog axes, full controller mapping and V3 Quit
+  and shutdown are not yet established. No safe-area/inset change requested.
+- Boot on replacement Bliksem cards is intermittent, including with stock-only data.
+  Latest state: stock splash freeze after the NES/SNES A/B deployment and reported
+  rollback. Neither application launch nor SNES profile comparison was reached.
+  The user reports no such problem with original XB-6.
+- Do not confuse local content-mode PF-000 (PR #10 lineage) with the merged Q25
+  no-content core (PR #31). Q25 physical acceptance, the main launcher/SDK device
+  port, saves, standalone execution, USB and connectivity remain open.
+- Stop additional writes/reformatting/boot loops on Bliksem. Resume controlled
+  replacement-media tests on a different known-good card and collect UART evidence
+  when hardware is available. Continue unrelated host development in parallel.
+
+## Hardware identity and platform
+
+| Item | Observed |
+|---|---|
+| PCB silkscreen | R36S-V3.0 (2026.07.20), green transparent unit |
+| Firmware | H.OS V1.2; original SD label XB-6 |
+| SoC / CPU | HiChip HC1600/HC1600A, MIPS 74Kc, MIPS32r2 LE |
+| DT board | hc1600a@dbE3100v20 |
+| Kernel / userspace evidence | 4.4.186-release modules; Buildroot 2021.05-rc2 |
+| Core ABI | ELF32 LE ET_DYN, O32, PIC, MIPS32r1, hard-float double, FP32 |
+| Display | 640 x 480 submitted by tested content-mode core; RGB565 observed |
+| RAM | physical capacity and active DTB not verified |
+| Shell / transport | no live shell or USB gadget enumeration demonstrated |
+
+Not an RK3326/ArkOS target. Do not select firmware by case appearance or the
+XB-6 card label. PCB photos establish the board revision, not pinout.
+Battery connector JP9 and display J2 observed; UART TX/RX and test-pad functions
+not verified. Do not connect adapter power or transmit into unknown pads.
+
+## Native execution boundary
+
+The successful route uses stock config.xml unchanged, a single per-content
+association in cubegm/cores/filelist.xml, a synthetic NES file and an FC catalog
+entry. The custom freestanding shared object is placed in cubegm/cores/.
+A successful local experiment used:
+
+- cubegm/cores/libemu_pocketforge.so
+- FC/PocketForge.nes (synthetic 16,400 bytes, no vendor content)
+- per-game association: `<file name="FC/PocketForge.nes" core="libemu_pocketforge.so" />`
+- FC/filelist.csv entry: `PocketForge.nes,PocketForge,FC`
+
+This is observed lab evidence, not an installer or approval for deployment.
+The global core registry was not edited in the successful route. Earlier
+global config edits coincided with splash freezes; causal attribution is not
+possible given storage instability. Keep the stock kernel, AVP, DTB, manifest,
+original cores, catalog entries and saves intact. Preserve byte encoding of
+vendor fragments; do not normalize or replace the entire catalog.
+
+The tested core uses 25 retro_* exports, no DT_NEEDED, freestanding C11, no
+filesystem/device/process access, 640x480 16-bit frames (pitch 1280 bytes),
+60 FPS requested / 48 kHz silent audio, RGB565 negotiation with 0RGB1555 fallback.
+These are core-side properties, not measured display refresh or audio performance.
+Toolchain flags: `-march=mips32 -mabi=32 -EL -mhard-float -mfp32 -fPIC -shared
+-nostdlib -ffreestanding -fno-stack-protector -fvisibility=hidden -Wl,--no-undefined`.
+Host and QEMU dlopen tests passed; QEMU does not emulate the actual frontend or SoC.
+
+### Exact artifact identities (SHA-256)
+
+| Artifact | SHA-256 |
+|---|---|
+| Q25 no-content local artifact (82d2215) | ff7506785aed4c34babc3b27b432e9db0748d02ec1fb58a545acf8478c02eeb9 |
+| Content-mode V1 (PR #10 head 52d31a2) | 9aadde963cff1bb933c7bfc4e5a9ef414718081f21b974942c6f94d6080ad90a |
+| Content-mode V2 (local lifecycle fix) | 82dca78cfb43d2c37172bbf36a546bc6feb2e049969066ba11635f37c5a2f0ed |
+| V2 core.c | 28b1e59de584eb86aa1e313f533f4bf9684679013475774c596f934678b9f694 |
+| V2 retro.h | 2555ab2f59bd01d51f2d337734abe5b5f53f55765a0da78eef1f2327f626277e |
+| DIAG-001 V3 (GCC) | f3f2f7b55b37c416804c38512142103fe233f844c8bea6e2950d02f9123bf212 |
+| DIAG-001 source ZIP | 0b6c9b646b66717db4b1435568ddf53ef9d0551c2d313eb4643c448afa873037 |
+| Stock config.xml | 70c62ef663fb807467e41a39c567234bfa762c43e3d4aa5e2841766da8de0890 |
+| Stock filelist.xml | d2f08f8a10e70d63d5aa5d90969e92315f060985628b9df0a04867ae5e466ff3 |
+| Per-game extended filelist.xml | e804e24fd9602fb36560b132382a27e8c6c0f7210ce5659f655abbfbb4083ef2 |
+| Synthetic NES | 1f3040b36605020b6140ab90ee770341d8ca61ef55e977e0a113a86e07a7b6b8 |
+
+V2 and V3 are lab artifacts, not checked-in or release builds. The exact local
+source and regression harness must be imported in a separately reviewed PR
+before treating them as repository deliverables. Do not recreate them from
+descriptions or silently replace Q25. The V2 fix tracks rising edges of B and
+latches shutdown only when env(7, NULL) returns true; release/repress retries
+after rejection. V3 independently polls all 16 digital IDs, counts rising edges,
+renders live cells, and uses X+Y for shutdown. Its host and GCC MIPS/QEMU mocks
+passed rejection/retry/acceptance, reset/unload/relaunch, fallback format,
+missing environment and silent audio. See [PR #10](https://github.com/albidev/pocketforge/pull/10)
+and [PF000 contract](contracts/PF000.md) for the separate repository workstreams.
+
+## Input and graphics integration
+
+The frontend may map controller inputs according to emulated platform.
+X -> A (ID 8), Y -> B (ID 0) reported with FC/NES. A/B are not two additional
+independent events from X/Y in this profile. Do not infer the exact shoulder
+mapping, analog availability, or that B was not delivered from the failed V2
+shutdown test. The complete 16-ID mapping and physical callback result are open.
+A/B mapping does not prove the SNES profile would fix it. The comparison never
+reached the launcher; treat REA-042 as boot-blocked, not an SNES incompatibility.
+
+Maintain 640x480 logical surface and existing UI guidelines. The maintainer
+explicitly declined safe-area padding; fix actual clipping/layout issues only
+when reproduced. Design the Input HAL to retain raw logical IDs and signed
+analog values, expose capability/unknown states and avoid synthesizing
+independent buttons from aliased events. Host tests may proceed. Do not open
+evdev or implement vendor IPC on hardware without a verified live interface
+and approved scope. Test alternate frontend profiles only after stable media.
+
+## Storage and boot
+
+Factory original image is read-only and independently backed up. Factory
+partition metadata has vendor-specific formatting; a byte-identical raw
+clone on Bliksem A froze despite an exact readback hash. The same card passed
+F3 and FAT checks. Therefore FAT correctness, image integrity and flash
+capacity alone do not prove HC1600 boot compatibility. A minimal stock
+catalog booted and played a game, then froze on subsequent cold boots.
+Reported 10-boot sequence: PASS PASS PASS FAIL PASS PASS FAIL PASS PASS PASS.
+The original XB-6 is the positive control and has not shown the issue.
+Immediate restart after a forced power-off recovered some freezes, but not
+reliably; a historical hot-swap observation is not an approved recovery method.
+Do not repeat powered card removal. No root cause established.
+
+Likely lines of investigation: card electrical/timing compatibility, MMC
+initialization, power/reset sequencing, AVP/Linux handoff. No proof of a
+particular boot stage from splash alone. Static DTs describe both Linux and
+HCRTOS MMC at 0x1884c000, 4-bit, broken-cd, 200 ms detect delay, 100 kHz to
+20 MHz, HCRTOS source clock 200 MHz. sdio-det is GPIO T_13 (109); userspace
+search found no direct reference. Actual owner/driver consumption unknown.
+An offline four-byte DTB delta for 10 MHz is prepared but NOT deployed:
+dtb.bin is integrity-listed. No integrity bypass, manifest edit or alternate
+DTB substitution. It may not affect the bootloader at all.
+
+## Firmware and power static findings
+
+- Linux root on ramfs (/dev/ram0, init=/linuxrc) is declared; SD rootfs is
+  not proven live. cubevol is a supervisor/UI/power component; preserve it.
+- Static analysis of driver.so and cubevol identifies SysV IPC and a 4-byte
+  status object; protocol and ownership not runtime validated. Do not call
+  vendor lifecycle/IPC routines based on decompilation alone.
+- Normal short POWER sleeps with LED lit; second wakes to menu. Long POWER
+  shows power-off screen and LED goes off (REA-034 4/4). Static inspection
+  distinguishes sleep, standby with GPIO control, and watchdog reboot.
+  Forced power-off path remains unknown. No direct GPIO or watchdog writes.
+- DT power-button 14, power-pin 1, lcd-reset 6, sdio-det 109; GPIO numbering
+  is not a verified physical pinout. AVP proxy nodes include standby,
+  backlight and ZZd2C. Kernel watchdog declaration does not prove it runs.
+- Direct Mac USB and hub tests did not enumerate the device in stock or
+  attempted NZEUS boots; no shell, OTG gadget or ESP32 link established.
+- UART next: identify ground and voltage/pinout first, use receive-only
+  with no VCC/adapter TX. Stock DT mentions 115200; NZEUS developer
+  documentation reports 19200 for its own environment. Neither is verified
+  as our physical boot baud rate.
+
+## Agent gates and next actions
+
+1. Preserve original card, local backups and V2/V3 artifacts. No additional
+   Bliksem writes, repeated forced boots or hot swaps. Never write NOR or
+   original SD; never change authentication/integrity controls.
+2. Host work: integrate reviewed content-mode adapter/diagnostic sources
+   alongside Q25, test real ABI and mock lifecycle, input HAL, graphics and
+   launcher reuse. Keep ESP32 transport host/mock only until approved hardware.
+3. New media: verify target identity and capacity, read-only inspect original
+   reference, obtain explicit approval, establish stock-only baseline on
+   known-good replacement media before any app deployment. Test matched
+   cold starts; record LED, elapsed time, last observable screen and result.
+4. Only after stable stock baseline, install known-good V3 with a single
+   binary change and verify hashes/rollback; confirm input, stock Quit,
+   relaunch and gaming/save preservation. Capture evidence per artifact.
+5. Then test one profile-related change per experiment, with controlled
+   baseline and rollback. Treat boot failure before menu as an inconclusive
+   application test. Compare NES/SNES only after both actually run.
+6. UART receive-only trace may identify failing stage; no bootloader changes.
+   Keep Q12, Q14, Q17, Q19 and Q25 physical gates open where unfulfilled.
+
+See [experiment ledger](HC1600_EXPERIMENTS.md) for negative results and local
+artifact recovery pointers. This record is not authorization for physical writes.

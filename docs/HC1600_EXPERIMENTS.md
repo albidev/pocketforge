@@ -1,0 +1,159 @@
+# HC1600 lab experiment ledger — 2026-12-06 to 2026-12-08
+
+Historical record from maintainer reports, command logs and project chat. Some
+early work is grouped because individual REA numbers were not preserved.
+PASS means the stated check passed only; BLOCKED means the relevant downstream
+check was not reached. No new tests were run while writing this document.
+See [hardware handoff](HC1600_HARDWARE_LAB.md) for current decisions and hashes.
+
+## Media, firmware and boot reconnaissance
+
+| Experiment | Observation | Decision / limitation |
+|---|---|---|
+| Factory acquisition | 15,728,640,000-byte original image, verified SHA256, made read-only; original card boots | Preserve physical original; no writes |
+| Factory catalog inspection | 14 systems; allfiles.lst 21,597 rows / 10,305 unique paths; invalid UTF-8 and duplicate rows present | Preserve raw bytes; do not commit personal catalog |
+| Stock ELF/DTB | MIPS ABI and two memory profiles identified; static firmware corpus inspected | Live root, actual RAM, loader ownership unknown |
+| TreeFrogUI v2.0.0_f | R36SX overlay assembled on replacement SD; frog splash freeze; no hijack log or marker | Splash is not evidence that custom code ran; don't apply runtime patch or kill supervisor |
+| TreeFrog MD core isolation | Replacement core coincided with freeze; stock core restored menu; dummy content loading stuck | Causality confounded by SD instability |
+| F3 Bliksem A | Full capacity write/read, no corrupt/lost sectors, 29.10 GiB usable in test | Capacity PASS does not establish device compatibility |
+| Raw stock clone | 15,728,640,000 bytes written and exact SHA readback; clone froze while original booted | File changes alone cannot explain all failures |
+| Standard FAT32 stock copy | Manifest checks, clean fsck, verified core inventory; freeze | No repeat format/copy loop |
+| Minimal H.OS | 14 retained indexed games, other support assets preserved; boot and game successful, next boot froze | Catalog size not proven cause |
+| Offline FAT32 builder | Roundtrip 29,462 entries, zero missing/extra/changed after correcting five mangled filenames; clean fsck | Host correctness only; device image boot froze |
+| NZEUS beta.5 HiChip | Release checksums and 8 selected roundtrip files passed; offline 8 GiB image exact readback; NZEUS Starting splash freeze; postboot image unchanged | V2.7 support is not V3.0 validation; no kernel-execution proof; no NOR changes |
+| REA-001..004 (storage) | OEM BPB micro-delta failed; short/LFN metadata and boot file contiguity checked; USB direct/hub no enumeration | No repeat speculative layout mutations |
+| Factory live snapshot (REA-017) | Second verified image; 78,983 changed sectors, FAT metadata and data; 15 selected firmware/catalog/settings hashes same | Runtime writes occur; not evidence of firmware corruption |
+| REA-021/022 | Minimal stock game + Quit PASS; subsequent cold boot freeze | Gaming and storage boot gates separate |
+| REA-030 | 8/10 boot successes on Bliksem A; original reported always OK | Intermittent; sample not controlled enough for reliability claim |
+| REA-032 | Forced off then immediate restart recovered some freezes | Recovery is not a fix; no endless cycles |
+| REA-033/034 | Ghidra export 27 power-related functions including external stubs; normal sleep/wake/standby/LED test 4/4 | Static power paths differ; forced path unknown |
+| REA-036/037 | GPIO mapping, SD detection and duplicated MMC nodes; no direct userspace sdio-det reference found | Linux/HCRTOS ownership unverified |
+| REA-038 | Offline DTB 20 -> 10 MHz, 33,251 bytes unchanged length, only four byte differences; dtb.bin integrity-listed | BLOCKED for hardware deploy, no manifest or DTB writes |
+| REA-039 | Proposed 5s/120s crossover | Not executed as a complete controlled test; original consistently good |
+
+The offline experiments show that verified images can still fail before menu.
+No root cause, NOR failure, filesystem corruption, cryptographic mechanism or
+MMC timing defect is proven. Original-vs-replacement media is the highest-value
+controlled comparison, not another speculative patch. Related upstream projects:
+[TreeFrogUI](https://github.com/tzubertowski/TreeFrogUI),
+[HCLinux](https://github.com/ozkaoz/r36sx-hclinux),
+[Linux HiChip](https://github.com/SiarheiVolkau/linux-hichip),
+[NZEUS Deck](https://github.com/nzeuslab/nzeus-deck),
+[R36S-H add games](https://github.com/iwiitv/r36s-h-add-games).
+These are references, not verified support or permission to flash.
+
+## Physical application experiments
+
+### PF-000 V1 — first native execution
+
+Local PR #10 lineage, content-mode, freestanding Libretro. Host/QEMU passed.
+Adding global config.xml and per-game association coincided with freeze; with
+stock config.xml, per-game association and FC CSV entry, the synthetic NES
+content launched. Photo showed PocketForge HELLO WORLD on the real device;
+heartbeat and A input worked. SELECT+START opened the stock menu.
+B did not produce confirmed shutdown; stock Quit froze. Later stock-only
+boot also froze. Do not claim V1 had a clean lifecycle.
+
+### PF-REA-001 / REA-040 — V2 lifecycle fix
+
+Separate local source copy, regression first failed on retry after rejected
+shutdown; fixed edge detection and latch-on-acceptance. Host and GCC/QEMU passed.
+V2 on card confirmed by exact SHA256. Per-game registry was already the expected
+extended hash; do not overwrite it with an older baseline or append twice.
+Reported hardware acceptance:
+
+| Check | Result |
+|---|---|
+| Boot H.OS | PASS |
+| Catalog entry | PASS |
+| HELLO WORLD | PASS |
+| Heartbeat | PASS |
+| Input A | PASS |
+| Input B / app shutdown | FAIL |
+| SELECT+START | PASS |
+| Stock Quit to menu | PASS |
+| Second PocketForge launch | PASS |
+| Stock game | PASS |
+
+9/10 on this session, not a boot reliability result. V1 Quit failure did not
+recur; fix causality not established. Save preservation was not tested.
+
+### PF-DIAG-001 — V3
+
+Same ABI and video surface; 16 digital IDs, rising-edge counters, frame counter,
+format and callback status, X+Y app shutdown, no filesystem/device access.
+Host regression and GCC MIPS/QEMU passed three reported groups:
+16 IDs/live cells/edge counts/B independent; rejection/retry/acceptance latch;
+reset/unload/relaunch/fallback/missing environment/silent audio.
+Single binary upgrade from V2, exact V3 readback, rollback backup created.
+Maintainer photo confirmed first render of diagnostic screen on device.
+X -> A, Y -> B observed; shoulder behavior mentioned but exact per-button
+mapping unspecified. Remaining individual IDs, analog axes, physical shutdown
+callback result, V3 Quit/relaunch not confirmed. Maintainer explicitly declined
+safe area change. Preserve full 640x480 layout.
+
+### REA-042 — NES/SNES profile A/B
+
+Package changed declared extensions from nes to nes|sfc, added a synthetic
+32 KiB SFC content and updated per-game registry and SFC CSV. Initial setup
+stopped because extraction directory already existed and the card was not
+mounted; no writes in that attempt. Later maintainer reported successful
+deploy and stock splash freeze on three reboots. Rollback was requested
+and maintainer reported the same freeze afterward; exact rollback readback
+output was not supplied. Thus current on-card bytes after recovery are
+unconfirmed. No SNES app execution or input result. Do not label profile
+unsupported or assume rollback failed. Four concurrent changes reduced
+diagnostic isolation; later experiment must start with stable media and
+one controlled variable at a time.
+
+## Private local lab artifact locator
+
+Relative to maintainer's LAB (local r36s-lab directory, not repo). These are
+recovery pointers, not files included in this PR. Other agents must ask for
+an approved sanitized source import rather than fabricate these artifacts.
+Do not publish proprietary data or screenshots containing personal catalog.
+
+| Path relative to LAB | Purpose |
+|---|---|
+| original.img | Read-only factory snapshot SHA256 35943003b760767237ba92af9f45336df60e493e2329f3007db2adbdce72ff8d |
+| factory-live-20261208.img | Read-only later snapshot SHA256 af48e773cb8195cb1a8213aac761abfd8600f493c2489c537bd0aa4466141583 |
+| staging/pf000-hardware-v1 | Local synthetic-content bundle / registry preview / original backups |
+| staging/pf000-baseline-v1 | V1 setting/catalog snapshots |
+| staging/minimal-reference.a4hii7 | Minimal stock reference |
+| staging/nzeus-beta5/offline-build | Verified offline images, not a supported release |
+| reverse-engineering/ | Private corpus, static reports and Ghidra project |
+| reverse-engineering/rea-decompiled-v1.tar.gz | Local decompilation archive; not redistributable firmware |
+| reverse-engineering/rea-power-management.tar.gz | Local targeted power analysis |
+| reverse-engineering/pf-lifecycle.DT5Yjq | V2 core.c, retro.h, mock.c, Makefile, build |
+| reverse-engineering/patches/PF-REA-001-shutdown.patch | V2 lifecycle delta |
+| reverse-engineering/pf-diag-001 | V3 sources, mock, manifest and build |
+| staging/pf-diag-001-rollback.e2_qry86 | V2 binary backup, exact V2 hash |
+| reverse-engineering/pf-diag-profile-ab | Experimental A/B package, do not redeploy yet |
+| staging/pf-diag-profile-ab-rollback.* | A/B rollback backups, inspect manifest before using |
+| reverse-engineering/experiments/REA-038-mmc-clock | Offline DTB baseline/candidate, no deployment |
+
+Factory dtb.bin SHA256 1fe3c74f776ec2991cde0c13b041ab92cf04f744b33eb1fad2de9f32f66bf543.
+REA-038 candidate SHA256 92b67aa8a48607922b30740ea6f29b37f6cf3d4083b051dd26a611f208e1ff05.
+Bubbles.scr SHA256 69b97c429782cf739629a8cb919446483b8b35f96964ad79cc0caedcd600bfb6.
+Do not deploy the candidate. The selected DTB and active MMC driver are unknown.
+
+## Operational lessons / mandatory stopping conditions
+
+- Never target original media or NOR. Verify replacement card identity, mount,
+  capacity and current file hashes; device node numbers change. On the Mac,
+  NO NAME was a mounted read-only image, PFGAMING was the experimental card;
+  neither mount name alone identifies a safe target. Use explicit approval.
+- Dry-run, backup outside SD, exact pre/post hash and controlled eject; stop
+  on a mismatch. Do not remove stale files blindly or treat FAT rename/fsync
+  as proven power-loss durability. Keep a recovery journal/manifest.
+- Preserve all unknown vendor formats, stock configuration and saves. No
+  changes to boot integrity/authentication, no proprietary code/dumps in repo.
+- A clean host/QEMU/CI result is not hardware evidence. Identify exact build,
+  card, boot stage, screen, command results, and what was not observed.
+- No more repeated reformat/reflash/power-cycle experiments on Bliksem. Stop
+  on recurring splash freeze; do not hot-swap powered cards or use raw GPIO.
+- Continue independent host work. Do not duplicate main Q25 or Q27; integrate
+  the lab adapter separately, with source review and regression tests.
+- Next physical work: known-good replacement media with verified stock-only
+  baseline, then V3, then one controlled profile change; UART receive-only
+  diagnostics after pin/voltage verification. Keep all untested gates open.

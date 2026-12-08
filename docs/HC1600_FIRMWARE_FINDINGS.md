@@ -2,6 +2,8 @@
 
 Scope: maintainer's stock XB-6-labelled SD, static inspection only. VERIFIED means observed in supplied local command output, not physical runtime validation. INFERRED means plausible interpretation. No proprietary binaries or dumps are included.
 
+> Historical static baseline. For subsequent physical evidence, failed experiments and current stop/go rules read [HC1600 hardware lab](HC1600_HARDWARE_LAB.md) and [experiment ledger](HC1600_EXPERIMENTS.md). The gate list below is historical; content-mode execution has partial physical evidence, not Q25 acceptance.
+
 ## Target and ABI
 - VERIFIED: DTB model Hichip hc16xx, compatible Hichip,1600, board hc1600a@dbE3100v20, CPU MIPS 74Kc. Stock module directory 4.4.186-release. Buildroot 2021.05-rc2-65-g51882090d2 reported.
 - BusyBox ELF32 MIPS32r2 LE, dynamic interpreter /lib/ld.so.1. Original NES core ELF32 ET_DYN, O32, PIC, MIPS32 (not r2), hard float double precision, 32-bit FP registers. Conservative core flags: -march=mips32 -mabi=32 -EL -mhard-float -mfp32 -fPIC -shared -Os.
