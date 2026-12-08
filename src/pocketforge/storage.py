@@ -126,6 +126,7 @@ def _write_all(fd, view):
 
 def _sync_temp(fd, data, fault=None):
     try:
+        os.fchmod(fd, 0o600)
         _write_all(fd, data)
         if fault == "after_temp_write":
             raise StorageError(INTERRUPTED, f"injected interruption: {fault}")

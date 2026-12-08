@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import stat
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -246,6 +247,17 @@ class Discovery(ReaderParity, unittest.TestCase):
                     mock.patch.object(os, "O_PATH", 0, create=True):
                 self.assertEqual(self.build(parent / "other", status=2)["code"], "IO")
         self.assertFalse((parent / "other").exists())
+
+    def test_private_index_under_umask_777(self):
+        self.app("org.demo")
+        previous = os.umask(0o777)
+        try:
+            self.cli("apps-index", self.apps, "-o", self.output)
+        finally:
+            os.umask(previous)
+        self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o600)
+        row, = self.cli("apps-list", self.output)["entries"]
+        self.assertEqual((row["id"], row["state"]), ("org.demo", "OK"))
 
     def test_atomic_failure(self):
         self.output.write_bytes(b"old")

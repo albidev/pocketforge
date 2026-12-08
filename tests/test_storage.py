@@ -169,11 +169,22 @@ class PinnedWriteTests(unittest.TestCase):
         self.assertTrue(self.target.is_fifo())
 
     def test_published_mode_under_umask_022(self):
+        creation_modes = []
+        real_open = os.open
+
+        def check_creation_mode(name, flags, *args, **kwargs):
+            fd = real_open(name, flags, *args, **kwargs)
+            if flags & os.O_CREAT:
+                creation_modes.append(stat.S_IMODE(os.fstat(fd).st_mode))
+            return fd
+
         previous = os.umask(0o022)
         try:
-            self.write()
+            with mock.patch.object(os, "open", side_effect=check_creation_mode):
+                self.write()
         finally:
             os.umask(previous)
+        self.assertEqual(creation_modes, [0o600])
         self.assertEqual(self.target.read_bytes(), b"new")
         self.assertEqual(stat.S_IMODE(self.target.stat().st_mode), 0o600)
 
@@ -196,8 +207,8 @@ class PinnedWriteTests(unittest.TestCase):
 
     def test_syscall_errors(self):
         # The second stat checks the leaf again. The second fsync follows publication.
-        stages = (("fstat", 1), ("stat", 1), ("open", 1), ("write", 1), ("fsync", 1),
-                  ("stat", 2), ("replace", 1), ("fsync", 2))
+        stages = (("fstat", 1), ("stat", 1), ("open", 1), ("fchmod", 1), ("write", 1),
+                  ("fsync", 1), ("stat", 2), ("replace", 1), ("fsync", 2))
         for operation, fail_on in stages:
             real = getattr(os, operation)
             for code in (errno.EACCES, errno.EPERM, errno.EROFS, errno.EIO):
@@ -264,6 +275,16 @@ class AtomicWriteTests(unittest.TestCase):
             self.assertEqual(ws.temps(target.parent), [])
             atomic_write(ws.root, "settings/" + "n" * 250, b"long")
             self.assertEqual((target.parent / ("n" * 250)).read_bytes(), b"long")
+
+    def test_legacy_mode_under_umask_777(self):
+        with Workspace() as ws:
+            previous = os.umask(0o777)
+            try:
+                target = atomic_write(ws.root, "state", b"private")
+            finally:
+                os.umask(previous)
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+            self.assertEqual(target.read_bytes(), b"private")
 
     def test_syscall_order(self):
         """write, fsync file, rename, fsync directory: the same order the C test asserts."""

@@ -158,7 +158,9 @@ multi-file transaction or a generation manager.
 
 Both Python writers accept bytes, bytearray and memoryview inputs that can be viewed as a
 contiguous sequence of bytes. They return `invalid` for strided buffers before creating a
-temporary file.
+temporary file. Each writer sets mode `0600` on its open temporary file before writing,
+so a restrictive umask cannot remove owner access from a published file. A failure to set the
+mode follows the pre-rename error policy.
 
 The Python `atomic_write_at(parent_fd, name, data, protected)` entry point accepts a borrowed
 integer directory descriptor suitable for `fsync`, one safe basename, bytes-like data and a set
