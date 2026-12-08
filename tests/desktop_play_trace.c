@@ -182,6 +182,9 @@ static uint64_t trace_clock(void *context)
         }
         push(SDL_KEYDOWN, SDLK_BACKSPACE);
     }
+    if (samples == 2 && (input == QUIT || input == ESCAPE || input == PLAY_CLOSE)) {
+        push_payloads();
+    }
     uint64_t now;
     if (elapsed_ms < 0) {
         now = pf_desktop_clock(context);
