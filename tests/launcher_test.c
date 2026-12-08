@@ -2463,7 +2463,7 @@ static void test_details_reason_text(void){
     CHECK(pf_launcher_screen(&state)==PF_SCREEN_DETAILS&&state.details_focus==1);
     draw(&state);
     CHECK(favorite_reason_is("FAVORITES NOT CONFIGURED"));
-    CHECK(footer_is("PLAY",0,"NO EMULATOR ADAPTER YET"));
+    CHECK(footer_is("PLAY",0,"NO EMULATOR MAP"));
 
     pf_gs_init(gaming);
     open_first_game(&catalog,&state,matches,gaming);

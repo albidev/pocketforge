@@ -1,5 +1,7 @@
 #include "pf_launcher.h"
+#include "pf_play.h"
 #include "launcher_saved.h"
+#include "launcher_view.h"
 #include "gaming_state_internal.h"
 #include "pf_text.h"
 #include "pf_theme.h"
@@ -35,7 +37,6 @@ static void focus_platform_row(pf_launcher *s,unsigned row){
 static int details_parent(const pf_launcher *s){
     return saved_screen(s->saved_parent)?s->saved_parent:s->global_parent?4:2;
 }
-static void normalize(pf_launcher *s);
 static uint32_t visible_game_count(const pf_launcher *s);
 /* Identity key of a record: its Q07 ID (returns 1), else
  * "-:<system>:<root length>:<root>:<path>", which no Q07 ID can equal and which keeps the
@@ -104,40 +105,111 @@ static int details_game(const pf_launcher *s,pf_game *game,char *path){
     details_key(s,game,path,key,sizeof key);
     return !strcmp(key,s->details_id);
 }
+/* Keep a focused configured Play row visible if its record changes. B still recovers
+ * the parent. Other Details visits retain the Q09b stale-record fallback. */
+static int show_stale_play(const pf_launcher *s){
+    return s->emulators && s->details_focus == 1 && s->catalog && !s->selected;
+}
+
+static const char *play_reason(const pf_launcher *s, int bound, uint32_t system, char text[48]){
+    const pf_emulator_entry *entry;
+    if (!bound) {
+        return "GAME ENTRY CHANGED";
+    }
+    if (s->play_requested) {
+        return "LAUNCH IN PROGRESS";
+    }
+    if (!s->emulators) {
+        return "NO EMULATOR MAP";
+    }
+    if (pf_emulator_lookup(s->emulators, system, &entry) != PF_EMULATOR_OK) {
+        snprintf(text, 48, "NO EMULATOR FOR %s", systems[system]);
+        return text;
+    }
+    return s->details_id_ok ? NULL : "NO STABLE GAME ID";
+}
+
+static void request_play(pf_launcher *s){
+    pf_game game = {0};
+    char path[PF_CATALOG_MAX_STRING + 1u];
+    char text[48];
+    int bound = details_game(s, &game, path);
+    const char *reason = play_reason(s, bound, game.system, text);
+    if (reason) {
+        strcpy(s->play_reason, reason);
+        return;
+    }
+    s->play_reason[0] = 0;
+    s->play_record = s->details_record;
+    s->play_system = game.system;
+    strcpy(s->play_id, s->details_id);
+    s->play_path_offset = strlen(s->play_id) - strlen(path);
+    s->play_requested = 1;
+}
+
+void pf_launcher_play_finished(pf_launcher *s, pf_runtime_status status,
+                               pf_runtime_result result){
+    if (!s || !s->play_requested) {
+        return;
+    }
+    s->play_requested = 0;
+    s->play_reason[0] = 0;
+    strcpy(s->last_play_id, s->play_id);
+    s->last_play_outcome = pf_play_outcome(status, result);
+    if (s->gaming) {
+        uint64_t before = s->gaming->revision;
+        pf_gs_status recorded = pf_gs_record_play(s->gaming, s->play_id, s->last_play_outcome);
+        if (recorded == PF_GS_OK && s->last_play_outcome == PF_GS_SUCCESS) {
+            s->gaming_dirty = 1;
+            if (s->details_store == s->gaming && s->details_revision == before) {
+                s->details_revision = s->gaming->revision;
+            }
+            if (saved_screen(s->opened)) {
+                pf_saved_refresh(s, s->saved_focus_id);
+            }
+        }
+    }
+}
+
 static int details_valid(const pf_launcher *s){
     pf_game game;
     char path[PF_CATALOG_MAX_STRING+1u];
     return details_game(s,&game,path);
 }
-pf_screen pf_launcher_screen(const pf_launcher *state){
-    if(!state||state->selected>3)return PF_SCREEN_HOME;
-    pf_launcher s=*state;
-    normalize(&s);
-    if(!s.opened)return PF_SCREEN_HOME;
-    if(s.selected!=0||!s.catalog)return PF_SCREEN_MODE;
-    if(saved_screen(s.opened)){
-        return (pf_screen)s.opened;
+static pf_screen normalized_screen(const pf_launcher *s){
+    if(!s->opened)return PF_SCREEN_HOME;
+    if(s->selected!=0||!s->catalog)return PF_SCREEN_MODE;
+    if(saved_screen(s->opened)){
+        return (pf_screen)s->opened;
     }
-    if(s.opened==5){
-        return s.global_scope?PF_SCREEN_SEARCH:PF_SCREEN_HOME;
+    if(s->opened==5){
+        return s->global_scope?PF_SCREEN_SEARCH:PF_SCREEN_HOME;
     }
-    if(s.opened==6){
+    if(s->opened==6){
         return PF_SCREEN_DETAILS;
     }
-    if(s.opened==4){
+    if(s->opened==4){
         return PF_SCREEN_GLOBAL_RESULTS;
     }
-    if(s.opened==3){
+    if(s->opened==3){
         return PF_SCREEN_SEARCH;
     }
-    if(s.opened==2){
+    if(s->opened==2){
         return PF_SCREEN_GAMES;
     }
     return PF_SCREEN_PLATFORMS;
 }
+pf_screen pf_launcher_screen(const pf_launcher *state){
+    if (!state || state->selected > 3) {
+        return PF_SCREEN_HOME;
+    }
+    pf_launcher copy = *state;
+    pf_launcher_normalize(&copy);
+    return normalized_screen(&copy);
+}
 /* Brings any field combination back into range so input and drawing never index
  * past the platform tables or a platform's game range. */
-static void normalize(pf_launcher *s){
+void pf_launcher_normalize(pf_launcher *s){
     if(s->opened<0||s->opened>8
        ||(saved_screen(s->opened)&&first_platform(s)==1u)){
         s->opened=0;
@@ -157,7 +229,7 @@ static void normalize(pf_launcher *s){
     }
     /* Details first: a stale Details falls back to its parent list, and the checks below
      * then apply to that list in the same pass (normalize stays idempotent). */
-    if(s->opened==6&&!details_valid(s)){
+    if(s->opened==6&&!show_stale_play(s)&&!details_valid(s)){
         s->opened=details_parent(s);
         s->global_scope=s->global_parent;
     }
@@ -560,6 +632,7 @@ static void open_details(pf_launcher *s,int global,uint32_t row){
     }
     s->saved_parent=saved_screen(s->opened)?s->opened:0;
     s->global_parent=global;
+    s->play_reason[0]=0;
     s->details_row=row;
     s->details_platform=s->platform;
     memcpy(s->details_query,s->query,sizeof s->details_query);
@@ -612,7 +685,7 @@ static void restore_parent(pf_launcher *s){
         s->hide_other_languages=s->details_hide_other_languages;
     }
     rebuild_matches(s);
-    normalize(s);
+    pf_launcher_normalize(s);
     if(s->opened!=2&&s->opened!=4){
         return;
     }
@@ -711,7 +784,11 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
         return;
     }
     const int was_details=s->opened==6;
-    normalize(s);
+    pf_launcher_normalize(s);
+    if (was_details && s->opened == 6 && show_stale_play(s) && a != PF_ACCEPT
+        && !details_valid(s)) {
+        s->opened = details_parent(s);
+    }
     if(was_details&&s->opened!=6){
         /* A stale Details only falls back to its parent list and consumes the action, so
          * it never acts on a row, or a screen, the user has not seen. */
@@ -753,7 +830,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             return;
         }
     }
-    normalize(s);
+    pf_launcher_normalize(s);
     if(saved_screen(s->opened)&&(a!=PF_SEARCH||s->confirm_remove)){
         saved_input(s,a);
         return;
@@ -886,6 +963,8 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             s->details_focus=0;
         }else if(a==PF_DOWN){
             s->details_focus=1;
+        }else if(a==PF_ACCEPT&&s->details_focus==1){
+            request_play(s);
         }else if(a==PF_ACCEPT&&s->details_focus==0){
             char id[PF_GS_MAX_GAME_ID+1u];
             int favorite;
@@ -1353,7 +1432,7 @@ static void draw_detail_value(pf_surface *s,int y,const char *label,const char *
     pf_text_draw_fit(s,604-(int)cells*12,y,value,2,PF_COLOR_TEXT,30);
 }
 static void draw_details(pf_surface *s,const pf_launcher *st){
-    pf_game game;
+    pf_game game={0};
     char path[PF_CATALOG_MAX_STRING+1u];
     char title[PF_CATALOG_MAX_STRING+1u];
     char *base;
@@ -1372,7 +1451,18 @@ static void draw_details(pf_surface *s,const pf_launcher *st){
     pf_text_draw(s,34,210,"NO DEVICE METADATA",1,PF_COLOR_MUTED);
     draw_detail_value(s,235,"REGION","UNKNOWN");
     pf_text_draw(s,34,255,"NO DEVICE METADATA",1,PF_COLOR_MUTED);
-    draw_detail_value(s,280,"CORE","NOT CONFIGURED");
+    const pf_emulator_entry *entry = NULL;
+    const char *core = "NOT CONFIGURED";
+    if (readable && pf_emulator_lookup(st->emulators, game.system, &entry) == PF_EMULATOR_OK) {
+        if (entry->core.length) {
+            memcpy(path, entry->core.data, entry->core.length);
+            path[entry->core.length] = 0;
+            core = path;
+        } else {
+            core = "STANDALONE";
+        }
+    }
+    draw_detail_value(s,280,"CORE",core);
     if(st->gaming_save_status!=PF_GS_OK){
         char status[64];
         snprintf(status,sizeof status,"FAVORITES NOT SAVED (%s)",
@@ -1392,12 +1482,21 @@ static void draw_details(pf_surface *s,const pf_launcher *st){
         pf_text_draw_right(s,604,favorite_y+14,favorite_reason,1,PF_COLOR_MUTED);
     }
     pf_list_row(s,6,st->details_focus==1);
-    pf_text_draw(s,65,378,"PLAY",2,PF_COLOR_MUTED);
-    pf_text_draw_right(s,604,389,"NO EMULATOR ADAPTER YET",1,PF_COLOR_MUTED);
+    char text[48];
+    const char *disabled = play_reason(st, readable, game.system, text);
+    pf_text_draw(s,65,378,"PLAY",2,disabled ? PF_COLOR_MUTED : PF_COLOR_TEXT);
+    if (disabled) {
+        pf_text_draw_right(s,604,389,disabled,1,PF_COLOR_MUTED);
+    }
+    if (readable && st->last_play_id[0] && !strcmp(st->last_play_id,st->details_id)) {
+        const char *last = st->last_play_outcome == PF_GS_SUCCESS ? "LAST PLAY SUCCESS"
+            : st->last_play_outcome == PF_GS_CANCELLED ? "LAST PLAY CANCELLED" : "LAST PLAY FAILED";
+        pf_text_draw_right(s,604,306,last,1,PF_COLOR_MUTED);
+    }
     const char *action_label=st->details_focus==0
         ?(favorite?"REMOVE":"ADD"):"PLAY";
-    const char *reason=st->details_focus==0?favorite_reason:"NO EMULATOR ADAPTER YET";
-    int enabled=st->details_focus==0?favorite_enabled:0;
+    const char *reason=st->details_focus==0?favorite_reason:disabled;
+    int enabled=st->details_focus==0?favorite_enabled:!disabled;
     pf_footer_launcher(s,action_label,enabled,reason);
 }
 static void draw_search(pf_surface *s,const pf_launcher *st){
@@ -1487,39 +1586,37 @@ static void draw_search(pf_surface *s,const pf_launcher *st){
     pf_footer_launcher(s,label,enabled,reason);
 }
 
-void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
-    if(!state||state->selected>3)return;
-    pf_launcher st=*state;
-    normalize(&st);
+void pf_launcher_draw_normalized(pf_surface *s,const pf_launcher *st){
     pf_clear(s,PF_COLOR_BG);
     pf_header(s,"DESKTOP");
-    switch(pf_launcher_screen(&st)){
+    switch(normalized_screen(st)){
     case PF_SCREEN_FAVORITES:
     case PF_SCREEN_RECENT:
-        draw_saved(s,&st);
+        draw_saved(s,st);
         break;
-    case PF_SCREEN_PLATFORMS: draw_platforms(s,&st);break;
-    case PF_SCREEN_GAMES: draw_games(s,&st);break;
+    case PF_SCREEN_PLATFORMS: draw_platforms(s,st);break;
+    case PF_SCREEN_GAMES: draw_games(s,st);break;
     case PF_SCREEN_SEARCH:
-        draw_search(s,&st);
+        draw_search(s,st);
         break;
     case PF_SCREEN_GLOBAL_RESULTS:
-        draw_global_results(s,&st);
+        draw_global_results(s,st);
         break;
     case PF_SCREEN_DETAILS:
-        draw_details(s,&st);
+        draw_details(s,st);
         break;
     case PF_SCREEN_MODE:
-        pf_text_draw(s,24,120,names[st.selected],4,pf_mode_accent(st.selected));
-        pf_text_draw(s,24,190,st.selected==0?"NO CATALOG LOADED":"BACKEND NOT CONNECTED",2,PF_COLOR_TEXT);
+        pf_text_draw(s,24,120,names[st->selected],4,pf_mode_accent(st->selected));
+        const char *backend = st->selected==0 ? "NO CATALOG LOADED" : "BACKEND NOT CONNECTED";
+        pf_text_draw(s,24,190,backend,2,PF_COLOR_TEXT);
         pf_text_draw(s,24,230,"PRESS B TO RETURN",2,PF_COLOR_MUTED);
         pf_footer_launcher(s,"SELECT",0,"NOTHING TO SELECT");
         break;
     case PF_SCREEN_HOME:
         for(unsigned i=0;i<4;i++){
             int x=24+(i%2)*306,y=80+(i/2)*173;
-            pf_round_rect(s,x,y,286,154,13,i==st.selected?pf_mode_accent(i):PF_COLOR_BORDER);
-            pf_round_rect(s,x+2,y+2,282,150,11,i==st.selected?PF_COLOR_FOCUS:PF_COLOR_SURFACE);
+            pf_round_rect(s,x,y,286,154,13,i==st->selected?pf_mode_accent(i):PF_COLOR_BORDER);
+            pf_round_rect(s,x+2,y+2,282,150,11,i==st->selected?PF_COLOR_FOCUS:PF_COLOR_SURFACE);
             icon(s,x+18,y+15,i,pf_mode_accent(i));
             pf_text_draw(s,x+18,y+90,names[i],3,PF_COLOR_TEXT);
             pf_text_draw(s,x+18,y+120,desc[i],2,PF_COLOR_MUTED);

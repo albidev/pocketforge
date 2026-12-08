@@ -29,7 +29,7 @@ UI_SRC = sdk/src/graphics.c sdk/src/text.c sdk/src/widgets.c
 GS_CORE_SRC = sdk/src/storage_id.c sdk/src/gaming_state_core.c
 # Persistence: atomic writes, slots, realpath/lstat. Apps link it; the launcher does not.
 GS_FS_SRC = sdk/src/storage.c sdk/src/gaming_state.c
-LAUNCHER_CORE = sdk/src/launcher.c sdk/src/launcher_saved.c sdk/src/play.c
+LAUNCHER_CORE = sdk/src/launcher.c sdk/src/launcher_saved.c sdk/src/launcher_view.c sdk/src/play.c
 LAUNCHER_SRC = $(UI_SRC) $(LAUNCHER_CORE) sdk/src/catalog.c $(GS_CORE_SRC)
 LAUNCHER_SRC += sdk/src/emulator.c
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
