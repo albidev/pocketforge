@@ -17,8 +17,6 @@ def generate(root, child):
     (root / "store").mkdir()
     shutil.copy2(child, emu / "fake")
     (emu / "core.bin").write_bytes(b"synthetic core")
-    (emu / "denied").write_text("fixture")
-    (emu / "denied").chmod(0o600)
     games = []
     for title, path in [("First", """- '";$ test.zip"""), ("Second", "second.zip")]:
         games.append(dict(system="arcade", title=title, path=path))
@@ -31,6 +29,7 @@ def generate(root, child):
     (root / "games.pfc").write_bytes(compile_catalog(games))
     (root / "replaced.pfc").write_bytes(compile_catalog(games[1:]))
     (root / "valid.pfem").write_text("PFEM 1\narcade\tfake\t\trecord\t{rom}\n")
+    (root / "waiting.pfem").write_text("PFEM 1\narcade\tfake\t\tsleep\t{rom}\n")
     (root / "invalid.pfem").write_text("PFEM 1\nnes\tfake\t\t{rom}\nbroken\n")
     # Two rows leave room to exercise the exact file limit with legal literal arguments.
     prefix = b"PFEM 1\nnes\tfake\t\t{rom}" + (b"\t" + b"x" * 250) * 12
@@ -42,8 +41,8 @@ def generate(root, child):
     versions = {
         "future": b"PFEM 2\n" + b"x" * 4096,
         "malformed": b"PFEM 01\n" + b"x" * 4096,
-        "long": b"\xef\xbb\xbfPFEM " + b"9" * 8192 + b"\r\n",
-        "unterminated": b"PFEM " + b"9" * 8192,
+        "long": b"\xef\xbb\xbfPFEM " + b"9" * 4100 + b"\r\n",
+        "unterminated": b"PFEM " + b"9" * 4100,
         "split-cr": b"PFEM " + b"9" * 4091 + b"\r\n",
         "bad-cr": b"PFEM " + b"9" * 4091 + b"\r9\n",
     }

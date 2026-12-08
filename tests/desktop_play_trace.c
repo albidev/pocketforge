@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <time.h>
+#include <inttypes.h>
 
 #define CHECK(test) do { \
     if (!(test)) { \
@@ -17,10 +17,12 @@
     } \
 } while (0)
 
-enum input { NORMAL, DISCARD, QUIT, ESCAPE };
+enum input { NORMAL, DISCARD, QUIT, ESCAPE, FINAL_POLL };
 static enum input input;
 static long elapsed_ms;
 static unsigned samples;
+static uint64_t start_sample;
+static uint64_t poll_sample;
 
 static void push(Uint32 type, SDL_Keycode key)
 {
@@ -51,7 +53,8 @@ void pf_test_present(SDL_Renderer *renderer)
 static uint64_t trace_clock(void *context)
 {
     samples++;
-    if (samples == 1 && input != NORMAL) {
+    unsigned inject_at = input == FINAL_POLL ? 2 : 1;
+    if (samples == inject_at && input != NORMAL) {
         push(SDL_KEYDOWN, SDLK_RETURN);
         if (input == QUIT) {
             push(SDL_QUIT, 0);
@@ -63,7 +66,14 @@ static uint64_t trace_clock(void *context)
     if (elapsed_ms < 0) {
         return pf_desktop_clock(context);
     }
-    return samples == 1 ? 0 : (uint64_t)elapsed_ms;
+    const uint64_t epoch = 700000;
+    uint64_t now = samples == 1 ? epoch : epoch + (uint64_t)elapsed_ms;
+    if (samples == 1) {
+        start_sample = now;
+    } else if (samples == 2) {
+        poll_sample = now;
+    }
+    return now;
 }
 
 static void trace_delay(void)
@@ -108,7 +118,10 @@ static void run(char *map, long elapsed, enum input events, const char *expected
     }
     CHECK(plays == !!expected);
     CHECK(details == (events == QUIT || events == ESCAPE ? 2 : 3));
-    CHECK(elapsed < 0 || samples >= 2);
+    if (elapsed >= 0) {
+        CHECK(samples >= 2 && poll_sample - start_sample == (uint64_t)elapsed);
+        printf("Q10 first poll elapsed: %" PRIu64 " ms\n", poll_sample - start_sample);
+    }
     CHECK(fclose(trace) == 0);
     static pf_gaming_state store;
     CHECK(pf_gs_load(&store, "store") == PF_GS_OK);
@@ -124,13 +137,12 @@ int main(int argc, char **argv)
     const char *cancel = "action=play status=CANCELLED result=CANCELLED\n";
     run("valid.pfem", -1, NORMAL, ok, 1);
     run("invalid.pfem", -1, NORMAL, NULL, 1);
-    run("valid.pfem", -1, QUIT, cancel, 1);
-    run("valid.pfem", -1, ESCAPE, cancel, 1);
+    run("waiting.pfem", -1, QUIT, cancel, 1);
+    run("waiting.pfem", -1, ESCAPE, cancel, 1);
     run("valid.pfem", -1, DISCARD, ok, 2);
     run("valid.pfem", 21599999, NORMAL, ok, 3);
-    run("valid.pfem", 21600000, NORMAL, timeout, 3);
+    run("valid.pfem", 21600000, FINAL_POLL, timeout, 3);
     run("valid.pfem", 21600001, NORMAL, timeout, 3);
     puts("desktop-play-trace: 8 SDL dummy runs, 3 successes, 2 cancels, 2 timeouts, 1 invalid");
-    puts("Q10 poll elapsed ms: 21599999, 21600000, 21600001");
     return 0;
 }
