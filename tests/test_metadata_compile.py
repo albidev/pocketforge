@@ -50,6 +50,7 @@ class CompileTests(unittest.TestCase):
         status, result = self.compile(*args)
         self.assertEqual(status, 2)
         self.assertEqual(result["errors"][0]["code"], code)
+        return result["errors"][0]["message"]
 
     def test_exact_bytes(self):
         digest = hashlib.sha256(self.cat.read_bytes()).digest()
@@ -84,9 +85,15 @@ class CompileTests(unittest.TestCase):
     def test_invalid_second_and_cycle(self):
         side = json.loads(self.side.read_bytes())
         field = side["games"][1]["metadata"]["languages"]
-        field.append(dict(value="zzz", confidence="declared", provenance={"provider_index": 0}))
+        invalid = dict(value="zzz", confidence="declared", provenance={"provider_index": 0})
+        field.append(invalid)
         self.side.write_text(json.dumps(side))
         self.error("SIDECAR_INVALID")
+        valid = dict(invalid, value="en")
+        for items in ([invalid, valid], [valid, invalid]):
+            field[:] = items
+            self.side.write_text(json.dumps(side))
+            self.assertEqual(self.error("SIDECAR_INVALID"), "invalid set value")
         self.spec["entries"][1]["parent_short_name"] = "child"
         self.build()
         self.error("PARENT_CYCLE")
@@ -159,6 +166,7 @@ class CompileTests(unittest.TestCase):
             (lambda s: s["games"][1].update(title="different"), "CATALOG_MISMATCH"),
             (lambda s: s["providers"][0].update(date="bad"), "SIDECAR_INVALID"),
             (lambda s: s.update(conflicts=[{}]), "SIDECAR_INVALID"),
+            (lambda s: s["warnings"][0].update(provider_index=False), "SIDECAR_INVALID"),
             (lambda s: s["warnings"][0].update(provider_index=True), "SIDECAR_INVALID"),
             (lambda s: s["games"][1]["metadata"].update(sha1=[]), "SIDECAR_INVALID"),
             (lambda s: s.update(catalog_sha256="\ud800"), "SIDECAR_INVALID"),

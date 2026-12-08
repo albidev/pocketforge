@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE
 #include "pf_metadata.h"
+#include "../sdk/src/metadata_digest.h"
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -173,6 +174,17 @@ static unsigned recipes(const char *dir, const char *name) {
 int main(int argc, char **argv) {
     test = "fixture directory";
     CHECK(argc == 2);
+    static const uint8_t empty_digest[] =
+        "\xe3\xb0\xc4\x42\x98\xfc\x1c\x14\x9a\xfb\xf4\xc8\x99\x6f\xb9\x24"
+        "\x27\xae\x41\xe4\x64\x9b\x93\x4c\xa4\x95\x99\x1b\x78\x52\xb8\x55";
+    static const uint8_t abc_digest[] =
+        "\xba\x78\x16\xbf\x8f\x01\xcf\xea\x41\x41\x40\xde\x5d\xae\x22\x23"
+        "\xb0\x03\x61\xa3\x96\x17\x7a\x9c\xb4\x10\xff\x61\xf2\x00\x15\xad";
+    test = "sha-empty";
+    CHECK(pf_metadata_digest_matches((const uint8_t *)"", 0, empty_digest));
+    test = "sha-abc";
+    CHECK(pf_metadata_digest_matches((const uint8_t *)"abc", 3, abc_digest));
+    test = "valid recipe file";
     unsigned vectors = recipes(argv[1], "valid");
     test = "malformed recipe file";
     vectors += recipes(argv[1], "malformed");

@@ -1,4 +1,5 @@
 #include "pf_metadata.h"
+#include "metadata_digest.h"
 
 #include <string.h>
 
@@ -63,7 +64,7 @@ static void compress(uint32_t state[8], const uint8_t block[64]) {
     state[7] += h;
 }
 
-static int digest_matches(const uint8_t *p, size_t size, const uint8_t *digest) {
+int pf_metadata_digest_matches(const uint8_t *p, size_t size, const uint8_t *digest) {
     uint32_t state[8] = {
         0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
         0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u
@@ -127,7 +128,7 @@ static int bound(const uint8_t *cat, size_t size, uint32_t count, const uint8_t 
     }
     uint32_t pool = 16 + 16 * count;
     return little32(cat + 4) == count && little32(cat + 8) == pool && pool <= size &&
-           little32(cat + 12) == size - pool && digest_matches(cat, size, digest);
+           little32(cat + 12) == size - pool && pf_metadata_digest_matches(cat, size, digest);
 }
 
 static int arcade(const uint8_t *catalog, uint32_t index) {
