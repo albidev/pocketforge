@@ -55,7 +55,7 @@ jobs:
       - run: |
           cd firmware/esp32/gateway
           python3 -m pip install 'cryptography>=44,<47'
-          python3 -m unittest -v test_simulator test_client test_vault_cli
+          python3 -m unittest -v test_simulator test_client test_vault_cli test_clock_cli
   mips-client:
     runs-on: ubuntu-latest
     steps:
