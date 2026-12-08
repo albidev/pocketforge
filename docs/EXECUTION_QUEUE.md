@@ -69,7 +69,14 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - Sample and launcher desktop builds and GCC 15 syntax on all six changed C files exited 0.
   All 19 compiled scratch mutants failed runtime checks in lifecycle, input, scoring or drawing.
 - Docker exited 126 on socket access before QEMU started. The pinned mipsel run, A02 physical
-  execution and wider D03 workflow gates remain open.
+  execution and wider D03 workflow gates were open at local handoff.
+- The maintainer subsequently reported the pinned gate at `89e9198`:
+  `q27 r1 check=0 san=0 desk=0 gcc15=0 mips=0 long=0 status=0 head=89e9198`.
+  `test-sdk-mipsel` ran `qemu-mipsel build/test-sample-mipsel/headless` and `sample-test`
+  against the shared golden. It printed `sample golden: 16 frames` and
+  `sample lifecycle: 12/12 phase/events, 9 actions, 6 exit scenarios`.
+  CI run 48062769476 passed the same pinned gate. A02 is desktop + QEMU verified at that head.
+  Device execution and wider D03 remain open.
 
 Before implementation, the lifecycle probe exited 1 when the initial call failed to return
 DRAWN. Each mutant below compiled with warnings as errors and then failed the named runtime test.
@@ -94,7 +101,7 @@ DRAWN. Each mutant below compiled with warnings as errors and then failed the na
 | Truncate a 33-byte script | headless.c:18 | too_long |
 | Swap U and D | headless.c:12 | test_golden_frames |
 | Print a hash on exit | headless.c:45 | exit_suffix |
-| Map Z to UP | desktop.c:13 (sample) | test_golden_frames |
+| Map Z to UP | desktop.c:13 (sample) | desktop `cmp` at frame 5 |
 
 ### Q24 merged — wave 1 complete (2026-12-08, `main` `4fdd710`, DONE host)
 

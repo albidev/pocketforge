@@ -55,6 +55,7 @@ docker run --rm -v "$PWD:/work" -w /work pocketforge-mips:dev make test-sample-m
 
 The full `make test-sdk-mipsel` target includes this run. Both cross binaries are static.
 The host shell in the container drives the mipsel headless executable and lifecycle tests through
-qemu-user with the Makefile's `QEMU_CPU=74Kf`. Host hash checks passed. The pinned QEMU result
-for Q27 awaits a Docker-enabled run. Device execution, framebuffer, input and ABI validation
-remain open under A02/D03. See the [toolchain guide](TOOLCHAIN.md).
+qemu-user with the Makefile's `QEMU_CPU=74Kf`. At `89e9198` the maintainer and CI run
+48062769476 passed the pinned gate, including 16 golden frames and 12/12 lifecycle phase/events.
+A02 is desktop + QEMU verified at that revision. Device execution, framebuffer, input and ABI
+validation remain open. See the [toolchain guide](TOOLCHAIN.md).

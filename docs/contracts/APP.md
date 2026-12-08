@@ -74,7 +74,9 @@ Normal completion exits 0. A detected processing or stdio error exits 1.
 
 The host tests exercise all 12 table cells and re-entry from each callback. The SDL and headless
 backends link the same app source. The pinned QEMU gate compares the same fixture byte for byte.
-Local evidence covers the host and SDL dummy video at two resolutions. Pinned mipsel execution
-for this revision remains open. This v0 interface leaves process launch, capability grants,
+At `89e9198` the maintainer and CI run 48062769476 verified both cross binaries under QEMU
+with the shared golden (16 frames, 12/12 phase/events, nine actions and six exit scenarios).
+The SDK-owned loop added after that revision awaits a pinned rerun. Host tests use SDL dummy
+video. This v0 interface leaves process launch, capability grants,
 resource leases, suspend/resume, hardware input and framebuffer ownership to later integration.
 Physical execution and restoration require separate evidence. See [RUNTIME.md](RUNTIME.md).
