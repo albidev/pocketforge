@@ -231,7 +231,8 @@ class Transactions(Fixture):
 
     def error(self, code, verb, *args):
         status, result = self.do(verb, *args)
-        self.assertEqual((2, code), (status, result["code"]))
+        self.assertEqual(2, status, result)
+        self.assertEqual(code, result["code"])
 
     def test_explicit_target_all_commands(self):
         for verb, arguments in (("install", [self.src]), ("remove", [ID]),
@@ -555,3 +556,35 @@ class Transactions(Fixture):
                       hook=corrupt)
         self.success("recover")
         self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
+
+    def test_installed_input_alias(self):
+        self.success("install", self.src)
+        for dry in ([], ["--dry-run"]):
+            leaf = self.update / "bin/demo.pfapp"
+            leaf.unlink()
+            os.link(self.live / "bin/demo.pfapp", leaf)
+            descriptor = self.update / "package.json"
+            record = json.loads(descriptor.read_bytes())
+            digest = hashlib.sha256(leaf.read_bytes()).hexdigest()
+            record["files"][0].update(size=leaf.stat().st_size, sha256=digest)
+            descriptor.write_bytes(encoded(record))
+            tree = snapshot(self.target)
+            self.error("SOURCE_INVALID", "install", self.update, *dry)
+            self.assertEqual(tree, snapshot(self.target))
+
+    def test_index_capacity_and_spelling(self):
+        self.live.parent.mkdir()
+        alias = self.live.parent / ID.upper()
+        alias.mkdir()
+        self.error("STATE_INVALID", "install", self.src)
+        alias.rmdir()
+        for index in range(127):
+            (self.live.parent / f"slot.{index}").mkdir()
+        self.success("install", self.src)
+        self.success("install", self.update)
+        second = self.base / "second"
+        record = package(second, edit_manifest={"id": "second.app"})
+        record["id"] = "second.app"
+        (second / "package.json").write_bytes(encoded(record))
+        self.error("REGISTRY_FULL", "install", second)
+        self.assertFalse((self.live.parent / "second.app").exists())

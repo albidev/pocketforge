@@ -77,7 +77,7 @@ def _reject_constant(name):
     raise ValueError(f"non-standard JSON constant {name}")
 
 
-def _read_regular(path, limit, *, parent=None, mode=None):
+def _read_regular(path, limit, *, parent=None, mode=None, identities=None):
     """Read a bounded ordinary file without following its leaf or waiting on a FIFO."""
     info = os.stat(path, dir_fd=parent, follow_symlinks=False)
     if not stat.S_ISREG(info.st_mode):
@@ -85,9 +85,12 @@ def _read_regular(path, limit, *, parent=None, mode=None):
     flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
     fd = os.open(path, flags, dir_fd=parent)
     try:
-        actual = os.fstat(fd).st_mode
+        opened = os.fstat(fd)
+        actual = opened.st_mode
         if not stat.S_ISREG(actual) or (mode is not None and stat.S_IMODE(actual) != mode):
             raise ValueError(f"{path} has the wrong type or mode")
+        if identities is not None:
+            identities.add((opened.st_dev, opened.st_ino))
         with os.fdopen(fd, "rb", closefd=False) as handle:
             return handle.read(limit + 1)
     finally:
