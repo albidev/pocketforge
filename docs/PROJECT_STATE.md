@@ -18,6 +18,20 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Local scanner reported 10,437 candidate paths across 14 systems. Not unique verified games. Catalog stays private.
 - PFC1 frozen (Q01, PR #7) and fully validated at open (Q02, PR #8, merged): explicit system ID table in Python/C, golden + 60-case shared malformed corpus, `make test-catalog`, `pf catalog-info`. Host-tested on macOS (clang 17, Python 3.11) and QEMU-tested (mipsel cross-build); not physically validated.
 - Q06 app-manifest v1 draft and stdlib host validator: synthetic valid/malformed fixtures, stable validation codes, `pf manifest-check` (PR #15); host-tested only, no registry/runtime or device parser.
+- Q15a (REVIEW, `q15a-app-registry`) adds host discovery, PFA1 compilation and a portable
+  validating reader. Python parity loads an unsanitized shared library. Both readers agree on
+  4,000 seeded mutations. The separate C sanitizer run passed 12,082 registry assertions.
+- Q15a review round 1 (REVIEW, `q15a-app-registry`) checks each output path hop and maps
+  pinned-write failures to Q07 statuses. Host gates passed with 197 Python tests, 16 killed
+  mutants and 46 launcher hashes. At `2651f15` the maintainer reported a pinned-image
+  `make test-sdk-mipsel` QEMU pass and gate exits `check=0 san=0 desktop=0 gcc15=0 mips=0`.
+- Q15a review round 2 (REVIEW, `q15a-app-registry`) fixes typed-buffer short writes and
+  protects hard-linked outputs when input metadata is inaccessible. Tests cover FIFO refusal
+  and mode 0600 under umask 022. Physical validation, launcher integration and packages remain open.
+- Q15a review round 3 (REVIEW, `q15a-app-registry`) rejects strided buffers before staging
+  and publishes mode 0600 under umask 0777. Three hard-link regressions killed all three review
+  mutants. Host checks passed with 208 Python tests. The maintainer reported a pinned-image pass
+  at `02d061c`. Round-3 QEMU and physical validation remain open.
 - Q16 (DONE, PR #19 merged as `3ab666e`) adds a host-only mock transport/trust policy contract and portable C11 coordinator (`docs/contracts/TRANSPORT.md`, `pf_transport`): default-deny app+capability authorization, opaque credential handles, offline result, injected clock/adapter, deterministic disconnect retry, terminal trust/auth failures, explicit expiring pairing, remote disabled-by-default policy, and bounded redaction. Review rounds 1–3 enforce deadline after every pre-submit callback, make authorization denial win over an immediately following expired-clock sample, preserve coordinator bytes for rejected submissions, validate every header, base backoff after disconnect callback return, and propagate all close failures. `make check`, ASan/UBSan, mipsel QEMU, and the 107-test Python suite pass; 29 transport scenarios report 2,588 assertions and 8/8 state/event pairs; all 62 reviewer/fix-regression mutants are killed; round 3 was verified by the maintainer replaying the reviewer's probes and mutations. All 13 launcher frame hashes remain unchanged. No TLS/network manager, credential root/storage encryption, hardware transport, UI, or physical validation is implemented; W08/C04 remain open.
 - Real private catalog (10,437 records) re-read on the maintainer's Mac (Q03): strict Python validator and C validating reader accept it, recompile is byte-identical, launcher counts match for all 14 systems, open 7–9 ms on host. Host evidence only; catalog stays private.
 - Launcher platform browser covered by deterministic C tests and 13 frozen frame hashes (Q03, PR #11 merged), QEMU-tested, and driven end-to-end through the real SDL app with cua-driver on macOS. Not physically validated.
@@ -30,8 +44,51 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
   portable Details screen and opt-in desktop favorites wiring after six review rounds;
   host-tested (ASan/UBSan) and QEMU-tested, 46 launcher frame hashes; see the queue log for
   exact gates. Not physically validated. The larger G05/G06 acceptance remains open:
-  favorites/history list views, device metadata reader, emulator adapter/Play, and physical
-  validation are not implemented.
+  device metadata reader, emulator adapter/Play and physical validation remain open.
+- Q22 (REVIEW, `q22-favorites-lists`) adds opt-in Favorites and newest-first Recent, exact-ID
+  Details return, and confirmed removal of missing favorites. Host and sanitizer suites passed
+  with 62 frozen frames and 27/27 saved-list state/event pairs. QEMU and physical gates remain open.
+- Q22 review fixes preserve platform and saved-game focus across store and scratch replacement.
+  The confirmation footer now shows B CANCEL. Host, sanitizers and 163 Python tests passed,
+  with 62 frozen frames and 6/6 scratch mutants killed. MIPS/QEMU and physical gates remain open.
+- Q22 review round 2 retains Atari across a temporary catalog detach and store change.
+  Early and mid-navigation snapshot attachment now render identical Atari Games frames.
+  Host and sanitizer suites passed with 63 frozen frames. Tests caught both prior surviving
+  behavioral mutants. MIPS/QEMU for this revision and physical validation remain open.
+- Q23 (REVIEW, `q23-gaming-revision`) detects gaming-state API edits in Details even when an
+  outside caller restores the same favorites between frames. The in-memory revision preserves
+  PFGS 1. Host and sanitizer suites passed, including 7,025 store assertions and 46 launcher
+  hashes. All 24 mutants were killed.
+- Q23 review round 1 (`q23-gaming-revision`, REVIEW) gives each Python store independent
+  mutable data and documents unsupported-ID precedence. Host and sanitizer gates passed with
+  7,037 C store assertions and 46 frozen launcher hashes. The Python store suite passed 34
+  tests. All seven additional review mutants failed runtime assertions.
+- Q23 review round 2 (`q23-gaming-revision`, REVIEW) preserves input history fields across
+  subclass constructors and tests fresh revisions on copies, tied-slot loads and repeat plays.
+  All four additional mutants failed both suites. Host check, sanitizers, desktop and GCC 15
+  passed with 7,042 C store assertions, 35 Python store tests and 46 frozen launcher hashes.
+  At `d6a97e1` the maintainer's pinned-image MIPS/QEMU gate and CI's merge replay passed,
+  including the portable link without libatomic. At `ec62087` the maintainer reported check=0,
+  san=0, desktop=0, gcc15=0 and mips=0 (pinned-image `make test-sdk-mipsel`). CI's merge replay
+  passed the portable link and QEMU SDK tests. [MIPS CI job][q23-r2-mips]
+  Physical validation and G05/W03 remain open.
+- Q23 review round 3 (`q23-gaming-revision`, REVIEW) checks history isolation on both Python
+  copy paths and the C/Python revision advance when a repeat play promotes an older game.
+  All three reviewer mutants failed runtime assertions. Host and sanitizer checks passed
+  with 7,042 C store assertions and 46 launcher hashes. All 35 Python store tests passed.
+- Q20 (REVIEW, `q20-emulator-map`) adds the PFEM v1 map, pure C/Python argv and cwd builders,
+  and `pf emulator-check`. Review round 1 passed 402 C checks on host and under ASan/UBSan,
+  11 emulator Python tests and the host frame gate. Tests killed all 13 review mutants and one
+  extra storage cleanup mutant. At `75e2629`, the maintainer passed `make test-sdk-mipsel` in the
+  pinned image and reported `check=0 san=0 desktop=0 gcc15=0 mips=0`.
+  Round 2 adds two shared CORRUPT vectors and checks every output field after early failure.
+  Host and ASan/UBSan passed 677 emulator C checks. All four round-2 mutants were killed.
+  At `bb606d4`, the maintainer passed `make test-sdk-mipsel` under QEMU in the pinned image
+  and reported `check=0 san=0 desktop=0 gcc15=0 mips=0`.
+  Round 3 covers invalid UTF-8 in a duplicate row and output cleanup after UNSUPPORTED and INVALID.
+  All four round-3 mutants failed. Host and ASan/UBSan passed 957 emulator C checks each.
+  The local round-3 Docker invocation exited 126 before QEMU started.
+  Stock launch arguments, physical handoff and return remain unverified.
 - Q21 (REVIEW, `q21-process-adapter`) adds a host POSIX adapter with explicit argv, cwd and
   environment, descriptor and signal isolation, verified exec, and bounded group cancellation.
   Round three frees stdin before descriptor enumeration and decodes Linux records through bytes.
@@ -43,6 +100,8 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Q08b (DONE, PR #20; review rounds 1–2 fixed, formatting-only follow-up, symlinked-TMPDIR test fix): offline provider contract and host sidecar include full provenance registry references, ROM-path filename evidence, exact arcade/file-key matching, filesystem-identity output guards and dirfd-bound atomic replacement, surrogate-safe CLI JSON, empty path rejection, and retained provider checksums. `make check`, 135-test discovery and hash-seed determinism pass; 48/48 review/original mutants killed. Parent-retarget race test changed from RED (catalog overwritten on 736007d) to GREEN (JSON `OUTPUT_INVALID`, catalog byte-identical). G03 remains open; no device representation, licensed-DAT converters, G04 device filters, or physical validation.
 - Q13 host-only deploy transaction (PR #16 merged `15ad760`): `docs/contracts/DEPLOY.md`, stdlib `src/pocketforge/deploy.py`, explicit marked host-directory target and target ID, manifest SHA-256/size validation, dry-run, immutable generations, retained backup, journaled activation and rollback/recovery. `make check` passed including 41 deploy tests (after five independent review rounds: state-tree symlink escape, strict JSON and complete record schemas, payload namespace, case/Unicode-aliased names (canonical caseless matching), record sizes within read limits, overlap and protected mount roots compared by file-system identity (case/NFC aliases), exact verify that fails on unlistable directories, and recovery that never reports success without a verified generation; `plan_id` binds apply to the reviewed plan). Every apply and rollback seam interruption recovers to whole-old or whole-new state; unrelated synthetic saves remain byte-identical. Mutation checks: 21/22 (round 1, one equivalent), 22/22 (round 2), 16/16 (round 3), 7/7 (round 4) and 5/5 (round 5) reintroduced defects caught. Host software evidence only; no physical SD/NOR writes or hardware validation, and HC1600 mount mapping remains unconfirmed.
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
+
+[q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
 
 ## Code map
 | Path | Responsibility |

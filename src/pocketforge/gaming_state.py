@@ -4,7 +4,8 @@ import os
 import re
 import stat
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from itertools import count
 from pathlib import Path
 
 from . import storage
@@ -20,6 +21,13 @@ OK, EMPTY, FALLBACK, CORRUPT, UNSUPPORTED = (
 IO, READ_ONLY, INVALID, OVERFLOW = "IO", "READ_ONLY", "INVALID", "OVERFLOW"
 _STATUSES = {OK, EMPTY, FALLBACK, CORRUPT, UNSUPPORTED, IO, READ_ONLY, INVALID, OVERFLOW}
 _READ_ONLY_ERRNOS = (errno.EACCES, errno.EPERM, errno.EROFS)
+
+
+_revisions = count(1)
+
+
+def _next_revision():
+    return next(_revisions) & 0xffffffffffffffff
 
 
 class GamingStateError(Exception):
@@ -70,6 +78,21 @@ class GamingState:
     next_seq: int = 1
     favorites: list = field(default_factory=list)
     history: list = field(default_factory=list)
+    revision: int = field(default_factory=_next_revision, init=False, compare=False, repr=False)
+
+    def __post_init__(self):
+        # Leave malformed inputs for the existing INVALID checks on store operations.
+        if isinstance(self.favorites, list):
+            self.favorites = list(self.favorites)
+        if isinstance(self.history, list):
+            self.history = [
+                HistoryEntry(entry.play_count, entry.last_seq, entry.game_id)
+                if isinstance(entry, HistoryEntry) else entry
+                for entry in self.history
+            ]
+
+    def __copy__(self):
+        return replace(self)
 
     def is_favorite(self, game_id):
         favorites = self.favorites
@@ -87,6 +110,9 @@ class GamingState:
             self.favorites.sort(key=lambda value: value.encode("utf-8"))
         elif not enabled and game_id in self.favorites:
             self.favorites.remove(game_id)
+        else:
+            return
+        self.revision = _next_revision()
 
     def record_play(self, game_id, outcome):
         if (not _valid_id(game_id) or outcome not in ("SUCCESS", "FAILED", "CANCELLED")
@@ -108,6 +134,7 @@ class GamingState:
         self.history.sort(key=lambda entry: entry.last_seq, reverse=True)
         if len(self.history) > MAX_HISTORY:
             self.history.pop()
+        self.revision = _next_revision()
 
     def count_unmatched(self, catalog_contains):
         if not callable(catalog_contains):

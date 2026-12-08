@@ -3,6 +3,7 @@ import os
 import stat
 import tempfile
 import unittest
+from array import array
 from pathlib import Path
 from unittest import mock
 
@@ -117,6 +118,151 @@ class StorageIdentityTests(unittest.TestCase):
                 game_id("main", system, "x")
 
 
+class PinnedWriteTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.parent = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, self.parent)
+        self.target = self.root / "index"
+        self.target.write_bytes(b"old")
+
+    def write(self):
+        storage.atomic_write_at(self.parent, "index", b"new", set())
+
+    def test_typed_buffer_short_write(self):
+        data = memoryview(array("I", [1, 2]))
+        write = os.write
+
+        def limited_write(fd, view):
+            if os.lseek(fd, 0, os.SEEK_CUR):
+                raise OSError(errno.EFBIG, "file size limit")
+            return write(fd, memoryview(view).cast("B")[:data.itemsize])
+
+        with mock.patch.object(os, "write", side_effect=limited_write):
+            with self.assertRaises(StorageError) as caught:
+                storage.atomic_write_at(self.parent, "index", data, set())
+        self.assertEqual(caught.exception.status, storage.IO)
+        self.assertEqual(self.target.read_bytes(), b"old")
+        self.assertEqual(list(self.root.glob(".pf-tmp-*")), [])
+
+    def test_strided_buffer_rejected_before_temp_creation(self):
+        data = memoryview(b"abcd")[::2]
+        for writer, args in ((storage.atomic_write_at, (self.parent, "index", data, set())),
+                             (storage.atomic_write, (self.root, "index", data))):
+            with self.subTest(writer=writer.__name__):
+                with mock.patch.object(os, "open", wraps=os.open) as opened:
+                    with self.assertRaises(StorageError) as caught:
+                        writer(*args)
+                self.assertEqual(caught.exception.status, storage.INVALID)
+                self.assertFalse(any(call.args[1] & os.O_CREAT for call in opened.call_args_list))
+                self.assertEqual(self.target.read_bytes(), b"old")
+                self.assertEqual(list(self.root.glob(".pf-tmp-*")), [])
+
+    def test_fifo_destination(self):
+        self.target.unlink()
+        os.mkfifo(self.target)
+        with self.assertRaises(StorageError) as caught:
+            self.write()
+        self.assertEqual(caught.exception.status, storage.INVALID)
+        self.assertTrue(self.target.is_fifo())
+
+    def test_published_mode_under_umask_022(self):
+        creation_modes = []
+        real_open = os.open
+
+        def check_creation_mode(name, flags, *args, **kwargs):
+            fd = real_open(name, flags, *args, **kwargs)
+            if flags & os.O_CREAT:
+                creation_modes.append(stat.S_IMODE(os.fstat(fd).st_mode))
+            return fd
+
+        previous = os.umask(0o022)
+        try:
+            with mock.patch.object(os, "open", side_effect=check_creation_mode):
+                self.write()
+        finally:
+            os.umask(previous)
+        self.assertEqual(creation_modes, [0o600])
+        self.assertEqual(self.target.read_bytes(), b"new")
+        self.assertEqual(stat.S_IMODE(self.target.stat().st_mode), 0o600)
+
+    def test_parent_descriptor(self):
+        with self.target.open("rb") as stream:
+            for fd, status in ((stream.fileno(), storage.INVALID), (-1, storage.IO)):
+                with self.subTest(fd=fd):
+                    with self.assertRaises(StorageError) as caught:
+                        storage.atomic_write_at(fd, "index", b"new", set())
+                    self.assertEqual(caught.exception.status, status)
+        self.assertEqual(self.target.read_bytes(), b"old")
+
+    def test_invalid_arguments(self):
+        for fd, data in ((None, b"new"), (1 << 64, b"new"), (self.parent, "text")):
+            with self.subTest(fd=fd):
+                with self.assertRaises(StorageError) as caught:
+                    storage.atomic_write_at(fd, "index", data, set())
+                self.assertEqual(caught.exception.status, storage.INVALID)
+        self.assertEqual(self.target.read_bytes(), b"old")
+
+    def test_syscall_errors(self):
+        # The second stat checks the leaf again. The second fsync follows publication.
+        stages = (("fstat", 1), ("stat", 1), ("open", 1), ("fchmod", 1), ("write", 1),
+                  ("fsync", 1), ("stat", 2), ("replace", 1), ("fsync", 2))
+        for operation, fail_on in stages:
+            real = getattr(os, operation)
+            for code in (errno.EACCES, errno.EPERM, errno.EROFS, errno.EIO):
+                calls = 0
+
+                def fail(*args, **kwargs):
+                    nonlocal calls
+                    calls += 1
+                    if calls == fail_on:
+                        raise OSError(code, "injected operation failure")
+                    return real(*args, **kwargs)
+
+                with self.subTest(operation=operation, call=fail_on, code=code):
+                    self.target.write_bytes(b"old")
+                    with mock.patch.object(os, operation, side_effect=fail):
+                        with self.assertRaises(StorageError) as caught:
+                            self.write()
+                    expected = storage.IO if code == errno.EIO else storage.READ_ONLY
+                    self.assertEqual(caught.exception.status, expected)
+                    committed = (operation, fail_on) == ("fsync", 2)
+                    self.assertEqual(self.target.read_bytes(), b"new" if committed else b"old")
+                    self.assertEqual(list(self.root.glob(".pf-tmp-*")), [])
+
+    def test_preserve_primary_failure(self):
+        for operation in ("write", "replace"):
+            with self.subTest(operation=operation):
+                with mock.patch.object(os, operation, side_effect=OSError(errno.EIO, "primary")), \
+                        mock.patch.object(os, "unlink", side_effect=OSError(errno.EPERM, "unlink")):
+                    with self.assertRaises(StorageError) as caught:
+                        self.write()
+                self.assertEqual(caught.exception.status, storage.IO)
+                self.assertIn("primary", str(caught.exception))
+                self.assertEqual(self.target.read_bytes(), b"old")
+                temp, = self.root.glob(".pf-tmp-*")
+                temp.unlink()
+
+    def test_failed_creation_leaves_existing_temp(self):
+        temp = self.root / ".pf-tmp-sentinel"
+        temp.write_bytes(b"owned by another writer")
+        with mock.patch.object(storage.secrets, "token_hex", side_effect=["sentinel", "unused"]):
+            real_open = os.open
+
+            def deny_second(name, *args, **kwargs):
+                if name == ".pf-tmp-unused":
+                    raise OSError(errno.EACCES, "create denied")
+                return real_open(name, *args, **kwargs)
+
+            with mock.patch.object(os, "open", side_effect=deny_second):
+                with self.assertRaises(StorageError) as caught:
+                    self.write()
+        self.assertEqual(caught.exception.status, storage.READ_ONLY)
+        self.assertEqual(temp.read_bytes(), b"owned by another writer")
+
+
 class AtomicWriteTests(unittest.TestCase):
     def test_replaces_file_with_private_mode(self):
         with Workspace() as ws:
@@ -129,6 +275,16 @@ class AtomicWriteTests(unittest.TestCase):
             self.assertEqual(ws.temps(target.parent), [])
             atomic_write(ws.root, "settings/" + "n" * 250, b"long")
             self.assertEqual((target.parent / ("n" * 250)).read_bytes(), b"long")
+
+    def test_legacy_mode_under_umask_777(self):
+        with Workspace() as ws:
+            previous = os.umask(0o777)
+            try:
+                target = atomic_write(ws.root, "state", b"private")
+            finally:
+                os.umask(previous)
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+            self.assertEqual(target.read_bytes(), b"private")
 
     def test_syscall_order(self):
         """write, fsync file, rename, fsync directory: the same order the C test asserts."""
