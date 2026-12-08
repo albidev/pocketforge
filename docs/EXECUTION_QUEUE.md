@@ -29,7 +29,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q21 | G07/W04 | DONE (PR #34 `e988a8d`) | Q10 | Host POSIX adapter and synthetic child |
 | Q22 | G05 | DONE (PR #32 `a7451c4`) | Q09 | Favorites, Recent and missing games |
 | Q23 | G05/W03 | DONE (PR #29 `f32ef39`) | Q09 | Detect gaming-state changes in Details |
-| Q24 | G06/G07 | REVIEW (q24-play-details) | Q20,Q21,Q22 | Details Play and clean-exit history |
+| Q24 | G06/G07 | DONE host (PR #36 `4fdd710`) | Q20,Q21,Q22 | Details Play, clean-exit history |
 | Q25 | D01/D04 | DONE host (PR #31 `c04c037`; stock/physical open) | Q11 | PF-000 diagnostic core and host ABI checks |
 
 ## First task specification: Q01
@@ -44,6 +44,22 @@ emulator handoff, and Q25 stops before PF-000 gate 3 (replacement SD, approval).
 Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after the other.
 
 ## Progress log
+
+Newest first. Each entry: slice, branch/PR, checks actually run, open items.
+
+### Q24 merged — wave 1 complete (2026-12-08, `main` `4fdd710`, DONE host)
+
+- PR #36 merged with a merge commit (`4fdd710`, head `ea4fc04`) after review rounds 1-4, fix
+  rounds 1-4 and the maintainer's mutant replay on every fix tip. Round 4 had minor items only;
+  fix round 4 resolved them and no round-5 review ran (same rule as Q21 and Q25).
+- Maintainer replay on `0d06c2c`: 1,090 Play checks and 18 SDL dummy-driver sessions; 7/7
+  mutants (blocking map open, missing regular-file check, ignored or foreign window close,
+  two-digit path offset, skipped drain after cancel, extra failed-Play trace) failed tests.
+- Merge head `ea4fc04`: `make check`, `test-sanitize`, `desktop`, GCC 15 syntax and pinned-image
+  `make test-sdk-mipsel` exited 0; all 16 required CI rows passed.
+- Still open: Q14 physical launch and return, stock emulator arguments, G08 save
+  compatibility, every physical validation. Q24 is host-tested and QEMU-tested (portable Play
+  cases) only.
 
 ### Q24 — fix round 4 (2026-12-08, `q24-play-details`, REVIEW)
 
@@ -198,8 +214,6 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 - Pinned MIPS/QEMU did not run. Docker exited 126 on socket access. Ubuntu CI, Q14 physical
   launch/return, stock arguments and G08 save compatibility remain open.
-Newest first. Each entry: slice, branch/PR, checks actually run, open items.
-
 ### Q24 — Play from Details (2026-12-08, `q24-play-details`, REVIEW)
 
 - A captures the record, system and Q07 ID. Desktop builds an explicit PFEM request, checks
