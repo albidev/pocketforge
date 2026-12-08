@@ -291,7 +291,10 @@ static void test_bounds(void){
     CHECK(!strcmp(pf_launcher_screen_name(PF_SCREEN_GAMES),"games"));
     CHECK(!strcmp(pf_launcher_screen_name(PF_SCREEN_DETAILS),"details"));
     CHECK(!strcmp(pf_launcher_screen_name(PF_SCREEN_SEARCH),"search"));
-    CHECK(!strcmp(pf_launcher_screen_name((pf_screen)9),"unknown"));
+    CHECK(!strcmp(pf_launcher_screen_name((pf_screen)9), "apps"));
+    CHECK(!strcmp(pf_launcher_screen_name((pf_screen)10), "app-details"));
+    CHECK(!strcmp(pf_launcher_screen_name((pf_screen)11), "apps-error"));
+    CHECK(!strcmp(pf_launcher_screen_name((pf_screen)12), "unknown"));
     CHECK(!strcmp(pf_launcher_action_name(PF_BACK),"back")
           &&!strcmp(pf_launcher_action_name((pf_action)9),"unknown"));
     CHECK(!strcmp(pf_action_name(PF_SEARCH),"search")

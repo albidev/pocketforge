@@ -30,8 +30,9 @@ GS_CORE_SRC = sdk/src/storage_id.c sdk/src/gaming_state_core.c
 # Persistence: atomic writes, slots, realpath/lstat. Apps link it; the launcher does not.
 GS_FS_SRC = sdk/src/storage.c sdk/src/gaming_state.c
 LAUNCHER_CORE = sdk/src/launcher.c sdk/src/launcher_saved.c sdk/src/launcher_view.c sdk/src/play.c
+LAUNCHER_CORE += sdk/src/launcher_apps.c
 LAUNCHER_SRC = $(UI_SRC) $(LAUNCHER_CORE) sdk/src/catalog.c $(GS_CORE_SRC)
-LAUNCHER_SRC += sdk/src/emulator.c
+LAUNCHER_SRC += sdk/src/emulator.c sdk/src/registry.c
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 # The launcher links without the persistence sources. No portable object imports a file
@@ -460,3 +461,18 @@ test-pf000: test-pf000-elf test-pf000-prefix
 .PHONY: test-pf000-prefix
 test-pf000-prefix:
 	$(PYTHON) -m unittest discover -s tests -p test_pf000_make.py
+
+.PHONY: test-apps-list test-apps-list-san test-apps-list-mipsel
+test-apps-list test-apps-list-san test-apps-list-mipsel:
+	mkdir -p build
+	$(APPS_CC) $(GRAPHICS_FLAGS) $(APPS_FLAGS) $(LAUNCHER_SRC) tests/apps_list_test.c -o build/$@
+	$(APPS_RUN) build/$@ tests/fixtures
+
+APPS_CC = $(HOST_CC)
+test-apps-list-san: APPS_FLAGS = $(SANITIZE_FLAGS)
+test-apps-list-mipsel: APPS_CC = $(CROSS_CC)
+test-apps-list-mipsel: APPS_FLAGS = $(CROSS_FLAGS)
+test-apps-list-mipsel: APPS_RUN = $(QEMU)
+check: test-apps-list
+test-sanitize: test-apps-list-san
+test-sdk-mipsel: test-apps-list-mipsel

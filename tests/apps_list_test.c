@@ -1,0 +1,211 @@
+#include "tools/apps_seed.h"
+#include "pf_text.h"
+#include "pf_widgets.h"
+
+static unsigned checks;
+#define CHECK(expr) do { \
+    ++checks; \
+    if (!(expr)) { \
+        fprintf(stderr, "FAIL %s:%d %s: %s\n", __FILE__, __LINE__, __func__, #expr); \
+        exit(1); \
+    } \
+} while (0)
+
+static unsigned char bytes[PF_REGISTRY_MAX_BYTES];
+static pf_launcher state;
+static uint32_t pixels[640 * 480];
+static pf_surface surface = {pixels, 640, 480, 640};
+
+static void open_apps(unsigned count, unsigned first)
+{
+    pf_registry view;
+    CHECK(pf_registry_open(&view, bytes, apps_seed(bytes, count, first)) == PF_REGISTRY_OK);
+    state = (pf_launcher){0};
+    pf_launcher_set_registry(&state, PF_APPS_READY, &view);
+    pf_launcher_input(&state, PF_RIGHT);
+    pf_launcher_input(&state, PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS);
+}
+
+static void test_navigation(void)
+{
+    const unsigned counts[] = {0, 1, 7, 8, 128};
+    for (unsigned c = 0; c < sizeof counts / sizeof counts[0]; ++c) {
+        unsigned count = counts[c];
+        open_apps(count, 21);
+        pf_launcher base = state;
+        for (unsigned i = 0; i < count || (!count && !i); ++i) {
+            for (unsigned a = 0; a < PF_ACTION_COUNT; ++a) {
+                state = base;
+                state.app_index = i;
+                pf_launcher_input(&state, (pf_action)a);
+                pf_screen expected = PF_SCREEN_APPS;
+                unsigned row = i;
+                if (a == PF_ACCEPT && count) {
+                    expected = PF_SCREEN_APP_DETAILS;
+                } else if (a == PF_BACK) {
+                    expected = PF_SCREEN_HOME;
+                } else if (a == PF_DOWN && i + 1 < count) {
+                    ++row;
+                } else if (a == PF_UP && i) {
+                    --row;
+                } else if ((a == PF_PAGE_PREV || a == PF_LEFT) && i >= 7) {
+                    row -= 7;
+                } else if ((a == PF_PAGE_NEXT || a == PF_RIGHT) && (i / 7 + 1) * 7 < count) {
+                    row = i + 7 < count ? i + 7 : count - 1;
+                }
+                CHECK(pf_launcher_screen(&state) == expected);
+                CHECK(state.app_index == row);
+                CHECK(state.selected == 1);
+            }
+        }
+    }
+}
+
+static void test_identity(void)
+{
+    static unsigned char replacement[8 + 2 * PF_REGISTRY_RECORD_SIZE];
+    pf_registry view;
+    open_apps(21, 0);
+    pf_launcher_input(&state, PF_PAGE_NEXT);
+    pf_launcher_input(&state, PF_PAGE_NEXT);
+    for (unsigned i = 14; i < 20; ++i) {
+        pf_launcher_input(&state, PF_DOWN);
+    }
+    pf_launcher_input(&state, PF_ACCEPT);
+    CHECK(pf_registry_open(&view, replacement, apps_seed(replacement, 2, 19)) == PF_REGISTRY_OK);
+    pf_launcher_set_registry(&state, PF_APPS_READY, &view);
+    for (unsigned a = 0; a < PF_ACTION_COUNT; ++a) {
+        pf_launcher trial = state;
+        pf_launcher_input(&trial, (pf_action)a);
+        pf_screen want = a == PF_BACK ? PF_SCREEN_APPS : PF_SCREEN_APP_DETAILS;
+        CHECK(pf_launcher_screen(&trial) == want);
+        CHECK(trial.app_index == 1);
+        CHECK(!trial.play_requested && !trial.gaming_dirty);
+    }
+    pf_registry empty;
+    CHECK(pf_registry_open(&empty, bytes, apps_seed(bytes, 0, 0)) == PF_REGISTRY_OK);
+    pf_launcher_set_registry(&state, PF_APPS_READY, &empty);
+    CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS && !state.app_index);
+    pf_launcher_set_registry(&state, PF_APPS_OFF, NULL);
+    CHECK(pf_launcher_screen(&state) == PF_SCREEN_MODE);
+}
+
+/* Check actual glyphs and their positions, including spaces, against an independent text strip. */
+static void label(int x, int y, const char *text, int scale, uint32_t ink, uint32_t background,
+                  unsigned cells)
+{
+    static uint32_t strip[640 * 21];
+    pf_surface expected = {strip, (int)cells * 6 * scale, 7 * scale, 640};
+    CHECK(expected.width <= 640 - x);
+    pf_clear(&expected, background);
+    pf_text_draw_fit(&expected, 0, 0, text, scale, ink, cells);
+    for (int j = 0; j < expected.height; ++j) {
+        CHECK(!memcmp(&strip[j * 640], &pixels[(y + j) * 640 + x],
+                      (size_t)expected.width * sizeof *strip));
+    }
+}
+
+static void test_content(void)
+{
+    static const char *const reasons[] = {
+        "MANIFEST VALID", "DISABLED BY MARKER", "INCOMPATIBLE ABI", "NEWER RUNTIME REQUIRED",
+        "CANNOT READ MANIFEST", "MANIFEST TOO LARGE", "INVALID UTF-8", "DUPLICATE JSON KEY",
+        "INVALID JSON", "WRONG FIELD TYPE", "REQUIRED FIELD MISSING", "UNKNOWN FIELD",
+        "UNSUPPORTED MANIFEST VERSION", "INVALID APP ID", "INVALID VERSION", "LIMIT EXCEEDED",
+        "UNSAFE PATH", "UNKNOWN REQUIRED CAPABILITY", "DIRECTORY AND ID DIFFER", "DUPLICATE APP ID",
+        "DUPLICATE APP ID"
+    };
+    static const char *const states[] = {
+        "OK", "DISABLED", "INCOMPATIBLE", "INVALID", "ID MISMATCH", "DUPLICATE"
+    };
+    static const char *const caps[] = {
+        "DISPLAY", "INPUT", "AUDIO", "STORAGE.APP_DATA", "STORAGE.READONLY", "POWER.BATTERY",
+        "POWER.BACKLIGHT", "USB.HOST", "NETWORK.CLIENT"
+    };
+    open_apps(21, 0);
+    for (unsigned i = 0; i < 21; ++i) {
+        pf_registry_entry row;
+        CHECK(pf_registry_get(&state.registry, i, &row));
+        const char *summary = states[row.state];
+        const char *name = row.state == PF_APP_INVALID ? row.directory : row.name;
+        state.app_index = i;
+        pf_launcher_draw(&surface, &state);
+        int y = pf_list_row_y(i % 7) + 10;
+        label(34, y, name, 2, PF_COLOR_TEXT, PF_COLOR_FOCUS, 34);
+        label(604 - 12 * (int)strlen(summary), y, summary, 2, PF_COLOR_MUTED,
+              PF_COLOR_FOCUS, (unsigned)strlen(summary));
+        pf_launcher_input(&state, PF_ACCEPT);
+        pf_launcher_draw(&surface, &state);
+        label(24, PF_LIST_TITLE_Y, name, 3, PF_COLOR_APPLICATIONS, PF_COLOR_BG, 32);
+        label(180, 114, *row.id ? row.id : "UNKNOWN", 2, PF_COLOR_TEXT, PF_COLOR_BG, 35);
+        label(180, 142, *row.version ? row.version : "UNKNOWN", 2, PF_COLOR_TEXT, PF_COLOR_BG, 35);
+        label(180, 170, *row.entrypoint ? row.entrypoint : "UNKNOWN", 2, PF_COLOR_TEXT,
+              PF_COLOR_BG, 35);
+        label(180, 198, summary, 2, PF_COLOR_TEXT, PF_COLOR_BG, 35);
+        label(34, 225, reasons[i], 2, PF_COLOR_MUTED, PF_COLOR_BG, 46);
+        if (!i) {
+            for (unsigned bit = 0; bit < 9; ++bit) {
+                label(34 + (bit % 3) * 194, 281 + (bit / 3) * 26, caps[bit], 2,
+                      PF_COLOR_TEXT, PF_COLOR_BG, 16);
+            }
+        } else {
+            const char *cap = row.state == PF_APP_INVALID ? "UNKNOWN" : "INPUT";
+            label(34, 281, cap, 2, PF_COLOR_TEXT, PF_COLOR_BG, 16);
+        }
+        CHECK(pixels[453 * 640 + 26] == PF_COLOR_BORDER);
+        pf_launcher_input(&state, PF_BACK);
+        CHECK(state.app_index == i);
+    }
+}
+
+static void test_errors(void)
+{
+    static const pf_apps_status statuses[] = {
+        PF_APPS_UNAVAILABLE, PF_APPS_INVALID, PF_APPS_VERSION
+    };
+    static const char *const messages[] = {
+        "APP INDEX UNAVAILABLE", "INVALID APP INDEX", "UNSUPPORTED APP INDEX VERSION"
+    };
+    open_apps(2, 0);
+    for (unsigned i = 0; i < 3; ++i) {
+        pf_launcher_set_registry(&state, statuses[i], NULL);
+        pf_launcher_draw(&surface, &state);
+        label(34, 144, messages[i], 2, PF_COLOR_TEXT, PF_COLOR_BG, 46);
+        for (unsigned a = 0; a < PF_ACTION_COUNT; ++a) {
+            pf_launcher trial = state;
+            pf_launcher_input(&trial, (pf_action)a);
+            CHECK(pf_launcher_screen(&trial) == (a == PF_BACK ? PF_SCREEN_HOME :
+                                                 PF_SCREEN_APPS_ERROR));
+        }
+    }
+    unsigned seed = 73;
+    const size_t size = apps_seed(bytes, 2, 0);
+    for (unsigned n = 0; n < 128; ++n) {
+        seed = 1664525u * seed + 1013904223u;
+        size_t pos = 8 + (n % 2) * PF_REGISTRY_RECORD_SIZE + 20 + seed % 200;
+        bytes[pos] = 255;
+        pf_registry view;
+        CHECK(pf_registry_open(&view, bytes, size) == PF_REGISTRY_INVALID);
+        pf_launcher_set_registry(&state, PF_APPS_INVALID, &view);
+        pf_launcher_input(&state, PF_ACCEPT);
+        CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS_ERROR);
+        pf_launcher_draw(&surface, &state);
+        label(34, 144, messages[1], 2, PF_COLOR_TEXT, PF_COLOR_BG, 46);
+        bytes[pos] = 0;
+    }
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 2 || !*argv[1]) {
+        return 2;
+    }
+    test_navigation();
+    test_identity();
+    test_content();
+    test_errors();
+    printf("apps-list: %u checks, 27/27 screen/events, 20 reasons, 128 malformed indexes\n",
+           checks);
+    return 0;
+}

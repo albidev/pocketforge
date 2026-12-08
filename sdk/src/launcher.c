@@ -1,6 +1,7 @@
 #include "pf_launcher.h"
 #include "pf_play.h"
 #include "launcher_saved.h"
+#include "launcher_apps.h"
 #include "launcher_view.h"
 #include "gaming_state_internal.h"
 #include "pf_text.h"
@@ -16,7 +17,8 @@ static const char *names[]={"GAMING","APPLICATIONS","DEVELOPER","CONNECTED"};
 static const char *desc[]={"RETRO COLLECTION","NATIVE APPS","TOOLS AND TERMINAL","AI AND IOT"};
 static const char *const systems[PF_CATALOG_SYSTEM_COUNT]={"ARCADE","ATARI","GAME GEAR","GAME BOY","GAME BOY ADVANCE","GAME BOY COLOR","MEGA DRIVE","NES","NEO GEO POCKET","PC ENGINE","PLAYSTATION","MASTER SYSTEM","SUPER NINTENDO","WONDERSWAN"};
 static const char *const screen_names[]={
-    "home","mode","platforms","games","search","global-results","details","favorites","recent"
+    "home","mode","platforms","games","search","global-results","details","favorites","recent",
+    "apps", "app-details", "apps-error"
 };
 const char *pf_launcher_screen_name(pf_screen screen){
     return (unsigned)screen<sizeof screen_names/sizeof screen_names[0]
@@ -178,6 +180,12 @@ static int details_valid(const pf_launcher *s){
 }
 static pf_screen normalized_screen(const pf_launcher *s){
     if(!s->opened)return PF_SCREEN_HOME;
+    if (s->selected == PF_MODE_APPLICATIONS && s->apps_status != PF_APPS_OFF) {
+        if (s->apps_status != PF_APPS_READY) {
+            return PF_SCREEN_APPS_ERROR;
+        }
+        return s->opened == PF_SCREEN_APP_DETAILS ? PF_SCREEN_APP_DETAILS : PF_SCREEN_APPS;
+    }
     if(s->selected!=0||!s->catalog)return PF_SCREEN_MODE;
     if(saved_screen(s->opened)){
         return (pf_screen)s->opened;
@@ -210,7 +218,9 @@ pf_screen pf_launcher_screen(const pf_launcher *state){
 /* Brings any field combination back into range so input and drawing never index
  * past the platform tables or a platform's game range. */
 void pf_launcher_normalize(pf_launcher *s){
-    if(s->opened<0||s->opened>8
+    int app_details = s->opened == PF_SCREEN_APP_DETAILS && s->selected == PF_MODE_APPLICATIONS
+        && s->apps_status != PF_APPS_OFF;
+    if(s->opened<0||(s->opened>8&&!app_details)
        ||(saved_screen(s->opened)&&first_platform(s)==1u)){
         s->opened=0;
     }
@@ -324,6 +334,9 @@ void pf_launcher_normalize(pf_launcher *s){
     if((s->global_scope||s->opened==4||s->opened==5)
        &&s->global_index>s->match_count){
         s->global_index=s->match_count;
+    }
+    if (s->selected == PF_MODE_APPLICATIONS && s->apps_status != PF_APPS_OFF) {
+        pf_apps_normalize(s);
     }
 }
 static void rebuild_matches(pf_launcher *s);
@@ -589,22 +602,6 @@ static void edit_search_query(pf_launcher *s){
     }
 }
 
-static uint32_t page_move(uint32_t index,uint32_t count,int direction){
-    if(!count){
-        return 0;
-    }
-    uint32_t start=pf_list_page_start(index);
-    uint32_t slot=index-start;
-    uint32_t pages=count/PF_LIST_PAGE_ROWS+(count%PF_LIST_PAGE_ROWS!=0);
-    uint32_t page=start/PF_LIST_PAGE_ROWS;
-    if(direction<0&&page){
-        page--;
-    }else if(direction>0&&page+1<pages){
-        page++;
-    }
-    uint32_t result=page*PF_LIST_PAGE_ROWS+slot;
-    return result<count?result:count-1;
-}
 static void open_global_search(pf_launcher *s){
     s->global_scope=1;
     s->global_parent=0;
@@ -773,7 +770,7 @@ static void saved_input(pf_launcher *s,pf_action a){
     }else{
         uint32_t count=pf_saved_count(s);
         if(a==PF_PAGE_NEXT||a==PF_RIGHT||a==PF_PAGE_PREV||a==PF_LEFT){
-            pf_saved_focus(s,page_move(row,count,a==PF_PAGE_NEXT||a==PF_RIGHT?1:-1));
+            pf_saved_focus(s,pf_list_page_move(row,count,a==PF_PAGE_NEXT||a==PF_RIGHT?1:-1));
         }else if(pf_list_move(&row,count,a)){
             pf_saved_focus(s,row);
         }
@@ -813,6 +810,10 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             break;
         case PF_BACK: case PF_SEARCH: case PF_PAGE_PREV: case PF_PAGE_NEXT: break;
         }
+        return;
+    }
+    if (s->selected == PF_MODE_APPLICATIONS && s->apps_status != PF_APPS_OFF) {
+        pf_apps_input(s, a);
         return;
     }
     if(s->selected!=0||!s->catalog){
@@ -875,7 +876,7 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
             index=platform_index+1u;
         }else if(a==PF_PAGE_PREV||a==PF_PAGE_NEXT||a==PF_LEFT||a==PF_RIGHT){
             int direction=a==PF_PAGE_PREV||a==PF_LEFT?-1:1;
-            index=page_move(index,count,direction);
+            index=pf_list_page_move(index,count,direction);
         }
         focus_platform_row(s,index);
         if(a==PF_ACCEPT){
@@ -942,9 +943,9 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
                     ?PF_LAUNCHER_PAGE_ROWS:remaining;
             }
         }else if(a==PF_PAGE_PREV){
-            s->game_index=page_move(s->game_index,total+1u,-1);
+            s->game_index=pf_list_page_move(s->game_index,total+1u,-1);
         }else if(a==PF_PAGE_NEXT){
-            s->game_index=page_move(s->game_index,total+1u,1);
+            s->game_index=pf_list_page_move(s->game_index,total+1u,1);
         }else if(a==PF_ACCEPT&&s->game_index==0){
             if(match_buffer_available(s)){
                 open_platform_search(s);
@@ -1008,9 +1009,9 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
         }else if(a==PF_DOWN&&s->global_index<s->match_count){
             s->global_index++;
         }else if(a==PF_LEFT||a==PF_PAGE_PREV){
-            s->global_index=page_move(s->global_index,s->match_count+1u,-1);
+            s->global_index=pf_list_page_move(s->global_index,s->match_count+1u,-1);
         }else if(a==PF_RIGHT||a==PF_PAGE_NEXT){
-            s->global_index=page_move(s->global_index,s->match_count+1u,1);
+            s->global_index=pf_list_page_move(s->global_index,s->match_count+1u,1);
         }else if(a==PF_ACCEPT){
             if(!s->global_index){
                 if(match_buffer_available(s)){
@@ -1610,6 +1611,11 @@ void pf_launcher_draw_normalized(pf_surface *s,const pf_launcher *st){
         break;
     case PF_SCREEN_DETAILS:
         draw_details(s,st);
+        break;
+    case PF_SCREEN_APPS:
+    case PF_SCREEN_APP_DETAILS:
+    case PF_SCREEN_APPS_ERROR:
+        pf_apps_draw(s, st);
         break;
     case PF_SCREEN_MODE:
         pf_text_draw(s,24,120,names[st->selected],4,pf_mode_accent(st->selected));
