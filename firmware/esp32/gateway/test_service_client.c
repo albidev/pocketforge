@@ -24,6 +24,7 @@ static int exchange(void *ctx,const char *cmd,char *r,size_t cap){
         for(unsigned j=off;v[j]&&j-off<32;j++)n+=snprintf(r+n,cap-(size_t)n,"%02x",(unsigned char)v[j]);
         return n;
     }
+    if(!strcmp(cmd,"SERVICE HEALTH hermes\n"))return snprintf(r,cap,m->malformed?"HEALTH TLS_VERIFIED extra":"HEALTH TLS_VERIFIED");
     assert(!strncmp(cmd,"SERVICE ",8));
     return snprintf(r,cap,"OK SERVICE");
 }
@@ -34,6 +35,11 @@ int main(void){
     m.malformed=1;assert(pf_service_client_get(&c,0,&p)<0);m.malformed=0;
     assert(!pf_service_client_save(&c,&p));
     assert(!pf_service_client_delete(&c,p.id));
+    pf_health_result health=PF_HEALTH_UNKNOWN;
+    assert(!pf_service_client_health(&c,"hermes",&health)&&health==PF_HEALTH_TLS_VERIFIED);
+    m.malformed=1;assert(pf_service_client_health(&c,"hermes",&health)<0&&health==PF_HEALTH_UNKNOWN);m.malformed=0;
+    unsigned before=m.calls;
+    assert(pf_service_client_health(&c,"bad id",&health)<0&&m.calls==before);
     m.fail_at=m.calls+3;assert(pf_service_client_save(&c,&p)==-2&&!c.ready&&m.calls==m.fail_at);
     return 0;
 }
