@@ -20,7 +20,7 @@
 } while (0)
 
 enum input { NORMAL, DISCARD, QUIT, ESCAPE, FINAL_POLL, EXIT_BACK, EXIT_QUIT,
-             CLOCK_START, CLOCK_POLL, PLAY_CLOSE, MAIN_CLOSE, APP_BROWSE, APP_CARD };
+             CLOCK_START, CLOCK_POLL, PLAY_CLOSE, MAIN_CLOSE, APP_BROWSE, APP_CARD, BOTH_CARDS };
 static Uint32 launcher_id;
 static enum input input;
 static const char success[] = "action=play status=OK result=EXITED\n";
@@ -107,13 +107,17 @@ int pf_test_sdl_init(Uint32 flags)
     if (input == MAIN_CLOSE) {
         return 0;
     }
-    if (input == APP_BROWSE || input == APP_CARD) {
+    if (input == APP_BROWSE || input == APP_CARD || input == BOTH_CARDS) {
         push(SDL_KEYDOWN, SDLK_RIGHT);
         push(SDL_KEYDOWN, SDLK_RETURN);
         if (input == APP_BROWSE) {
             push(SDL_KEYDOWN, SDLK_PAGEDOWN);
             push(SDL_KEYDOWN, SDLK_RETURN);
             push(SDL_KEYDOWN, SDLK_BACKSPACE);
+        } else if (input == BOTH_CARDS) {
+            push(SDL_KEYDOWN, SDLK_BACKSPACE);
+            push(SDL_KEYDOWN, SDLK_LEFT);
+            push(SDL_KEYDOWN, SDLK_RETURN);
         }
         return 0;
     }
@@ -333,7 +337,8 @@ static void test_apps_trace(void)
         {3, {"desktop", "--apps-index", "apps.pfa"}, APP_BROWSE, "apps", "f254ce4c"},
         {1, {"desktop"}, APP_CARD, "mode", "f988f4af"},
         {3, {"desktop", "--apps-index", "missing.pfa"}, APP_CARD, "apps-error", "d1ebdaa4"},
-        {4, {"desktop", "games.pfc", "--apps-index", "apps.pfa"}, APP_CARD, "apps", "f254ce4c"}
+        {4, {"desktop", "games.pfc", "--apps-index", "apps.pfa"}, BOTH_CARDS, "apps", "f254ce4c"},
+        {4, {"desktop", "--apps-index", "apps.pfa", "games.pfc"}, BOTH_CARDS, "apps", "f254ce4c"}
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
         input = cases[i].events;
@@ -347,12 +352,16 @@ static void test_apps_trace(void)
             expect_selection(trace, 3, "page-next", "apps", 1, 0, "f5fbe728");
             expect_selection(trace, 4, "accept", "app-details", 1, 0, "ad195197");
             expect_selection(trace, 5, "back", "apps", 1, 0, "f5fbe728");
+        } else if (input == BOTH_CARDS) {
+            expect_selection(trace, 3, "back", "home", 1, 0, "ee0e7977");
+            expect_frame(trace, 4, "left", "home", 0, "3266a369");
+            expect_frame(trace, 5, "accept", "platforms", 0, "1a6aca38");
         }
         CHECK(fgetc(trace) == EOF && !ferror(trace));
         CHECK(fclose(trace) == 0);
     }
-    puts("desktop-apps-trace: 4 SDL dummy runs "
-         "(selected, omitted, missing and catalog plus index)");
+    puts("desktop-apps-trace: 5 SDL dummy runs "
+         "(selected, omitted, missing and both catalog/index orders)");
 }
 
 int main(int argc, char **argv)
