@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q27 fix round 7 (REVIEW, `q27-sample-app`) tests immediate stdout write failure and both
+  final-flush paths. All 25 mutants failed runtime assertions. The maintainer reported a
+  pinned QEMU pass at `7f94d27`. Round-seven QEMU and physical execution remain open.
+  [Queue evidence](EXECUTION_QUEUE.md#q27-fix-round-7-2026-12-08-q27-sample-app-review)
 - Q27 fix round 6 (REVIEW, `q27-sample-app`) checks continued delivery of all nine actions
   and documents SIGPIPE on a closed stdout pipe. Host and sanitizer suites matched 16 sample
   and 63 launcher hashes. All 21 sampled stale replays failed at presentation. The pinned QEMU

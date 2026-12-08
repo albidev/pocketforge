@@ -58,6 +58,26 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q27 fix round 7 (2026-12-08, `q27-sample-app`, REVIEW)
+
+- The headless runner writes frame hashes with `printf` and calls `fflush` after BACK or
+  input exhaustion. All three tests observed exit 1 and empty stderr with stdout opened
+  read-only. A test-only entry point disables buffering to make the frame write fail immediately.
+- Both reviewer mutants passed the old `make test-sample`. On the revised target they
+  returned 0 and failed `flush_input_end` and `immediate_printf`. Ignoring the flush error
+  after BACK failed `flush_app_exit`. Early BACK failed the run-result check. All 21 replay
+  mutants, including 9→17, failed the delivered-action check. All 25 mutants compiled.
+- At `7c16177`, `make check` passed 246 Python tests. Host and sanitizer suites passed
+  3 stdout error paths, 9/9 continuing actions, 12/12 lifecycle phase/events, 595 poll pairs
+  and 14 SDL key bindings. Both suites matched 16 sample and 63 launcher hashes. Both frame
+  fixtures match `7f94d27` byte for byte. The check, sanitizer, sample, sample-desktop and
+  desktop targets and GCC 15 syntax checks on all seven Q27 C files exited 0.
+- The maintainer reported that pinned QEMU passed at `7f94d27` in CI run 48077154907,
+  [job 147515065538][q27-r6-qemu]. Local Docker socket access exited 126. Round-seven QEMU,
+  physical execution and the wider D03 workflow remain open.
+
+[q27-r6-qemu]: https://github.com/albidev/pocketforge/actions/runs/48077154907/job/147515065538
+
 ### Q27 fix round 6 (2026-12-08, `q27-sample-app`, REVIEW)
 
 - Each token in `UDLRABY<>` has a one-action run. For BACK the probe receives PF_BACK,
