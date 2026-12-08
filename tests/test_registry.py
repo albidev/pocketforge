@@ -162,6 +162,72 @@ class Discovery(ReaderParity, unittest.TestCase):
                 row, = self.cli("apps-list", self.output)["entries"]
                 self.assertEqual((row["state"], row["reason"]), ("INVALID", "FILE_READ"))
 
+    def assert_alias_refused(self, source):
+        original = source.read_bytes()
+        self.output.hardlink_to(source)
+        self.assertEqual(self.build(status=2)["code"], "OUTPUT_INVALID")
+        self.assertTrue(self.output.samefile(source))
+        self.assertEqual(self.output.read_bytes(), original)
+        self.assertEqual(list(self.base.glob(".pf-tmp-*")), [])
+
+    def test_later_readable_app_preserves_unknown_identity(self):
+        source = self.app("a.first")
+        self.app("b.second")
+        real_open = os.open
+
+        def open_app(name, *args, **kwargs):
+            if name == "a.first":
+                raise PermissionError("cannot search first app")
+            return real_open(name, *args, **kwargs)
+
+        with mock.patch.object(os, "open", side_effect=open_app):
+            self.assert_alias_refused(source)
+            other = self.base / "listing"
+            self.build(other)
+            rows = self.cli("apps-list", other)["entries"]
+            self.assertEqual([(row["directory"], row["state"]) for row in rows],
+                             [("a.first", "INVALID"), ("b.second", "OK")])
+
+    def test_read_open_failure_preserves_marker_identity(self):
+        marker = self.app("org.demo").with_name(".disabled")
+        marker.write_bytes(b"disabled")
+        app = marker.parent.stat()
+        real_open = os.open
+
+        def open_app(name, flags, *args, dir_fd=None):
+            if name == "." and dir_fd is not None and os.path.samestat(app, os.fstat(dir_fd)):
+                raise PermissionError("cannot open app directory for reading")
+            return real_open(name, flags, *args, dir_fd=dir_fd)
+
+        with mock.patch.object(os, "open", side_effect=open_app):
+            self.assert_alias_refused(marker)
+            # All identities were observed. An unrelated hard-linked output is still writable.
+            unrelated = self.base / "unrelated"
+            unrelated.write_bytes(b"old")
+            other = self.base / "listing"
+            other.hardlink_to(unrelated)
+            self.build(other)
+            row, = self.cli("apps-list", other)["entries"]
+            self.assertEqual((row["state"], row["reason"]), ("INVALID", "FILE_READ"))
+            self.assertEqual(unrelated.read_bytes(), b"old")
+
+    def test_marker_metadata_permission_denied(self):
+        marker = self.app("org.demo").with_name(".disabled")
+        marker.write_bytes(b"disabled")
+        real_stat = os.stat
+
+        def stat_input(name, *args, **kwargs):
+            if name == ".disabled":
+                raise PermissionError("marker metadata unavailable")
+            return real_stat(name, *args, **kwargs)
+
+        with mock.patch.object(os, "stat", side_effect=stat_input):
+            self.assert_alias_refused(marker)
+            other = self.base / "listing"
+            self.build(other)
+            row, = self.cli("apps-list", other)["entries"]
+            self.assertEqual((row["state"], row["reason"]), ("INVALID", "FILE_READ"))
+
     def test_unknown_input_identity_rechecks_link_count(self):
         source = self.app("a.b")
         original = source.read_bytes()
