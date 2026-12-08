@@ -1224,3 +1224,14 @@ class CompileTests(unittest.TestCase):
         source["extra"] = 1
         self.side.write_text(json.dumps(side))
         self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_filename_checksum_source(self):
+        side = json.loads(self.side.read_bytes())
+        game = side["games"][0]
+        claim = dict(value="12345678", confidence="declared", provenance={"provider_index": 0})
+        game["metadata"]["crc32"] = claim
+        self.side.write_text(json.dumps(side))
+        self.assertEqual(self.compile()[0], 0)
+        claim.update(confidence="filename", provenance={"source": "filename"})
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
