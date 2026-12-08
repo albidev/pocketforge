@@ -1,10 +1,11 @@
 #include "secure_provision.h"
+#include "device_proof.h"
 #include "provision_aead.h"
 #include "provision_frame.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-typedef struct {pf_provision_auth challenge;pf_provision_crypto key;pf_provision_frame frame;int writes,saves,fail;} fixture;
+typedef struct {pf_provision_auth challenge;pf_provision_crypto key;pf_provision_frame frame;unsigned char proof[32];int writes,saves,fail;} fixture;
 static int protected_storage(void *ctx){(void)ctx;return 1;}
 static int put(void *ctx,const char *ref,const unsigned char *p,size_t n){
     fixture *f=ctx;assert(!strcmp(ref,"wifi_config"));
@@ -15,11 +16,17 @@ static int exchange(void *ctx,const char *cmd,char *r,size_t cap){
     assert(!strstr(cmd,"Example123"));
     if(!strcmp(cmd,"CFG MODE\n"))reply="CFG PROTECTED";
     else if(!strcmp(cmd,"VAULT STATUS\n"))reply="VAULT PROTECTED";
-    else if(!strcmp(cmd,"VAULT CHALLENGE\n")){
+    else if(!strncmp(cmd,"VAULT CHALLENGE2 ",17)){
+        unsigned char client[32],device[32];
+        for(unsigned i=0;i<32;i++){unsigned x;assert(sscanf(cmd+17+2*i,"%2x",&x)==1);client[i]=(unsigned char)x;device[i]=(unsigned char)i;}
+        assert(!pf_device_proof(f->key.key,client,device,f->proof));
+        assert(!pf_device_iv(f->key.key,client,device,f->challenge.nonce));
         f->challenge.active=1;f->challenge.started=100;
         memcpy(challenge,"CHALLENGE ",10);
-        for(unsigned i=0;i<32;i++){f->challenge.nonce[i]=(unsigned char)i;snprintf(challenge+10+2*i,3,"%02x",i);}
+        for(unsigned i=0;i<32;i++){snprintf(challenge+10+2*i,3,"%02x",i);}
         reply=challenge;
+    }else if(!strcmp(cmd,"VAULT PROOF2\n")){
+        memcpy(challenge,"PROOF ",6);for(unsigned i=0;i<32;i++)snprintf(challenge+6+2*i,3,"%02x",f->proof[i]);reply=challenge;
     }else if(!strncmp(cmd,"VAULT BEGIN wifi_config ",24)){
         unsigned total;assert(sscanf(cmd+24,"%u",&total)==1);
         assert(!pf_provision_frame_begin(&f->frame,100,total));
