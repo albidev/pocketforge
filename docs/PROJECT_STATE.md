@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q26 fix round 4 (REVIEW, `q26-metadata-index`) preserves quoted host compiler arguments.
+  Conflict tests check complete PFM1 records and sidecar provenance. All six replayed
+  mutants failed at runtime. Both host compiler invocations passed 417,465 PFM1 checks.
+  The round-4 QEMU run and physical validation remain open. [PFM1](contracts/PFM1.md)
 - Q26 fix round 3 (REVIEW, `q26-metadata-index`) covers both MAME provenance tie orders and
   parent-only and language-only conflict flags. All three mutants failed runtime assertions.
   The depth test passed with the selected Clang on a PATH without `cc`. Pinned QEMU at

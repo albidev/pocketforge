@@ -58,6 +58,24 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q26 fix round 4 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- At `48687ea` the restricted-PATH make test failed with `/bin/sh: two: command not found`.
+  Make now exports `HOST_CC` with its quotes intact. The depth test uses `shlex.split`.
+  The new regression passed with a space-bearing define and no `cc` on PATH (exit 0).
+- Both rejected-value mutants passed the prior 62 tests. Whole-record comparisons now catch
+  rejected parent index 2 (expected 1) and language bit 74 (expected 37). The tests compare
+  all five PFM1 fields and check selected, kept and rejected provenance in the sidecar.
+- Runtime assertions killed six mutants covering make quoting, both rejected values,
+  last-provider MAME selection and omission of either isolated conflict flag.
+- Default and quoted-Clang `make test-metadata` each exited 0 with 62 Python tests,
+  58 PFM1 vectors, 4,000 seeded iterations and 417,465 checks.
+- `make check` and `make test-sanitize` each exited 0 with the same PFM1 counts,
+  63 launcher frame hashes and 18 SDL sessions. The host gate also ran the new make test.
+  GCC 15 syntax checks passed for both Q26 C files. The added-line width check found zero.
+- Pinned MIPS/QEMU was not run (no docker). Docker socket access exited 126. HC1600 timing,
+  physical validation, region/clone UI and G03/G04 remain open.
+
 ### Q26 fix round 3 (2026-12-08, `q26-metadata-index`, REVIEW)
 
 - Both provider orders select MAME provenance index 0. The real builder and compiler produce
