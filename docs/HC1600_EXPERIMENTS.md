@@ -393,6 +393,32 @@ Next discovery: approved bounded read-only Linux input capability inspection
 measurements if available. Preserve DIAG-004; no new SD writes, no GPIO
 polling, IPC mutation or firmware edits needed for this documentation step.
 
+
+### REA-054 — DIAG-004 source checkpoint and DIAG-005 analog discovery
+
+Exact original DIAG-004 source and regression harness are now checkpointed in
+[PR #46](https://github.com/albidev/pocketforge/pull/46), commit cfd1891082f11be6b99a659517d1ed35259b29c0,
+under experiments/pf-diag-004. All 12 original file blob hashes match the
+maintainer package; original SHA256SUMS preserved. CHECKPOINT.md records the
+later 19/19 physical digital acceptance. This is separate from main/Q25 and
+not yet merged. Preserve it unchanged.
+
+DIAG-005 is a separate local source candidate. Source archive SHA256
+19b1456980e47f57f15e822ccad1c10d11b56d964b706b9132680363de44cb8b.
+Native decoder and IPC reader remain byte-identical to DIAG-004. Bounded
+read-only scan of event0..15 and js0..3, EVIOCGVERSION/EVIOCGBIT/EVIOCGNAME,
+EVIOCGABS for up to three displayed axes per frame, JSIOCGAXES metadata.
+No device grabs, event-stream reads, GPIO, IPC mutation or shutdown requests.
+Raw digital/FN and Libretro readings stay visible; middle panel rotates every
+300 submitted frames. No inferred analog position. Linux GCC native and
+ASan/UBSan regression tests passed (synthetic IPC, injected evdev operations,
+missing/denied nodes, JS axis counts, axis pages, signed endpoints, failure,
+close/reopen, digital decoder regression). Production host compilation also
+passed. Mac deploy helper syntax checked only; no physical SD access from
+this environment. MIPS/QEMU, new libc import audit, real input capabilities,
+physical trial and source publication remain open. No result from this probe
+yet. A negative scan does not prove analog hardware is absent.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are
