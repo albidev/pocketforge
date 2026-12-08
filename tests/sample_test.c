@@ -175,12 +175,16 @@ typedef struct {
     pf_action action;
     int present_error;
     int exit_on_action;
+    pf_action sent_action;
 } backend_probe;
 
 static int present(void *context, const pf_surface *surface)
 {
     backend_probe *b = context;
     expect_trace(b->p, b->presents ? "AED" : "IED");
+    if (b->presents) {
+        CHECK(b->p->action == b->sent_action);
+    }
     CHECK(surface == b->p->runner->surface);
     CHECK(surface->pixels[0] == b->presents + 1);
     record(b->p, 'P');
@@ -196,8 +200,9 @@ static pf_app_input next_action(void *context, pf_action *action)
     expect_trace(b->p, "N");
     CHECK(b->polls == b->presents - 1);
     CHECK(b->polls <= b->limit);
-    *action = b->action;
     ++b->polls;
+    *action = b->polls < b->limit ? (pf_action)(b->polls % PF_ACTION_COUNT) : b->action;
+    b->sent_action = *action;
     if (b->polls <= b->limit) {
         return PF_APP_INPUT_ACTION;
     }
@@ -242,7 +247,7 @@ static void test_run(void)
         p.runner = &r;
         p.exit_value = cases[i].exit_init;
         backend_probe b = {&p, cases[i].limit, 0, 0, cases[i].last, cases[i].action,
-                           cases[i].error, cases[i].exit_action};
+                           cases[i].error, cases[i].exit_action, PF_UP};
         CHECK(pf_app_run(&r, &test_backend, &b) == cases[i].result);
         CHECK(b.presents == cases[i].presents);
         CHECK(b.polls == cases[i].polls);
