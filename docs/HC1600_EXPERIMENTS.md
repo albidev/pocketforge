@@ -581,6 +581,29 @@ read-only catalog attachment through the existing SDK, with Play disabled
 until stock handoff is separately validated. No further SD writes, firmware
 changes or merge performed by this documentation update.
 
+
+### REA-057 — PF-LAUNCHER-001 R1 read-only Gaming browse candidate
+
+Maintainer requested the Gaming navigation flow before implementing Play.
+R1 is derived from the exact R0 source archive, retaining its native controls,
+IPC and pinned shared SDK e93c23b3604520a60b532ffd5f6c9e108b0661ee.
+R1 source ZIP SHA256 5243de78cc03bc2d314e18822882b7e0c58420ce62350a47bebefd2973635067.
+Uses the upstream gaming.scan and PFC1 compiler/validator to privately build
+an inventory of supported local ROM files, excluding the PocketForge synthetic
+NES content. No personal catalog or ROM is included. The core opens a separate
+cubegm/cores/pocketforge.pfc via the existing read-only SDK reader; content path
+root is preferred when the expected suffix matches, otherwise /mnt/sdcard.
+Static match capacity 16384, closes catalog at unload, preserves at reset;
+missing/invalid catalog leaves the unavailable Gaming state. No emulator map,
+process adapter, app registry or persistence. Play remains disabled. The UI
+and DESKTOP badge are unchanged. Author native controls and IPC tests PASS;
+Python syntax and package manifest PASS. New synthetic catalog frame-parity
+test authored, not run against full SDK here. Host SDK/QEMU, stock libc
+import audit, on-card path and physical browse remain pending. Deployment
+requires verified R0 hash and rollback backup; only core and new private
+sidecar are touched, no vendor catalog/config/ROM changes. Do not boot a
+partially applied transaction. No new physical write or source PR performed.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are
