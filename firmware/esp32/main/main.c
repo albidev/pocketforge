@@ -79,7 +79,16 @@ static bool load_settings(void) {
     return true;
 }
 
+static bool credential_storage_allowed(void){
+#if defined(PF_VAULT_PROVISIONED_BUILD) && PF_VAULT_PROVISIONED_BUILD
+    const pf_vault_backend *v=pf_vault_nvs_backend();
+    return storage_ready&&v->protected_storage(v->ctx)==1;
+#else
+    return storage_ready;
+#endif
+}
 static bool save_settings(const pf_settings *next) {
+    if(!credential_storage_allowed())return false;
     nvs_handle_t h;
     if (!storage_ready || nvs_open("pf_gateway", NVS_READWRITE, &h) != ESP_OK) return false;
     pf_config_v2 candidate={0};
@@ -104,6 +113,7 @@ static bool save_settings(const pf_settings *next) {
 }
 
 static bool delete_profile(unsigned index){
+    if(!credential_storage_allowed())return false;
     if(index>=profiles.count||profiles.active==(int)index||
        !strcmp(profiles.entries[index].ssid,settings.ssid))return false;
     nvs_handle_t h;
@@ -358,6 +368,8 @@ void app_main(void) {
 #if defined(CONFIG_NVS_ENCRYPTION) && CONFIG_NVS_ENCRYPTION
     storage_ready = esp_flash_encryption_enabled() && nvs_flash_init()==ESP_OK;
     pf_vault_nvs_set_initialized(storage_ready);
+    const pf_vault_backend *vault=pf_vault_nvs_backend();
+    storage_ready=storage_ready&&vault->protected_storage(vault->ctx)==1;
 #else
     storage_ready=false;
 #endif
