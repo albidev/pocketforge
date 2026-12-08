@@ -334,30 +334,36 @@ static void callback_changes(void)
     run_frame(masks[3], hashes[3], true);
     API(deinit)();
 
-    API(set_environment)(environment);
-    unsigned before_init = log_requests;
-    API(init)();
-    CHECK(log_requests == before_init + 1);
-    unsigned before = formats;
-    CHECK(API(load_game)(NULL));
-    CHECK(formats == before + 1);
-    idle();
-    API(set_video_refresh)(video);
-    API(set_input_poll)(poll);
-    API(set_input_state)(input);
-    run_frame(masks[0], hashes[0], true);
-    API(deinit)();
-
-    API(set_environment)(environment);
-    API(set_video_refresh)(video);
-    API(init)();
-    CHECK(API(load_game)(NULL));
-    idle();
-    API(set_input_poll)(poll);
-    idle();
-    API(set_input_state)(input);
-    run_frame(masks[0], hashes[0], true);
-    API(deinit)();
+    enum { VIDEO = 1, POLL = 2, INPUT = 4 };
+    const unsigned early[] = {
+        0, VIDEO, POLL, INPUT, VIDEO | POLL, VIDEO | INPUT, POLL | INPUT, VIDEO | POLL | INPUT
+    };
+    for (size_t i = 0; i < sizeof(early) / sizeof(early[0]); i++) {
+        API(set_environment)(environment);
+        if (early[i] & VIDEO) API(set_video_refresh)(video);
+        if (early[i] & POLL) API(set_input_poll)(poll);
+        if (early[i] & INPUT) API(set_input_state)(input);
+        unsigned before_init = log_requests;
+        API(init)();
+        CHECK(log_requests == before_init + 1);
+        unsigned before = formats;
+        CHECK(API(load_game)(NULL));
+        CHECK(formats == before + 1);
+        if (!(early[i] & VIDEO)) {
+            idle();
+            API(set_video_refresh)(video);
+        }
+        if (!(early[i] & POLL)) {
+            idle();
+            API(set_input_poll)(poll);
+        }
+        if (!(early[i] & INPUT)) {
+            idle();
+            API(set_input_state)(input);
+        }
+        run_frame(masks[0], hashes[0], true);
+        API(deinit)();
+    }
 }
 
 /* After deinit a stale environment would permit load, other stale callbacks would permit run. */
@@ -401,7 +407,7 @@ int main(int argc, char **argv)
     lifecycle_matrix();
     unsigned before_delayed = log_requests;
     callback_changes();
-    CHECK(log_requests == before_delayed + 2);
+    CHECK(log_requests == before_delayed + 8);
     callback_lifetime();
 #ifdef PF000_DLOPEN
     CHECK(dlclose(handle) == 0);
