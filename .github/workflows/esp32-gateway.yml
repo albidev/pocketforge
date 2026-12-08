@@ -185,3 +185,17 @@ jobs:
           python -m pip install 'cryptography>=44,<47'
           cd firmware/esp32/gateway
           python test_bootstrap_image.py
+  crypto-mips:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t pocketforge-mips:crypto toolchain
+      - name: Cross-link mbedTLS and execute secure provisioning under QEMU
+        run: |
+          docker run --rm -v "$PWD:/workspace" -w /workspace/firmware/esp32/gateway pocketforge-mips:crypto sh -ec '
+            dpkg --add-architecture mipsel
+            apt-get -o Acquire::Retries=5 update
+            apt-get install -y --no-install-recommends libmbedtls-dev:mipsel
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror -I. -I../main secure_provision.c ../main/provision_aead.c provision_auth.c provision_frame.c vault.c test_secure_provision.c -L/usr/lib/mipsel-linux-gnu -lmbedcrypto -o /tmp/pf-secure-mips
+            QEMU_CPU=74Kf qemu-mipsel /tmp/pf-secure-mips
+          '
