@@ -290,6 +290,20 @@ int pf_test_proc_pidinfo(int pid, int flavor, uint64_t arg, void *buffer, int si
     }
     return proc_pidinfo(pid, flavor, arg, buffer, size);
 }
+
+static void test_last_darwin_slot(void) {
+    struct proc_bsdinfo info;
+    CHECK(proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &info, sizeof info) == sizeof info);
+    CHECK(info.pbi_nfiles > 4 && info.pbi_nfiles <= INT_MAX);
+    int last = (int)info.pbi_nfiles - 1;
+    CHECK(fcntl(STDERR_FILENO, F_DUPFD, last) == last);
+    char descriptor[32];
+    snprintf(descriptor, sizeof descriptor, "%d", last);
+    char *args[] = {"/alias", "cloexec", descriptor, NULL};
+    setup("last inherited Darwin descriptor slot", args);
+    finish(PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(close(last) == 0);
+}
 #endif
 
 static void test_full_low_fds(void) {
@@ -1185,6 +1199,9 @@ int main(int argc, char **argv) {
     test_exits();
     test_transport();
     CHECK(pthread_atfork(open_late_fd, NULL, lower_child_limit) == 0);
+#ifdef __APPLE__
+    test_last_darwin_slot();
+#endif
     test_atfork_descriptor(0);
 #ifdef __linux__
     test_atfork_descriptor(1);
