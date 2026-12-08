@@ -8,6 +8,7 @@
 #include "mbedtls/platform_util.h"
 #include <stdio.h>
 #include <string.h>
+extern const pf_vault_backend *pf_secure_wifi_backend(void);
 static pf_provision_auth challenge;
 static pf_provision_frame frame;
 static pf_provision_crypto auth_key,aead_key;
@@ -74,7 +75,8 @@ const char *pf_vault_dispatch(const char *cmd,uint32_t now,int entropy_ready,int
     if(!strcmp(cmd,"VAULT SAVE")){
         if(!pf_provision_frame_complete(&frame,now))goto fail;
         size_t n=frame.total-16;
-        int rc=pf_provision_envelope_put(&challenge,now,&aead_key,v,reference,frame.bytes,n,frame.bytes+n);
+        const pf_vault_backend *target=!strcmp(reference,"wifi_config")?pf_secure_wifi_backend():v;
+        int rc=pf_provision_envelope_put(&challenge,now,&aead_key,target,reference,frame.bytes,n,frame.bytes+n);
         reset();return rc==0?"OK VAULT\n":rc==-2?"ERR VAULT_UNKNOWN\n":"ERR VAULT\n";
     }
 fail:
