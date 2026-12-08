@@ -6,6 +6,7 @@ static int exchange(void *ctx,const char *cmd,char *r,size_t cap){
     if(!strcmp(cmd,"SCAN START\n"))v="OK SCAN";
     else if(!strcmp(cmd,"SCAN STATUS\n"))v=(*n==1)?"SCAN BUSY":"SCAN 1";
     else if(!strcmp(cmd,"SCAN GET 0\n"))v="AP -42 3 486f6d65";
+    else if(!strcmp(cmd,"CFG MODE\n"))v="CFG DEVELOPMENT";
     else if(!strcmp(cmd,"CFG CANCEL\n")||!strcmp(cmd,"CFG SSID Home\n")||!strcmp(cmd,"CFG PASS Example123\n"))v="OK CONFIG";
     else if(!strcmp(cmd,"CFG SAVE\n"))v="OK REBOOT_REQUIRED";
     else return -1;
@@ -21,11 +22,11 @@ int main(void){
     m.page=1;m.wifi_editor=3;m.wifi_save_requested=1;
     strcpy(m.selected_ssid,"Home");strcpy(m.password.value,"Example123");
     pf_wifi_adapter_step(&a,&c,&m);
-    assert(n==8&&m.wifi_save_result==1&&!m.wifi_save_requested);
+    assert(n==9&&m.wifi_save_result==1&&!m.wifi_save_requested);
     for(unsigned i=0;i<sizeof m.password.value;i++)assert(!m.password.value[i]);
     c.ready=0;m.wifi_save_requested=1;strcpy(m.password.value,"Example123");
     pf_wifi_adapter_step(&a,&c,&m);
-    assert(n==8&&m.wifi_save_result==-1&&!m.wifi_save_requested);
+    assert(n==9&&m.wifi_save_result==-1&&!m.wifi_save_requested);
     for(unsigned i=0;i<sizeof m.password.value;i++)assert(!m.password.value[i]);
     return 0;
 }
