@@ -25,7 +25,9 @@ static void normalize(pf_launcher *s);
 pf_screen pf_launcher_screen(const pf_launcher *state){
     if(!state||state->selected>3)return PF_SCREEN_HOME;
     pf_launcher s={0};
-    memcpy(&s,state,offsetof(pf_launcher,connected_menu));
+    memcpy((unsigned char *)&s+offsetof(pf_launcher,selected),
+           (const unsigned char *)state+offsetof(pf_launcher,selected),
+           sizeof s-offsetof(pf_launcher,selected));
     normalize(&s);
     if(!s.opened)return PF_SCREEN_HOME;
     if(s.selected!=0||!s.catalog)return PF_SCREEN_MODE;
@@ -972,7 +974,9 @@ static void draw_search(pf_surface *s,const pf_launcher *st){
 void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
     if(!state||state->selected>3)return;
     pf_launcher st={0};
-    memcpy(&st,state,offsetof(pf_launcher,connected_menu));
+    memcpy((unsigned char *)&st+offsetof(pf_launcher,selected),
+           (const unsigned char *)state+offsetof(pf_launcher,selected),
+           sizeof st-offsetof(pf_launcher,selected));
     normalize(&st);
     pf_clear(s,PF_COLOR_BG);
     pf_header(s,"DESKTOP");
