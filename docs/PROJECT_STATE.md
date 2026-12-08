@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q27 fix round 1 (REVIEW, `q27-sample-app`) moves both backends into the SDK loop.
+  Host and sanitizer checks passed 16 sample frames, 12/12 lifecycle phase/events, 14 SDL key
+  bindings and an 800×480 letterbox readback. All 18 behavioral mutants failed at runtime.
+  The revised loop awaits pinned QEMU. Device execution remains open. [SDK](SDK.md)
 - Q27 (REVIEW, `q27-sample-app`) shares one v0 scoreboard between the SDL and headless runners.
   Host and sanitizer runs matched 16 hashes at both SDL sizes and covered 12/12 lifecycle pairs.
   At `89e9198` the maintainer and CI run 48062769476 passed the pinned QEMU sample gate.

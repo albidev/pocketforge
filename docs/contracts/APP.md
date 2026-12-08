@@ -27,13 +27,15 @@ no-op, follows the same sequence. There is no implicit timer or idle tick.
 
 DISPATCHING covers all four callbacks. A nested call on the same runner returns `PF_APP_BUSY`.
 BUSY, `PF_APP_INVALID` and calls after STOPPED invoke zero callbacks and preserve session state.
+
 ## Running a session
 
 Call `pf_app_run` with a NEW runner, a backend with both functions bound, and its context.
 Keep these bindings valid until return. The SDK starts the app with `pf_app_frame`, calls
 `present(context, surface)` once per DRAWN frame, then asks `next_action(context, action)`
-for input. Only INPUT_ACTION supplies an action. EXITED ends the loop before presentation
-or polling. Both backend callbacks run in DISPATCHING. The backend may repaint a cached image
+for input. A backend returning `PF_APP_INPUT_ACTION` must write one action to that pointer
+before returning. `PF_APP_EXITED` ends the loop before presentation or polling.
+Both backend callbacks run in DISPATCHING. The backend may repaint a cached image
 during an expose or resize without advancing the app.
 
 | Condition | Run result (PF_APP_RUN_ prefix) |
@@ -44,10 +46,11 @@ during an expose or resize without advancing the app.
 | Nonzero present result | PRESENT_ERROR |
 | INPUT_ACTION supplies an unknown action | INVALID |
 
-All five outcomes leave the runner STOPPED. On entry, a STOPPED runner returns RUN_EXITED,
-a DISPATCHING runner returns RUN_BUSY, and a RUNNING runner returns RUN_INVALID. These early
-returns preserve the bindings and phase and invoke zero callbacks. Bind a fresh NEW session to
-restart. No input limit applies to the SDK loop. The script bound below belongs to the sample.
+All five outcomes leave the runner STOPPED. On entry, a STOPPED runner returns `PF_APP_RUN_EXITED`,
+a DISPATCHING runner returns `PF_APP_RUN_BUSY`, and a RUNNING runner returns `PF_APP_RUN_INVALID`.
+These early returns preserve the bindings and phase and invoke zero callbacks.
+Bind a fresh NEW session to restart. The SDK loop has no input limit.
+The script bound below belongs to the sample.
 
 ## Scripted sample
 

@@ -29,7 +29,8 @@ make sample-desktop
 
 Up and Down select a player. Left and Right jump to the ends, as do Page Up and Page Down
 (or Q and W). Enter or Z adds a point. Backspace, X or Escape exits. Y leaves the score
-unchanged. Resizing the window preserves the logical aspect ratio.
+unchanged. Closing the sample window, SDL Quit and the exit keys end the process with code 0.
+A video or input failure exits 1. Resizing the window preserves the logical aspect ratio.
 
 ## Scripted host and mipsel
 

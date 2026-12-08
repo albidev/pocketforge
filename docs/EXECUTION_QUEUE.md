@@ -58,6 +58,25 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q27 fix round 1 (2026-12-08, `q27-sample-app`, REVIEW)
+
+- The SDK now initializes, dispatches and presents frames for both backends. Ten loop cases
+  cover input exhaustion at 0, 1 and 4 actions, app exit, presentation and input failures.
+  Both public entry points reject re-entry from app, presentation and input callbacks.
+- Host check and ASan/UBSan exited 0. Both passed 16 sample golden frames, 12/12 lifecycle
+  phase/events, nine actions, six exit scenarios, nine rejected scripts and 63 launcher hashes.
+  Host check passed 246 Python tests and the portable launcher link.
+- The SDL-enabled CI job now builds the sample and runs its normal and sanitizer tests.
+  Local SDL checks passed 14 key bindings, repeat rejection, Quit, window close and an
+  800×480 resize with two 80-pixel black bars. The native and double-size PNGs show the
+  LEFT/RIGHT hint. Scoreboard frames 1–16 changed. All launcher fixture rows stayed identical.
+- The desktop build and GCC 15 syntax checks on six C files exited 0. The width check found
+  zero added lines over 100 characters. All 18 behavioral mutants failed at runtime.
+  Assigning RUNNING in the invalid-action branch was equivalent for every valid entry phase.
+- The maintainer verified desktop and pinned QEMU at `89e9198` (see below). Docker socket
+  access exited 126 here. The revised loop and golden await the pinned rerun and hosted SDL CI.
+  Device execution and the wider D03 workflow remain open.
+
 ### Q27 — SDK sample (2026-12-08, `q27-sample-app`, REVIEW)
 
 - One scoreboard implements the v0 app callbacks. SDL and the scripted headless runner draw
