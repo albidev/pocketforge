@@ -1,3 +1,4 @@
+#include "../gateway/command_policy.h"
 #include "protocol.h"
 #include "wifi_profiles.h"
 #include "service_profiles.h"
@@ -447,11 +448,7 @@ void app_main(void) {
 #if defined(PF_VAULT_PROVISIONED_BUILD) && PF_VAULT_PROVISIONED_BUILD
         /* Until authenticated command sessions exist, protected builds expose
          * read-only profile metadata and TLS health, not raw TCP or mutations. */
-        if(byte=='\n' && (stream_request || do_probe || auth ||
-            !strncmp(cmd,"PROFILE SELECT ",15) || !strncmp(cmd,"PROFILE DELETE ",15) ||
-            (!strncmp(cmd,"SERVICE ",8) && strcmp(cmd,"SERVICE LIST") &&
-             strncmp(cmd,"SERVICE GET ",12) && strncmp(cmd,"SERVICE READ ",13) &&
-             strncmp(cmd,"SERVICE HEALTH ",15)))){
+        if(byte=='\n' && !parser.discard && cmd[0] && !pf_protected_command_allowed(cmd)){
             static const char denied[]="ERR AUTH_REQUIRED\n";
             usb_serial_jtag_write_bytes(denied,sizeof denied-1,pdMS_TO_TICKS(100));
             memset(cmd,0,sizeof cmd);
