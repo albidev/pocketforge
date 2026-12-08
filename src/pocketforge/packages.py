@@ -75,21 +75,24 @@ def _descriptor(raw):
     return record
 
 
-def _contents(fd, entries, payload, installed, prefix=""):
+def _contents(fd, directory, entries, payload, installed):
     """Match the actual directory to the declared tree, refusing unexpected directories early."""
     expected = set(entries)
     with os.scandir(fd) as listing:
         for entry in listing:
             name = entry.name
+            path = directory / name
             if name not in expected:
-                _invalid(f"unexpected entry: {prefix}{name}")
+                _invalid(f"unexpected entry: {path}")
             expected.remove(name)
             node = entries[name]
             if node is None:  # previously opened package descriptor
                 continue
+            if os.path.ismount(path):
+                _invalid(f"unexpected mount: {path}")
             if isinstance(node, dict):
                 with _directory(name, parent=fd) as child:
-                    _contents(child, node, payload, installed, prefix + name + "/")
+                    _contents(child, path, node, payload, installed)
                 continue
             row = node[0]
             mode = int(row["mode"], 8) if installed else None
@@ -98,7 +101,7 @@ def _contents(fd, entries, payload, installed, prefix=""):
                 deploy._fail("CHECKSUM_MISMATCH", f"size or SHA-256 differs: {row['path']}")
             payload[row["path"]] = data
     if expected:
-        _invalid(f"missing entry: {prefix}{min(expected)}")
+        _invalid(f"missing entry: {directory / min(expected)}")
 
 
 def _load(path, *, installed=False):
@@ -118,7 +121,7 @@ def _load(path, *, installed=False):
                     parent = parent.setdefault(part, {})
                 parent[parts[-1]] = (row,)
             payload = {}
-            _contents(fd, entries, payload, installed)
+            _contents(fd, Path(path), entries, payload, installed)
         result = manifest.validate_bytes(payload["manifest.json"])
         if not result["valid"]:
             _invalid(result["errors"][0]["code"])
@@ -197,17 +200,19 @@ def _journal(directory, target_id):
     if directory is None or not os.path.lexists(directory / JOURNAL):
         return None
     value = deploy._read_json(directory / JOURNAL, "STATE_INVALID")
-    keys = {"format_version", "target_id", "transaction", "state", "id", "old", "new", "purge"}
+    keys = {"format_version", "target_id", "transaction", "state", "id", "old", "new",
+            "prior", "purge"}
     if not isinstance(value, dict) or set(value) != keys:
         _bad_state("invalid package journal fields")
     if (not deploy._is_v1(value["format_version"]) or value["target_id"] != target_id
             or not deploy._generation_id(value["transaction"]) or value["state"] not in PHASES):
         _bad_state("invalid package journal envelope")
     _check_id(value["id"], "STATE_INVALID")
-    for field in ("old", "new"):
+    for field in ("old", "new", "prior"):
         digest = value[field]
-        if digest is not None and not (isinstance(digest, str) and deploy.SHA256_RE.fullmatch(
-                digest)):
+        if digest is None:
+            continue
+        if not isinstance(digest, str) or not deploy.SHA256_RE.fullmatch(digest):
             _bad_state("invalid package digest in journal")
     if (value["old"] == value["new"] or type(value["purge"]) is not bool
             or (value["purge"] and value["new"] is not None)):
@@ -302,32 +307,44 @@ def _finish(directory, journal, hook):
     app_id = journal["id"]
     backup_name = "." + app_id + ".previous"
     stage_name = "." + journal["transaction"]
+    retired_name = ".retired-" + journal["transaction"]
     stage = _dir(directory, stage_name)
     if stage or journal["old"] is None:
         if _digest(_state_package(directory, stage_name, app_id)) != journal["old"]:
             _bad_state("unexpected displaced generation")
-        _discard(_dir(directory, backup_name))
-        deploy._event(hook, "prior_retired")
+        # Detach a verified backup before deleting. Recovery may resume a partial deletion.
+        backup = _state_package(directory, backup_name, app_id)
+        retired = _dir(directory, retired_name)
+        if backup or (stage and not retired):
+            if _digest(backup) != journal["prior"]:
+                _bad_state("unexpected prior backup")
+        if backup:
+            if retired:
+                _bad_state("prior backup has already been detached")
+            (directory / backup_name).rename(directory / retired_name)
+            deploy._fsync_dir(directory)
+            deploy._event(hook, "prior_retired")
         if stage:
             stage.rename(directory / backup_name)
             deploy._fsync_dir(directory)
             deploy._event(hook, "backup_saved")
     elif _digest(_state_package(directory, backup_name, app_id)) != journal["old"]:
         _bad_state("missing displaced generation")
+    _discard(_dir(directory, retired_name))
     if journal["purge"]:
         _discard(_data(directory.parent, app_id))
         deploy._event(hook, "purged")
     _forget(directory, hook)
 
 
-def _transact(root, target_id, app_id, old, new, purge, hook):
+def _transact(root, target_id, app_id, old, new, prior, purge, hook):
     directory = _dir(root, "packages", create=True)
     txid = "g-" + uuid.uuid4().hex
     stage_name = "." + txid
-    if os.path.lexists(directory / stage_name):
+    if any(os.path.lexists(directory / name) for name in (stage_name, ".retired-" + txid)):
         _bad_state("stage already exists")
     journal = {"format_version": 1, "target_id": target_id, "id": app_id, "transaction": txid,
-               "old": _digest(old), "new": _digest(new), "purge": purge}
+               "old": _digest(old), "new": _digest(new), "prior": prior, "purge": purge}
     _phase(directory, journal, "staging", hook)
     if new:
         _stage(directory, stage_name, new, hook)
@@ -367,10 +384,10 @@ def install(target, target_id, source, *, dry_run=False, allow_downgrade=False, 
                 return _report("ALREADY_INSTALLED", target_id, app_id)
             if incoming < current and not allow_downgrade:
                 deploy._fail("DOWNGRADE_REFUSED", "use --allow-downgrade for an older version")
-        _state_package(directory, "." + app_id + ".previous", app_id)
+        prior = _digest(_state_package(directory, "." + app_id + ".previous", app_id))
         if dry_run:
             return dict(_report("DRY_RUN", target_id, app_id), writes=0)
-        _transact(root, target_id, app_id, old, new, False, hook)
+        _transact(root, target_id, app_id, old, new, prior, False, hook)
         return _report("UPDATED" if old else "INSTALLED", target_id, app_id)
 
 
@@ -382,14 +399,14 @@ def remove(target, target_id, app_id, *, purge_data=False, dry_run=False, hook=N
         old = _state_package(directory, app_id, app_id)
         if not old:
             deploy._fail("NOT_INSTALLED", "no active package for this ID")
-        _state_package(directory, "." + app_id + ".previous", app_id)
+        prior = _digest(_state_package(directory, "." + app_id + ".previous", app_id))
         if purge_data:
             data = _data(root, app_id)
             if data:
                 _reject_mounts(data)
         if dry_run:
             return dict(_report("DRY_RUN", target_id, app_id), writes=0)
-        _transact(root, target_id, app_id, old, None, purge_data, hook)
+        _transact(root, target_id, app_id, old, None, prior, purge_data, hook)
         return _report("REMOVED", target_id, app_id)
 
 
@@ -404,7 +421,7 @@ def rollback(target, target_id, app_id, *, hook=None):
         old = _state_package(directory, app_id, app_id)
         if _digest(old) == _digest(backup):
             _bad_state("backup and active generations are identical")
-        _transact(root, target_id, app_id, old, backup, False, hook)
+        _transact(root, target_id, app_id, old, backup, _digest(backup), False, hook)
         return _report("ROLLED_BACK", target_id, app_id)
 
 

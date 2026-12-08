@@ -434,3 +434,124 @@ class Transactions(Fixture):
             self.assertEqual(tree, snapshot(self.target))
         journal.write_bytes(encoded(original))
         self.success("recover")
+
+    def test_recover_preserves_unexpected_backup(self):
+        self.success("install", self.src)
+        self.success("install", self.update)
+        third = self.base / "new"
+        package(third, "3.0.0")
+
+        def crash(event):
+            if event == "activated":
+                raise RuntimeError("interruption")
+
+        with self.assertRaises(RuntimeError):
+            packages.install(self.target, "host", third, hook=crash)
+        backup = self.live.parent / ("." + ID + ".previous")
+        protected = backup / "unexpected"
+        protected.write_bytes(b"keep")
+        self.error("STATE_INVALID", "recover")
+        self.assertEqual(b"keep", protected.read_bytes())
+        protected.unlink()
+        self.success("recover")
+        self.success("rollback", ID)
+        self.assertEqual([(ID, "2.0.0", "OK")], self.indexed())
+
+    def test_interrupted_recovery(self):
+        self.success("install", self.src)
+
+        def stop(label):
+            def crash(event):
+                if event == label:
+                    raise RuntimeError("stop")
+            return crash
+
+        with self.assertRaises(RuntimeError):
+            packages.install(self.target, "host", self.update, hook=stop("activated"))
+        saved = self.base / "saved"
+        shutil.copytree(self.target, saved)
+        events = []
+        packages.recover(self.target, "host", hook=events.append)
+        for event in events:
+            with self.subTest(event=event):
+                shutil.rmtree(self.target)
+                shutil.copytree(saved, self.target)
+                with self.assertRaises(RuntimeError):
+                    packages.recover(self.target, "host", hook=stop(event))
+                self.success("recover")
+                self.assertEqual([(ID, "2.0.0", "OK")], self.indexed())
+                self.success("rollback", ID)
+                self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
+                self.assertEqual(b"persist", self.save.read_bytes())
+
+    def test_live_digest_by_journal_phase(self):
+        self.success("install", self.src)
+
+        def stop(event):
+            if event == "ready":
+                raise RuntimeError("stop")
+
+        with self.assertRaises(RuntimeError):
+            packages.install(self.target, "host", self.update, hook=stop)
+        saved = self.base / "saved"
+        shutil.copytree(self.target, saved)
+        other = self.base / "third"
+        package(other, "3.0.0")
+        cases = 0
+        for phase in ("staging", "ready", "committed"):
+            for live in ("old", "new", "foreign"):
+                with self.subTest(phase=phase, live=live):
+                    shutil.rmtree(self.target)
+                    shutil.copytree(saved, self.target)
+                    journal = self.live.parent / packages.JOURNAL
+                    record = json.loads(journal.read_bytes())
+                    journal.write_bytes(encoded(record | {"state": phase}))
+                    stage = self.live.parent / ("." + record["transaction"])
+                    if live == "new":
+                        packages._exchange(self.live, stage)
+                    elif live == "foreign":
+                        shutil.rmtree(self.live)
+                        shutil.copytree(other, self.live)
+                        (self.live / "bin/demo.pfapp").chmod(0o755)
+                    accepted = ((phase in ("staging", "ready") and live == "old")
+                                or (phase in ("ready", "committed") and live == "new"))
+                    if accepted:
+                        self.success("recover")
+                        version = "1.0.0" if live == "old" else "2.0.0"
+                        self.assertEqual([(ID, version, "OK")], self.indexed())
+                    else:
+                        tree = snapshot(self.target)
+                        self.error("STATE_INVALID", "recover")
+                        self.assertEqual(tree, snapshot(self.target))
+                    cases += 1
+        self.assertEqual(9, cases)
+        print(f"Package recovery: {cases}/9 journal phase x visible generation pairs")
+
+    def test_all_entry_points_under_lock(self):
+        calls = (("install", [self.src]), ("install", [self.src, "--dry-run"]),
+                 ("remove", [ID]), ("remove", [ID, "--dry-run"]), ("rollback", [ID]),
+                 ("recover", []))
+        with packages._locked(self.target, "host"):
+            for verb, args in calls:
+                with self.subTest(verb=verb, args=args):
+                    self.error("TARGET_BUSY", verb, *args)
+
+    def test_full_snapshot_precedes_staging(self):
+        def change_source(event):
+            if event == "staging":
+                (self.src / "bin/demo.pfapp").write_bytes(b"changed")
+        packages.install(self.target, "host", self.src, hook=change_source)
+        self.assertEqual(b"inert:1.0.0", (self.live / "bin/demo.pfapp").read_bytes())
+
+    def test_reverify_staged_generation(self):
+        self.success("install", self.src)
+
+        def corrupt(event):
+            if event == "file:manifest.json":
+                self.assertEqual(1, len(list(self.live.parent.glob(".g-*"))))
+                stage = next(self.live.parent.glob(".g-*"))
+                (stage / "bin/demo.pfapp").write_bytes(b"corrupt")
+        self.rejected("STATE_INVALID", packages.install, self.target, "host", self.update,
+                      hook=corrupt)
+        self.success("recover")
+        self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
