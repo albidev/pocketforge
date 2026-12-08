@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q24 (DONE host, PR #36 merge `4fdd710`) runs explicitly mapped host emulators from Details;
+  only a clean exit updates history. Merge head `ea4fc04` passed host, sanitizer, desktop,
+  GCC 15 and pinned-image `test-sdk-mipsel` gates plus all 16 CI rows. Wave 1 is complete.
+  Q14 physical launch, stock arguments and G08 saves remain open. [Play](contracts/PLAY.md)
 - Q24 fix round 4 (REVIEW, `q24-play-details`) rejects non-regular emulator maps promptly and
   handles launcher-window close during Play and in the main loop. Host and sanitizer suites
   passed 1,090 Play checks and 18 SDL sessions each. All ten mutants failed runtime checks.
