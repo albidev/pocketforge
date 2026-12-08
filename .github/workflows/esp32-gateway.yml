@@ -67,6 +67,8 @@ jobs:
           /tmp/pf-aead
           cc -std=c11 -Wall -Wextra -Werror -I. -I../main secure_provision.c ../main/provision_aead.c provision_auth.c provision_frame.c vault.c test_secure_provision.c -lmbedcrypto -o /tmp/pf-secure-provision
           /tmp/pf-secure-provision
+          cc -std=c11 -Wall -Wextra -Werror test_device_proof.c -lmbedcrypto -o /tmp/pf-device-proof
+          /tmp/pf-device-proof
           mkdir -p /tmp/pf-esp-stub
           printf '#include <stddef.h>\nvoid esp_fill_random(void *,size_t);\n' > /tmp/pf-esp-stub/esp_random.h
           cc -std=c11 -Wall -Wextra -Werror -I/tmp/pf-esp-stub -I../main ../main/provision_crypto.c test_provision_hmac.c -lmbedcrypto -o /tmp/pf-hmac
@@ -200,6 +202,8 @@ jobs:
             apt-get install -y --no-install-recommends libmbedtls-dev:mipsel
             mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror -I. -I../main secure_provision.c ../main/provision_aead.c provision_auth.c provision_frame.c vault.c test_secure_provision.c -L/usr/lib/mipsel-linux-gnu -lmbedcrypto -o /tmp/pf-secure-mips
             QEMU_CPU=74Kf qemu-mipsel /tmp/pf-secure-mips
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror test_device_proof.c -L/usr/lib/mipsel-linux-gnu -lmbedcrypto -o /tmp/pf-device-proof
+            QEMU_CPU=74Kf qemu-mipsel /tmp/pf-device-proof
           '
   secure-runtime:
     runs-on: ubuntu-latest
