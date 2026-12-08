@@ -61,7 +61,8 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
   72 status/result pairs, 8/8 state/events, 20/20 disabled routes and four direct Q21 cases.
   Each SDL trace passed 13 sessions (six successes, two cancellations, four timeouts, one
   invalid map). Both suites passed 63 launcher hashes, 9,022 Q10 checks and 106 Q21 scenarios.
-  Host check passed 246 Python tests, six frame compilations and the file-free launcher link.
+  Host check passed 246 Python tests, six frame compilations and the portable launcher link
+  with read-only PFC1 access.
   Desktop and GCC 15 syntax (five C files) exited 0. Production nm found zero test symbols.
 - One instrumented host run measured 10/10/10/0 ms (millisecond resolution) from the first
   Q10 step through IDLE for exit zero, exit one, signal and missing executable. Full SDL
@@ -101,8 +102,8 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 - Host check and ASan/UBSan exited 0 with 1,063 Play checks each, 12 PFEM file-status parity
   vectors, 72 status/result pairs, 8/8 state/events, 20/20 disabled routes and four direct Q21
   smoke cases. Both runs passed 63 launcher hashes, 9,022 runtime checks and 106 process cases.
-  Host check ran 246 Python tests. The file-free launcher link and portable host mode passed
-  (634 Play checks). Two different scratch path lengths produced the same host assertion total.
+  Host check ran 246 Python tests. The portable launcher linked with its read-only PFC1 reader.
+  Portable host mode passed 634 Play checks. Two scratch path lengths gave the same host count.
 - Each gate ran eight dummy-driver sessions (three successes, two cancellations, two timeouts
   and one disabled map). First Q10 polls sampled 21,599,999, 21,600,000 and 21,600,001 ms.
   Host check also passed with SDL2 detection forced off and printed the skip. Desktop build and
@@ -145,7 +146,7 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   Tests verified exit codes 0 through 255, signal, missing and non-executable files, bad cwd,
   timeout, cancel, ROM bytes and nanosecond mtime. The 63 frame hashes passed, with eight
   updated Details hashes. Q10 passed 9,022 assertions and Q21 passed 106 process scenarios.
-  Host check ran 246 Python tests. The portable launcher linked without the file layer.
+  Host check ran 246 Python tests. The portable launcher linked with only PFC1 file reads.
 - Desktop, GCC 15 syntax on all ten changed C files and nine host stack-frame checks exited 0.
   Five SDL dummy runs traced two persisted successes, two timeouts and one invalid map.
   The deadline was exercised at 21,599,999, 21,600,000 and 21,600,001 ms. Native and 2x

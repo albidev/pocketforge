@@ -5,6 +5,9 @@
 A zero-initialized launcher starts with Play disabled. The caller can attach a parsed
 `const pf_emulator_map *emulators`. Keep the map and its backing bytes alive while attached.
 Games, Global Results, Favorites and Recent all open the same Details screen.
+The portable launcher's only permitted file reader is the read-only PFC1 catalog backend.
+Play uses it to check the bound record and path. The desktop owns emulator map loading, host
+file checks, process execution and gaming-state persistence. [Catalog contract](PFC1.md)
 
 A focused Play row uses the following checks, in order. The row and footer show the same reason.
 
