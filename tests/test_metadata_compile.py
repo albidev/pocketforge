@@ -1215,3 +1215,12 @@ class CompileTests(unittest.TestCase):
                 side["conflicts"][pos] = dict(valid, rejected=[])
                 self.side.write_text(json.dumps(side))
                 self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
+
+    def test_extra_declared_scalar_provenance(self):
+        side = json.loads(self.side.read_bytes())
+        game = next(g for g in side["games"] if g["title"] == "pxrun")
+        source = game["metadata"]["mame_short_name"]["provenance"]
+        self.assertEqual(self.compile()[0], 0)
+        source["extra"] = 1
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID", "-o", str(self.root / "invalid"))
