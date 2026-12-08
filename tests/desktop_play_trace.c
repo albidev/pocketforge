@@ -156,6 +156,11 @@ int pf_test_clock_gettime(clockid_t id, struct timespec *now)
     return 0;
 }
 
+static int cancels_play(enum input events)
+{
+    return events == QUIT || events == ESCAPE || events == PLAY_CLOSE;
+}
+
 static uint64_t trace_clock(void *context)
 {
     samples++;
@@ -183,7 +188,7 @@ static uint64_t trace_clock(void *context)
         }
         push(SDL_KEYDOWN, SDLK_BACKSPACE);
     }
-    if (samples == 2 && (input == QUIT || input == ESCAPE || input == PLAY_CLOSE)) {
+    if (samples == 2 && cancels_play(input)) {
         push_payloads();
     }
     uint64_t now;
@@ -229,11 +234,6 @@ static void expect_frame(FILE *trace, unsigned seq, const char *action, const ch
                      seq, action, screen, game, hash);
     CHECK(n > 0 && (size_t)n < sizeof line);
     expect_line(trace, line);
-}
-
-static int cancels_play(enum input events)
-{
-    return events == QUIT || events == ESCAPE || events == PLAY_CLOSE;
 }
 
 static void check_trace(enum input events, const char *expected)
@@ -304,6 +304,10 @@ int main(int argc, char **argv)
     run("valid.pfem", -1, NORMAL, success, 1);
     run("failing.pfem", -1, NORMAL, failed, 1);
     run("invalid.pfem", -1, NORMAL, NULL, 1);
+    alarm(3);
+    run("fifo.pfem", -1, NORMAL, NULL, 1);
+    alarm(0);
+    run("directory.pfem", -1, NORMAL, NULL, 1);
     run("valid.pfem", -1, MAIN_CLOSE, NULL, 1);
     run("waiting.pfem", deadline_ms, PLAY_CLOSE, cancel, 1);
     run("waiting.pfem", deadline_ms, QUIT, cancel, 1);
@@ -317,7 +321,7 @@ int main(int argc, char **argv)
     run("valid.pfem", -1, CLOCK_START, timeout, 5);
     run("valid.pfem", -1, CLOCK_POLL, timeout, 5);
     run("valid.pfem", -1, NORMAL, success, 6);
-    puts("desktop-play-trace: 16 SDL dummy runs, 6 successes, 3 cancels, 4 timeouts, "
-         "1 failed exit, 1 invalid, 1 main close");
+    puts("desktop-play-trace: 18 SDL dummy runs, 6 successes, 3 cancels, 4 timeouts, "
+         "1 failed exit, 3 rejected maps, 1 main close");
     return 0;
 }
