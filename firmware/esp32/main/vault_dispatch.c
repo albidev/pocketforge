@@ -3,6 +3,9 @@
 #include "provision_aead.h"
 #include "provision_frame.h"
 #include "vault_nvs.h"
+#include "service_trust.h"
+#include "mbedtls/md.h"
+#include "mbedtls/platform_util.h"
 #include <stdio.h>
 #include <string.h>
 static pf_provision_auth challenge;
@@ -32,6 +35,30 @@ const char *pf_vault_dispatch(const char *cmd,uint32_t now,int entropy_ready,int
         out[74]='\n';out[75]=0;return out;
     }
     if(!challenge.active)goto fail;
+    if(!strncmp(cmd,"VAULT TIME ",11)){
+        char epoch[11],tag[65],extra;
+        if(frame.active||sscanf(cmd+11,"%10s %64s %c",epoch,tag,&extra)!=2||
+           strlen(epoch)!=10||strspn(epoch,"0123456789")!=10||
+           strlen(tag)!=64||strspn(tag,"0123456789abcdef")!=64)goto fail;
+        unsigned char msg[58],expected[32]={0},received[32];
+        memcpy(msg,"PF-CLOCK-SYNC-V1",16);
+        memcpy(msg+16,challenge.nonce,32);memcpy(msg+48,epoch,10);
+        for(unsigned i=0;i<32;i++){
+            unsigned a=tag[2*i],b=tag[2*i+1];
+            received[i]=(unsigned char)((a<='9'?a-'0':a-'a'+10)*16+(b<='9'?b-'0':b-'a'+10));
+        }
+        const mbedtls_md_info_t *md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+        int rc=md?mbedtls_md_hmac(md,auth_key.key,sizeof auth_key.key,msg,sizeof msg,expected):-1;
+        volatile unsigned diff=0;
+        for(unsigned i=0;i<32;i++)diff|=expected[i]^received[i];
+        mbedtls_platform_zeroize(expected,sizeof expected);
+        reset();
+        if(rc||diff)return "ERR VAULT\n";
+        int64_t seconds=0;
+        for(unsigned i=0;i<10;i++)seconds=seconds*10+epoch[i]-'0';
+        if((int64_t)(time_t)seconds!=seconds||pf_service_clock_accept((time_t)seconds,1))return "ERR CLOCK\n";
+        return "OK CLOCK\n";
+    }
     if(!strncmp(cmd,"VAULT BEGIN ",12)){
         unsigned total;char ref[16],extra;
         if(frame.active||sscanf(cmd+12,"%15s %u %c",ref,&total,&extra)!=2||
