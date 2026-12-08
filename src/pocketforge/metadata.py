@@ -392,6 +392,12 @@ def filename_stem(path):
     return basename[:dot] if 0 < dot < len(basename) - 1 else basename
 
 
+def filename_values(stem):
+    tags = gaming.metadata(stem)
+    codes = {label: code for code, label in gaming.LANGUAGES.items() if len(code) == 2}
+    return {"regions": tags["regions"], "languages": [codes[label] for label in tags["languages"]]}
+
+
 def build_sidecar(catalog_path, root_id, provider_paths, output):
     if not isinstance(catalog_path, (str, os.PathLike)) or not os.fspath(catalog_path):
         _fail("IO_ERROR", "catalog path must be non-empty")
@@ -452,15 +458,10 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
             "mame_short_name": dict(unknown),
         }
         stem = filename_stem(game["path"])
-        for field in ("regions", "languages"):
-            values = gaming.metadata(stem)[field]
+        for field, values in filename_values(stem).items():
             data[field] = [
                 {
-                    "value": val
-                    if field == "regions"
-                    else next(
-                        (k for k, v in gaming.LANGUAGES.items() if v == val and len(k) == 2), val
-                    ),
+                    "value": val,
                     "confidence": "filename",
                     "provenance": {"source": "filename"},
                 }

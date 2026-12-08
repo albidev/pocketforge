@@ -49,6 +49,7 @@ def evidence(field, raw, providers, *, conflict=False):
         if kind == "declared":
             keys(source, {"provider_index"})
             reference(source["provider_index"], providers)
+            require(source == items[0]["provenance"], "mixed declared provenance")
         elif kind == "filename" and field in SET_FIELDS and not conflict:
             require(source == {"source": "filename"}, "invalid filename provenance")
         else:
@@ -79,9 +80,14 @@ def game_records(raw, games, root, providers):
             raise metadata.MetadataError("CATALOG_MISMATCH", "game identity mismatch")
         keys(row["metadata"], FIELDS)
         values = {k: evidence(k, v, providers) for k, v in row["metadata"].items()}
+        stem = metadata.filename_stem(game["path"])
+        for field, expected in metadata.filename_values(stem).items():
+            if row["metadata"][field][0]["confidence"] != "declared":
+                require(values[field] == sorted(expected),
+                        "filename evidence disagrees with catalog")
         name = values["mame_short_name"]
         if name is not None:
-            require(game["system"] == "arcade" and name == metadata.filename_stem(game["path"]),
+            require(game["system"] == "arcade" and name == stem,
                     "invalid MAME short name")
         require(name is not None or values["parent_short_name"] is None,
                 "parent requires an arcade short name")
@@ -102,7 +108,12 @@ def conflict_ids(raw, by_id, providers):
         kept = evidence(field, item["kept"], providers, conflict=True)
         rejected = evidence(field, item["rejected"], providers, conflict=True)
         require(kept != rejected, "identical conflict alternatives")
-        selected = evidence(field, by_id[gid]["metadata"][field], providers)
+        raw_selected = by_id[gid]["metadata"][field]
+        selected = evidence(field, raw_selected, providers, conflict=True)
+        winner = raw_selected[0] if field in SET_FIELDS else raw_selected
+        earlier = item["kept"][0] if field in SET_FIELDS else item["kept"]
+        require(winner["provenance"]["provider_index"] <= earlier["provenance"]["provider_index"],
+                "conflict winner violates provenance tie-break")
         require(kept == selected, "conflict disagrees with selected evidence")
         conflicts.add(gid)
     return conflicts

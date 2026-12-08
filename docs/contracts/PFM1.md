@@ -82,6 +82,10 @@ byte limit. The strict UTF-8 JSON sidecar limit is 67,108,864 bytes inclusive. T
 validates the catalog, digest, one-to-one Q07 IDs, title and system, provider references,
 evidence, conflicts and warnings. It maps games into PFC1 order regardless of JSON game order.
 It copies selected region/language evidence and resolves parents without traversing recursively.
+For a field without a declaration, the compiler re-derives the complete filename evidence from
+the catalog stem. Each conflict must retain the selected declared value or set. Its recorded
+winner can have a higher registry index if a later identical declaration won the provenance
+tie-break. Contradictions return SIDECAR_INVALID.
 An absent, foreign or duplicate game cannot silently acquire another game's metadata.
 The PFC1 and sidecar remain read-only. Publication uses the existing metadata parent and input
 identity checks and Q07 pinned-directory atomic replacement. See [METADATA.md](METADATA.md).

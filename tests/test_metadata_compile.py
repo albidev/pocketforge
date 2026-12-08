@@ -284,3 +284,59 @@ class CompileTests(unittest.TestCase):
                 self.assertEqual(self.compile()[0], 0)
                 rows = list(struct.iter_unpack("<BB23sHH", self.out.read_bytes()[41:]))
                 self.assertEqual((rows[1][0], *rows[1][3:]), (7, 0, 1))
+
+    def test_filename_evidence_matches_catalog(self):
+        for path, field, values in (("no-tags.zip", "regions", ["Japan"]),
+                                    ("Tags (En,Fr).zip", "languages", ["en"]),
+                                    ("Tags (Japan).zip", "regions", ["unknown"])):
+            with self.subTest(path=path):
+                self.games = [dict(system="nes", path=path, title="Untagged display title")]
+                self.build()
+                self.assertEqual(self.compile()[0], 0)
+                side = json.loads(self.side.read_bytes())
+                kind = "unknown" if values == ["unknown"] else "filename"
+                source = "none" if kind == "unknown" else "filename"
+                side["games"][0]["metadata"][field] = [
+                    dict(value=v, confidence=kind, provenance={"source": source}) for v in values
+                ]
+                self.side.write_text(json.dumps(side))
+                self.error("SIDECAR_INVALID")
+
+    def test_conflict_requires_selected_declaration(self):
+        self.games = [dict(system="nes", path="Title (Japan).nes", title="Title")]
+        self.build()
+        side = json.loads(self.side.read_bytes())
+        game = side["games"][0]
+        def claim(value):
+            return [dict(value=value, confidence="declared", provenance={"provider_index": 0})]
+        side["conflicts"] = [dict(game_id=game["game_id"], field="regions",
+                                  kept=claim("Japan"), rejected=claim("USA"))]
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID")
+
+    def test_conflict_provenance_after_tie(self):
+        providers = []
+        for name, region, checksum in (("B", "USA", "a"), ("C", "Japan", "b"), ("A", "USA", "a")):
+            self.spec["provenance"]["provider_name"] = name
+            self.spec["entries"] = [dict(mame_short_name="pxrun", sha1=checksum * 40,
+                                         regions=[dict(value=region, confidence="declared")])]
+            path = self.root / name
+            path.write_text(json.dumps(self.spec))
+            providers.append(path)
+        metadata.build_sidecar(self.cat, "main", providers, str(self.side))
+        self.assertEqual(self.compile()[0], 0)
+        baseline = self.side.read_bytes()
+        for field in ("sha1", "regions"):
+            with self.subTest(field=field):
+                side = json.loads(baseline)
+                conflict = next(c for c in side["conflicts"] if c["field"] == field)
+                game = next(g for g in side["games"] if g["game_id"] == conflict["game_id"])
+                selected = game["metadata"][field]
+                kept = conflict["kept"]
+                if field == "regions":
+                    selected, kept = selected[0], kept[0]
+                self.assertEqual(selected["provenance"]["provider_index"], 0)
+                self.assertEqual(kept["provenance"]["provider_index"], 1)
+                selected["provenance"]["provider_index"] = 2
+                self.side.write_text(json.dumps(side))
+                self.error("SIDECAR_INVALID")
