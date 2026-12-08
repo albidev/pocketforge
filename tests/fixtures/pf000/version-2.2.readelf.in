@@ -68,4 +68,3 @@ Version needs section '.gnu.version_r' contains 1 entries:
  Addr: 0000000000000350  Offset: 0x000350  Link: 8 (.dynstr)
   0x0000: Version: 1  File: libm.so.6  Cnt: 1
   0x0010:   Name: GLIBC_2.2  Flags: none  Version: 2
-

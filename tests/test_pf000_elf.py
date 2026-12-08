@@ -44,6 +44,7 @@ def report():
 
 
 def version_report(tag):
+    # Both synthetic LLVM captures share the ABI and all but the last raw string dump row.
     template = CAPTURE.with_name(f"version-{tag}.readelf.in").read_text()
     prefix = CAPTURE.with_name("version-dump-prefix.txt").read_text()
     return template.format(dump_prefix=prefix)
@@ -130,9 +131,11 @@ class ElfGate(unittest.TestCase):
 
     def test_llvm_trailing_space(self):
         data = version_report("2.2")
-        data = data.replace("531 (bytes)", "532 (bytes)").replace("2e3200 ", "2e322000")
+        data = data.replace("531 (bytes)", "532 (bytes)")
+        data = data.replace(f'{"2e3200":35} .2.', f'{"2e322000":35} .2 .')
         data = data.replace("GLIBC_2.2", "GLIBC_2.2 ")
-        lines = self.check_report(data, False, "version need GLIBC_2.2 ", ("-v", "require_dynstr=1"))
+        options = ("-v", "require_dynstr=1")
+        lines = self.check_report(data, False, "version need GLIBC_2.2 ", options)
         self.assertIn("PF-000 ABI rejected: import pf_probe_version@GLIBC_2.2 ", lines)
 
     def test_allowed(self):
