@@ -471,29 +471,32 @@ class CompileTests(unittest.TestCase):
         self.build()
         side = json.loads(self.side.read_bytes())
         child, root = sorted(side.pop("games"), key=lambda row: row["title"])
+        # These builder rows contain Child and Parent only in their synthetic names and IDs.
+        child_row = json.dumps(child, separators=(",", ":"))
+        root_row = json.dumps(root, separators=(",", ":"))
+
+        def write_chain(depth):
+            names = [f"n{i:05}" for i in range(depth + 1)]
+            pfc = catalog.compile_catalog([
+                dict(system="arcade", title=name, path=name) for name in names
+            ])
+            self.cat.write_bytes(pfc)
+            side["catalog_sha256"] = hashlib.sha256(pfc).hexdigest()
+            with self.side.open("w", encoding="utf-8") as stream:
+                header = json.dumps(side, separators=(",", ":"))
+                stream.write(header.removesuffix("}") + ',"games":[')
+                for name, parent in zip(names, names[1:]):
+                    stream.write(child_row.replace("Child", name).replace("Parent", parent))
+                    stream.write(",")
+                stream.write(root_row.replace("Parent", names[-1]) + "]}")
+
         cases = (
             ("maximum depth", 65534, (7, 0, 0, 1, 65534)),
             ("one edge over the game limit", 65535, "LIMIT_EXCEEDED"),
         )
         for branch, depth, expected in cases:
             with self.subTest(branch=branch):
-                names = [f"n{i:05}" for i in range(depth + 1)]
-                games = [dict(system="arcade", title=name, path=name) for name in names]
-                pfc = catalog.compile_catalog(games)
-                self.cat.write_bytes(pfc)
-                side["catalog_sha256"] = hashlib.sha256(pfc).hexdigest()
-                rows = []
-                for i, name in enumerate(names):
-                    template = root if i == depth else child
-                    fields = template["metadata"].copy()
-                    fields["mame_short_name"] = dict(fields["mame_short_name"], value=name)
-                    if i < depth:
-                        fields["parent_short_name"] = dict(fields["parent_short_name"],
-                                                           value=names[i + 1])
-                    rows.append(dict(template, game_id=f"game:v1:main:0:{name}",
-                                     title=name, metadata=fields))
-                self.side.write_text(json.dumps(dict(side, games=rows), separators=(",", ":")))
-                rows.clear()
+                write_chain(depth)
                 if isinstance(expected, str):
                     self.error(expected)
                 else:
