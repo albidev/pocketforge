@@ -58,6 +58,27 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q26 fix round 1 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- Builder and compiler share an explicit PFC1 filename-stem rule. Python 3.11.11 and 3.14.3
+  produced identical sidecars and compiled either one to the same parent index 0 and depth 1.
+- The compiler checks filename tags, declared conflict winners and provenance tie-breaks.
+  Build reports the destination selected by its pinned writer. The contracts describe legacy
+  regeneration, both byte budgets and view reuse. A generated 79,230,180-byte sidecar built
+  successfully and compile returned LIMIT_EXCEEDED. [PFM1](contracts/PFM1.md)
+- Host check and ASan/UBSan each exited 0 with 58 PFM1 vectors, 4,000 seeded iterations,
+  417,465 checks, 63 launcher hashes and 18 SDL sessions. Both Python versions passed 56
+  metadata tests. Python 3.11 discovery passed 280 tests. GCC 15 syntax and added-line width
+  checks exited 0, with zero long lines.
+- All nine reviewer survivors reproduced at `3225810`. All 39 final mutations failed at
+  runtime (23 earlier, 12 reviewer, four additional). Shared C tests now include direct
+  empty-message and abc SHA-256 checks.
+- Maintainer pinned QEMU at `3225810` ran
+  `qemu-mipsel build/metadata-test-mipsel tests/fixtures/pfm1` and reported
+  `PFM1: 54 vectors, 4000 seeded parity iterations, 417339 checks`.
+  Round-1 pinned MIPS/QEMU: not run (no docker). Socket access exited 126.
+  Device timing, physical validation, region/clone UI and G03/G04 remain open.
+
 ### Q26 compiled metadata (2026-12-08, `q26-metadata-index`, REVIEW)
 
 - The compiler binds each index to the count and SHA-256 of exact PFC1 bytes. Its C reader

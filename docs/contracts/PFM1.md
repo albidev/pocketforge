@@ -79,14 +79,14 @@ and original providers. Matching Q07 IDs alone cannot detect an edit to rank or 
 
 The compiler reads regular files through nonblocking descriptors. PFC1 retains its existing
 byte limit of 2,147,483,647 bytes. The compile limit for strict UTF-8 JSON is 67,108,864 bytes
-inclusive. Build can emit a larger sidecar even within the 65,535-record limit: long titles,
+inclusive. Build can emit a larger sidecar even within the 65,535-record limit. Long titles,
 paths or provider evidence can push it over the byte budget. For example, 30,000 synthetic
 records with 1,023-byte titles and paths build a 79,230,180-byte sidecar without providers.
 Compile returns LIMIT_EXCEEDED before decoding an oversized sidecar. The compiler
 validates the catalog, digest, one-to-one Q07 IDs, title and system, provider references,
 evidence, conflicts and warnings. It maps games into PFC1 order regardless of JSON game order.
 It copies selected region/language evidence and resolves parents without traversing recursively.
-For a field without a declaration, the compiler re-derives the complete filename evidence from
+For regions or languages without a declaration, the compiler re-derives filename evidence from
 the catalog stem. Each conflict must retain the selected declared value or set. Its recorded
 winner can have a higher registry index if a later identical declaration won the provenance
 tie-break. Contradictions return SIDECAR_INVALID.
@@ -138,6 +138,8 @@ out-of-range index. A zero-initialized or failed view contains no records.
 
 Host tests compare synthetic golden bytes, compiler output, malformed records and seeded
 mutations with an independent Python oracle. Sanitizers exercise the same portable test binary
-source and vectors. QEMU and physical HC1600 validation remain open. Region/clone filter UI,
+source and vectors. The maintainer ran the 54-vector suite under pinned mipsel QEMU at
+`3225810`. The expanded suite awaits a pinned rerun. HC1600 timing and physical validation
+remain open. Region/clone filter UI,
 launcher integration, licensed DAT converters, metadata downloads, conflict presentation and
 physical deployment remain outside Q26. G03/G04 stay open.

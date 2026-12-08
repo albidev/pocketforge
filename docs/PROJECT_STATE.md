@@ -3,6 +3,11 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q26 fix round 1 (REVIEW, `q26-metadata-index`) freezes filename stems across Python versions
+  and rejects contradictory filename/conflict evidence. Host and sanitizer suites passed 417,465
+  PFM1 checks. All 39 mutants failed at runtime. The maintainer passed 417,339 checks in pinned
+  QEMU at `3225810`. The expanded QEMU suite and hardware validation remain open.
+  [PFM1](contracts/PFM1.md)
 - Q26 (REVIEW, `q26-metadata-index`) compiles Q08b sidecars and binds the portable PFM1 reader
   to exact catalog bytes. Host and sanitizer suites passed 417,339 checks, including 4,000
   seeded mutations. All 23 mutants failed runtime tests. MIPS/QEMU, region/clone UI and
