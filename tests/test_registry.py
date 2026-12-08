@@ -141,6 +141,58 @@ class Discovery(ReaderParity, unittest.TestCase):
         self.assertEqual(source.read_bytes(), original)
         self.assertFalse((source.parent / "new").exists())
 
+    def test_search_only_app_manifest_alias(self):
+        source = self.app("a.b")
+        original = source.read_bytes()
+        self.output.hardlink_to(source)
+        self.addCleanup(source.parent.chmod, source.parent.stat().st_mode & 0o7777)
+        source.parent.chmod(0o111)
+        self.assertEqual(self.build(status=2)["code"], "OUTPUT_INVALID")
+        self.assertTrue(self.output.samefile(source))
+        self.assertEqual(self.output.read_bytes(), original)
+        if getattr(os, "O_SEARCH", 0) or getattr(os, "O_PATH", 0):
+            unrelated = self.base / "other"
+            unrelated.write_bytes(b"other")
+            self.output.unlink()
+            self.output.hardlink_to(unrelated)
+            self.build()
+            self.assertEqual(unrelated.read_bytes(), b"other")
+            if not os.access(source.parent, os.R_OK):
+                row, = self.cli("apps-list", self.output)["entries"]
+                self.assertEqual((row["state"], row["reason"]), ("INVALID", "FILE_READ"))
+
+    def test_unknown_input_identity_rechecks_link_count(self):
+        source = self.app("a.b")
+        original = source.read_bytes()
+        real_stat = os.stat
+        real_sync = os.fsync
+
+        def deny_metadata(path, *args, **kwargs):
+            if path == "manifest.json":
+                raise PermissionError("input metadata unavailable")
+            return real_stat(path, *args, **kwargs)
+
+        def link_after_write(fd):
+            if not self.output.exists():
+                self.output.hardlink_to(source)
+            real_sync(fd)
+
+        self.output.write_bytes(b"old index")
+        with mock.patch.object(os, "stat", side_effect=deny_metadata):
+            self.build()
+            row, = self.cli("apps-list", self.output)["entries"]
+            self.assertEqual((row["state"], row["reason"]), ("INVALID", "FILE_READ"))
+            self.output.unlink()
+            with mock.patch.object(os, "fsync", side_effect=link_after_write):
+                self.assertEqual(self.build(status=2)["code"], "OUTPUT_INVALID")
+            self.assertTrue(self.output.samefile(source))
+            with mock.patch.object(registry.storage.secrets, "token_hex") as temp_name:
+                self.assertEqual(self.build(status=2)["code"], "OUTPUT_INVALID")
+                temp_name.assert_not_called()
+        self.assertTrue(self.output.samefile(source))
+        self.assertEqual(self.output.read_bytes(), original)
+        self.assertEqual(list(self.base.glob(".pf-tmp-*")), [])
+
     def test_output_checks_each_visited_identity(self):
         # Exercise path validation with a recording publisher and synthetic protected identities.
         visited = self.base / "visited"

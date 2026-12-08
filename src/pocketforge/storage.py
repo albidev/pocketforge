@@ -126,19 +126,19 @@ def _sync_temp(fd, data, fault=None):
         os.close(fd)
 
 
-def atomic_write_at(parent_fd, name, data, protected):
+def atomic_write_at(parent_fd, name, data, protected, *, require_single_link=False):
     """Q07 replacement at a pinned directory, excluding observed input (device, inode) pairs."""
     if len(_relative_path(name)) != 1:
         raise StorageError(INVALID, "output must be a single filename")
     if not isinstance(data, (bytes, bytearray, memoryview)):
         raise StorageError(INVALID, "data must be bytes-like")
     try:
-        _replace_at(parent_fd, name, data, protected)
+        _replace_at(parent_fd, name, data, protected, require_single_link)
     except OSError as error:
         raise _from_os_error(error) from error
 
 
-def _replace_at(parent_fd, name, data, protected):
+def _replace_at(parent_fd, name, data, protected, require_single_link):
     if type(parent_fd) is not int:
         raise StorageError(INVALID, "output parent must be an integer descriptor")
     try:
@@ -157,6 +157,8 @@ def _replace_at(parent_fd, name, data, protected):
             return
         if not stat.S_ISREG(info.st_mode) or (info.st_dev, info.st_ino) in protected:
             raise StorageError(INVALID, "output aliases an input or has the wrong type")
+        if require_single_link and info.st_nlink > 1:
+            raise StorageError(INVALID, "multiply linked output may alias an unobserved input")
 
     check_target()
     while True:

@@ -159,7 +159,10 @@ multi-file transaction or a generation manager.
 The Python `atomic_write_at(parent_fd, name, data, protected)` entry point accepts a borrowed
 integer directory descriptor suitable for `fsync`, one safe basename, bytes-like data and a set
 of protected (device, inode) pairs. It checks the destination type and identity before creating
-a temporary file and again before replacement. A descriptor for a regular file returns
+a temporary file and again before replacement. The optional keyword `require_single_link=True`
+also rejects an existing destination with more than one hard link at both checks (`invalid`).
+Use it when the set of protected input identities may be incomplete.
+A descriptor for a regular file returns
 `invalid`. OS failures use section 5's errno mapping, including an invalidated descriptor
 (`EBADF` → `io`). After exclusive creation succeeds, cleanup on failure is best effort.
 If unlink also fails, the primary error is reported and the temporary file may remain.

@@ -1,6 +1,7 @@
 """Host discovery and compiled PFA v1 app listings (contracts/APP_REGISTRY.md)."""
 from collections import Counter, deque
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 import errno
 import os
 from pathlib import Path
@@ -39,9 +40,19 @@ def _identity(info):
     return info.st_dev, info.st_ino
 
 
+@dataclass
+class _InputIdentities:
+    known: set = field(default_factory=set)
+    complete: bool = True
+
+
+def _search_access():
+    return getattr(os, "O_SEARCH", 0) or getattr(os, "O_PATH", 0) or os.O_RDONLY
+
+
 @contextmanager
-def _directory(path, *, parent=None):
-    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+def _directory(path, *, parent=None, access=os.O_RDONLY):
+    fd = os.open(path, access | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
     try:
         yield fd
     finally:
@@ -61,8 +72,9 @@ def _read_regular(name, info, limit, *, directory=None):
 def _entry(root, name, protected):
     row = dict.fromkeys(FIELDS, "")
     row.update(directory=name, required=[], state="INVALID", reason="FILE_READ")
+    identified = False
     try:
-        with _directory(name, parent=root) as app:
+        with _directory(name, parent=root, access=_search_access()) as app:
             inputs = {}
             for leaf in ("manifest.json", ".disabled"):
                 try:
@@ -70,15 +82,20 @@ def _entry(root, name, protected):
                 except FileNotFoundError:
                     continue
                 inputs[leaf] = info
-                protected.add(_identity(info))
+                protected.known.add(_identity(info))
+            identified = True
             if "manifest.json" not in inputs:
                 return row
             disabled = ".disabled" in inputs
             if disabled and not stat.S_ISREG(inputs[".disabled"].st_mode):
                 return row
-            data = _read_regular("manifest.json", inputs["manifest.json"], manifest.MAX_FILE_BYTES,
-                                 directory=app)
+            # Metadata needs only search permission. Listing a valid app also requires read access.
+            with _directory(".", parent=app) as readable:
+                data = _read_regular("manifest.json", inputs["manifest.json"],
+                                     manifest.MAX_FILE_BYTES, directory=readable)
     except OSError:
+        if not identified:
+            protected.complete = False
         return row
 
     result = manifest.validate_bytes(data)
@@ -140,7 +157,7 @@ def _output_parent(path, forbidden):
     # Keep '..' and expand each link relative to its containing directory.
     path = path.absolute()
     parts = deque(path.parts[1:])
-    access = getattr(os, "O_SEARCH", 0) or getattr(os, "O_PATH", 0) or os.O_RDONLY
+    access = _search_access()
     flags = access | os.O_DIRECTORY | os.O_NOFOLLOW
     fd = os.open(path.anchor, flags)
     links = 0
@@ -168,14 +185,15 @@ def _output_parent(path, forbidden):
         os.close(fd)
 
 
-def _output(root_info, output, data, protected):
+def _output(root_info, output, data, protected, *, require_single_link=False):
     if os.path.basename(output) in ("", ".", ".."):
         raise RegistryError("OUTPUT_INVALID", "output requires a filename")
     path = Path(output)
     try:
         forbidden = protected | {_identity(root_info)}
         with _output_parent(path.parent, forbidden) as fd:
-            storage.atomic_write_at(fd, path.name, data, protected)
+            storage.atomic_write_at(fd, path.name, data, protected,
+                                    require_single_link=require_single_link)
     except storage.StorageError as exc:
         code = "OUTPUT_INVALID" if exc.status == storage.INVALID else "IO"
         raise RegistryError(code, str(exc)) from exc
@@ -184,7 +202,7 @@ def _output(root_info, output, data, protected):
 def build_index(root, output):
     if not os.fspath(root):
         raise RegistryError("IO", "empty apps root")
-    protected = set()
+    protected = _InputIdentities()
     with _directory(Path(root)) as fd:
         names = []
         with os.scandir(fd) as inputs:
@@ -196,7 +214,8 @@ def build_index(root, output):
                 names.append(entry.name)
         rows = [_entry(fd, name, protected) for name in sorted(names, key=os.fsencode)]
         data = _encode(rows)
-        _output(os.fstat(fd), output, data, protected)
+        _output(os.fstat(fd), output, data, protected.known,
+                require_single_link=not protected.complete)
     return {"count": len(rows), "bytes": len(data)}
 
 

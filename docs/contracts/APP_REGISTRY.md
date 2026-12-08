@@ -53,7 +53,10 @@ parent needs read access for its sync-capable descriptor and write/search access
 The output leaf must be a Q07-safe basename and either absent or a regular non-symlink file.
 Check its device and inode against all observed manifests and markers before writing and again
 before replacement. These checks cover case aliases on case-insensitive filesystems, normalization
-aliases and hard links.
+aliases and hard links. Discovery uses a search-only app directory descriptor where available
+to identify inputs even when the directory lacks read permission. If any input identity cannot
+be determined, both destination checks reject a file with more than one hard link
+(`OUTPUT_INVALID`). A missing input has no identity to protect.
 
 `storage.atomic_write_at(parent_fd, name, data, protected)` uses Q07's write-all and file sync
 in the pinned parent directory, followed by same-directory replacement and directory sync.
