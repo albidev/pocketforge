@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q24 fix round 1 (REVIEW, `q24-play-details`) discards input during host Play and cancels on
+  Quit or Escape. Host and sanitizer suites passed 1,063 Play checks and eight SDL runs each.
+  Twelve PFEM file statuses agree with Python. All eight review mutants failed runtime assertions.
+  The pinned MIPS/QEMU gate and physical handoff remain open. [Play](contracts/PLAY.md)
 - Q24 (REVIEW, `q24-play-details`) runs explicitly mapped host emulators from Details.
   Only a clean exit updates history for the captured Q07 ID. Host and sanitizer suites passed
   262 process cases each. Five SDL dummy-driver runs covered persistence, invalid PFEM and the

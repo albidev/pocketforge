@@ -76,28 +76,46 @@ build/graphics-desktop games.pfc --emulators example.pfem \
 
 Select absolute emulator and ROM directories. Select a separate writable gaming directory to
 persist history. The ROM root ID defaults to `main` and can be set with `--rom-root-id`.
-The desktop reads up to 4,096 map bytes and probes one additional byte for overflow. It parses
-an in-bounds map once. Read failure reports IO, excess input reports LIMIT, and malformed input
-reports the PFEM status name. The app continues with Play disabled if loading fails.
+The desktop dispatches the PFEM envelope before applying the 4,096-byte v1 limit.
+An oversized v1 file reports LIMIT, a valid future version reports UNSUPPORTED and a malformed
+envelope reports CORRUPT. The loader reads an initial 4,097 bytes at most. If a future version
+number continues beyond that prefix, it scans its remaining digits and line ending with bounded
+storage. Read failure reports IO. The app logs the status and disables Play on a load failure.
 
 At use time the desktop checks the ROM, executable and optional core under their selected roots
 with Q07 and requires regular files. Keep the trusted host trees stable from preflight through
 exec. The ROM is an input path. The adapter does not open it for writing. The child receives
 exactly `LANG=C`. Q21 checks the executable and cwd and executes the PFEM vector directly.
 
-The host window blocks while the child runs. Q10 acquires all three host no-op resource leases.
-The desktop polls at 10 ms intervals and times out after six hours (21,600,000 ms from start).
-The deadline includes the instant it is reached. Q21 has a separate startup handshake deadline.
-After restoration the app finishes the request, saves dirty gaming state and redraws.
+The SDL thread owns the foreground run and Q10 acquires all three host no-op resource leases.
+While the child runs, the desktop pumps events and discards launcher input. SDL_QUIT or Escape
+requests synchronous Q10 cancellation. After restoration the desktop records the result, saves
+dirty gaming state and exits without dispatching further actions. On normal return it discards
+input queued through the final poll and cleanup before resuming the launcher.
+
+Production uses a monotonic millisecond clock. The desktop polls immediately after startup, then
+delays 10 ms between continuing polls. The six-hour timeout (21,600,000 ms from start) includes
+the instant the deadline is reached. Q21 has a separate startup handshake deadline.
 `PF_DESKTOP_TRACE` includes one `action=play status=<name> result=<name>` line per request.
 A build or input-file rejection before Q10 launch traces ARGUMENT/NONE.
+
+The desktop loop is single-threaded and permits one active run. Its map, launcher, preflight
+path and Play plan use static storage. The clock callback returns monotonic milliseconds and the
+delay callback waits between polls. The optional event callback consumes pending input, returns
+zero to continue or nonzero to request exit, and latches exit in the desktop loop. The app supplies
+both timing callbacks and keeps their context valid through synchronous cleanup.
 
 ## Evidence and open decisions
 
 `make test-play` uses temporary synthetic catalogs, PFEM files, ROMs and an argv-recording
-emulator. It exercises the real launcher, coordinator, POSIX adapter and store on the host.
-`make test-desktop-play-trace` drives the SDL queue with the dummy video driver. Its clock
-cases check one millisecond before, exactly at and one millisecond after the foreground deadline.
+emulator. Four direct Q21 smoke cases cover exit zero, exit one, signal and a missing executable.
+These cases run with the Q10 timeout disabled. The fixture driver imposes no aggregate time limit.
+The dummy-driver trace injects a Q10 clock and delay through the desktop loop. The clock callback
+returns the start sample and then the first poll sample at deadline minus one, exactly the
+deadline or deadline plus one millisecond. Q21 keeps its real startup handshake.
+The trace also checks cancellation, input suppression, history persistence and map failure.
+`make check` and `make test-sanitize` run the trace when pkg-config finds SDL2 and print a skip
+otherwise. The desktop CI job requires SDL2 and runs both traces.
 
 `make test-sdk-mipsel` cross-builds the Play suite and fake emulator. It runs the suite's
 portable mode on the golden fixtures under QEMU, covering plans, outcomes, routes and completion.

@@ -44,6 +44,48 @@ emulator handoff, and Q25 stops before PF-000 gate 3 (replacement SD, approval).
 Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after the other.
 
 ## Progress log
+
+### Q24 — fix round 1 (2026-12-08, `q24-play-details`, REVIEW)
+
+- SDL consumes launcher input through foreground cleanup. Quit and Escape cancel Q10 and exit
+  after the single Play trace. A normal return resumes Details. Production uses a monotonic
+  clock and polls before its first delay. [Desktop Play contract](contracts/PLAY.md#sdl-desktop)
+- RED reproduced EXITED on Quit, a delay before the first poll, and LIMIT for a future PFEM.
+  GCC 15 reported frames of 12,000 bytes for main, 5,584 for Play and 4,272 for regular_input.
+  Both desktop sources now pass six frame compilations at -O0/-O2/-Os. The mipsel frame loop
+  includes desktop_play.c. desktop.c needs host SDL2. The test callers tests/play_test.c and
+  tests/desktop_play_trace.c are outside the SDK/app frame gate.
+- Host check and ASan/UBSan exited 0 with 1,063 Play checks each, 12 PFEM file-status parity
+  vectors, 72 status/result pairs, 8/8 state/events, 20/20 disabled routes and four direct Q21
+  smoke cases. Both runs passed 63 launcher hashes, 9,022 runtime checks and 106 process cases.
+  Host check ran 246 Python tests. The file-free launcher link and portable host mode passed
+  (634 Play checks). Two different scratch path lengths produced the same host assertion total.
+- Each gate ran eight dummy-driver sessions (three successes, two cancellations, two timeouts
+  and one disabled map). First Q10 polls sampled 21,599,999, 21,600,000 and 21,600,001 ms.
+  Host check also passed with SDL2 detection forced off and printed the skip. Desktop build and
+  GCC 15 syntax on all ten Q24 C sources exited 0. Production nm found zero test symbols.
+- Direct smoke now covers exit zero, exit one, signal and missing executable. Q21 retains its
+  production one-second startup handshake. The 3 s smoke deadline and aggregate 120 s fixture
+  budget were removed. The smoke-count regression took 3.60 s before and 1.01 s after on this host.
+- All eight reviewer/maintainer mutants survived the previous assertions. All eight now fail
+  runtime checks, as do three additional SDL mutants. Each was compiled and run in scratch.
+
+| Mutant | Source line | Killed by |
+|---|---|---|
+| Accept a directory | desktop_play.c:90 | test_input_types |
+| Accept a missing file | desktop_play.c:90 | test_input_types |
+| Hide a mapped core | launcher.c:1460 | test_core_row |
+| Trap stale non-A navigation | launcher.c:790 | test_stale_navigation |
+| Retain completion reason | launcher.c:156 | test_reason_lifetime |
+| Report BUSY at preflight | desktop_play.c:116 | test_input_types |
+| Retain reason on Details re-entry | launcher.c:635 | test_reason_lifetime |
+| Adopt a different store revision | launcher.c:164 | test_replaced_store |
+| Replay input from the terminal poll | desktop_play.c:140 | desktop_play_trace/run |
+| Move the deadline one ms earlier | desktop_play.c:122 | desktop_play_trace/run |
+| Move the deadline one ms later | desktop_play.c:122 | desktop_play_trace/run |
+
+- Pinned MIPS/QEMU did not run. Docker exited 126 on socket access. Ubuntu CI, Q14 physical
+  launch/return, stock arguments and G08 save compatibility remain open.
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
 ### Q24 — Play from Details (2026-12-08, `q24-play-details`, REVIEW)
