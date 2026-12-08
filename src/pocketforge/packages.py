@@ -419,8 +419,11 @@ def _finish(directory, journal, hook, sync_dir):
             stage.rename(directory / backup_name)
             sync_dir(directory)
             deploy._event(hook, "backup_saved")
-    elif _digest(_state_package(directory, backup_name, app_id)) != journal["old"]:
-        _bad_state("missing displaced generation")
+    else:
+        if _digest(_state_package(directory, backup_name, app_id)) != journal["old"]:
+            _bad_state("missing displaced generation")
+        # A visible backup rename can still be waiting for its parent sync.
+        sync_dir(directory)
     _discard(_dir(directory, retired_name))
     if journal["purge"]:
         parent = _data_parent(directory.parent)

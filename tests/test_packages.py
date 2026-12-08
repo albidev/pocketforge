@@ -1102,6 +1102,42 @@ class Transactions(Fixture):
                 reply = json.loads(result.stdout)
                 self.assertEqual(("ERROR", "HOST_UNSUPPORTED"), (reply["status"], reply["code"]))
 
+    def test_recovery_syncs_backup_before_retired_unlink(self):
+        self.success("install", self.src)
+        self.success("install", self.update)
+        root = self.live.parent
+        backup = root / ("." + ID + ".previous")
+
+        def stop(path):
+            if backup.exists() and not self.live.exists():
+                if json.loads((backup / "manifest.json").read_bytes())["version"] == "2.0.0":
+                    raise RuntimeError("before backup sync")
+            deploy._fsync_dir(path)
+
+        with self.assertRaisesRegex(RuntimeError, "before backup sync"):
+            packages.remove(self.target, "host", ID, sync_dir=stop)
+        self.assert_generation(backup, "2.0.0")
+        retired, = root.glob(".retired-*")
+        self.assert_generation(retired, "1.0.0")
+        events = []
+        fsync, unlink = os.fsync, os.unlink
+
+        def record_sync(fd):
+            fsync(fd)
+            if os.path.samestat(root.stat(), os.fstat(fd)):
+                events.append("synced packages")
+
+        def record_unlink(path, *args, **kwargs):
+            unlink(path, *args, **kwargs)
+            events.append("unlink " + os.path.basename(path))
+
+        with (mock.patch.object(os, "fsync", record_sync),
+              mock.patch.object(os, "unlink", record_unlink)):
+            self.assertEqual("RECOVERED", self.success("recover"))
+        self.assertIn("unlink demo.pfapp", events)
+        self.assertEqual("synced packages", events[0], events)
+        self.assert_package_state(None, "2.0.0")
+
     def test_committed_purge_syncs_absent_data_before_forget(self):
         self.success("install", self.src)
         journal = self.live.parent / packages.JOURNAL
@@ -1121,7 +1157,8 @@ class Transactions(Fixture):
             deploy._fsync_dir(path)
 
         packages.recover(self.target, "host", sync_dir=observe)
-        self.assertEqual([(parent, True), (self.live.parent, False)], syncs)
+        self.assertEqual([(self.live.parent, True), (parent, True), (self.live.parent, False)],
+                         syncs)
         self.assert_package_state(None, "1.0.0", purged=True)
 
     def test_exchange_errors_preserve_ready_state(self):
