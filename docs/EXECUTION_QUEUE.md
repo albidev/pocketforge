@@ -58,6 +58,23 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15c fix round 3 (2026-12-08, `q15c-package-manager`, REVIEW)
+
+- Repairing a confirmed manager-owned legacy root with `chmod 700`, recovery and reinstall
+  produced one OK index row and preserved the save. [Package contract](contracts/PACKAGES.md)
+- Recovery now syncs a visible retirement before unlinking files when install displaced no
+  active generation. Retrying after a failed target sync now syncs the target before journaling.
+- macOS host check exited 0 with 309 Python tests (two Linux-only skips). The package gate
+  exited 0 with 60 passes and those two skips, 84 transaction seams, six recovery seams and
+  9/9 recovery state pairs. The Q13 deploy gate exited 0 with 42 passes (41 original tests).
+  Host and sanitizer gates exited 0 with 63 frame hashes, 1,090 Play checks and 18 SDL runs each.
+- Both omitted syncs failed syscall-order assertions. Removing the native loader failed the
+  pointer assertion with a simulated Linux libc export on macOS. Real BSD flags passed.
+  The new native loader check and real Linux immutable and append-only tests await Linux.
+- Round-two Ubuntu and pinned MIPS/QEMU passed at `bf76ae9` (see jobs below). Local Docker
+  denied socket access (126) for round three. FAT/exFAT, device storage strategy, physical
+  durability and Q10/Q21 coordination remain open.
+
 ### Q15c fix round 2 (2026-12-08, `q15c-package-manager`, REVIEW)
 
 - A first install publishes a mode-0700 package root. Recovery distinguishes an absent journal

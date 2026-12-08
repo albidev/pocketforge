@@ -3,6 +3,11 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q15c fix round 3 (REVIEW, `q15c-package-manager`) syncs the target before an install retry
+  journals and syncs a retired backup before recovery reclaims it. macOS passed 60 package
+  tests, including the legacy root repair, and all 42 deploy tests. Two native Linux tests
+  skipped on macOS. Round-three Linux, pinned MIPS/QEMU and physical durability remain open.
+  [Packages](contracts/PACKAGES.md)
 - Q15c fix round 2 (REVIEW, `q15c-package-manager`) preserves a pending purge on rollback
   refusal and checks immutable data before detachment. macOS passed 57 package tests, including
   first-install mkdir interruptions and both directory-sync ordering regressions. At `bf76ae9`,
