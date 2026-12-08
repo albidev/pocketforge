@@ -1,5 +1,14 @@
 name: CI
-on: [push, pull_request]
+# Branches are covered by pull_request; push runs only on main, so a PR commit runs once.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+# A newer commit on the same PR supersedes the older run. Runs on main are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:

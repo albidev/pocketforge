@@ -1,7 +1,13 @@
 # Continuous integration and required checks
 
-CI is defined in `.github/workflows/ci.yml` and runs on every push and pull request. All jobs are
-offline apart from fetching packages, and none needs credentials, ROMs, firmware or hardware.
+CI is defined in `.github/workflows/ci.yml` and runs on pull requests, on pushes to `main` and on
+manual dispatch. All jobs are offline apart from fetching packages, and none needs credentials,
+ROMs, firmware or hardware.
+
+A pushed branch without a pull request gets no CI run; open the PR (a draft is enough). Each PR
+commit runs once, and a newer commit on the same PR cancels the older run. Before this change every
+PR commit started two identical runs (push and pull request) that queued for the same macOS
+runners; jobs that never got a runner ended `cancelled` with no steps and needed a rerun.
 
 | Job | Runner | Command | What it proves |
 |---|---|---|---|
