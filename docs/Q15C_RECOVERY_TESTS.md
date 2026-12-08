@@ -58,7 +58,9 @@ exchange leaves the complete old generation live and a ready journal for recover
 | P358 | Removal access | IO_ERROR | purge_permission_preflight |
 | P366 | Mounted subtree | STATE_INVALID | mount_refusals |
 | P386 | Removal depth | IO_ERROR | removal_depth_error |
+| P405 | Damaged displaced generation | STATE_INVALID | recover_preserves_unexpected_backup |
 | P406 | Displaced digest | STATE_INVALID | recovery_layout_refusals |
+| P408 | Damaged retained backup | STATE_INVALID | recover_preserves_unexpected_backup |
 | P412 | Prior digest | STATE_INVALID | recovery_layout_refusals |
 | P414 | Double retirement | STATE_INVALID | recovery_layout_refusals |
 | P416 | Missing displaced backup | STATE_INVALID | recovery_layout_refusals |

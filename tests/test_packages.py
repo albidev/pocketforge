@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 import errno
 import hashlib
 import io
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -621,27 +622,52 @@ class Transactions(Fixture):
         self.success("recover")
 
     def test_recover_preserves_unexpected_backup(self):
-        self.success("install", self.src)
-        self.success("install", self.update)
         third = self.base / "new"
         package(third, "3.0.0")
+        phases = (("ready", "activated"), ("committed", "committed"))
+        for (phase, event), role, damage in product(
+                phases, ("displaced", "retained"), ("extra-file", "descriptor-mode")):
+            with self.subTest(phase=phase, role=role, damage=damage):
+                self.select_target(f"{phase}-{role}-{damage}")
+                self.success("install", self.src)
+                self.success("install", self.update)
 
-        def crash(event):
-            if event == "activated":
-                raise RuntimeError("interruption")
+                def crash(name):
+                    if name == event:
+                        raise RuntimeError("interruption")
 
-        with self.assertRaises(RuntimeError):
-            packages.install(self.target, "host", third, hook=crash)
-        backup = self.live.parent / ("." + ID + ".previous")
-        protected = backup / "unexpected"
-        protected.write_bytes(b"keep")
-        self.error("STATE_INVALID", "recover")
-        self.assertTrue(protected.is_file())
-        self.assertEqual(b"keep", protected.read_bytes())
-        protected.unlink()
-        self.success("recover")
-        self.success("rollback", ID)
-        self.assertEqual([(ID, "2.0.0", "OK")], self.indexed())
+                with self.assertRaisesRegex(RuntimeError, "interruption"):
+                    packages.install(self.target, "host", third, hook=crash)
+                root = self.live.parent
+                journal = json.loads((root / packages.JOURNAL).read_bytes())
+                self.assertEqual(phase, journal["state"])
+                displaced = root / ("." + journal["transaction"])
+                retained = root / ("." + ID + ".previous")
+                self.assert_generation(displaced, "2.0.0")
+                self.assert_generation(retained, "1.0.0")
+                generation = displaced if role == "displaced" else retained
+                if damage == "extra-file":
+                    protected = generation / "unexpected"
+                    protected.write_bytes(b"keep")
+                else:
+                    (generation / "package.json").chmod(0o600)
+
+                active = [(ID, "3.0.0", "OK")]
+                self.assertEqual(active, self.indexed())
+                # error() snapshots the journal, all three generations, index and save.
+                self.error("STATE_INVALID", "recover")
+                self.assertEqual(active, self.indexed())
+                self.assertEqual(b"persist", self.save.read_bytes())
+
+                if damage == "extra-file":
+                    self.assertTrue(protected.is_file())
+                    self.assertEqual(b"keep", protected.read_bytes())
+                    protected.unlink()
+                else:
+                    (generation / "package.json").chmod(0o644)
+                self.assertEqual("RECOVERED", self.success("recover"))
+                self.assertEqual("ROLLED_BACK", self.success("rollback", ID))
+                self.assertEqual([(ID, "2.0.0", "OK")], self.indexed())
 
     def test_interrupted_recovery(self):
         self.success("install", self.src)
