@@ -398,6 +398,17 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertEqual(result["errors"][0]["code"], "SIDECAR_INVALID")
 
+        impossible = side["conflicts"].pop()
+        checksum = dict(kept, value="a" * 8)
+        game["metadata"]["crc32"] = checksum
+        side["conflicts"].append(dict(game_id=game["game_id"], field="crc32", kept=checksum,
+                                      rejected=dict(rejected, value="b" * 8)))
+        self.side.write_text(json.dumps(side))
+        self.assertEqual(self.compile()[0], 0)
+        side["conflicts"].append(impossible)
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID")
+
     def test_conflict_requires_selected_declaration(self):
         self.games = [dict(system="nes", path="Title (Japan).nes", title="Title")]
         self.build()
