@@ -126,6 +126,18 @@ open. No SNES test or confirmed application shutdown; no boot reliability
 claim. See hardware handoff for artifact hashes. Next: test while holding each
 control, no SD writes. Source import pending separate review.
 
+
+Follow-up REA-044 physical mapping reported by maintainer: X -> A, Y -> B,
+L1 -> A, R1 -> B, L2 -> L2, R2 -> R2; left stick right -> LEFT, left stick
+up -> UP, right stick right -> RIGHT, right stick up -> A. These are logical
+digital events observed under FC, not verified hardware wiring. One bottom-left
+stick observation displayed +00001 (axis/stick not specified); no raw held
+values were recorded in the subsequent per-control table. A booleanized
+analog callback is a hypothesis, not a confirmed implementation. Do not
+synthesize independent physical buttons from shared IDs or scale 0/1 into
+proportional motion. Prefer read-only inspection of input configuration and
+separate frontend/evdev capability discovery before changing the HAL.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are
