@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q26 fix round 2 (REVIEW, `q26-metadata-index`) rejects impossible MAME short-name conflicts.
+  The host C reader verified a Python-compiled chain of depth 299. All nine round-2 mutants
+  failed runtime tests. The maintainer passed 417,465 checks in pinned QEMU at `df197d7`.
+  The round-2 QEMU run and physical validation remain open. [PFM1](contracts/PFM1.md)
 - Q26 fix round 1 (REVIEW, `q26-metadata-index`) freezes filename stems across Python versions
   and rejects contradictory filename/conflict evidence. Host and sanitizer suites passed 417,465
   PFM1 checks. All 39 mutants failed at runtime. The maintainer passed 417,339 checks in pinned

@@ -58,6 +58,29 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q26 fix round 2 (2026-12-08, `q26-metadata-index`, REVIEW)
+
+- The compiler rejects a declared `mame_short_name` conflict with SIDECAR_INVALID (exit 2).
+  Two providers matching `a.zip` by short name both declare `a`. The builder selects the
+  lowest registry index for their shared value. [Metadata contract](contracts/METADATA.md)
+- Item 7 first returned exit 0 for a forged conflict keeping `a` and rejecting `b`.
+  The regression covers that conflict both alone and after a valid CRC32 conflict.
+- All four item 8 mutants passed the prior metadata suite and failed the new assertions.
+  Python compiled a 300-node chain with depth 299. C accepted it and rejected depth 43
+  at the same node. Other tests cover the stem of `.hidden.zip`, isolated SHA-1 and CRC32
+  conflicts, and file-size rejection before JSON decoding. [PFM1](contracts/PFM1.md)
+- Host check and ASan/UBSan each passed 58 vectors, 4,000 seeded iterations, 417,465 PFM1
+  checks, 63 launcher hashes and 18 SDL sessions. Python 3.11.11 and 3.14.3 each passed 60
+  metadata tests and 284 discovery tests. Desktop build and GCC 15 syntax checks passed.
+  These gates exited 0. The line-width check found zero added lines over 100 characters.
+- All nine mutations failed at runtime. The five additional mutations admitted a short-name
+  conflict at either position, retained the first provenance on a tie, compared only the low
+  depth bytes or omitted the CRC32 conflict flag.
+- Maintainer pinned QEMU at `df197d7` reported
+  `PFM1: 58 vectors, 4000 seeded parity iterations, 417465 checks` under qemu-mipsel.
+  Round-2 MIPS/QEMU: not run (no docker). Docker socket access exited 126.
+  Device timing, physical validation, region/clone UI and G03/G04 remain open.
+
 ### Q26 fix round 1 (2026-12-08, `q26-metadata-index`, REVIEW)
 
 - Builder and compiler share an explicit PFC1 filename-stem rule. Python 3.11.11 and 3.14.3
