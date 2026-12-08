@@ -488,9 +488,13 @@ test-sample test-sample-sanitize test-sample-mipsel:
 	mkdir -p build/$@
 	$(SAMPLE_CC) $(SAMPLE_EXTRA) $(SAMPLE_FLAGS) $(SAMPLE_SRC) apps/sample/headless.c \
 		-o build/$@/headless
+	$(SAMPLE_CC) $(SAMPLE_EXTRA) $(SAMPLE_FLAGS) -Dmain=sample_headless_main \
+		-c apps/sample/headless.c -o build/$@/headless.o
+	$(SAMPLE_CC) $(SAMPLE_EXTRA) $(SAMPLE_FLAGS) $(SAMPLE_SRC) tests/sample_unbuffered.c \
+		build/$@/headless.o -o build/$@/headless-unbuffered
 	$(SAMPLE_CC) $(SAMPLE_EXTRA) $(SAMPLE_FLAGS) $(SAMPLE_SRC) tests/sample_test.c \
 		-o build/$@/sample-test
-	sh tests/sample_cli.sh $(SAMPLE_RUN) build/$@/headless
+	sh tests/sample_cli.sh build/$@ $(SAMPLE_RUN)
 	$(SAMPLE_PIPE_TEST)
 	$(SAMPLE_RUN) build/$@/headless '$(SAMPLE_SCRIPT)' > build/$@/frames.txt
 	$(SAMPLE_RUN) build/$@/sample-test $(SAMPLE_FIXTURES) < build/$@/frames.txt

@@ -1,12 +1,32 @@
 #!/bin/sh
-# Remaining arguments launch the headless binary, optionally through qemu-user.
+# The binary directory may be followed by a runner such as qemu-user.
 set -eu
+bin_dir=$1
+shift
 capture=$(mktemp -d build/sample-cli.XXXXXX)
 cleanup() {
     rm -f "$capture/stdout" "$capture/stderr"
     rmdir "$capture"
 }
 trap cleanup 0
+
+output_error() {
+    label=$1
+    shift
+    rc=0
+    "$@" 1<"$capture/stdout" 2>"$capture/stderr" || rc=$?
+    if [ "$rc" -ne 1 ] || [ -s "$capture/stderr" ]; then
+        echo "$label: expected exit 1 and empty stderr (rc=$rc)" >&2
+        exit 1
+    fi
+}
+
+# Open the same regular file read-only on fd 1 for each run.
+: >"$capture/stdout"
+output_error immediate_printf "$@" "$bin_dir/headless-unbuffered" B
+set -- "$@" "$bin_dir/headless"
+output_error flush_app_exit "$@" B
+output_error flush_input_end "$@" U
 
 reject() {
     label=$1
@@ -43,10 +63,4 @@ if [ "$before" != "$after" ] || [ "$(printf '%s\n' "$after" | wc -l)" -ne 1 ]; t
     echo 'exit_suffix: expected only the initial frame' >&2
     exit 1
 fi
-rc=0
-"$@" B 1<"$capture/stdout" 2>"$capture/stderr" || rc=$?
-if [ "$rc" -ne 1 ] || [ -s "$capture/stderr" ]; then
-    echo "flush_failure: expected exit 1 and empty stderr (rc=$rc)" >&2
-    exit 1
-fi
-echo 'sample CLI: 9 rejected scripts, 32/33-byte boundary, exit suffix, flush failure'
+echo 'sample CLI: 9 rejected scripts, 32/33-byte boundary, exit suffix, 3 stdout error paths'
