@@ -62,7 +62,65 @@ def evidence(field, raw, providers, *, conflict=False):
             width = 40 if field == "sha1" else 8
             require(re.fullmatch(r"[a-fA-F0-9]{%d}" % width, value), "invalid checksum")
         values.append(value)
-    return values if field in SET_FIELDS else values[0]
+    return sorted(values) if field in SET_FIELDS else values[0]
+
+
+def game_records(raw, games, root, providers):
+    by_id = {}
+    for row in array(raw):
+        keys(row, {"game_id", "system", "title", "metadata"})
+        gid = row["game_id"]
+        require(isinstance(gid, str) and gid not in by_id, "invalid or duplicate game ID")
+        by_id[gid] = row
+    records = []
+    for game in games:
+        gid = storage.game_id(root, catalog.SYSTEM_IDS.index(game["system"]), game["path"])
+        row = by_id.get(gid)
+        if not row or row["system"] != game["system"] or row["title"] != game["title"]:
+            raise metadata.MetadataError("CATALOG_MISMATCH", "game identity mismatch")
+        keys(row["metadata"], FIELDS)
+        values = {k: evidence(k, v, providers) for k, v in row["metadata"].items()}
+        name = values["mame_short_name"]
+        if name is not None:
+            require(game["system"] == "arcade" and name == PurePosixPath(game["path"]).stem,
+                    "invalid MAME short name")
+        require(name is not None or values["parent_short_name"] is None,
+                "parent requires an arcade short name")
+        records.append((gid, values))
+    if len(by_id) != len(records):
+        raise metadata.MetadataError("CATALOG_MISMATCH", "unexpected sidecar records")
+    return records, by_id
+
+
+def conflict_ids(raw, by_id, providers):
+    conflicts = set()
+    for item in array(raw):
+        keys(item, {"game_id", "field", "kept", "rejected"})
+        gid = item["game_id"]
+        field = item["field"]
+        require(isinstance(gid, str) and gid in by_id, "unknown conflict game")
+        require(isinstance(field, str) and field in FIELDS, "unknown conflict field")
+        kept = evidence(field, item["kept"], providers, conflict=True)
+        rejected = evidence(field, item["rejected"], providers, conflict=True)
+        require(kept != rejected, "identical conflict alternatives")
+        selected = evidence(field, by_id[gid]["metadata"][field], providers)
+        require(kept == selected, "conflict disagrees with selected evidence")
+        conflicts.add(gid)
+    return conflicts
+
+
+def validate_warnings(raw, providers):
+    for item in array(raw):
+        require(isinstance(item, dict), "invalid warning")
+        fields = {"code", "mame_short_name", "provider_index"}
+        if item.get("code") == "PARENT_DANGLING":
+            fields.add("parent_short_name")
+            metadata._text(item.get("parent_short_name"), "parent_short_name")
+        else:
+            require(item.get("code") == "PARENT_CYCLE", "unknown warning")
+        keys(item, fields)
+        metadata._text(item["mame_short_name"], "mame_short_name")
+        reference(item["provider_index"], providers)
 
 
 def validate_sidecar(data, games, digest):
@@ -87,54 +145,12 @@ def validate_sidecar(data, games, digest):
         providers = len(array(side["providers"]))
         for provider in side["providers"]:
             metadata._validate_provenance(provider)
-        by_id = {}
-        for row in array(side["games"]):
-            keys(row, {"game_id", "system", "title", "metadata"})
-            gid = row["game_id"]
-            require(isinstance(gid, str) and gid not in by_id, "invalid or duplicate game ID")
-            by_id[gid] = row
-        records = []
-        for game in games:
-            gid = storage.game_id(root, catalog.SYSTEM_IDS.index(game["system"]), game["path"])
-            row = by_id.get(gid)
-            if not row or row["system"] != game["system"] or row["title"] != game["title"]:
-                raise metadata.MetadataError("CATALOG_MISMATCH", "game identity mismatch")
-            keys(row["metadata"], FIELDS)
-            values = {k: evidence(k, v, providers) for k, v in row["metadata"].items()}
-            name = values["mame_short_name"]
-            if name is not None:
-                require(game["system"] == "arcade" and name == PurePosixPath(game["path"]).stem,
-                        "invalid MAME short name")
-            require(name is not None or values["parent_short_name"] is None,
-                    "parent requires an arcade short name")
-            records.append((gid, values))
-        if len(by_id) != len(records):
-            raise metadata.MetadataError("CATALOG_MISMATCH", "unexpected sidecar records")
-        conflicts = set()
-        for item in array(side["conflicts"]):
-            keys(item, {"game_id", "field", "kept", "rejected"})
-            gid = item["game_id"]
-            field = item["field"]
-            require(isinstance(gid, str) and gid in by_id, "unknown conflict game")
-            require(isinstance(field, str) and field in FIELDS, "unknown conflict field")
-            kept = evidence(field, item["kept"], providers, conflict=True)
-            rejected = evidence(field, item["rejected"], providers, conflict=True)
-            require(kept != rejected, "identical conflict alternatives")
-            conflicts.add(gid)
-        for item in array(side["warnings"]):
-            require(isinstance(item, dict), "invalid warning")
-            fields = {"code", "mame_short_name", "provider_index"}
-            if item.get("code") == "PARENT_DANGLING":
-                fields.add("parent_short_name")
-                metadata._text(item.get("parent_short_name"), "parent_short_name")
-            else:
-                require(item.get("code") == "PARENT_CYCLE", "unknown warning")
-            keys(item, fields)
-            metadata._text(item["mame_short_name"], "mame_short_name")
-            reference(item["provider_index"], providers)
+        records, by_id = game_records(side["games"], games, root, providers)
+        conflicts = conflict_ids(side["conflicts"], by_id, providers)
+        validate_warnings(side["warnings"], providers)
         return records, conflicts
     except metadata.MetadataError as exc:
-        if exc.code.startswith("PROVIDER_") or exc.code == "KEY_DUPLICATE":
+        if exc.code.startswith("PROVIDER_") or exc.code in {"KEY_DUPLICATE", "PROVENANCE_MISSING"}:
             raise metadata.MetadataError("SIDECAR_INVALID", exc.message) from exc
         raise
 

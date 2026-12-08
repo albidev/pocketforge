@@ -348,7 +348,7 @@ def _atomic_sidecar(output, data, protected):
             _fail("OUTPUT_INVALID", "output must be a regular, non-symlink file")
     except MetadataError:
         raise
-    except (OSError, RuntimeError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         _fail("OUTPUT_INVALID", f"cannot identify output, parent, or inputs: {exc}")
 
     required_dir_fd = (os.open, os.stat, os.unlink, os.rename)
@@ -395,8 +395,6 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
     try:
         catalog_data = read_regular(catalog_path, catalog.MAX_CATALOG_BYTES)
         games = catalog.read_catalog(catalog_data)
-    except OSError as exc:
-        _fail("IO_ERROR", str(exc))
     except ValueError as exc:
         _fail("CATALOG_INVALID", str(exc))
     protected = [catalog_path, *provider_paths]

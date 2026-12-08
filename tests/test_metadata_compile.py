@@ -214,3 +214,38 @@ class CompileTests(unittest.TestCase):
         for i, (flags, mask, langs, parent, depth) in enumerate(rows):
             self.assertEqual((flags, mask, parent, depth), (0, 1 << (i % 6), 65535, 0))
             self.assertEqual(int.from_bytes(langs, "little"), 1 << i)
+
+    def test_bad_output_encoding(self):
+        self.error("OUTPUT_INVALID", "-o", str(self.root / "\ud800"))
+
+    def test_evidence_count_limit(self):
+        side = json.loads(self.side.read_bytes())
+        values = [dict(value=code, confidence="declared", provenance={"provider_index": 0})
+                  for code in metadata.LANGUAGES[:33]]
+        field = side["games"][1]["metadata"]
+        field["languages"] = values[:32]
+        self.side.write_text(json.dumps(side))
+        self.assertEqual(self.compile()[0], 0)
+        field["languages"] = values
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID")
+
+    def test_output_case_alias_and_missing_provenance(self):
+        for path in (self.cat, self.side):
+            alias = path.with_name(path.name.upper())
+            if alias.exists() and alias.samefile(path):
+                self.error("OUTPUT_INVALID", "-o", str(alias))
+        side = json.loads(self.side.read_bytes())
+        del side["providers"][0]["license"]
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID")
+
+    def test_inconsistent_conflict(self):
+        side = json.loads(self.side.read_bytes())
+        game = next(g for g in side["games"] if g["metadata"]["regions"][0]["value"] == "USA")
+        def claim(region):
+            return [dict(value=region, confidence="declared", provenance={"provider_index": 0})]
+        side["conflicts"].append(dict(game_id=game["game_id"], field="regions",
+                                      kept=claim("Europe"), rejected=claim("Japan")))
+        self.side.write_text(json.dumps(side))
+        self.error("SIDECAR_INVALID")
