@@ -98,6 +98,8 @@ After the terminal poll and cleanup, the desktop drains pending input once more.
 first seen in this drain preserves the committed Q10 result. After EXITED, the launcher records
 success and the desktop saves dirty history to the selected gaming root before exiting. Otherwise
 a normal exit from Play resumes Details. Both SDL loops release owned drop and editing text.
+The desktop and its trace compile drop-file handling with SDL 2.0.4 headers. Drop-text handling
+requires SDL 2.0.5 headers and extended editing text requires SDL 2.0.22 headers.
 
 Production uses a monotonic millisecond clock. The desktop polls immediately after startup, then
 delays 10 ms between continuing polls. The six-hour timeout (21,600,000 ms from start) includes

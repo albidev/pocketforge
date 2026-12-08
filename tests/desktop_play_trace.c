@@ -38,9 +38,13 @@ void pf_test_free(void *payload)
 
 static void push_payloads(void)
 {
-    const Uint32 types[] = {SDL_DROPFILE, SDL_DROPTEXT,
+    const Uint32 types[] = {
+        SDL_DROPFILE,
+#if SDL_VERSION_ATLEAST(2, 0, 5)
+        SDL_DROPTEXT,
+#endif
 #if SDL_VERSION_ATLEAST(2, 0, 22)
-                            SDL_TEXTEDITING_EXT,
+        SDL_TEXTEDITING_EXT,
 #endif
     };
     for (size_t i = 0; i < sizeof types / sizeof *types; i++) {

@@ -25,14 +25,19 @@ static int quit_event(const SDL_Event *event)
 
 static void release_event_payload(const SDL_Event *event)
 {
-    if (event->type == SDL_DROPFILE || event->type == SDL_DROPTEXT) {
-        SDL_free(event->drop.file);
-    }
-#if SDL_VERSION_ATLEAST(2, 0, 22)
-    if (event->type == SDL_TEXTEDITING_EXT) {
-        SDL_free(event->editExt.text);
-    }
+    switch (event->type) {
+    case SDL_DROPFILE:
+#if SDL_VERSION_ATLEAST(2, 0, 5)
+    case SDL_DROPTEXT:
 #endif
+        SDL_free(event->drop.file);
+        break;
+#if SDL_VERSION_ATLEAST(2, 0, 22)
+    case SDL_TEXTEDITING_EXT:
+        SDL_free(event->editExt.text);
+        break;
+#endif
+    }
 }
 
 static int drain_events(void)
