@@ -147,6 +147,23 @@ class PinnedWriteTests(unittest.TestCase):
         self.assertEqual(self.target.read_bytes(), b"old")
         self.assertEqual(list(self.root.glob(".pf-tmp-*")), [])
 
+    def test_fifo_destination(self):
+        self.target.unlink()
+        os.mkfifo(self.target)
+        with self.assertRaises(StorageError) as caught:
+            self.write()
+        self.assertEqual(caught.exception.status, storage.INVALID)
+        self.assertTrue(self.target.is_fifo())
+
+    def test_published_mode_under_umask_022(self):
+        previous = os.umask(0o022)
+        try:
+            self.write()
+        finally:
+            os.umask(previous)
+        self.assertEqual(self.target.read_bytes(), b"new")
+        self.assertEqual(stat.S_IMODE(self.target.stat().st_mode), 0o600)
+
     def test_parent_descriptor(self):
         with self.target.open("rb") as stream:
             for fd, status in ((stream.fileno(), storage.INVALID), (-1, storage.IO)):
