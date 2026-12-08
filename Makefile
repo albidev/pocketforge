@@ -30,6 +30,7 @@ GS_CORE_SRC = sdk/src/storage_id.c sdk/src/gaming_state_core.c
 GS_FS_SRC = sdk/src/storage.c sdk/src/gaming_state.c
 LAUNCHER_CORE = sdk/src/launcher.c sdk/src/launcher_saved.c
 LAUNCHER_SRC = $(UI_SRC) $(LAUNCHER_CORE) sdk/src/catalog.c $(GS_CORE_SRC)
+LAUNCHER_SRC += sdk/src/emulator.c
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 # The launcher links without the persistence sources. No portable object imports a file
@@ -110,6 +111,28 @@ CATALOG_FIXTURES = tests/fixtures/catalog
 STORAGE_FIXTURES = tests/fixtures/storage
 GAMING_STATE_FIXTURES = tests/fixtures/gaming_state
 GAMING_STATE_SRC = $(GS_CORE_SRC) $(GS_FS_SRC) tests/gaming_state_test.c
+GAMING_STATE_TEST = -DPF_GS_TEST_REVISION_SEED=-2 $(GAMING_STATE_SRC)
+EMULATOR_FIXTURES = tests/fixtures/emulator
+EMULATOR_SRC = sdk/src/emulator.c sdk/src/catalog.c sdk/src/storage_id.c tests/emulator_test.c
+.PHONY: test-emulator test-emulator-frames test-emulator-frames-mipsel
+test-emulator-frames: FRAME_CC = $(HOST_CC)
+test-emulator-frames-mipsel: FRAME_CC = $(CROSS_CC) $(CROSS_FLAGS)
+test-emulator-frames test-emulator-frames-mipsel:
+	mkdir -p build
+	@for src in sdk/src/emulator.c tests/emulator_test.c; do \
+		for opt in -O0 -O2 -Os; do \
+			$(FRAME_CC) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
+				-c $$src -o build/$@.o || exit 1; \
+		done; \
+	done
+
+test-emulator: test-emulator-frames
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(EMULATOR_SRC) -o build/emulator-test
+	./build/emulator-test $(EMULATOR_FIXTURES)
+	$(PYTHON) $(EMULATOR_FIXTURES)/generate.py --check
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p test_emulator.py -v
+
 .PHONY: test-catalog test-catalog-c test-catalog-python test-storage test-storage-c
 .PHONY: test-storage-python test-gaming-state test-gaming-state-c test-gaming-state-python
 test-catalog: test-catalog-c test-catalog-python
@@ -133,7 +156,7 @@ test-storage-python:
 test-gaming-state: test-gaming-state-c test-gaming-state-python
 test-gaming-state-c:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GAMING_STATE_TEST) -o build/gaming-state-test
 	./build/gaming-state-test $(GAMING_STATE_FIXTURES)
 test-gaming-state-python:
 	PYTHONPATH=src $(PYTHON) $(GAMING_STATE_FIXTURES)/generate.py --check
@@ -163,7 +186,7 @@ test-deploy:
 # not physical hardware validation.
 CROSS_FLAGS = -march=mips32r2 -mabi=32 -EL -mhard-float -static
 .PHONY: test-sdk-mipsel
-test-sdk-mipsel:
+test-sdk-mipsel: test-emulator-frames-mipsel
 	mkdir -p build
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/launcher_test.c -o build/launcher-test-mipsel
@@ -174,11 +197,14 @@ test-sdk-mipsel:
 		for src in $(LAUNCHER_CORE); do \
 			$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
 				-c $$src -o build/launcher-frame-mipsel.o || exit 1; done; done
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(EMULATOR_SRC) -o build/emulator-test-mipsel
+	$(QEMU) build/emulator-test-mipsel $(EMULATOR_FIXTURES)
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/storage.c sdk/src/storage_id.c \
 		tests/storage_test.c -o build/storage-test-mipsel
-	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GAMING_STATE_TEST) \
+		-o build/gaming-state-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/transport.c tests/transport_test.c -o build/transport-test-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(LAUNCHER_SRC) tests/saved_lists_test.c \
@@ -203,7 +229,8 @@ test-sanitize: test-search-fixture
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/catalog.c tests/catalog_test.c -o build/catalog-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/storage.c sdk/src/storage_id.c \
 		tests/storage_test.c -o build/storage-test-san
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GAMING_STATE_SRC) -o build/gaming-state-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GAMING_STATE_TEST) \
+		-o build/gaming-state-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/runtime.c tests/runtime_test.c -o build/runtime-test-san
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GRAPHICS_SRC) \
 		tests/desktop_gaming_test.c -o build/desktop-gaming-test-san
@@ -212,6 +239,8 @@ test-sanitize: test-search-fixture
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(LAUNCHER_SRC) tests/saved_lists_test.c \
 		-o build/saved-lists-san
 	./build/saved-lists-san tests/fixtures
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(EMULATOR_SRC) -o build/emulator-test-san
+	./build/emulator-test-san $(EMULATOR_FIXTURES)
 	./build/graphics-test-san
 	./build/launcher-test-san tests/fixtures
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test-san
@@ -248,7 +277,7 @@ test-metadata:
 CHECK_TARGETS = test-graphics test-launcher test-catalog test-storage test-gaming-state
 CHECK_TARGETS += test-saved-lists
 CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
-CHECK_TARGETS += test-e2e-oracle test-ui-tokens
+CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator
 CHECK_TARGETS += test-manifest test-deploy test-metadata
 check: $(CHECK_TARGETS)
 

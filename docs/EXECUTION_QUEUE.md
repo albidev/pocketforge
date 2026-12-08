@@ -25,10 +25,10 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q17 | C01/C02/C03 | BLOCKED | Q12 + approval | Physical transport capability validation |
 | Q18 | C05–C09/A07 | WAITING | Q10,Q16,Q17 | Optional connected services, gaming isolation |
 | Q19 | D08 | BLOCKED | physical access + approval | Isolated SD-only experimental Linux; not stable release dependency |
-| Q20 | G07/W04 | READY | Q09,Q10 | Versioned platform-to-core map, explicit argv/cwd; no shell |
+| Q20 | G07/W04 | REVIEW (q20-emulator-map) | Q09,Q10 | PFEM v1 map and explicit argv/cwd |
 | Q21 | G07/W04 | READY | Q10 | Host POSIX process adapter for the runtime; synthetic child only |
 | Q22 | G05 | REVIEW (q22-favorites-lists) | Q09 | Favorites, Recent and missing games |
-| Q23 | G05/W03 | READY | Q09 | Gaming-state revision for change detection without notification |
+| Q23 | G05/W03 | REVIEW (q23-gaming-revision) | Q09 | Detect gaming-state changes in Details |
 | Q24 | G06/G07 | WAITING | Q20,Q21,Q22 | Play in Details via runtime; history only after a clean exit |
 | Q25 | D01/D04 | READY | Q11 | PF-000 host gates 1-2: diagnostic Libretro core, ABI checks |
 
@@ -158,6 +158,151 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - MIPS/QEMU not run (no docker): daemon socket denied, exit 126. The frame-size gate now
   covers both launcher sources. Host evidence only; G05, Q23 revision tracking, Q24 Play
   and physical validation remain open.
+
+### Q23 — Review round 3 (2026-12-08, `q23-gaming-revision`, REVIEW)
+
+- Both Python copy paths start with plays of A and B. Replaying A through the copy must
+  preserve the source history order, counts, sequence numbers and revision. The C/Python parity
+  test checks history order, counts and revision after each successful play in A, B, A.
+- All three reviewer mutants failed the new assertions. The copy mutant changed the source's
+  first entry from B (one play) to A (two plays). Both promotion mutants kept the old revision
+  on the third play. For each mutant the combined make command exited 2 and unittest exited 1.
+- Host check, ASan/UBSan, desktop and GCC 15 syntax each exited 0. The store passed 7,042 C
+  assertions and 35 Python tests, including 45 parity vectors, 500 valid stores and 500 byte
+  mutations. The launcher passed 46 frozen hashes, 63/63 state/event pairs and 12,000 actions.
+- The maintainer verified round 2 at `ec62087`: check=0, san=0, desktop=0, gcc15=0, mips=0
+  (`make test-sdk-mipsel` in the pinned image). CI's merge replay passed the portable link
+  and QEMU SDK tests. [MIPS CI job][q23-r2-mips]
+- Round 3 used the local Git bundle after the linked index lock was denied. Docker socket
+  access was denied locally (exit 126). Physical validation and G05/W03 remain open.
+
+[q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
+
+### Q23 — Review round 2 (2026-12-08, `q23-gaming-revision`, REVIEW)
+
+- Python stores copy the three history fields into plain entries. The path-only constructor
+  raised TypeError and the post-init hook changed a count from 2 to 3 before the fix.
+- Four revision mutants passed both suites before the new assertions. On replay, the copy
+  reused its source token, two C loads of tied slots both returned revision 6, and a repeat
+  play kept its old token in C or Python. All four failed runtime assertions in both suites.
+- Host check, ASan/UBSan, desktop and GCC 15 syntax each exited 0. The store passed 7,042 C
+  assertions and 35 Python tests. The launcher passed 46 frozen hashes, 63/63 state/event pairs
+  and 12,000 actions. The portable launcher link passed.
+- At `d6a97e1` the maintainer's check, sanitizer, desktop, GCC 15 and pinned-image MIPS/QEMU
+  gates all exited 0. CI's pinned MIPS job passed on the merge replay, including the portable
+  link without libatomic. [CI job][q23-mips]
+- Round 2 used the local Git bundle because the linked index lock was denied. The maintainer
+  subsequently passed the pinned-image gate at `ec62087`, as recorded in the round 3 entry.
+  Physical validation and G05/W03 remain open.
+
+[q23-mips]: https://github.com/albidev/pocketforge/actions/runs/47946618159/job/147073656940
+
+### Q23 — Review round 1 (2026-12-08, `q23-gaming-revision`, REVIEW)
+
+- Python stores copy input lists and mutable history entries. Four ownership subcases failed
+  before the fix, including `dataclasses.replace` and separate lists holding the same entry.
+  Two independent loads also passed the isolation check. PFGS 1 bytes are unchanged.
+- The seeded C test exercises UINT64_MAX, zero and one through store operations. C and Python
+  check fresh tokens after dual-valid loads and eviction, and stable tokens on rejected adds
+  and sequence overflow. All seven review mutants passed the prior tests in scratch copies.
+  Replaying each with the new tests killed 7/7 at runtime.
+- Details documents configured-store and supported-ID precedence. An outside play while viewing
+  a CR or LF ID preserves the row and footer reason and leaves A inert. Checking the revision
+  before the ID failed six assertions across those two IDs.
+- Host `make check` and ASan/UBSan passed with 7,037 C store assertions, 46 frozen launcher
+  hashes, 63/63 launcher state/event pairs and 12,000 actions. The Python store suite passed
+  34 tests, including 45 parity vectors, 500 valid stores and 500 byte mutations. The portable
+  launcher link, desktop build and GCC 15 syntax checks passed.
+- Round 1 used the local bundle because the linked index lock was denied. Docker socket access
+  was denied locally. The round 2 entry records the maintainer and CI reruns at `d6a97e1`.
+
+### Q23 — Gaming-state revision (2026-12-08, `q23-gaming-revision`, REVIEW)
+
+- C and Python assign a 64-bit in-memory revision on resets, loads that replace state, and
+  favorite/history edits. PFGS 1 bytes are unchanged. See `docs/contracts/GAMING_STATE.md`.
+- Details remembers the revision on entry and after its own toggle. The add/remove regression
+  failed three checks on the base, including a stale A press that dirtied the store.
+  Replacement and direct edits still use `pf_launcher_gaming_changed()`.
+- Host `make check` and ASan/UBSan passed. Gaming state had 7,025 C assertions and 30 Python
+  tests. C/Python parity covered 45 vectors, 500 valid stores and 500 byte mutations. A seeded
+  host probe also matched at UINT64_MAX, zero and one. The launcher passed 46 frozen hashes,
+  63/63 state/event pairs and 12,000 actions. The portable link, desktop build and GCC 15
+  syntax checks passed. The disabled row and footer were reviewed at 640x480 and 2x.
+- All 24 source mutants failed runtime assertions. One initially survived the C suite by
+  advancing the revision on CORRUPT. Adding revision checks to the shared load vectors caught it.
+- The linked Git index lock and Docker socket were denied in the initial sandbox run.
+  See round 2 for subsequent MIPS/QEMU evidence. Physical validation and G05/W03 remain open.
+
+### Q20 — Review round 3 (2026-12-08, branch `q20-emulator-map`, REVIEW)
+
+- Both parsers return CORRUPT for invalid UTF-8 after `{rom}` in a duplicate NES row.
+  With the same vector, `row-local-utf8` (C) and `utf8-after-rows` (Python) each returned
+  DUPLICATE (7). The shared test expected CORRUPT (1).
+- The standalone C tests reuse a populated GB/NES map for an unsupported version and a valid
+  two-argument GB plan for a relative emulator root. The full cleanup checks caught a retained
+  entry count in `stale-future-map` and a populated plan in `stale-invalid-plan`.
+  All four reviewer mutants failed runtime assertions.
+- Host `make check` and ASan/UBSan each passed 957 emulator C checks and 46 launcher frame
+  hashes. The 11 emulator Python tests, full discovery (174 tests), portable link, host frame
+  gate, GCC 15 syntax check and desktop build passed.
+- At `bb606d4`, the maintainer passed `make test-sdk-mipsel` under QEMU in the pinned image
+  and reported `check=0 san=0 desktop=0 gcc15=0 mips=0`. The round-3 Docker invocation
+  exited 126 before QEMU started because the sandbox denied daemon socket access.
+- Stock launch arguments and physical handoff and return remain unverified. Q21, Q24 and
+  G07/W04 remain open.
+- The worktree index lock was denied. The local review commits are in
+  `build/q20-fix3/q20-emulator-map.bundle` on top of `bb606d4`.
+
+### Q20 — Review round 2 (2026-12-08, branch `q20-emulator-map`, REVIEW)
+
+- Both parsers return CORRUPT for a trailing header space and a NUL in a duplicate row.
+  The standalone C suite checks a populated GB/NES map after a corrupt header and a successful
+  GB plan after NO_ADAPTER. Early and late failures share the same full-output assertions.
+- All four review mutants passed the suite at `75e2629`. With the new tests, the trailing
+  space and delayed NUL mutants returned 0 and 7 where 1 was required. The C mutants left
+  a nonzero entry count and nonzero argv storage. All four failed runtime assertions on replay.
+- Host `make check` and ASan/UBSan each passed 677 emulator C checks and 46 launcher frame
+  hashes. The 11 emulator Python tests, full discovery (174 tests), portable link, host frame
+  gate, GCC 15 syntax check and desktop build passed.
+- At `75e2629` the maintainer passed `make test-sdk-mipsel` in the pinned image and reported
+  `check=0 san=0 desktop=0 gcc15=0 mips=0`. The round-2 Docker invocation exited 126 at the
+  daemon socket. The maintainer subsequently passed the pinned-image gate at `bb606d4`.
+- Physical launch and return, Q21, Q24 and G07/W04 remain open.
+- The worktree index lock was denied. The local review commits are in
+  `build/q20-fix2/q20-emulator-map.bundle` on top of `75e2629`.
+
+### Q20 — Review round 1 (2026-12-08, branch `q20-emulator-map`, REVIEW)
+
+- The new frame gate caught a 5,536-byte frame in `test_bounds` before the scratch buffer
+  moved to static storage. Host and mipsel targets compile the parser and standalone C tests
+  at `-O0`, `-O2` and `-Os` with a 4,096-byte frame limit.
+- C and Python share three error-precedence vectors. Standalone C checks every map field after
+  a late row error, every argv slot and storage byte after overflow, and an invalid core path
+  with both required placeholders. Parity covers case and UTF-8 spelling and both root arguments.
+  CLI subprocess tests check the exit code and JSON for a directory and an invalid UTF-8 token.
+- All 13 review mutants and one extra storage-only cleanup mutant failed runtime assertions.
+  All nine previous survivors reproduced on the base suite. Skipping core validation now fails
+  the standalone C suite as well as the existing parity coverage.
+- Host `make check` and ASan/UBSan passed with 402 emulator C checks and 46 frozen launcher
+  frame hashes each. The portable link, 11 emulator Python tests, full discovery (174 tests),
+  GCC 15 syntax check and desktop build passed.
+- Docker socket access was denied (exit 126). Mipsel execution and its frame gate remain open.
+  The worktree index lock was denied. The round's commits use the bundle fallback under
+  `build/q20-fix1/` against `cbe00ee`. Physical launch and return, Q21, Q24 and G07/W04 remain open.
+
+### Q20 — Emulator launch map (2026-12-08, branch `q20-emulator-map`, REVIEW)
+
+- PFEM v1 maps PFC1 keys to relative executable/core paths and whole argument fields.
+  The pure C builder and Python mirror expand explicit roots into argv and cwd.
+  `pf emulator-check` validates the map and lists configured systems in PFC1 order.
+- Host gates passed. `make check` included 123 emulator C checks, seven emulator Python tests,
+  46 launcher frame hashes and the portable link. ASan/UBSan repeated all 123 C checks.
+  GCC 15 syntax checks and the SDL desktop build passed.
+- Mutation result: 25/25 killed by runtime assertions. One survived the initial 24/25 run.
+  A split CR followed by another digit now tests preservation of malformed future headers.
+- Docker socket access was denied (exit 126). The mipsel/QEMU and target frame gates remain open.
+  The shared Git index lock was also denied. Local commits are in `build/q20-emulator-map.bundle`
+  against `0e28adc` for parent integration. Physical launch, Q21, Q24 and G07/W04 remain open.
 
 ### Q09b — Game details and favorite toggle (2026-12-07, PR #26 merged `8f7c1d9`, status DONE)
 

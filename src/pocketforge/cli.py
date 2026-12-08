@@ -1,5 +1,6 @@
 import argparse
 from . import intelligence, gaming, catalog, manifest, deploy, storage, metadata
+from . import emulator
 import json
 import re
 import sys
@@ -67,6 +68,8 @@ def main(argv=None):
     compile_cmd.add_argument("output", type=Path)
     info_cmd = sub.add_parser("catalog-info", help="Validate a PFC1 file read-only and print per-system counts")
     info_cmd.add_argument("path", type=Path)
+    emulator_cmd = sub.add_parser("emulator-check", help="Validate a PFEM launch map")
+    emulator_cmd.add_argument("path", type=Path)
     manifest_cmd = sub.add_parser("manifest-check", help="Validate a Q06 app manifest read-only")
     manifest_cmd.add_argument("path")
     metadata_cmd = sub.add_parser("metadata", help="Offline provider metadata tools")
@@ -157,6 +160,15 @@ def main(argv=None):
                 )
             )
             return 2
+    if args.command == "emulator-check":
+        try:
+            entries = emulator.read_map(args.path)
+        except emulator.EmulatorError as exc:
+            print(json.dumps({"status": exc.status.name}))
+            return int(exc.status)
+        systems = [key for key in catalog.SYSTEM_IDS if key in entries]
+        print(json.dumps({"status": "OK", "systems": systems}))
+        return 0
     if args.command == "manifest-check":
         result = manifest.validate_file(args.path)
         print(json.dumps(result, indent=2))

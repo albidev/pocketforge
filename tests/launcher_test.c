@@ -2632,6 +2632,18 @@ static void test_details_crlf_ids_disabled(void){
         CHECK(state.gaming_action_status==PF_GS_OK);
         CHECK(state.gaming_dirty==(unsupported?0:1));
         CHECK(gaming->favorite_count==(unsupported?0u:1u));
+        if(unsupported){
+            CHECK(pf_gs_record_play(gaming,"game:v1:main:7:a.nes",PF_GS_SUCCESS)==PF_GS_OK);
+            uint64_t after_play=gaming->revision;
+            CHECK(after_play!=state.details_revision);
+            draw(&state);
+            CHECK(favorite_reason_is("ID NOT SUPPORTED"));
+            CHECK(footer_is("ADD",0,"ID NOT SUPPORTED"));
+            pf_launcher_input(&state,PF_ACCEPT);
+            CHECK(state.gaming_action_status==PF_GS_OK);
+            CHECK(state.gaming_dirty==0&&gaming->favorite_count==0u);
+            CHECK(gaming->revision==after_play);
+        }
         pf_gs_init(gaming);
     }
     free(matches);
@@ -3155,6 +3167,30 @@ static void test_details_store_changed_outside(void){
     e.gaming->favorite_count=0u;
     pf_launcher_input(&state,PF_ACCEPT);
     CHECK(e.gaming->favorite_count==0u&&state.gaming_dirty==0);
+    details_env_close(&e);
+}
+
+static void test_details_restored_without_notification(void){
+    details_env e;
+    if(!details_env_open(&e,"browser.pfc")){
+        return;
+    }
+    pf_launcher state;
+    open_first_game(&e.catalog,&state,e.matches,e.gaming);
+    pf_launcher_input(&state,PF_ACCEPT);
+    draw(&state);
+    CHECK(state.details_focus==0u&&favorite_reason_is(NULL));
+    CHECK(pf_gs_set_favorite(e.gaming,state.details_id,1)==PF_GS_OK);
+    CHECK(pf_gs_set_favorite(e.gaming,state.details_id,0)==PF_GS_OK);
+    draw(&state);
+    CHECK(favorite_reason_is("FAVORITES UNAVAILABLE"));
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(e.gaming->favorite_count==0u&&state.gaming_dirty==0);
+    press(&state,"BA");
+    draw(&state);
+    CHECK(state.details_focus==0u&&favorite_reason_is(NULL));
+    pf_launcher_input(&state,PF_ACCEPT);
+    CHECK(pf_gs_is_favorite(e.gaming,state.details_id)&&state.gaming_dirty==1);
     details_env_close(&e);
 }
 
@@ -3881,6 +3917,7 @@ int main(int argc,char **argv){
     test_games_footer_offers_details();
     test_details_identity_root_swap();
     test_details_store_changed_outside();
+    test_details_restored_without_notification();
     test_details_back_restores_bound_row();
     test_details_unreadable_path_row();
     test_details_unreadable_title_row();
