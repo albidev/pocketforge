@@ -354,20 +354,20 @@ class CompileTests(unittest.TestCase):
                 self.assertEqual(self.compiled_rows(), [expected])
 
     def test_region_source_by_cardinality(self):
-        # Both inputs have the same cardinality. Use different sets when precedence is visible.
+        # Count selected regions. A Prototype tag supplies no region. For both sources,
+        # competing filename tags make the declaration observable even for all six bits.
         cases = (
-            ((), (), (3, 0, 0, 65535, 0)),
+            ((), ("Prototype",), (3, 0, 0, 65535, 0)),
             (("Asia",), ("Europe",), (2, 1, 0, 65535, 0)),
             (("Japan", "USA"), ("China", "World"), (2, 24, 0, 65535, 0)),
-            (("Asia", "China", "Europe", "Japan", "USA", "World"),
-             ("World", "USA", "Japan", "Europe", "China", "Asia"), (2, 63, 0, 65535, 0)),
+            (("Asia", "China", "Europe", "Japan", "USA", "World"), ("World",),
+             (2, 63, 0, 65535, 0)),
         )
         for source in ("declared", "filename", "both"):
             for regions, competing, expected in cases:
                 with self.subTest(source=source, count=len(regions)):
-                    tags = competing if source == "both" else regions
-                    suffix = f" ({', '.join(tags)})" if tags and source != "declared" else ""
-                    path = f"game{suffix}.zip"
+                    tags = (regions or ("Prototype",)) if source == "filename" else competing
+                    path = "game.zip" if source == "declared" else f"game ({', '.join(tags)}).zip"
                     self.games = [dict(system="arcade", title="Game", path=path)]
                     self.spec["entries"] = []
                     if source != "filename":
