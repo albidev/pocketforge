@@ -1,15 +1,26 @@
 #include "vault_nvs.h"
 #include "nvs.h"
+#include "nvs_flash.h"
+#include "esp_partition.h"
 #include "sdkconfig.h"
 #include "esp_flash_encrypt.h"
 #include <string.h>
 /* The default development build must remain unavailable.
  * No key generation, partition initialization or eFuse operations here.
  * Production activation requires a separately reviewed provisioning build. */
+static int protected_initialized;
+void pf_vault_nvs_set_initialized(int verified){protected_initialized=verified==1;}
 static int protected_storage(void *ctx){
     (void)ctx;
 #if defined(CONFIG_NVS_ENCRYPTION) && CONFIG_NVS_ENCRYPTION && defined(PF_VAULT_PROVISIONED_BUILD) && PF_VAULT_PROVISIONED_BUILD
-    return esp_flash_encryption_enabled()?1:0;
+    if(!esp_flash_encryption_enabled())return 0;
+    const esp_partition_t *keys=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_NVS_KEYS,NULL);
+    nvs_sec_cfg_t cfg={0};
+    if(!keys)return 0;
+    esp_err_t rc=nvs_flash_read_security_cfg(keys,&cfg);
+    volatile unsigned char *p=(volatile unsigned char *)&cfg;
+    for(size_t i=0;i<sizeof cfg;i++)p[i]=0;
+    return rc==ESP_OK&&protected_initialized==1;
 #else
     return 0;
 #endif
