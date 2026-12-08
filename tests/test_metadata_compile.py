@@ -340,3 +340,17 @@ class CompileTests(unittest.TestCase):
                 selected["provenance"]["provider_index"] = 2
                 self.side.write_text(json.dumps(side))
                 self.error("SIDECAR_INVALID")
+
+    def test_build_reports_pinned_destination(self):
+        inside = self.root / "destination" / "inside"
+        inside.mkdir(parents=True)
+        (self.root / "jump").symlink_to(inside)
+        buf = io.StringIO()
+        with contextlib.chdir(self.root), contextlib.redirect_stdout(buf):
+            status = main(["metadata", "build", "--catalog", str(self.cat),
+                           "--output", "jump/../report.json"])
+            self.assertEqual(status, 0)
+            target = inside.parent.resolve() / "report.json"
+            self.assertTrue(target.is_file())
+            self.assertFalse(Path("report.json").exists())
+            self.assertEqual(json.loads(buf.getvalue())["output"], str(target))

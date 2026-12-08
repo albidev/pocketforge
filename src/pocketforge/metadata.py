@@ -376,6 +376,7 @@ def _atomic_sidecar(output, data, protected):
         # also reject legal host output names such as "games:metadata.json".
         storage._replace_at(directory_fd, absolute.name, memoryview(data), input_identities,
                             require_single_link=False)
+        return str(canonical_target)
     except (storage.StorageError, OSError, TypeError, NotImplementedError, ValueError) as exc:
         _fail("OUTPUT_INVALID", f"atomic sidecar write failed: {exc}")
     finally:
@@ -593,10 +594,10 @@ def build_sidecar(catalog_path, root_id, provider_paths, output):
         )
         + "\n"
     ).encode("utf-8")
-    _atomic_sidecar(output, data, protected)
+    destination = _atomic_sidecar(output, data, protected)
     return {
         "valid": True,
-        "output": os.path.abspath(output),
+        "output": destination,
         "games": len(records),
         "warnings": warnings,
         "conflicts": conflicts,
