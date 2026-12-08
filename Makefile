@@ -490,3 +490,30 @@ test-sample test-sample-sanitize test-sample-mipsel:
 check: test-sample
 test-sanitize: test-sample-sanitize
 test-sdk-mipsel: test-sample-mipsel
+
+.PHONY: sample-desktop test-sample-desktop test-sample-desktop-san
+SAMPLE_SDL_CFLAGS = $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2)
+SAMPLE_SDL_LIBS = $$(pkg-config --libs sdl2)
+sample-desktop:
+	mkdir -p build
+	$(HOST_CC) $(SAMPLE_SDL_CFLAGS) $(SAMPLE_SRC) apps/sample/desktop.c \
+		-o build/sample-desktop $(SAMPLE_SDL_LIBS)
+
+test-sample-desktop-san: SAMPLE_EXTRA = $(SANITIZE_FLAGS)
+test-sample-desktop test-sample-desktop-san:
+	mkdir -p build/$@
+	$(HOST_CC) $(SAMPLE_EXTRA) $(SAMPLE_SDL_CFLAGS) -DSDL_CreateWindow=sample_test_window \
+		-DSDL_RenderPresent=sample_test_present -DSDL_WaitEvent=sample_test_wait \
+		-c apps/sample/desktop.c -o build/$@/desktop.o
+	$(HOST_CC) $(SAMPLE_EXTRA) $(SAMPLE_SDL_CFLAGS) $(SAMPLE_SRC) tests/sample_desktop_test.c \
+		build/$@/desktop.o -o build/$@/desktop $(SAMPLE_SDL_LIBS)
+	SDL_VIDEODRIVER=dummy build/$@/desktop > build/$@/native.txt
+	cmp $(SAMPLE_FIXTURES)/frames.txt build/$@/native.txt
+	PF_SAMPLE_TEST_DOUBLE=1 SDL_VIDEODRIVER=dummy build/$@/desktop > build/$@/scaled.txt
+	cmp $(SAMPLE_FIXTURES)/frames.txt build/$@/scaled.txt
+	@echo "sample desktop: native and double-size SDL readbacks match the golden"
+
+ifeq ($(SDL2_AVAILABLE),yes)
+check: test-sample-desktop
+test-sanitize: test-sample-desktop-san
+endif
