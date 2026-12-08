@@ -14,9 +14,11 @@ permissions:
 jobs:
   test:
     # Job id/name kept stable: existing check names are "test (<os>, <python>)".
+    # Python is stdlib-only, so both versions run on Ubuntu only. macOS Python coverage
+    # comes from `make check` in c-host (macos-latest); one macOS job per run instead of three.
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         python: ['3.11', '3.13']
     runs-on: ${{ matrix.os }}
     steps:
