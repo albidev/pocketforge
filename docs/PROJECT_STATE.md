@@ -28,6 +28,46 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
   orders with a selected or missing index. Host tests passed 10,669 Applications checks and all
   seven Applications SDL sessions. Physical validation and app execution remain open.
   [Registry and launcher](contracts/APP_REGISTRY.md)
+- Q15c (DONE, PR #41 `ea4ec9e`) merged after review round 8 approved fix round 7 (both
+  generations damaged during `ready`/`committed` recovery). Physical durability and the
+  FAT/exFAT device strategy remain open. [Recovery evidence](Q15C_RECOVERY_TESTS.md)
+- Q15c fix round 6 (REVIEW, `q15c-package-manager`) preserves the ready journal when a
+  displaced generation or retained backup fails recovery validation. macOS passed all 431
+  package and deploy fsync fault rows, 80 package tests and 49 deploy tests. Two Linux tests
+  skipped locally. Strict Ubuntu ext4 and pinned MIPS/QEMU passed at `eaf9291`. Round-six CI
+  and physical durability remain open. [Recovery evidence](Q15C_RECOVERY_TESTS.md)
+- Q15c fix round 5 (REVIEW, `q15c-package-manager`) isolates the CI ext4 fixture and verifies
+  failure and retry for all staged-file and discard paths. macOS installed one-record and empty
+  payload fixtures and passed 65 package tests with two Linux skips. At `dfa4c6c`, both Ubuntu
+  jobs exercised real immutable and append-only saves with zero skips and pinned MIPS/QEMU passed.
+  Round-five CI and physical durability remain open. [Packages](contracts/PACKAGES.md)
+- Q15c fix round 4 (REVIEW, `q15c-package-manager`) verified `IO_ERROR` at all ten package
+  sync calls on macOS, including install retry and recovery with a retired backup. All 42
+  deploy tests passed. Ubuntu CI now requires real immutable and append-only save checks on
+  disposable ext4. That run, round-four MIPS/QEMU and physical durability remain open.
+  [Packages](contracts/PACKAGES.md)
+- Q15c fix round 3 (REVIEW, `q15c-package-manager`) syncs the target before an install retry
+  journals and syncs a retired backup before recovery reclaims it. macOS passed 60 package
+  tests, including the legacy root repair, and all 42 deploy tests. Two native Linux tests
+  skipped on macOS. Round-three Linux, pinned MIPS/QEMU and physical durability remain open.
+  [Packages](contracts/PACKAGES.md)
+- Q15c fix round 2 (REVIEW, `q15c-package-manager`) preserves a pending purge on rollback
+  refusal and checks immutable data before detachment. macOS passed 57 package tests, including
+  first-install mkdir interruptions and both directory-sync ordering regressions. At `bf76ae9`,
+  CI run 48070815624 passed [Ubuntu job 147492887774][q15c-r2-host] and
+  [pinned MIPS/QEMU job 147492888184][q15c-r2-mips]. Real Linux immutable and append-only
+  checks and physical durability remain open. [Packages](contracts/PACKAGES.md)
+- Q15c fix round 1 (REVIEW, `q15c-package-manager`) repairs aborted package stages and permits
+  software rollback after partial data reclamation. The macOS host suite passed 48 package
+  tests across 84 transaction seams, six recovery seams and 9/9 recovery state pairs.
+  At `a8247d4`, CI passed update/rollback exchange on Ubuntu (`renameat2`) and macOS
+  (`renamex_np`), and the pinned MIPS SDK job. FAT/exFAT, device storage strategy,
+  physical durability and Q10/Q21 update coordination remain open. [CI run][q15c-ci]
+  [Packages](contracts/PACKAGES.md)
+- Q15c (REVIEW, `q15c-package-manager`) adds host package install, update, removal and rollback
+  on marked directories. All 38 package tests passed, including 68 interruption points and 9/9
+  recovery state pairs. All 22 mutants failed runtime assertions. Linux exchange, pinned QEMU,
+  physical validation and A05/W07 remain open. [Packages](contracts/PACKAGES.md)
 - Q24 (DONE host, PR #36 merge `4fdd710`) runs explicitly mapped host emulators from Details;
   only a clean exit updates history. Merge head `ea4fc04` passed host, sanitizer, desktop,
   GCC 15 and pinned-image `test-sdk-mipsel` gates plus all 16 CI rows. Wave 1 is complete.
@@ -176,6 +216,9 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 [q15b-r5-mips]: https://github.com/albidev/pocketforge/actions/runs/48075609903/job/147510711588
 [q15b-r6-mips]: https://github.com/albidev/pocketforge/actions/runs/48078148811/job/147518583111
 [q15b-r7-mips]: https://github.com/albidev/pocketforge/actions/runs/48081095845/job/147529051387
+[q15c-ci]: https://github.com/albidev/pocketforge/actions/runs/48067329540
+[q15c-r2-host]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492887774
+[q15c-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48070815624/job/147492888184
 [q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
 
 ## Code map

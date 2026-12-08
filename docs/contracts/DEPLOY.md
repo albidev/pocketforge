@@ -229,3 +229,9 @@ personal path data. Host tests establish only software behavior.
 
 This Q13 host-only slice does not complete D05 or W07, and does not authorize
 physical deployment.
+
+## Host app packages
+
+Q15c uses this target marker, directory identity checks, generation naming and atomic journal
+helpers for app packages. The visible app directory is the commit point for Q15a discovery.
+The package format, CLI, retained backup and recovery rules are in [PACKAGES](PACKAGES.md).
