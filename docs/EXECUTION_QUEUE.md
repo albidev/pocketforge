@@ -45,6 +45,49 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 
+### Q24 — fix round 2 (2026-12-08, `q24-play-details`, REVIEW)
+
+- Both SDL loops free drop-file, drop-text and extended editing payloads. The trace queues
+  controller B during Play and Back or Quit immediately after an EXITED poll. Final-drain Quit
+  preserves and persists the success before exiting. [Desktop Play contract](contracts/PLAY.md)
+- A failed monotonic clock read saturates the clock for that Play request. The trace covers a
+  transient failure at start or first poll, TIMEOUT, and a subsequent successful request.
+  Q10 restores IDLE before finish. Q21 may delegate reaping after its 250 ms cleanup budget.
+- Before their fixes, release counts disagreed and a failed clock read returned less than
+  UINT64_MAX. Scratch mutants produced RED for already-correct behavior with nonheader LIMIT,
+  replayed Back after EXITED, replayed controller B, and CANCELLED on final-drain Quit. A probe
+  observed 5 s before the fixture change and 120 s after it.
+- Host check and ASan/UBSan each exited 0 with 1,068 Play checks, 13 PFEM parity vectors,
+  72 status/result pairs, 8/8 state/events, 20/20 disabled routes and four direct Q21 cases.
+  Each SDL trace passed 13 sessions (six successes, two cancellations, four timeouts, one
+  invalid map). Both suites passed 63 launcher hashes, 9,022 Q10 checks and 106 Q21 scenarios.
+  Host check passed 246 Python tests, six frame compilations and the file-free launcher link.
+  Desktop and GCC 15 syntax (five C files) exited 0. Production nm found zero test symbols.
+- One instrumented host run measured 10/10/10/0 ms (millisecond resolution) from the first
+  Q10 step through IDLE for exit zero, exit one, signal and missing executable. Full SDL
+  sessions took 51.78–252.54 ms. The two waiting-child sessions took 132.83 and 64.74 ms.
+  Assertions use scripted Q10 time. Q21 retains its real one-second startup handshake.
+- All 11 application mutants failed runtime assertions. The short-alarm fixture mutant also
+  failed the scratch alarm probe. Scratch builds left only the intended worktree edits.
+
+| Mutant | Source line | Killed by |
+|---|---|---|
+| Omit normal-loop release | desktop.c:108 | SDL run / release count |
+| Omit foreground release | desktop.c:44 | SDL DISCARD / release count |
+| Ignore drop file | desktop.c:28 | SDL run / release count |
+| Ignore drop text | desktop.c:28 | SDL run / release count |
+| Ignore extended editing text | desktop.c:33 | SDL run / release count |
+| Return LIMIT for unfinished nonheader | desktop_play.c:25 | test_maps |
+| Skip terminal drain after EXITED | desktop_play.c:156 | SDL EXIT_BACK / action=back |
+| Leave controller button down queued | desktop.c:43 | SDL DISCARD / action=back |
+| Replace EXITED on final Quit | desktop_play.c:157 | SDL EXIT_QUIT / play result |
+| Ignore clock read error | desktop_play.c:69 | trace_clock / saturated sample |
+| Resume clock after startup failure | desktop_play.c:83 | SDL CLOCK_START / play result |
+| Restore five-second child alarm | fake_emulator.c:41 | scratch alarm probe |
+
+- Pinned MIPS/QEMU did not run. Docker exited 126 on socket access. Ubuntu CI, Q14 physical
+  launch/return, stock arguments and G08 save compatibility remain open.
+
 ### Q24 — fix round 1 (2026-12-08, `q24-play-details`, REVIEW)
 
 - SDL consumes launcher input through foreground cleanup. Quit and Escape cancel Q10 and exit

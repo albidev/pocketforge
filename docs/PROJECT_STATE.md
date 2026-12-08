@@ -3,6 +3,10 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q24 fix round 2 (REVIEW, `q24-play-details`) frees owned SDL input and preserves history
+  when Quit arrives after EXITED. Clock read failure times out the active Play request.
+  Host and sanitizer suites passed 1,068 Play checks and 13 SDL sessions each. All 12 mutants
+  failed runtime checks. Pinned QEMU and physical handoff remain open. [Play](contracts/PLAY.md)
 - Q24 fix round 1 (REVIEW, `q24-play-details`) discards input during host Play and cancels on
   Quit or Escape. Host and sanitizer suites passed 1,063 Play checks and eight SDL runs each.
   Twelve PFEM file statuses agree with Python. All eight review mutants failed runtime assertions.
