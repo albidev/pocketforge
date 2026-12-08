@@ -351,7 +351,8 @@ static void test_apps_trace(void)
         CHECK(fgetc(trace) == EOF && !ferror(trace));
         CHECK(fclose(trace) == 0);
     }
-    puts("desktop-apps-trace: 4 SDL dummy runs (selected, omitted, missing and catalog plus index)");
+    puts("desktop-apps-trace: 4 SDL dummy runs "
+         "(selected, omitted, missing and catalog plus index)");
 }
 
 int main(int argc, char **argv)
