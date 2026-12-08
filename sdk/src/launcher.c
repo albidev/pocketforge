@@ -648,7 +648,7 @@ void pf_launcher_gaming_changed(pf_launcher *s){
      * only reference to a store the caller may free next. Entering Details sets it again. */
     if(s){
         s->details_store=NULL;
-        if(s->opened==1&&!s->selected&&s->catalog){
+        if(s->opened==1&&!s->selected){
             unsigned first=first_platform(s);
             unsigned row=s->platform_tool_focused&&s->platform_index<first
                 ?s->platform_index:first+s->platform;

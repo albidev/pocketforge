@@ -46,6 +46,8 @@ Install the current store and scratch pointers (or NULL on detach), call
 `pf_launcher_gaming_changed` before the next draw/input, then release any old memory.
 The new scratch may be freshly zeroed. Platforms retains the selected platform or tool when
 the links move. Removing a focused Favorites or Recent link selects the first platform.
+If the catalog is temporarily detached, Gaming shows Mode. After the catalog returns,
+A opens the platform that had focus before the store and scratch changed.
 The launcher holds the focused saved-list ID independently of scratch and uses it to find the
 same game in the replacement store, falling back to the old slot clamped to the new list.
 Call it also after an in-place external store change. While a saved list is open this

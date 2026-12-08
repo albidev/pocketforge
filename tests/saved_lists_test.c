@@ -283,7 +283,7 @@ static void test_bounds(void){
     CHECK(s.gaming_dirty&&scratch.count==0);
 }
 
-static void test_platform_replacement(void){
+static void test_platform_replacement(int catalog_gap){
     for (int attach=0;attach<=1;attach++){
         pf_launcher s=start();
         if (attach){
@@ -292,9 +292,18 @@ static void test_platform_replacement(void){
         }
         press(&s,"AD");
         CHECK(s.platform==PF_SYSTEM_ATARI);
+        if (catalog_gap){
+            s.catalog=NULL;
+            s.indexed=0;
+        }
         s.gaming=attach?&store:NULL;
         s.saved_list=attach?&scratch:NULL;
         pf_launcher_gaming_changed(&s);
+        if (catalog_gap){
+            press(&s,"A");
+            CHECK(pf_launcher_screen(&s)==PF_SCREEN_MODE);
+            s.catalog=&catalog;
+        }
         press(&s,"A");
         CHECK(pf_launcher_screen(&s)==PF_SCREEN_GAMES&&s.platform==PF_SYSTEM_ATARI);
     }
@@ -416,7 +425,8 @@ int main(int argc,char **argv){
     test_search_return();
     test_confirm_events();
     test_bounds();
-    test_platform_replacement();
+    test_platform_replacement(0);
+    test_platform_replacement(1);
     test_platform_tool_replacement();
     test_favorite_replacement();
     test_refresh_guards();
