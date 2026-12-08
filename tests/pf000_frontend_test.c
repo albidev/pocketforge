@@ -347,6 +347,17 @@ static void callback_changes(void)
     API(set_input_state)(input);
     run_frame(masks[0], hashes[0], true);
     API(deinit)();
+
+    API(set_environment)(environment);
+    API(set_video_refresh)(video);
+    API(init)();
+    CHECK(API(load_game)(NULL));
+    idle();
+    API(set_input_poll)(poll);
+    idle();
+    API(set_input_state)(input);
+    run_frame(masks[0], hashes[0], true);
+    API(deinit)();
 }
 
 /* After deinit a stale environment would permit load, other stale callbacks would permit run. */
@@ -388,7 +399,9 @@ int main(int argc, char **argv)
     CHECK(announcements == 8 && log_requests == 8 && logs == 2);
     CHECK(formats == 32);
     lifecycle_matrix();
+    unsigned before_delayed = log_requests;
     callback_changes();
+    CHECK(log_requests == before_delayed + 2);
     callback_lifetime();
 #ifdef PF000_DLOPEN
     CHECK(dlclose(handle) == 0);
