@@ -72,3 +72,17 @@ int pf_service_client_delete(pf_client *c,const char *id){
     if(!c||!c->ready||c->opened||!id||!id[0]||strlen(id)>=24||strspn(id,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=strlen(id))return -1;
     char cmd[64];snprintf(cmd,sizeof cmd,"SERVICE DELETE %s\n",id);return ack(c,cmd);
 }
+
+int pf_service_client_health(pf_client *c,const char *id,pf_health_result *out){
+    if(!out)return -1;
+    *out=PF_HEALTH_UNKNOWN;
+    if(!id||!id[0]||strlen(id)>=24||strspn(id,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=strlen(id))return -1;
+    char cmd[64],r[128];
+    snprintf(cmd,sizeof cmd,"SERVICE HEALTH %s\n",id);
+    int n=request(c,cmd,r);
+    if(n<0)return n;
+    static const char *const replies[]={"HEALTH OFFLINE","HEALTH CLOCK_REQUIRED","HEALTH TRUST_REQUIRED","HEALTH TCP_FAILED","HEALTH TLS_FAILED","HEALTH RESOURCE_ERROR","HEALTH TLS_VERIFIED"};
+    for(unsigned i=0;i<sizeof replies/sizeof replies[0];i++)
+        if(!strcmp(r,replies[i])){*out=(pf_health_result)(i+1);return 0;}
+    return -1;
+}
