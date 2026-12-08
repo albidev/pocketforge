@@ -40,14 +40,23 @@ static void service_regression(void){
     pf_io_worker_destroy(&w);
 }
 #ifdef PF_SECURE_CLIENT
-typedef struct {int calls,saves,fail;} secure_mock;
+#include "device_proof.h"
+#include <stdio.h>
+typedef struct {unsigned char proof[32];int calls,saves,fail;} secure_mock;
 static int secure_exchange(void *ctx,const char *cmd,char *r,size_t cap){
     secure_mock *m=ctx;m->calls++;
     assert(!strstr(cmd,"Example123"));
-    const char *v="OK VAULT";
+    const char *v="OK VAULT";char response[75];
     if(!strcmp(cmd,"CFG MODE\n"))v="CFG PROTECTED";
     else if(!strcmp(cmd,"VAULT STATUS\n"))v="VAULT PROTECTED";
-    else if(!strcmp(cmd,"VAULT CHALLENGE\n"))v="CHALLENGE 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    else if(!strncmp(cmd,"VAULT CHALLENGE2 ",17)){
+        unsigned char key[32],client[32],device[32];memset(key,42,32);memset(device,1,32);
+        for(unsigned i=0;i<32;i++){unsigned x;assert(sscanf(cmd+17+2*i,"%2x",&x)==1);client[i]=(unsigned char)x;}
+        assert(!pf_device_proof(key,client,device,m->proof));
+        memcpy(response,"CHALLENGE ",10);for(unsigned i=0;i<32;i++)snprintf(response+10+2*i,3,"%02x",device[i]);v=response;
+    }else if(!strcmp(cmd,"VAULT PROOF2\n")){
+        memcpy(response,"PROOF ",6);for(unsigned i=0;i<32;i++)snprintf(response+6+2*i,3,"%02x",m->proof[i]);v=response;
+    }
     else if(!strcmp(cmd,"VAULT SAVE\n")){m->saves++;if(m->fail)return -1;}
     else assert(!strncmp(cmd,"VAULT BEGIN ",12)||!strncmp(cmd,"VAULT DATA ",11));
     size_t n=strlen(v);assert(n<cap);memcpy(r,v,n);return (int)n;
