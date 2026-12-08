@@ -176,7 +176,7 @@ struct interval {
 static int monotonic_ms(uint64_t *value) {
     struct timespec now;
     if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) {
-        return errno;
+        return errno ? errno : EIO;
     }
     *value = (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
     return 0;
@@ -189,7 +189,7 @@ static struct interval begin_interval(void) {
 }
 
 static int remaining_ms(struct interval *wall, unsigned budget) {
-    uint64_t now;
+    uint64_t now = 0;
     if (!wall->error) {
         wall->error = monotonic_ms(&now);
         if (!wall->error) {

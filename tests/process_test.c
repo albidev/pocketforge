@@ -46,6 +46,7 @@ void pf_test_process_init(pf_runtime *runtime, pf_process *p, const pf_process_r
 static int virtual_time;
 static unsigned clock_calls;
 static unsigned fail_clock_at;
+static int fail_clock_errno = EFAULT;
 static uint64_t wall;
 static int deny_groups;
 static uint64_t escalation;
@@ -655,7 +656,7 @@ static int blocking_interrupted;
 
 int pf_test_clock_gettime(clockid_t clock_id, struct timespec *sample) {
     if (fail_clock_at && ++clock_calls == fail_clock_at) {
-        errno = EFAULT;
+        errno = fail_clock_errno;
         return -1;
     }
     if (!virtual_time) {
@@ -840,34 +841,42 @@ static void test_retry_budget(void) {
 #endif
 
 static void test_clock_failures(void) {
-    for (unsigned sample = 1; sample <= 2; sample++) {
-        char *args[] = {"/alias", "exit", "0", NULL};
-        setup_adapter("handshake clock failure", args, 1);
-        clock_calls = 0;
-        fail_clock_at = sample;
-        CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
-        fail_clock_at = 0;
-        CHECK(process.exec_errno == EFAULT && process.error_stage == PF_PROCESS_HANDSHAKE);
-        restored(PF_RUNTIME_RESULT_FAILED);
+    /* A failure that leaves errno at 0 must still be reported, as EIO. */
+    static const int errors[] = {EFAULT, 0};
+    for (size_t e = 0; e < sizeof errors / sizeof errors[0]; e++) {
+        int expected = errors[e] ? errors[e] : EIO;
+        fail_clock_errno = errors[e];
+        for (unsigned sample = 1; sample <= 2; sample++) {
+            char *args[] = {"/alias", "exit", "0", NULL};
+            setup_adapter("handshake clock failure", args, 1);
+            clock_calls = 0;
+            fail_clock_at = sample;
+            CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
+            fail_clock_at = 0;
+            CHECK(process.exec_errno == expected);
+            CHECK(process.error_stage == PF_PROCESS_HANDSHAKE);
+            restored(PF_RUNTIME_RESULT_FAILED);
+        }
+        for (unsigned sample = 1; sample <= 4; sample++) {
+            char *args[] = {"/alias", "ignore", output, NULL};
+            setup_adapter("termination clock failure", args, 1);
+            start();
+            wait_lock(1);
+            virtual_time = 1;
+            clock_calls = 0;
+            pid_t pid = process.pid;
+            /* Begin/sample grace, then begin/sample cleanup. */
+            fail_clock_at = sample <= 2 ? sample : PF_PROCESS_GRACE_MS + sample;
+            CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
+            virtual_time = 0;
+            fail_clock_at = 0;
+            CHECK(process.cleanup_errno == expected);
+            CHECK(rt.state == PF_RUNTIME_IDLE && process.pid == 0);
+            wait_released(pid);
+            CHECK(unlink(output) == 0);
+        }
     }
-    for (unsigned sample = 1; sample <= 4; sample++) {
-        char *args[] = {"/alias", "ignore", output, NULL};
-        setup_adapter("termination clock failure", args, 1);
-        start();
-        wait_lock(1);
-        virtual_time = 1;
-        clock_calls = 0;
-        pid_t pid = process.pid;
-        /* Begin/sample grace, then begin/sample cleanup. */
-        fail_clock_at = sample <= 2 ? sample : PF_PROCESS_GRACE_MS + sample;
-        CHECK(pf_runtime_cancel(&rt) == PF_RUNTIME_ERR_CANCELLED);
-        virtual_time = 0;
-        fail_clock_at = 0;
-        CHECK(process.cleanup_errno == EFAULT);
-        CHECK(rt.state == PF_RUNTIME_IDLE && process.pid == 0);
-        wait_released(pid);
-        CHECK(unlink(output) == 0);
-    }
+    fail_clock_errno = EFAULT;
 }
 
 static void test_pipe_records(void) {
