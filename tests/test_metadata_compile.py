@@ -350,6 +350,69 @@ class CompileTests(unittest.TestCase):
             self.side.write_text(json.dumps(side))
             self.error(code)
 
+    def test_json_envelope(self):
+        baseline = self.side.read_text()
+        # Insert a second member without allowing a Python dict to collapse the pair.
+        duplicate = baseline.replace("{", '{"format_version":1,', 1)
+        for label, raw, message in (
+            ("duplicate member", duplicate, "duplicate key: format_version"),
+            ("non-object envelope", "[]", "expected sidecar object"),
+        ):
+            with self.subTest(case=label):
+                self.side.write_text(raw)
+                self.assertEqual(self.error("SIDECAR_INVALID"), message)
+                self.assertFalse(self.out.exists())
+
+    def test_record_fields(self):
+        baseline = json.loads(self.side.read_bytes())
+        claims = [dict(value=v, confidence="declared", provenance={"provider_index": 0})
+                  for v in ("Asia", "USA")]
+        baseline["games"][0]["metadata"]["regions"] = claims
+        warning = baseline["warnings"][0]
+        baseline["warnings"] = [dict(warning), dict(warning)]
+        for position in (0, 1):
+            paths = (
+                ("game", ("games", position), "title"),
+                ("declared provenance", ("games", 0, "metadata", "regions", position,
+                                         "provenance"), "provider_index"),
+                ("warning", ("warnings", position), "mame_short_name"),
+            )
+            for label, path, key in paths:
+                for edit in ("missing", "extra", "non-object"):
+                    with self.subTest(record=label, position=position, edit=edit):
+                        side = json.loads(json.dumps(baseline))
+                        parent = side
+                        for step in path[:-1]:
+                            parent = parent[step]
+                        record = parent[path[-1]]
+                        if edit == "missing":
+                            del record[key]
+                        elif edit == "extra":
+                            record["extra"] = 1
+                        else:
+                            parent[path[-1]] = []
+                        self.side.write_text(json.dumps(side))
+                        message = "invalid sidecar object fields"
+                        if label == "warning" and edit == "non-object":
+                            message = "invalid warning"
+                        self.assertEqual(self.error("SIDECAR_INVALID"), message)
+                        self.assertFalse(self.out.exists())
+
+    def test_foreign_conflict_id(self):
+        side = json.loads(self.side.read_bytes())
+        game = next(g for g in side["games"] if g["metadata"]["regions"][0]["value"] == "USA")
+        kept = game["metadata"]["regions"]
+        conflict = dict(game_id=game["game_id"], field="regions", kept=kept,
+                        rejected=[dict(kept[0], value="Asia")])
+        for pos in (0, 1):
+            for foreign in ("game:v1:main:0:missing.zip", 42):
+                with self.subTest(position=pos, foreign=foreign):
+                    side["conflicts"] = [dict(conflict), dict(conflict)]
+                    side["conflicts"][pos]["game_id"] = foreign
+                    self.side.write_text(json.dumps(side))
+                    self.assertEqual(self.error("SIDECAR_INVALID"), "unknown conflict game")
+                    self.assertFalse(self.out.exists())
+
     def test_sidecar_array_types(self):
         self.cat.write_bytes(catalog.compile_catalog([]))
         metadata.build_sidecar(self.cat, "main", [], str(self.side))
