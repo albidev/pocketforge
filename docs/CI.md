@@ -9,9 +9,14 @@ commit runs once, and a newer commit on the same PR cancels the older run. Befor
 PR commit started two identical runs (push and pull request) that queued for the same macOS
 runners; jobs that never got a runner ended `cancelled` with no steps and needed a rerun.
 
+macOS runners are scarce, so each run uses one macOS job: `c-host (macos-latest)`. Its
+`make check` also runs the Python suite with Python 3.11, so Python on macOS stays covered; the
+stdlib-only Python matrix (3.11, 3.13) runs on Ubuntu. The `test (macos-latest, …)` checks no
+longer exist and must not be required in branch protection.
+
 | Job | Runner | Command | What it proves |
 |---|---|---|---|
-| `test (<os>, <python>)` | Ubuntu, macOS × Python 3.11, 3.13 | `python -m unittest discover -s tests -v`, `pf --help` | Host tooling, PFC1 compiler/validator, shared malformed corpus, fixture freshness |
+| `test (<os>, <python>)` | Ubuntu × Python 3.11, 3.13 | `python -m unittest discover -s tests -v`, `pf --help` | Host tooling, PFC1 compiler/validator, shared malformed corpus, fixture freshness |
 | `c-host (<os>)` | Ubuntu (gcc), macOS (clang) | `make check PYTHON=python`, `make test-sanitize` | C SDK graphics/launcher/catalog, storage, runtime and Q16 transport tests with `-Wall -Wextra -Werror`, PFC1 golden + corpus, ASan + UBSan clean. See [TRANSPORT.md](contracts/TRANSPORT.md) for Q16's host-only trust contract. |
 | `desktop-build` | Ubuntu | `make desktop test-desktop-frames` | SDL2 build and stack bounds |
 | `desktop-build` | Ubuntu | `make test-desktop-play-trace` | Play with the SDL dummy driver |
