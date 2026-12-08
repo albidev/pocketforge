@@ -1,3 +1,14 @@
+#define _FILE_OFFSET_BITS 64
+#define _XOPEN_SOURCE 700
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
+#include "../apps/graphics-demo/desktop_play.h"
+#include "pf_process.h"
+#include "pf_widgets.h"
+#include "pf_text.h"
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
 #include "pf_play.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,7 +48,8 @@ static void test_plan(void)
     CHECK(!strcmp(play.request.cwd, "/emu"));
     CHECK(pf_play_build(&map, 1, span("/emu"), span("/rom"), span("game"), env, &play)
           == PF_EMULATOR_NO_ADAPTER);
-    CHECK(!play.request.argv && !play.request.envp && !play.request.cwd && !play.request.executable);
+    CHECK(!play.request.argv && !play.request.envp && !play.request.cwd
+          && !play.request.executable);
     CHECK(pf_play_build(&map, 0, span("/emu"), span("/rom"), span("game"), NULL, &play)
           == PF_EMULATOR_INVALID);
     CHECK(pf_play_build(&map, 0, span("/emu"), span("/rom"), span("game"), env, NULL)
@@ -61,11 +73,343 @@ static void test_outcomes(void)
     }
 }
 
+static pf_launcher launcher;
+static pf_gaming_state store;
+static pf_launcher_saved_list list;
+static pf_catalog catalog;
+static pf_catalog replacement;
+static uint32_t matches[20];
+static pf_desktop_emulators emulators;
+static const char *relative;
+static char first[PF_GS_MAX_GAME_ID + 1];
+static char root[PF_EMULATOR_MAX_ROOT + 1];
+static char emu[PF_EMULATOR_MAX_ROOT + 1];
+static char roms[PF_EMULATOR_MAX_ROOT + 1];
+static char rom_file[PF_PROCESS_STRING_MAX + 1];
+static struct stat original;
+static unsigned pairs;
+static unsigned scenarios;
+static unsigned disabled;
+
+static void press(const char *actions)
+{
+    const char *keys = "UDLRABYQW";
+    for (; *actions; actions++) {
+        pf_launcher_input(&launcher, (pf_action)(strchr(keys, *actions) - keys));
+    }
+}
+
+static void start(void)
+{
+    memset(&launcher, 0, sizeof launcher);
+    pf_gs_init(&store);
+    launcher.gaming = &store;
+    launcher.saved_list = &list;
+    launcher.catalog = &catalog;
+    launcher.matches = matches;
+    launcher.match_capacity = sizeof matches / sizeof *matches;
+    launcher.emulators = &emulators.map;
+}
+
+static uint32_t actual_pixels[640 * 480];
+static uint32_t reference_pixels[640 * 480];
+
+static void snapshot(const char *reason, const char *outcome)
+{
+    pf_surface actual = {actual_pixels, 640, 480, 640};
+    pf_surface ref = {reference_pixels, 640, 480, 640};
+    pf_launcher_draw(&actual, &launcher);
+    pf_clear(&ref, PF_COLOR_BG);
+    pf_list_row(&ref, 6, 1);
+    pf_text_draw(&ref, 65, 378, "PLAY", 2, reason ? PF_COLOR_MUTED : PF_COLOR_TEXT);
+    if (reason) {
+        pf_text_draw_right(&ref, 604, 389, reason, 1, PF_COLOR_MUTED);
+    }
+    pf_footer(&ref, "PLAY", !reason, PF_COLOR_GAMING, reason);
+    if (outcome) {
+        pf_text_draw_right(&ref, 604, 306, outcome, 1, PF_COLOR_MUTED);
+    }
+    CHECK(!memcmp(actual_pixels + 306 * 640, reference_pixels + 306 * 640,
+                  7 * 640 * sizeof(uint32_t)));
+    CHECK(!memcmp(actual_pixels + 372 * 640, reference_pixels + 372 * 640,
+                  (480 - 372) * 640 * sizeof(uint32_t)));
+}
+
+static void map_for(const char *exe, const char *arg)
+{
+    int n = snprintf(emulators.bytes, sizeof emulators.bytes, "PFEM 1\narcade\t%s\t\t%s\t{rom}\n",
+                     exe, arg);
+    CHECK(n > 0 && (size_t)n < sizeof emulators.bytes);
+    CHECK(pf_emulator_parse(&emulators.map, emulators.bytes, (size_t)n) == PF_EMULATOR_OK);
+}
+
+static void test_routes(void)
+{
+    static const char *const routes[] = {"AAAD", "AYBDAD", "AUUAAD", "AUAAD"};
+    static const char *const reasons[] = {"NO EMULATOR MAP", "NO EMULATOR FOR ARCADE",
+        "NO STABLE GAME ID", "GAME ENTRY CHANGED", "LAUNCH IN PROGRESS"};
+    static const pf_emulator_map empty;
+    map_for("fake", "record");
+    for (size_t r = 0; r < 4; r++) {
+        for (size_t d = 0; d < 5; d++) {
+            start();
+            CHECK(pf_gs_set_favorite(&store, first, 1) == PF_GS_OK);
+            CHECK(pf_gs_record_play(&store, first, PF_GS_SUCCESS) == PF_GS_OK);
+            press(routes[r]);
+            CHECK(pf_launcher_screen(&launcher) == PF_SCREEN_DETAILS);
+            CHECK(!strcmp(first, launcher.details_id) && launcher.details_focus == 1);
+            snapshot(NULL, NULL);
+            switch (d) {
+            case 0:
+                launcher.emulators = NULL;
+                break;
+            case 1:
+                launcher.emulators = &empty;
+                break;
+            case 2:
+                launcher.details_id_ok = 0;
+                break;
+            case 3:
+                launcher.catalog = &replacement;
+                launcher.indexed = 0;
+                break;
+            case 4:
+                press("A");
+                break;
+            }
+            snapshot(reasons[d], NULL);
+            uint64_t before = store.revision;
+            press("A");
+            CHECK(launcher.opened == PF_SCREEN_DETAILS && store.revision == before);
+            CHECK(launcher.play_requested == (d == 4));
+            CHECK(!launcher.gaming_dirty && !strcmp(launcher.play_reason, reasons[d]));
+            snapshot(reasons[d], NULL);
+            disabled++;
+        }
+    }
+}
+
+static void test_machine(void)
+{
+    for (int pending = 0; pending < 2; pending++) {
+        for (unsigned event = 0; event < 4; event++) {
+            start();
+            press("AAAD");
+            if (pending) {
+                press("A");
+            }
+            if (event == 0) {
+                press("A");
+                CHECK(launcher.play_requested && !strcmp(launcher.play_id, first));
+                CHECK(!launcher.gaming_dirty && !store.history_count);
+            } else {
+                const pf_runtime_result results[] = {
+                    PF_RUNTIME_RESULT_NONE, PF_RUNTIME_RESULT_EXITED,
+                    PF_RUNTIME_RESULT_FAILED, PF_RUNTIME_RESULT_CANCELLED};
+                pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, results[event]);
+                CHECK(!launcher.play_requested);
+                CHECK(launcher.gaming_dirty == (pending && event == 1));
+                CHECK(store.history_count == (size_t)(pending && event == 1));
+                const char *labels[] = {NULL, "LAST PLAY SUCCESS", "LAST PLAY FAILED",
+                                        "LAST PLAY CANCELLED"};
+                snapshot(NULL, pending ? labels[event] : NULL);
+            }
+            pairs++;
+        }
+    }
+}
+
+static void check_rom(void)
+{
+    struct stat now;
+    CHECK(stat(rom_file, &now) == 0);
+#ifdef __APPLE__
+    CHECK(now.st_mtimespec.tv_sec == original.st_mtimespec.tv_sec);
+    CHECK(now.st_mtimespec.tv_nsec == original.st_mtimespec.tv_nsec);
+#else
+    CHECK(now.st_mtim.tv_sec == original.st_mtim.tv_sec);
+    CHECK(now.st_mtim.tv_nsec == original.st_mtim.tv_nsec);
+#endif
+    char bytes[16];
+    FILE *file = fopen(rom_file, "rb");
+    CHECK(file && fread(bytes, 1, sizeof bytes, file) == strlen("synthetic ROM\n"));
+    CHECK(!memcmp(bytes, "synthetic ROM\n", strlen("synthetic ROM\n")));
+    CHECK(fclose(file) == 0);
+}
+
+static uint64_t clock_ms(void *context)
+{
+    (void)context;
+    struct timespec time;
+    if (clock_gettime(CLOCK_MONOTONIC, &time)) {
+        abort();
+    }
+    return (uint64_t)time.tv_sec * 1000 + (uint64_t)time.tv_nsec / 1000000;
+}
+
+static void test_process(const char *arg, const char *exe, int bad_cwd, int cancel,
+                         pf_runtime_status status, pf_runtime_result result)
+{
+    start();
+    map_for(exe, arg);
+    press("AAADAA");
+    CHECK(launcher.play_requested && !strcmp(launcher.play_id, first));
+    CHECK(!strcmp(launcher.play_id + launcher.play_path_offset, relative));
+    CHECK(launcher.play_record == 0 && launcher.play_system == 0);
+    static pf_play_plan play;
+    char *env[] = {"LANG=C", NULL};
+    CHECK(pf_play_build(launcher.emulators, launcher.play_system, span(emu), span(roms),
+                        span(launcher.play_id + launcher.play_path_offset), env, &play)
+          == PF_EMULATOR_OK);
+    if (bad_cwd) {
+        play.request.cwd = rom_file;
+    }
+    pf_process process;
+    pf_runtime rt;
+    unsigned timeout = result == PF_RUNTIME_RESULT_TIMEOUT ? 30 : 3000;
+    pf_process_runtime_init(&rt, &process, &play.request, clock_ms, NULL, timeout);
+    CHECK(pf_runtime_launch(&rt, PF_RUNTIME_RES_ALL) == PF_RUNTIME_OK);
+    pf_runtime_status step = pf_runtime_step(&rt);
+    if (cancel) {
+        CHECK(rt.state == PF_RUNTIME_RUNNING);
+        step = pf_runtime_cancel(&rt);
+    }
+    while (rt.state != PF_RUNTIME_IDLE) {
+        const struct timespec delay = {0, 1000000};
+        nanosleep(&delay, NULL);
+        step = pf_runtime_step(&rt);
+    }
+    CHECK(rt.launcher_restored && !rt.held_resources && !rt.foreground_owner);
+    CHECK(step == status && rt.last_result == result);
+    pf_launcher_play_finished(&launcher, step, rt.last_result);
+    CHECK(!launcher.play_requested);
+    int ok = result == PF_RUNTIME_RESULT_EXITED;
+    CHECK(store.history_count == (size_t)ok && launcher.gaming_dirty == ok);
+    snapshot(NULL, ok ? "LAST PLAY SUCCESS" : cancel ? "LAST PLAY CANCELLED" : "LAST PLAY FAILED");
+    if (ok) {
+        CHECK(!strcmp(store.history[0].game_id, first) && store.history[0].play_count == 1);
+        CHECK(pf_gs_save(&store, "store") == PF_GS_OK);
+        pf_gs_init(&store);
+        CHECK(pf_gs_load(&store, "store") == PF_GS_OK);
+        CHECK(store.history_count == 1 && !strcmp(store.history[0].game_id, first));
+        CHECK(store.history[0].play_count == 1);
+    }
+    check_rom();
+    scenarios++;
+}
+
+static void test_capture(void)
+{
+    start();
+    map_for("fake", "record");
+    for (unsigned i = 0; i < PF_GS_MAX_HISTORY; i++) {
+        char id[64];
+        snprintf(id, sizeof id, "game:v1:main:0:%u", i);
+        CHECK(pf_gs_record_play(&store, id, PF_GS_SUCCESS) == PF_GS_OK);
+    }
+    press("AAADABDA");
+    CHECK(strcmp(launcher.details_id, first) && !strcmp(launcher.play_id, first));
+    press("DA");
+    CHECK(launcher.play_record == 0 && !strcmp(launcher.play_id, first));
+    launcher.catalog = &replacement;
+    launcher.indexed = 0;
+    pf_desktop_play(&launcher, emu, roms, NULL);
+    CHECK(store.history_count == PF_GS_MAX_HISTORY && !strcmp(store.history[0].game_id, first));
+    CHECK(!strcmp(store.history[PF_GS_MAX_HISTORY - 1].game_id, "game:v1:main:0:1"));
+    CHECK(store.history[0].play_count == 1 && launcher.gaming_dirty);
+    pf_launcher_play_finished(&launcher, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(store.history[0].play_count == 1);
+    launcher.catalog = &catalog;
+    launcher.indexed = 0;
+    snapshot(NULL, NULL);
+    press("BUAD");
+    CHECK(!strcmp(launcher.details_id, first));
+    snapshot(NULL, "LAST PLAY SUCCESS");
+    check_rom();
+}
+
+static void test_calls(void)
+{
+    FILE *file = fopen("emu/calls", "rb");
+    CHECK(file != NULL);
+    char executable[PF_PROCESS_STRING_MAX + 1];
+    CHECK(snprintf(executable, sizeof executable, "%s/fake", emu) < (int)sizeof executable);
+    const char *fields[] = {emu, executable, "record", rom_file, "C"};
+    for (size_t i = 0; i < sizeof fields / sizeof *fields; i++) {
+        for (size_t j = 0; j <= strlen(fields[i]); j++) {
+            CHECK(fgetc(file) == fields[i][j]);
+        }
+    }
+    CHECK(fgetc(file) == EOF && !ferror(file));
+    CHECK(fclose(file) == 0);
+    CHECK(unlink("emu/calls") == 0);
+}
+
+static void test_maps(void)
+{
+    const char *names[] = {"full.pfem", "over.pfem", "invalid.pfem", "missing.pfem"};
+    const char *statuses[] = {NULL, "LIMIT", "CORRUPT", "IO"};
+    for (unsigned i = 0; i < 4; i++) {
+        FILE *log = tmpfile();
+        CHECK(log != NULL);
+        CHECK(!!pf_desktop_load_emulators(&emulators, names[i], log) == (i == 0));
+        rewind(log);
+        if (statuses[i]) {
+            char line[128];
+            CHECK(fgets(line, sizeof line, log) && strstr(line, statuses[i]));
+        } else {
+            CHECK(fgetc(log) == EOF);
+        }
+        CHECK(fclose(log) == 0);
+    }
+}
+
 int main(int argc, char **argv)
 {
-    CHECK(argc == 2 && argv[1][0]);
+    CHECK(argc == 2 || (argc == 3 && !strcmp(argv[2], "--portable")));
+    CHECK(chdir(argv[1]) == 0);
     test_plan();
     test_outcomes();
-    printf("play-test: %u checks, 72 status/result pairs\n", checks);
+    int portable = argc == 3;
+    CHECK(pf_catalog_open(&catalog, portable ? "catalog/golden.pfc" : "games.pfc"));
+    CHECK(pf_catalog_open(&replacement, portable ? "catalog/empty.pfc" : "replaced.pfc"));
+    pf_game game;
+    char path[PF_CATALOG_MAX_STRING + 1];
+    CHECK(pf_catalog_get(&catalog, 0, &game));
+    CHECK(pf_catalog_string(&catalog, game.path, path, sizeof path));
+    CHECK(pf_storage_game_id("main", game.system, path, strlen(path), first, sizeof first)
+          == PF_STORAGE_OK);
+    relative = path;
+    test_routes();
+    test_machine();
+    if (!portable) {
+        CHECK(getcwd(root, sizeof root));
+        CHECK(snprintf(emu, sizeof emu, "%s/emu", root) < (int)sizeof emu);
+        CHECK(snprintf(roms, sizeof roms, "%s/roms", root) < (int)sizeof roms);
+        CHECK(snprintf(rom_file, sizeof rom_file, "%s/%s", roms, relative) < (int)sizeof rom_file);
+        CHECK(stat(rom_file, &original) == 0);
+        test_maps();
+        test_capture();
+        test_calls();
+        test_process("record", "fake", 0, 0, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+        test_calls();
+        for (unsigned code = 1; code <= 255; code++) {
+            char arg[4];
+            snprintf(arg, sizeof arg, "%u", code);
+            test_process(arg, "fake", 0, 0, PF_RUNTIME_OK, PF_RUNTIME_RESULT_FAILED);
+        }
+        test_process("signal", "fake", 0, 0, PF_RUNTIME_ERR_ADAPTER, PF_RUNTIME_RESULT_CRASHED);
+        const char *rejected[] = {"missing", "denied", "fake"};
+        for (unsigned i = 0; i < 3; i++) {
+            test_process("record", rejected[i], i == 2, 0, PF_RUNTIME_ERR_ADAPTER,
+                         PF_RUNTIME_RESULT_FAILED);
+        }
+        test_process("sleep", "fake", 0, 0, PF_RUNTIME_ERR_TIMEOUT, PF_RUNTIME_RESULT_TIMEOUT);
+        test_process("sleep", "fake", 0, 1, PF_RUNTIME_ERR_CANCELLED, PF_RUNTIME_RESULT_CANCELLED);
+    }
+    pf_catalog_close(&replacement);
+    pf_catalog_close(&catalog);
+    printf("play-test: %u checks, 72 status/result pairs, %u/8 state/events, "
+           "%u/20 disabled routes, %u host process cases\n", checks, pairs, disabled, scenarios);
     return 0;
 }

@@ -1,0 +1,41 @@
+#define _FILE_OFFSET_BITS 64
+#define _XOPEN_SOURCE 700
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+/* Every invocation appends exactly one NUL-delimited record to the emulator's own directory. */
+int main(int argc, char **argv)
+{
+    char cwd[1024];
+    if (argc != 3 || !getcwd(cwd, sizeof cwd)) {
+        return 2;
+    }
+    FILE *file = fopen("calls", "ab");
+    if (!file) {
+        return 2;
+    }
+    char *fields[] = {cwd, argv[0], argv[1], argv[2], getenv("LANG")};
+    for (size_t i = 0; i < sizeof fields / sizeof *fields; i++) {
+        if (!fields[i] || fwrite(fields[i], strlen(fields[i]) + 1, 1, file) != 1) {
+            return 2;
+        }
+    }
+    if (fclose(file)) {
+        return 2;
+    }
+    if (!strcmp(argv[1], "signal")) {
+        raise(SIGTERM);
+    }
+    if (!strcmp(argv[1], "sleep")) {
+        alarm(5);
+        for (;;) {
+            pause();
+        }
+    }
+    return !strcmp(argv[1], "record") ? 0 : atoi(argv[1]);
+}

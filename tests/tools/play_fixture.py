@@ -1,0 +1,49 @@
+"""Run one host binary with disposable PFEM, catalog and read-only ROM fixtures."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from pocketforge.catalog import compile_catalog
+
+
+def generate(root, child):
+    emu = root / "emu"
+    roms = root / "roms"
+    emu.mkdir()
+    roms.mkdir()
+    (root / "store").mkdir()
+    shutil.copy2(child, emu / "fake")
+    (emu / "denied").write_text("fixture")
+    (emu / "denied").chmod(0o600)
+    games = []
+    for title, path in [("First", """- '";$ test.zip"""), ("Second", "second.zip")]:
+        games.append(dict(system="arcade", title=title, path=path))
+        (roms / path).write_bytes(b"synthetic ROM\n")
+        (roms / path).chmod(0o444)
+    (root / "games.pfc").write_bytes(compile_catalog(games))
+    (root / "replaced.pfc").write_bytes(compile_catalog(games[1:]))
+    (root / "valid.pfem").write_text("PFEM 1\narcade\tfake\t\trecord\t{rom}\n")
+    (root / "invalid.pfem").write_text("PFEM 1\nnes\tfake\t\t{rom}\nbroken\n")
+    # Two rows leave room to exercise the exact file limit with legal literal arguments.
+    prefix = b"PFEM 1\nnes\tfake\t\t{rom}" + (b"\t" + b"x" * 250) * 12
+    prefix += b"\narcade\tfake\t\t{rom}" + (b"\t" + b"x" * 250) * 4 + b"\t"
+    full = prefix + b"x" * (4095 - len(prefix)) + b"\n"
+    assert len(full) == 4096
+    (root / "full.pfem").write_bytes(full)
+    (root / "over.pfem").write_bytes(full + b"x")
+
+
+def main():
+    binary, child = map(Path, sys.argv[1:3])
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        generate(root, child)
+        env = dict(os.environ, SDL_VIDEODRIVER="dummy", PF_DESKTOP_TRACE=str(root / "trace"))
+        subprocess.run([binary.resolve(), root], env=env, check=True, timeout=120)
+
+
+if __name__ == "__main__":
+    main()

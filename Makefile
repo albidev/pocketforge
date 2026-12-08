@@ -44,12 +44,19 @@ FILE_CALLS := $(FILE_CALLS)|fsync|mkstemp|realpath|rename|mkdir|unlink|remove|ft
 FILE_CALLS := $(FILE_CALLS)|opendir|readdir|closedir
 FILE_SYMBOLS = '(^|[ _])($(FILE_CALLS))(@|$$)'
 CATALOG_READ_SYMBOLS = '(^|[ _])(fopen|fread|fseek|ftell|fgetc|fclose)(@|$$)'
-PLAY_SRC = $(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c tests/play_test.c
+PLAY_SRC = $(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c
+PLAY_SRC += apps/graphics-demo/desktop_play.c tests/play_test.c
 .PHONY: test-play
-test-play:
+PLAY_DRIVER = $(PYTHON) tests/tools/play_fixture.py
+PLAY_CHILD = build/play/fake-emulator
+$(PLAY_CHILD): tests/tools/fake_emulator.c
+	mkdir -p build/play
+	$(HOST_CC) $(GRAPHICS_FLAGS) $< -o $@
+
+test-play: $(PLAY_CHILD)
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) -pthread $(PLAY_SRC) -o build/play-test
-	./build/play-test tests/fixtures
+	PYTHONPATH=src $(PLAY_DRIVER) build/play-test $(PLAY_CHILD)
 
 .PHONY: test-saved-lists
 test-saved-lists:
@@ -295,16 +302,18 @@ test-sanitize: test-search-fixture build/process/fake-child
 PROCESS_SRC = sdk/src/runtime.c sdk/src/process_posix.c tests/process_test.c
 .PHONY: test-play-sanitize test-play-mipsel
 test-sanitize: test-play-sanitize
-test-play-sanitize:
+test-play-sanitize: $(PLAY_CHILD)
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) -pthread $(PLAY_SRC) -o build/play-test-san
-	./build/play-test-san tests/fixtures
+	PYTHONPATH=src $(PLAY_DRIVER) build/play-test-san $(PLAY_CHILD)
 
 test-sdk-mipsel: test-play-mipsel
 test-play-mipsel:
 	mkdir -p build
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) -pthread $(PLAY_SRC) -o build/play-test-mipsel
-	$(QEMU) build/play-test-mipsel tests/fixtures
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) tests/tools/fake_emulator.c \
+		-o build/fake-emulator-mipsel
+	$(QEMU) build/play-test-mipsel tests/fixtures --portable
 
 # Link the production adapter plus a waitpid-interrupted copy for the deferred-reap test.
 define build_process_test
