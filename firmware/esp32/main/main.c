@@ -58,6 +58,9 @@ static bool load_settings(void) {
        !strcmp(persisted.active.password,persisted.profiles.entries[persisted.profiles.active].password)){
         settings=persisted.active;profiles=persisted.profiles;nvs_close(h);return true;
     }
+    /* Never resurrect legacy credentials when the current record is corrupt. */
+    memset(&persisted,0,sizeof persisted);
+    if(v2!=ESP_ERR_NVS_NOT_FOUND){nvs_close(h);return false;}
     n = sizeof(settings);
     esp_err_t e = nvs_get_blob(h, "config_v1", &settings, &n);
     nvs_close(h);
@@ -68,7 +71,8 @@ static bool load_settings(void) {
         memset(&settings,0,sizeof settings); return false;
     }
     int i=pf_wifi_profiles_put(&profiles,settings.ssid,settings.password);
-    if(i>=0)pf_wifi_profiles_select(&profiles,(unsigned)i);
+    if(i<0){memset(&settings,0,sizeof settings);return false;}
+    pf_wifi_profiles_select(&profiles,(unsigned)i);
     return true;
 }
 
@@ -83,6 +87,10 @@ static bool save_settings(const pf_settings *next) {
     if(i>=0){
         pf_wifi_profiles_select(&candidate.profiles,(unsigned)i);
         e=nvs_set_blob(h,"config_v2",&candidate,sizeof candidate);
+        if(e==ESP_OK){
+            esp_err_t old=nvs_erase_key(h,"config_v1");
+            if(old!=ESP_OK&&old!=ESP_ERR_NVS_NOT_FOUND)e=old;
+        }
         if(e==ESP_OK)e=nvs_commit(h);
     }
     nvs_close(h);
