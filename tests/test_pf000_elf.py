@@ -113,6 +113,18 @@ class ElfGate(unittest.TestCase):
             with self.subTest(name=name):
                 self.check_report(data.replace("retro_run suffix", name), False, "export " + name)
 
+    def test_abi_extension_words(self):
+        data = CAPTURE.with_name("review-dsp.readelf").read_text()
+        dsp_words = "00002001 01010001 00000000 01000000"
+        self.assertEqual(data.count(dsp_words), 1)
+        base = data.replace(dsp_words, "00002001 01010001 00000000 00000000")
+        self.check_report(base, True, "exports=25")
+        with self.subTest(word="ASE"):
+            self.check_report(data, False, ".MIPS.abiflags")
+        with self.subTest(word="ISA extension"):
+            isa = data.replace(dsp_words, "00002001 01010001 01000000 00000000")
+            self.check_report(isa, False, ".MIPS.abiflags")
+
     def test_version_ceiling(self):
         for version in ("2.0", "2.1", "2.2", "2.2.0", "2.1.15", "1.20"):
             with self.subTest(version=version):
