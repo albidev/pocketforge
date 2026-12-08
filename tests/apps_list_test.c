@@ -144,7 +144,7 @@ static void test_replacement(void)
 
 static void test_browsing_shrink(void)
 {
-    static unsigned char replacement[8 + 2 * PF_REGISTRY_RECORD_SIZE];
+    static unsigned char replacement[8 + 3 * PF_REGISTRY_RECORD_SIZE];
     pf_registry view;
     open_apps(4, 21);
     for (unsigned i = 0; i < 3; ++i) {
@@ -159,6 +159,19 @@ static void test_browsing_shrink(void)
     pf_launcher_draw(&surface, &state);
     label(34, pf_list_row_y(1) + 10, "Demo 022", 2, PF_COLOR_TEXT, PF_COLOR_FOCUS, 34);
     label(616 - 11 * 6, PF_LIST_HINT_Y, "PAGE 1 OF 1", 1, PF_COLOR_MUTED, PF_COLOR_BG, 11);
+
+    open_apps(4, 21);
+    pf_launcher_input(&state, PF_DOWN);
+    CHECK(state.app_index == 1);
+    size = apps_seed(replacement, 3, 21);
+    CHECK(pf_registry_open(&view, replacement, size) == PF_REGISTRY_OK);
+    pf_launcher_set_registry(&state, PF_APPS_READY, &view);
+    CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS);
+    CHECK(state.app_index == 1);
+    CHECK(state.registry.count == 3);
+    pf_launcher_input(&state, PF_ACCEPT);
+    CHECK(pf_launcher_screen(&state) == PF_SCREEN_APP_DETAILS);
+    CHECK(!strcmp(state.app_directory, "app.022"));
 }
 
 static void test_content(void)
