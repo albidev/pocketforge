@@ -59,6 +59,46 @@ synthesize independent physical buttons from shared IDs or scale 0/1 into
 proportional motion. Prefer read-only inspection of input configuration and
 separate frontend/evdev capability discovery before changing the HAL.
 
+
+### REA-046 — Native cubevol input producer (static analysis)
+
+Reviewed the 12 decompiled C exports in the maintainer's local
+`reverse-engineering/rea-input-native.tar.gz` (SHA256
+`bb0cbb589c62eb8b1444cbbe6221b828ea6420359cc2d6b6260113b51ffde555`).
+These are static observations, not live IPC validation.
+
+- `joypad_key_init` (0x00402dec) reads panel status and key-do, key-clk,
+  key-tl1, key-tr1 and key-fn from /proc/device-tree/panel, then starts a
+  detached joystick worker. `joystick_key_task` (0x00403778) clocks and
+  samples the integrated GPIO controller, builds a digital bitmask and
+  requests an 8-byte System V segment via `cube_shmget_init` (0x00405440).
+- The key is derived from /tmp/joy_key and project ID 0x61 via ftok. The
+  producer creates/attaches the segment and initializes its first word.
+  This is not a regular event file. Do not invoke the producer initializer
+  or vendor write APIs from PocketForge.
+- Observed producer layout: word 0 receives panel mask OR ReadUSBJoy(0);
+  word 1 is cleared and updated with ReadUSBJoy(1). The aggregate state
+  combines both words. Updates are separate, not an atomic two-word
+  snapshot. Worker sleeps 16000 microseconds after each iteration, not
+  a measured sampling frequency. The alternate cubevol-yuan layout must
+  not be assumed compatible.
+- Direct active-low reads of the two panel shoulder GPIOs set distinct
+  bits 0x200 (key-tl1) and 0x100 (key-tr1). Conditional FN branch sets
+  0x10000; its decompiled call argument is missing, so verify disassembly.
+  Other panel bit identities remain unverified. No proportional axes in
+  this observed two-word structure. Do not infer electrical pinout.
+- `get_js_number_map_table` (0x00402858) looks for
+  /media/<mount>/cubegm/joystick.cpd, a ZIP-backed mapping resource, first
+  by VID_PID_VERSION then VID_PID (four-digit hex fields). Default mapping
+  string: Y,B,A,X,TL1,TR1,TL2,TR2,SELECT,START,0,0,0,0,0,0,0,1,0,1.
+  This is a joystick mapping path, not proof it controls integrated panel
+  or NES frontend aliases. Actual resource presence remains unchecked.
+- Next: inspect the real cubevol ReadUSBJoy implementation and mapping
+  resource offline; establish live input/IPC availability only with an
+  approved bounded read-only diagnostic. No GPIO access, IPC creation,
+  writes, removal, grabs, or vendor initializer calls. Missing segment
+  must remain missing; fall back to Libretro. No SD writes while blocked.
+
 ## Hardware identity and platform
 
 | Item | Observed |
