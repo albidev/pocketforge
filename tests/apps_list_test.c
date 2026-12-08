@@ -163,7 +163,7 @@ static void test_browsing_shrink(void)
     open_apps(4, 21);
     pf_launcher_input(&state, PF_DOWN);
     CHECK(state.app_index == 1);
-    size = apps_seed(replacement, 3, 21);
+    size = apps_seed(replacement, 3, 22);
     CHECK(pf_registry_open(&view, replacement, size) == PF_REGISTRY_OK);
     pf_launcher_set_registry(&state, PF_APPS_READY, &view);
     CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS);
@@ -171,7 +171,7 @@ static void test_browsing_shrink(void)
     CHECK(state.registry.count == 3);
     pf_launcher_input(&state, PF_ACCEPT);
     CHECK(pf_launcher_screen(&state) == PF_SCREEN_APP_DETAILS);
-    CHECK(!strcmp(state.app_directory, "app.022"));
+    CHECK(!strcmp(state.app_directory, "app.023"));
 }
 
 static void test_content(void)
