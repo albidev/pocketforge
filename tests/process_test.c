@@ -909,6 +909,16 @@ ssize_t pf_test_write(int fd, const void *buffer, size_t count) {
     return write(fd, buffer, pipe_fault == SPLIT_WRITE && count > 1 ? 1 : count);
 }
 
+static int fail_chdir_without_errno;
+
+int pf_test_chdir(const char *path) {
+    if (fail_chdir_without_errno) {
+        errno = 0;
+        return -1;
+    }
+    return chdir(path);
+}
+
 int pf_test_execve(const char *path, char *const argv[], char *const envp[]) {
     /* Runs only in the forked child; its private copy starts at zero on every launch. */
     if (!strcmp(argv[1], "closed-stdout")) {
@@ -1086,6 +1096,17 @@ static void test_phase_edges(void) {
     }
 }
 
+static void test_chdir_without_errno(void) {
+    char *args[] = {"/alias", "exit", "0", NULL};
+    setup_adapter("chdir without errno", args, 1);
+    fail_chdir_without_errno = 1;
+    CHECK(pf_runtime_step(&rt) == PF_RUNTIME_ERR_ADAPTER);
+    fail_chdir_without_errno = 0;
+    CHECK(process.exec_errno == EIO && process.error_stage == PF_PROCESS_CHDIR);
+    CHECK(process.launch_status == PF_PROCESS_BAD_CWD);
+    restored(PF_RUNTIME_RESULT_FAILED);
+}
+
 static void test_exec_without_errno(void) {
     char *args[] = {"/alias", "exec-without-errno", NULL};
     setup_adapter("exec without errno", args, 1);
@@ -1220,6 +1241,7 @@ int main(int argc, char **argv) {
     test_phase_edges();
     test_clock_failures();
     test_pipe_records();
+    test_chdir_without_errno();
     test_exec_without_errno();
     test_pre_exec_exit();
 #ifdef __APPLE__
