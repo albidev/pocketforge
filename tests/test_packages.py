@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import stat
 import tempfile
@@ -69,7 +70,8 @@ class PackageFormat(Fixture):
 
     def test_size_and_digest_both_positions(self):
         for index in (0, 1):
-            for field, value in (("size", 0), ("sha256", "0" * 64)):
+            for field, value in (("size", self.record["files"][index]["size"] + 1),
+                                 ("sha256", "0" * 64)):
                 with self.subTest(index=index, field=field):
                     row = self.record["files"][index]
                     original = row[field]
@@ -295,6 +297,7 @@ class Transactions(Fixture):
         self.assertEqual(b"inert:1.0.0", (self.live / "bin/demo.pfapp").read_bytes())
         self.assertEqual("REMOVED", self.success("remove", ID))
         self.assertEqual([], self.indexed())
+        self.assertTrue(self.save.is_file())
         self.assertEqual(b"persist", self.save.read_bytes())
         self.success("rollback", ID)
         self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
@@ -466,6 +469,7 @@ class Transactions(Fixture):
         protected = backup / "unexpected"
         protected.write_bytes(b"keep")
         self.error("STATE_INVALID", "recover")
+        self.assertTrue(protected.is_file())
         self.assertEqual(b"keep", protected.read_bytes())
         protected.unlink()
         self.success("recover")
@@ -633,3 +637,50 @@ class Transactions(Fixture):
                 for name in directories:
                     (Path(parent) / name).chmod(0o700)
         self.assertEqual([(ID, "1.0.0", "OK")], self.indexed())
+
+    def test_metadata_special_files_and_linked_subtree(self):
+        for name in ("package.json", "manifest.json", "bin/demo.pfapp"):
+            leaf = self.src / name
+            original = self.base / "original"
+            leaf.rename(original)
+            for fifo in (False, True):
+                if fifo:
+                    os.mkfifo(leaf)
+                else:
+                    leaf.symlink_to(original)
+                self.error("PACKAGE_INVALID", "install", self.src)
+                leaf.unlink()
+            original.rename(leaf)
+        (self.src / "bin").rename(self.base / "external")
+        (self.src / "bin").symlink_to(self.base / "external")
+        self.error("PACKAGE_INVALID", "install", self.src)
+        self.assertFalse(self.live.parent.exists())
+
+    def test_disabled_marker_and_manifest_required(self):
+        folder = self.base / "disabled"
+        package(folder, extra={".disabled": b""})
+        self.error("PACKAGE_INVALID", "install", folder)
+        (self.src / "manifest.json").unlink()
+        self.record["files"] = self.record["files"][:1]
+        (self.src / "package.json").write_bytes(encoded(self.record))
+        self.error("PACKAGE_INVALID", "install", self.src)
+
+    def test_inert_payload_and_ascii_json(self):
+        folder = self.base / "scripts"
+        sentinel = self.base / "executed"
+        script = ("#!/bin/sh\ntouch " + shlex.quote(str(sentinel)) + "\n").encode()
+        record = package(folder, extra={"install.sh": script, "bin/demo.pfapp": script})
+        for row in record["files"]:
+            if row["path"] == "install.sh":
+                row["mode"] = "0755"
+        (folder / "package.json").write_bytes(encoded(record))
+        self.success("install", folder)
+        self.success("remove", ID)
+        self.success("rollback", ID)
+        self.assertFalse(sentinel.exists())
+        with redirect_stdout(io.StringIO()) as output:
+            rc = cli.main(["apps-install", "--target", str(self.target), "--target-id", "host",
+                           str(self.base / "\udcff")])
+        self.assertEqual(rc, 2)
+        self.assertTrue(output.getvalue().isascii())
+        self.assertEqual(json.loads(output.getvalue())["code"], "SOURCE_INVALID")
