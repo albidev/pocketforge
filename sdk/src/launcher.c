@@ -1,4 +1,5 @@
 #include "pf_launcher.h"
+#include <stddef.h>
 #include "pf_text.h"
 #include "pf_theme.h"
 #include "pf_widgets.h"
@@ -23,7 +24,8 @@ const char *pf_launcher_action_name(pf_action action){
 static void normalize(pf_launcher *s);
 pf_screen pf_launcher_screen(const pf_launcher *state){
     if(!state||state->selected>3)return PF_SCREEN_HOME;
-    pf_launcher s=*state;
+    pf_launcher s={0};
+    memcpy(&s,state,offsetof(pf_launcher,connected_menu));
     normalize(&s);
     if(!s.opened)return PF_SCREEN_HOME;
     if(s.selected!=0||!s.catalog)return PF_SCREEN_MODE;
@@ -969,7 +971,8 @@ static void draw_search(pf_surface *s,const pf_launcher *st){
 
 void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
     if(!state||state->selected>3)return;
-    pf_launcher st=*state;
+    pf_launcher st={0};
+    memcpy(&st,state,offsetof(pf_launcher,connected_menu));
     normalize(&st);
     pf_clear(s,PF_COLOR_BG);
     pf_header(s,"DESKTOP");
@@ -983,7 +986,7 @@ void pf_launcher_draw(pf_surface *s,const pf_launcher *state){
         draw_global_results(s,&st);
         break;
     case PF_SCREEN_MODE:
-        if(st.selected==PF_MODE_CONNECTED){pf_connected_menu_draw(s,&st.connected_menu,&st.connected);break;}
+        if(st.selected==PF_MODE_CONNECTED){pf_connected_menu_draw(s,&state->connected_menu,&state->connected);break;}
         pf_text_draw(s,24,120,names[st.selected],4,pf_mode_accent(st.selected));
         pf_text_draw(s,24,190,st.selected==0?"NO CATALOG LOADED":"BACKEND NOT CONNECTED",2,PF_COLOR_TEXT);
         pf_text_draw(s,24,230,"PRESS B TO RETURN",2,PF_COLOR_MUTED);
