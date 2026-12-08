@@ -3,6 +3,11 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q26 fix round 8 (REVIEW, `q26-metadata-index`) covers provider and catalog cycles, registry
+  references and malformed sidecars. Public CLI tests killed 96/96 guard mutations across
+  77 source locations. All 28 earlier and current review replays failed at runtime. Host
+  and sanitizer gates passed 417,465 PFM1 checks each. Round-8 QEMU and physical validation
+  remain open. [PFM1](contracts/PFM1.md)
 - Q26 fix round 7 (REVIEW, `q26-metadata-index`) covers six builder-generated cycle shapes,
   region and language set validation, and exact catalog digest binding. Host and sanitizer
   gates passed 417,465 PFM1 checks each. The maintainer accepted the bounded host compiler's
