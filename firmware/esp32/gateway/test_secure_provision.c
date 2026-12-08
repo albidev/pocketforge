@@ -26,8 +26,11 @@ static int exchange(void *ctx,const char *cmd,char *r,size_t cap){
         for(unsigned i=0;i<32;i++){snprintf(challenge+10+2*i,3,"%02x",i);}
         reply=challenge;
     }else if(!strcmp(cmd,"VAULT PROOF2\n")){
+        if(f->fail==2)f->proof[0]^=1;
+        if(f->fail==3)return -1;
         memcpy(challenge,"PROOF ",6);for(unsigned i=0;i<32;i++)snprintf(challenge+6+2*i,3,"%02x",f->proof[i]);reply=challenge;
     }else if(!strncmp(cmd,"VAULT BEGIN wifi_config ",24)){
+        assert(f->fail<2);
         unsigned total;assert(sscanf(cmd+24,"%u",&total)==1);
         assert(!pf_provision_frame_begin(&f->frame,100,total));
     }else if(!strncmp(cmd,"VAULT DATA ",11)){
@@ -39,17 +42,18 @@ static int exchange(void *ctx,const char *cmd,char *r,size_t cap){
         size_t n=f->frame.total-16;
         int rc=pf_provision_envelope_put(&f->challenge,102,&f->key,&v,"wifi_config",f->frame.bytes,n,f->frame.bytes+n);
         assert(!rc);
+        assert(pf_provision_envelope_put(&f->challenge,103,&f->key,&v,"wifi_config",f->frame.bytes,n,f->frame.bytes+n)==-1);
         if(f->fail)return -1;
     }else assert(0);
     size_t n=strlen(reply);assert(n<cap);memcpy(r,reply,n);return (int)n;
 }
 int main(void){
-    for(int fail=0;fail<2;fail++){
+    for(int fail=0;fail<4;fail++){
         fixture f={0};f.fail=fail;f.key.available=1;memset(f.key.key,42,32);
         unsigned char key[32];memcpy(key,f.key.key,32);
         pf_client c={exchange,&f,1,0};
         assert(pf_secure_provision_wifi(&c,"Home","Example123",key)==(fail?-2:0));
-        assert(f.writes==1&&f.saves==1&&c.ready==!fail);
+        assert(f.writes==(fail<2)&&f.saves==(fail<2)&&c.ready==!fail);
         for(unsigned i=0;i<32;i++)assert(!key[i]);
     }
     return 0;
