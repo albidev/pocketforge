@@ -323,7 +323,7 @@ static void child_exec(const pf_process_request *r, int report) {
         child_error(report, PF_PROCESS_CHDIR, PF_PROCESS_BAD_CWD);
     }
     int input;
-    RETRY_EINTR(input, open("/dev/null", O_RDONLY | O_CLOEXEC));
+    RETRY_EINTR(input, open("/dev/null", O_RDONLY));
     if (input < 0) {
         child_error(report, PF_PROCESS_SETUP, PF_PROCESS_LAUNCH_ERROR);
     }
@@ -333,8 +333,6 @@ static void child_exec(const pf_process_request *r, int report) {
             child_error(report, PF_PROCESS_SETUP, PF_PROCESS_LAUNCH_ERROR);
         }
         close(input);
-    } else if (fcntl(input, F_SETFD, 0) < 0) {
-        child_error(report, PF_PROCESS_SETUP, PF_PROCESS_LAUNCH_ERROR);
     }
     RETRY_EINTR(result, execve(r->executable, r->argv, r->envp));
     int error = failure_errno();
