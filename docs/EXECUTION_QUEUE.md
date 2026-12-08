@@ -58,6 +58,22 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15b fix round 4 (2026-12-08, `q15b-apps-list`, REVIEW)
+
+- After a four-to-three shrink, slot 1 opens the replacement directory `app.023`. The stale
+  registry mutant opened `app.022` and failed the directory assertion. With a catalog and a
+  missing index, the SDL trace reached the Applications error and then Gaming Platforms. The
+  catalog mutant reached Mode and failed the Platforms frame assertion. Both mutants were killed.
+- `make check desktop`, `make test-sanitize` and both standalone test targets exited 0.
+  Host and sanitizer suites each passed 10,554 Applications checks, 27/27 screen/event pairs,
+  1,090 Play checks and 24 SDL sessions (six Applications and 18 Play). Each matched all 72
+  frames and reported zero mismatches across 12,000 gaming actions. The fixture is byte-identical
+  to `8df409f` and retains all 63 base rows. GCC 15 syntax passed for all 11 slice C files.
+- The contract, project state and round-3 entry now record 10,554 Applications checks under
+  pinned QEMU at `8df409f`. [Run 48070649737, job 147492305103][q15b-r3-mips]
+  Local Docker exited 126 before round-4 QEMU could start. Physical validation, app execution
+  and grants remain open.
+
 ### Q15b fix round 3 (2026-12-08, `q15b-apps-list`, REVIEW)
 
 - Both combined SDL sessions open Applications, return Home and open Gaming. Each checks the
@@ -75,10 +91,12 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
   changed since the slice base exited 0. The added-line check found zero lines over 100 characters.
 - At `1bf999a`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,545
   Applications checks. [Run 48068478948, job 147484674564][q15b-r2-mips]
-- Docker exited 126 before the round-3 QEMU run. Physical validation, app execution and grants
-  remain open.
+- Local Docker exited 126. Pinned CI at `8df409f` ran `qemu-mipsel build/test-apps-list-mipsel`
+  and passed 10,554 Applications checks. [Run 48070649737, job 147492305103][q15b-r3-mips]
+  Physical validation, app execution and grants remain open.
 
 [q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
+[q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103
 
 ### Q15b fix round 2 (2026-12-08, `q15b-apps-list`, REVIEW)
 

@@ -190,7 +190,8 @@ and 128 corruption attempts producing 94 distinct malformed indexes in the two-r
 The host loader tests use a CLI-built index. SDL dummy-driver sessions exercise the desktop
 entry point with a selected index, an omitted option, a missing file and a games catalog
 alongside a selected index. In either argument order, the combined session opens Applications,
-returns Home and opens the populated Gaming Platforms screen.
+returns Home and opens the populated Gaming Platforms screen. With a catalog and a missing
+index, Applications shows the index error and Gaming still opens the populated Platforms screen.
 
 At `a1bd7f1`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,512
 Applications checks. [Run 48065875660][q15b-mips]
@@ -199,8 +200,12 @@ At the round-2 tip `1bf999a`, pinned CI ran `qemu-mipsel build/test-apps-list-mi
 passed the same 10,545 checks as the host, including 255-byte directory identity and focus
 after a list shrinks. [Run 48068478948, job 147484674564][q15b-r2-mips]
 
-The round-3 host test also checks an in-range slot after a shrink. Its QEMU run remains open.
+At the round-3 tip `8df409f`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and
+passed 10,554 Applications checks, including focus at an in-range slot after a shrink.
+[Run 48070649737, job 147492305103][q15b-r3-mips]
+
 Device validation remains open. App execution, grants, install/remove and search are outside Q15b.
 
 [q15b-mips]: https://github.com/albidev/pocketforge/actions/runs/48065875660/job/147475638864
 [q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
+[q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103

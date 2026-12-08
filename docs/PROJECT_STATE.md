@@ -9,7 +9,10 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
   At `1bf999a`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,545
   checks. [Run 48068478948, job 147484674564][q15b-r2-mips]
   Round 3 covers both catalog/index argument orders and in-range focus after a list shrinks.
-  Round-3 QEMU, device validation and app execution remain open.
+  At `8df409f`, pinned CI ran `qemu-mipsel build/test-apps-list-mipsel` and passed 10,554
+  Applications checks. [Run 48070649737, job 147492305103][q15b-r3-mips]
+  Round 4 host tests cover a new directory at the retained slot and Gaming with a missing index.
+  Round-4 QEMU, physical device validation and app execution remain open.
   [Registry and launcher](contracts/APP_REGISTRY.md)
 - Q24 (DONE host, PR #36 merge `4fdd710`) runs explicitly mapped host emulators from Details;
   only a clean exit updates history. Merge head `ea4fc04` passed host, sanitizer, desktop,
@@ -154,6 +157,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Stock/TreeFrogUI staging prepared; physical boot, emulator launch/return and saves not verified. HCLinux is experimental; no NOR writes.
 
 [q15b-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48068478948/job/147484674564
+[q15b-r3-mips]: https://github.com/albidev/pocketforge/actions/runs/48070649737/job/147492305103
 [q23-r2-mips]: https://github.com/albidev/pocketforge/actions/runs/48018257642/job/147312573404
 
 ## Code map
