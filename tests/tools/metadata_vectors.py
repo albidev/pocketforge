@@ -1,12 +1,14 @@
 """Generate small synthetic PFM1 vectors and an independent Python oracle for the C suite."""
 
 import hashlib
+import json
 from pathlib import Path
 import re
 import struct
 import sys
+import tempfile
 
-from pocketforge import catalog
+from pocketforge import catalog, metadata, metadata_index
 
 
 def row(flags=3, regions=0, languages=0, parent=65535, depth=0):
@@ -54,6 +56,25 @@ def classify(blob, pfc):
     return 0
 
 
+def compiled_vector(pfc):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        cat = root / "games.pfc"
+        side = root / "side.json"
+        provider = root / "provider.json"
+        out = root / "games.pfm"
+        cat.write_bytes(pfc)
+        provenance = dict(provider_name="Example", version="1", license="CC0",
+                          source_description="Generated", date="2026-12-08")
+        entry = dict(mame_short_name="1", parent_short_name="2",
+                     languages=[dict(value="zu", confidence="declared")])
+        provider.write_text(json.dumps(dict(format_version=1, provenance=provenance,
+                                            entries=[entry])))
+        metadata.build_sidecar(cat, "main", [provider], str(side))
+        metadata_index.compile_index(cat, side, str(out))
+        return out.read_bytes()
+
+
 def fixtures():
     games = [dict(system="arcade", title=str(i), path=str(i)) for i in range(3)]
     games.append(dict(system="nes", title="Z", path="Z"))
@@ -62,6 +83,9 @@ def fixtures():
     blob = index(pfc, rows)
     yield "golden", blob, pfc, 0
     empty = catalog.compile_catalog([])
+    compiled = compiled_vector(pfc)
+    assert compiled == index(pfc, [row(), row(5, 0, 1 << 183, 2, 1), row(), row()])
+    yield "compiled", compiled, pfc, 0
     yield "empty", index(empty, []), empty, 0
     for length in (55, 56, 63, 64, 65, 119, 120, 128):
         game = dict(system="nes", title="A", path="x" * (length - 35))
@@ -135,8 +159,10 @@ def generated():
     yield "golden.pfc", catalog_base
     # One two-bit reference status per seeded mutation.
     statuses = [classify(v, catalog_base) for v in fuzz(base)]
-    yield "fuzz.status", bytes(sum(statuses[i + j] << (2 * j) for j in range(4))
-                            for i in range(0, len(statuses), 4))
+    packed = bytes(sum(statuses[i + j] << (2 * j) for j in range(4))
+                   for i in range(0, len(statuses), 4))
+    yield "fuzz.status", "".join(packed[i:i + 32].hex() + "\n"
+                                 for i in range(0, len(packed), 32)).encode()
     for valid, filename in ((True, "valid.txt"), (False, "malformed.txt")):
         lines = []
         for name, blob, pfc, expected in vectors:
@@ -158,7 +184,7 @@ def generated():
         rows = [row()] + [row(7, parent=i - 1, depth=i) for i in range(1, count)]
         blob = index(pfc, rows)
         assert classify(blob, pfc) == int(count > 65535)
-        yield f"max{count}.sha", blob[9:41]
+        yield f"max{count}.sha", (blob[9:41].hex() + "\n").encode()
 
 
 if __name__ == "__main__":

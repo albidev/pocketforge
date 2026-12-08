@@ -37,6 +37,25 @@ static size_t load(const char *dir, const char *name, const char *suffix,
     return size;
 }
 
+static void load_hex(const char *dir, const char *name, const char *suffix,
+                     unsigned char *out, size_t count) {
+    unsigned char text[2048];
+    size_t n = load(dir, name, suffix, text, sizeof(text));
+    text[n] = 0;
+    size_t used = 0;
+    for (size_t i = 0; i < n;) {
+        if (text[i] == '\n') {
+            ++i;
+            continue;
+        }
+        unsigned value;
+        CHECK(used < count && i + 1 < n && sscanf((char *)text + i, "%2x", &value) == 1);
+        out[used++] = (unsigned char)value;
+        i += 2;
+    }
+    CHECK(used == count);
+}
+
 static unsigned little16(const unsigned char *p) {
     return p[0] + 256u * p[1];
 }
@@ -85,7 +104,7 @@ static void test_bounds(const char *dir, unsigned count) {
     memcpy(blob, "PFM1\n", 5);
     put32(blob + 5, count);
     const char *name = count == 65535 ? "max65535" : "max65536";
-    CHECK(load(dir, name, ".sha", blob + 9, 33) == 32);
+    load_hex(dir, name, ".sha", blob + 9, 32);
     for (unsigned i = 0; i < count; ++i) {
         unsigned char *rec = pfc + 16 + 16 * i;
         put32(rec + 4, 2);
@@ -159,8 +178,8 @@ int main(int argc, char **argv) {
     unsigned char blob[1024], pfc[1024];
     size_t size = load(argv[1], "golden", ".pfm", blob, sizeof(blob));
     size_t length = load(argv[1], "golden", ".pfc", pfc, sizeof(pfc));
-    unsigned char statuses[1001];
-    CHECK(load(argv[1], "fuzz", ".status", statuses, sizeof(statuses)) == 1000);
+    unsigned char statuses[1000];
+    load_hex(argv[1], "fuzz", ".status", statuses, sizeof(statuses));
     uint32_t seed = 2608;
     for (unsigned i = 0; i < 4000; ++i) {
         seed = 1664525u * seed + 1013904223u;
