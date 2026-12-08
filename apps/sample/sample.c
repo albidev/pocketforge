@@ -53,7 +53,8 @@ static void draw(void *context, pf_surface *surface)
         snprintf(score, sizeof score, "%" PRIu32, state->scores[i]);
         pf_text_draw_right(surface, PF_SCREEN_W - PF_MARGIN - 12, y + 12, score, 2, PF_COLOR_TEXT);
     }
-    pf_text_draw(surface, PF_MARGIN, PF_LIST_HINT_Y, "UP DOWN  SELECT PLAYER", 1, PF_COLOR_MUTED);
+    pf_text_draw(surface, PF_MARGIN, PF_LIST_HINT_Y,
+                 "UP DOWN  SELECT PLAYER    LEFT RIGHT  FIRST / LAST", 1, PF_COLOR_MUTED);
     int enabled = state->scores[state->selected] < UINT32_MAX;
     pf_footer_actions(surface, "ADD POINT", enabled, accent, "EXIT", enabled ? NULL : "SCORE FULL");
 }

@@ -296,6 +296,14 @@ static void test_full_score_draw(void)
     sample_state state = {2, {0, 0, UINT32_MAX}, 0};
     sample_app.draw(&state, &surface);
     pf_clear(&expected, PF_COLOR_BG);
+    pf_text_draw(&expected, PF_MARGIN, PF_LIST_HINT_Y,
+                 "UP DOWN  SELECT PLAYER    LEFT RIGHT  FIRST / LAST", 1, PF_COLOR_MUTED);
+    for (int row = PF_LIST_HINT_Y; row < PF_LIST_HINT_Y + 7; ++row) {
+        for (int x = 0; x < PF_SCREEN_W; ++x) {
+            unsigned offset = (unsigned)(row * PF_SCREEN_W + x);
+            CHECK(pixels[offset] == expected_pixels[offset]);
+        }
+    }
     int y = pf_list_row(&expected, 2, 1);
     pf_text_draw_right(&expected, 604, y + 12, "4294967295", 2, PF_COLOR_TEXT);
     for (int row = y; row < y + PF_LIST_ROW_H; ++row) {
