@@ -10,6 +10,9 @@ function append(list, item) {
 function bad_line() {
     reject(section " line " NR ": " $0)
 }
+function version_heading() {
+    return $0 ~ /^Version (symbols|needs) section '[^']+' contains [1-9][0-9]* entr(y|ies):$/
+}
 function legacy(version,    parts, n, j, limit) {
     if (version !~ /^GLIBC_[0-9]+([.][0-9]+)+$/) return 0
     n = split(substr(version, 7), parts, /[.]/)
@@ -48,7 +51,7 @@ section == "dynamic" || section == "symbols" {
         section = ""
     } else if (section == "symbols" && (/^Hex dump of section '\.(MIPS\.abiflags|dynstr)':$/ ||
                /^No version information found in this file\.$/ ||
-               /^Version (symbols|needs) section '[^']+' contains [1-9][0-9]* entr(y|ies):$/)) {
+               version_heading())) {
         if (!complete) bad_line()
         section = ""
     }
@@ -68,6 +71,7 @@ section == "dynamic" || section == "symbols" {
     separator = 0
     next
 }
+section == ".dynstr" && ($0 == "" || version_heading()) { section = "" }
 !section && /^Version needs section / {
     if (need_count || $(NF-1) !~ /^[1-9][0-9]*$/) reject("version needs header")
     need_count = $(NF-1)
@@ -156,7 +160,6 @@ section == "needs" && $2 == "Name:" {
     section = ".dynstr"
     next
 }
-section == ".dynstr" && /^$/ { section = "" }
 section == ".dynstr" {
     # GNU and LLVM reserve 35 columns for four hex words, then show an ASCII rendering.
     row = $0

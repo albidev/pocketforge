@@ -42,6 +42,12 @@ def report():
     ]) + "\n"
 
 
+def version_report(tag):
+    template = CAPTURE.with_name(f"version-{tag}.readelf.in").read_text()
+    prefix = CAPTURE.with_name("version-dump-prefix.txt").read_text()
+    return template.format(dump_prefix=prefix)
+
+
 class ElfGate(unittest.TestCase):
     def check_report(self, data, ok, reason, *options):
         result = subprocess.run(["awk", *options, "-f", str(CHECKER)], input=data,
@@ -71,6 +77,16 @@ class ElfGate(unittest.TestCase):
         ]:
             with self.subTest(new=new):
                 self.check_report(data.replace(old, new), False, reason)
+
+    def test_llvm_version_sections(self):
+        options = ("-v", "require_dynstr=1")
+        data = version_report("2.2")
+        needs_only = re.sub(r"^Version symbols section.*?(?=^Version needs section)",
+                            "", data, flags=re.MULTILINE | re.DOTALL)
+        for sample in (data, needs_only):
+            with self.subTest(section="symbols" if sample == data else "needs"):
+                self.check_report(sample, True, "version needs=GLIBC_2.2 ", *options)
+        self.check_report(version_report("2.19"), False, "version need GLIBC_2.19", *options)
 
     def test_version_records(self):
         data = report()
