@@ -79,5 +79,9 @@ int pf_serial_reconnect_exchange(void *ctx,const char *cmd,char *reply,size_t ca
         pf_serial_close(&r->serial);
         if(pf_serial_open(&r->serial,r->path,r->timeout_ms)<0)return -1;
     }
-    return pf_serial_exchange(&r->serial,cmd,reply,cap);
+    int previous=r->serial.timeout_ms;
+    if(!strncmp(cmd,"SERVICE HEALTH ",15)&&previous<15000)r->serial.timeout_ms=15000;
+    int rc=pf_serial_exchange(&r->serial,cmd,reply,cap);
+    r->serial.timeout_ms=previous;
+    return rc;
 }
