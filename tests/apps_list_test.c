@@ -144,8 +144,12 @@ static void label(int x, int y, const char *text, int scale, uint32_t ink, uint3
     pf_clear(&expected, background);
     pf_text_draw_fit(&expected, 0, 0, text, scale, ink, cells);
     for (int j = 0; j < expected.height; ++j) {
-        CHECK(!memcmp(&strip[j * 640], &pixels[(y + j) * 640 + x],
-                      (size_t)expected.width * sizeof *strip));
+        int matches = !memcmp(&strip[j * 640], &pixels[(y + j) * 640 + x],
+                              (size_t)expected.width * sizeof *strip);
+        if (!matches) {
+            fprintf(stderr, "expected label \"%s\" at (%d, %d), glyph row %d\n", text, x, y, j);
+        }
+        CHECK(matches);
     }
 }
 
@@ -433,6 +437,43 @@ static void test_content(void)
     }
 }
 
+static void test_sparse_capabilities(void)
+{
+    static const struct {
+        uint16_t required;
+        const char *labels[9];
+    } cases[] = {
+        {PF_CAP_INPUT | PF_CAP_NETWORK_CLIENT, {"INPUT", "NETWORK.CLIENT"}},
+        {PF_CAP_DISPLAY | PF_CAP_AUDIO | PF_CAP_USB_HOST, {"DISPLAY", "AUDIO", "USB.HOST"}},
+        {PF_CAP_AUDIO | PF_CAP_STORAGE_READONLY | PF_CAP_POWER_BACKLIGHT | PF_CAP_NETWORK_CLIENT,
+         {"AUDIO", "STORAGE.READONLY", "POWER.BACKLIGHT", "NETWORK.CLIENT"}},
+        {PF_CAP_DISPLAY | PF_CAP_INPUT | PF_CAP_STORAGE_APP_DATA | PF_CAP_STORAGE_READONLY |
+         PF_CAP_POWER_BATTERY | PF_CAP_USB_HOST | PF_CAP_NETWORK_CLIENT,
+         {"DISPLAY", "INPUT", "STORAGE.APP_DATA", "STORAGE.READONLY", "POWER.BATTERY",
+          "USB.HOST", "NETWORK.CLIENT"}}
+    };
+    const unsigned count = sizeof cases / sizeof *cases;
+    size_t size = apps_seed(bytes, count, 21);
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned char *record = bytes + 8 + i * PF_REGISTRY_RECORD_SIZE;
+        record[2] = (unsigned char)cases[i].required;
+        record[3] = (unsigned char)(cases[i].required >> 8);
+    }
+    enter_apps(size);
+    for (unsigned i = 0; i < count; ++i) {
+        pf_launcher_input(&state, PF_ACCEPT);
+        CHECK(pf_launcher_screen(&state) == PF_SCREEN_APP_DETAILS);
+        pf_launcher_draw(&surface, &state);
+        for (unsigned slot = 0; slot < 9; ++slot) {
+            const char *text = cases[i].labels[slot];
+            label(24 + (slot % 3) * 200, 281 + (slot / 3) * 26, text ? text : "", 2,
+                  PF_COLOR_TEXT, PF_COLOR_BG, 16);
+        }
+        pf_launcher_input(&state, PF_BACK);
+        pf_launcher_input(&state, PF_DOWN);
+    }
+}
+
 static unsigned test_errors(const char *fixtures)
 {
     static const pf_apps_status statuses[] = {
@@ -581,6 +622,7 @@ int main(int argc, char **argv)
     test_replacement();
     test_browsing_shrink();
     test_content();
+    test_sparse_capabilities();
     unsigned distinct = test_errors(argv[1]);
     test_bounds();
     test_attachment();
