@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const pf_desktop_play_loop host_loop = {pf_desktop_clock, pf_desktop_delay, NULL, NULL};
 static unsigned checks;
 
 #define CHECK(expr) do { \
@@ -321,7 +322,7 @@ static void test_capture(void)
     CHECK(launcher.play_record == 0 && !strcmp(launcher.play_id, first));
     launcher.catalog = &replacement;
     launcher.indexed = 0;
-    pf_desktop_play(&launcher, emu, roms, NULL);
+    pf_desktop_play(&launcher, emu, roms, NULL, &host_loop);
     CHECK(store.history_count == PF_GS_MAX_HISTORY && !strcmp(store.history[0].game_id, first));
     CHECK(!strcmp(store.history[PF_GS_MAX_HISTORY - 1].game_id, "game:v1:main:0:1"));
     CHECK(store.history[0].play_count == 1 && launcher.gaming_dirty);
@@ -490,7 +491,7 @@ static void test_desktop_rejections(void)
         start();
         map_for("fake", "record");
         press("AAADA");
-        pf_desktop_play(&launcher, roots[i], roms, NULL);
+        pf_desktop_play(&launcher, roots[i], roms, NULL, &host_loop);
         CHECK(!store.history_count && !launcher.gaming_dirty && !launcher.play_requested);
         snapshot(NULL, "LAST PLAY FAILED");
         check_rom();
@@ -517,7 +518,7 @@ static void test_desktop_rejections(void)
             CHECK(rename(rom_file, "roms/original") == 0);
             CHECK(symlink("original", rom_file) == 0);
         }
-        pf_desktop_play(&launcher, emu, roms, NULL);
+        pf_desktop_play(&launcher, emu, roms, NULL, &host_loop);
         CHECK(!store.history_count && !launcher.gaming_dirty && !launcher.play_requested);
         snapshot(NULL, "LAST PLAY FAILED");
         CHECK(access("emu/calls", F_OK) == -1);

@@ -3,7 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE
 #include <SDL.h>
-#include "pf_gaming_state.h"
+#include "../apps/graphics-demo/desktop_play.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,57 +17,72 @@
     } \
 } while (0)
 
-int pf_test_desktop_main(int argc, char **argv);
+enum input { NORMAL, DISCARD, QUIT, ESCAPE };
+static enum input input;
+static long elapsed_ms;
+static unsigned samples;
 
-/* Exercise the normal SDL queue and keyboard mapping with a video-only test session. */
+static void push(Uint32 type, SDL_Keycode key)
+{
+    SDL_Event event = {0};
+    event.type = type;
+    event.key.keysym.sym = key;
+    CHECK(SDL_PushEvent(&event) == 1);
+}
+
+/* Queue navigation at startup. End normal sessions after the launcher presents again. */
 int pf_test_sdl_init(Uint32 flags)
 {
     CHECK(flags & SDL_INIT_VIDEO);
     CHECK(SDL_Init(SDL_INIT_VIDEO) == 0);
     const SDL_Keycode keys[] = {SDLK_RETURN, SDLK_RETURN, SDLK_RETURN, SDLK_DOWN, SDLK_RETURN};
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {
-        SDL_Event event = {0};
-        event.type = SDL_KEYDOWN;
-        event.key.keysym.sym = keys[i];
-        CHECK(SDL_PushEvent(&event) == 1);
+        push(SDL_KEYDOWN, keys[i]);
     }
-    SDL_Event quit = {0};
-    quit.type = SDL_QUIT;
-    CHECK(SDL_PushEvent(&quit) == 1);
     return 0;
 }
 
-/* Advance only the desktop clock on its first post-start polling delay. */
-static long elapsed_ms;
-static int polling;
-
-int pf_test_play_clock(clockid_t clock, struct timespec *now)
+void pf_test_present(SDL_Renderer *renderer)
 {
+    SDL_RenderPresent(renderer);
+    push(SDL_QUIT, 0);
+}
+
+static uint64_t trace_clock(void *context)
+{
+    samples++;
+    if (samples == 1 && input != NORMAL) {
+        push(SDL_KEYDOWN, SDLK_RETURN);
+        if (input == QUIT) {
+            push(SDL_QUIT, 0);
+        } else if (input == ESCAPE) {
+            push(SDL_KEYDOWN, SDLK_ESCAPE);
+        }
+        push(SDL_KEYDOWN, SDLK_BACKSPACE);
+    }
     if (elapsed_ms < 0) {
-        return clock_gettime(clock, now);
+        return pf_desktop_clock(context);
     }
-    long ms = polling ? elapsed_ms : 0;
-    now->tv_sec = ms / 1000;
-    now->tv_nsec = (ms % 1000) * 1000000;
-    return 0;
+    return samples == 1 ? 0 : (uint64_t)elapsed_ms;
 }
 
-int pf_test_play_delay(const struct timespec *delay, struct timespec *remaining)
+static void trace_delay(void)
 {
-    polling = 1;
-    return nanosleep(delay, remaining);
+    CHECK(elapsed_ms < 0 || samples >= 2);
+    pf_desktop_delay();
 }
 
-static void run(char *map, long elapsed, const char *expected, unsigned count)
+static void run(char *map, long elapsed, enum input events, const char *expected, unsigned count)
 {
     char *emu = realpath("emu", NULL);
     char *roms = realpath("roms", NULL);
     CHECK(emu && roms);
     char *args[] = {"desktop", "games.pfc", "--gaming-root", "store", "--emulators", map,
                     "--emulator-root", emu, "--rom-root", roms, NULL};
-    polling = 0;
+    input = events;
+    samples = 0;
     elapsed_ms = elapsed;
-    CHECK(pf_test_desktop_main(10, args) == 0);
+    CHECK(pf_desktop_run(10, args, trace_clock, trace_delay) == 0);
     free(roms);
     free(emu);
     FILE *trace = fopen(getenv("PF_DESKTOP_TRACE"), "r");
@@ -76,7 +91,14 @@ static void run(char *map, long elapsed, const char *expected, unsigned count)
     int plays = 0;
     int details = 0;
     while (fgets(line, sizeof line, trace)) {
+        CHECK(!strstr(line, "action=back"));
+        if (plays && (events == QUIT || events == ESCAPE)) {
+            CHECK(!strstr(line, "action="));
+        }
         if (strstr(line, "action=play")) {
+            if (!expected || strcmp(line, expected)) {
+                fprintf(stderr, "unexpected trace: %s", line);
+            }
             CHECK(expected && !strcmp(line, expected));
             plays++;
         }
@@ -84,7 +106,9 @@ static void run(char *map, long elapsed, const char *expected, unsigned count)
             details++;
         }
     }
-    CHECK(plays == !!expected && details == 3);
+    CHECK(plays == !!expected);
+    CHECK(details == (events == QUIT || events == ESCAPE ? 2 : 3));
+    CHECK(elapsed < 0 || samples >= 2);
     CHECK(fclose(trace) == 0);
     static pf_gaming_state store;
     CHECK(pf_gs_load(&store, "store") == PF_GS_OK);
@@ -97,11 +121,16 @@ int main(int argc, char **argv)
     CHECK(argc == 2 && chdir(argv[1]) == 0);
     const char *ok = "action=play status=OK result=EXITED\n";
     const char *timeout = "action=play status=TIMEOUT result=TIMEOUT\n";
-    run("valid.pfem", -1, ok, 1);
-    run("invalid.pfem", -1, NULL, 1);
-    run("valid.pfem", 21599999, ok, 2);
-    run("valid.pfem", 21600000, timeout, 2);
-    run("valid.pfem", 21600001, timeout, 2);
-    puts("desktop-play-trace: 5 SDL dummy runs, 2 successes, 2 timeouts, 1 invalid map");
+    const char *cancel = "action=play status=CANCELLED result=CANCELLED\n";
+    run("valid.pfem", -1, NORMAL, ok, 1);
+    run("invalid.pfem", -1, NORMAL, NULL, 1);
+    run("valid.pfem", -1, QUIT, cancel, 1);
+    run("valid.pfem", -1, ESCAPE, cancel, 1);
+    run("valid.pfem", -1, DISCARD, ok, 2);
+    run("valid.pfem", 21599999, NORMAL, ok, 3);
+    run("valid.pfem", 21600000, NORMAL, timeout, 3);
+    run("valid.pfem", 21600001, NORMAL, timeout, 3);
+    puts("desktop-play-trace: 8 SDL dummy runs, 3 successes, 2 cancels, 2 timeouts, 1 invalid");
+    puts("Q10 poll elapsed ms: 21599999, 21600000, 21600001");
     return 0;
 }

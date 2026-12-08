@@ -95,11 +95,10 @@ desktop:
 test-desktop-play-trace: $(PLAY_CHILD)
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) -Dmain=pf_test_desktop_main \
-		-DSDL_Init=pf_test_sdl_init -c apps/graphics-demo/desktop.c -o build/desktop-events.o
-	$(HOST_CC) $(GRAPHICS_FLAGS) -Dclock_gettime=pf_test_play_clock \
-		-Dnanosleep=pf_test_play_delay -c apps/graphics-demo/desktop_play.c -o build/play-clock.o
+		-DSDL_Init=pf_test_sdl_init -DSDL_RenderPresent=pf_test_present \
+		-c apps/graphics-demo/desktop.c -o build/desktop-events.o
 	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) -pthread $(GRAPHICS_SRC) \
-		sdk/src/runtime.c sdk/src/process_posix.c build/desktop-events.o build/play-clock.o \
+		sdk/src/runtime.c sdk/src/process_posix.c build/desktop-events.o apps/graphics-demo/desktop_play.c \
 		tests/desktop_play_trace.c -o build/desktop-play-trace $$(pkg-config --libs sdl2)
 	PYTHONPATH=src $(PLAY_DRIVER) build/desktop-play-trace $(PLAY_CHILD)
 

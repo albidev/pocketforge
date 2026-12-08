@@ -62,12 +62,18 @@ const pf_emulator_map *pf_desktop_load_emulators(pf_desktop_emulators *storage,
     return NULL;
 }
 
-static uint64_t milliseconds(void *context)
+uint64_t pf_desktop_clock(void *context)
 {
     (void)context;
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+}
+
+void pf_desktop_delay(void)
+{
+    const struct timespec delay = {0, 10000000};
+    nanosleep(&delay, NULL);
 }
 
 static pf_emulator_span span(const char *text)
@@ -92,7 +98,7 @@ static int inputs_available(const pf_emulator_entry *entry, const char *emulator
 }
 
 void pf_desktop_play(pf_launcher *state, const char *emulator_root, const char *rom_root,
-                     FILE *trace)
+                     FILE *trace, const pf_desktop_play_loop *loop)
 {
     static const char *const statuses[] = {
         "OK", "ARGUMENT", "BUSY", "ADAPTER", "RESOURCE", "TIMEOUT", "CANCELLED", "REENTRANT"
@@ -114,14 +120,25 @@ void pf_desktop_play(pf_launcher *state, const char *emulator_root, const char *
         inputs_available(&state->emulators->entries[state->play_system], emulator_root,
                          rom_root, relative)) {
         const uint64_t timeout_ms = 6u * 60u * 60u * 1000u;
-        pf_process_runtime_init(&runtime, &process, &play.request, milliseconds, NULL, timeout_ms);
+        pf_process_runtime_init(&runtime, &process, &play.request, loop->clock,
+                                loop->context, timeout_ms);
         status = pf_runtime_launch(&runtime, PF_RUNTIME_RES_ALL);
-        while (runtime.state != PF_RUNTIME_IDLE) {
+        if (status == PF_RUNTIME_OK) {
+            status = pf_runtime_step(&runtime);
+        }
+        while (runtime.state == PF_RUNTIME_RUNNING) {
+            if (loop->quit_requested && loop->quit_requested(loop->context)) {
+                status = pf_runtime_cancel(&runtime);
+                break;
+            }
             status = pf_runtime_step(&runtime);
             if (runtime.state == PF_RUNTIME_RUNNING) {
-                const struct timespec delay = {0, 10000000};
-                nanosleep(&delay, NULL);
+                loop->delay();
             }
+        }
+        /* Input may also arrive during the final poll or synchronous cleanup. */
+        if (loop->quit_requested) {
+            loop->quit_requested(loop->context);
         }
     }
     pf_launcher_play_finished(state, status, runtime.last_result);

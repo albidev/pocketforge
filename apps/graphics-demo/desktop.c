@@ -17,10 +17,32 @@ static void trace(FILE *f,unsigned long seq,const char *action,const pf_launcher
             (unsigned long)s->game_index,(unsigned long)pf_surface_hash(surface));
     fflush(f);
 }
-int main(int argc,char **argv) {
+static int quit_event(const SDL_Event *event)
+{
+    return event->type == SDL_QUIT || (event->type == SDL_KEYDOWN
+        && event->key.keysym.sym == SDLK_ESCAPE);
+}
+
+static int play_quit_requested(void *context)
+{
+    int *running = context;
+    SDL_Event event;
+    SDL_PumpEvents();
+    while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) > 0) {
+        if (quit_event(&event)) {
+            *running = 0;
+            break;
+        }
+    }
+    return !*running;
+}
+
+int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(void))
+{
     pf_catalog catalog={0};
     uint32_t *matches=NULL;
     int rc=1, running=1;
+    pf_desktop_play_loop loop = {clock, delay, play_quit_requested, &running};
     unsigned long seq=0;
     const char *trace_path=getenv("PF_DESKTOP_TRACE");
     pf_desktop_options options;
@@ -71,7 +93,10 @@ int main(int argc,char **argv) {
     while (running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
-            if(event.type==SDL_QUIT) running=0;
+            if (quit_event(&event)) {
+                running = 0;
+                break;
+            }
             int action=-1;
             if(event.type==SDL_KEYDOWN && !event.key.repeat){
                 switch(event.key.keysym.sym){
@@ -84,7 +109,6 @@ int main(int argc,char **argv) {
                 case SDLK_y:action=PF_SEARCH;break;
                 case SDLK_q:case SDLK_PAGEUP:action=PF_PAGE_PREV;break;
                 case SDLK_w:case SDLK_PAGEDOWN:action=PF_PAGE_NEXT;break;
-                case SDLK_ESCAPE:running=0;break;
                 }
             }
             if(event.type==SDL_CONTROLLERBUTTONDOWN){
@@ -102,12 +126,18 @@ int main(int argc,char **argv) {
             }
             if(action>=0){
                 pf_launcher_input(&state,(pf_action)action);
-                pf_desktop_play(&state,options.emulator_root,options.rom_root,trace_file);
+                pf_desktop_play(&state, options.emulator_root, options.rom_root, trace_file, &loop);
                 pf_desktop_save_gaming_if_dirty(&state,options.gaming_root);
+                if (!running) {
+                    break;
+                }
                 pf_launcher_draw(&surface,&state);
                 trace(trace_file,seq++,pf_launcher_action_name((pf_action)action),&state,&surface);
                 if(SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0){if(pad)SDL_GameControllerClose(pad);goto done;}
             }
+        }
+        if (!running) {
+            break;
         }
         if (SDL_RenderClear(renderer)!=0 || SDL_RenderCopy(renderer,texture,NULL,NULL)!=0) {if(pad)SDL_GameControllerClose(pad);goto done;}
         SDL_RenderPresent(renderer);
@@ -129,4 +159,9 @@ done:
     if (window) SDL_DestroyWindow(window);
     SDL_Quit();
     return rc;
+}
+
+int main(int argc, char **argv)
+{
+    return pf_desktop_run(argc, argv, pf_desktop_clock, pf_desktop_delay);
 }
