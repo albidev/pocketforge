@@ -58,6 +58,29 @@ under QEMU, never on the device. Q15b is the only launcher slice; the four run i
 
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q15b fix round 1 (2026-12-08, `q15b-apps-list`, REVIEW)
+
+- The MIPS stack-frame loop now includes widgets at `-O0`, `-O2` and `-Os`.
+  The SDL dummy driver checks the desktop option, second-page focus after Back, the omitted
+  option and a missing index. Replacement tests follow a renamed app by directory and select
+  the first remaining row when its directory disappears.
+- Host `make check` and `make test-sanitize` exited 0 with 10,512 Applications checks each,
+  27/27 screen/event pairs, 20 reasons, 10 file cases and five injected read scenarios.
+  The tests counted 94 distinct malformed indexes across 128 corruption attempts. Both gates
+  matched all 72 frames and reported zero mismatches across 12,000 gaming actions, 1,090 Play
+  checks and 21 SDL sessions (three Applications, 18 Play).
+- `make desktop` and GCC 15 syntax on all 11 C files changed since the slice base exited 0.
+  `test-desktop-frames` compiled the three desktop sources at three optimization levels.
+  The portable launcher linked. The added-line check found zero lines over 100 characters.
+- All seven reviewer mutants failed runtime assertions. The SDL trace caught the omitted index.
+  The replacement test caught stale metadata and last-row fallback. Loader tests caught
+  truncation on a short read, skipped EINTR retry, the initial-size cap and parent-link rejection.
+- The maintainer reported
+  `q15b r1 check=0 san=0 desk=0 gcc15=0 mips=0 long=0 status=0 head=525c26d`.
+  Pinned CI run 48062893548 ran `qemu-mipsel build/test-apps-list-mipsel` with 10,461 checks.
+  The fix-tip MIPS dry run exited 0. Pinned execution awaits the maintainer (no local Docker).
+  Device validation, app execution and grants remain open.
+
 ### Q15b — Applications list and Details (2026-12-08, `q15b-apps-list`, REVIEW)
 
 - Applications accepts an opened PFA1 or a classified failure. Details binds the directory,
@@ -66,13 +89,15 @@ Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 - RED on the base produced three unknown screen names and one rejected desktop option.
   Two further widget assertions exposed overflow and stale-index paging at UINT32_MAX.
 - Host check and ASan/UBSan each passed 10,461 app checks, 27/27 screen/event pairs, all
-  20 reasons, 128 corruptions of the two-row golden and nine desktop index cases. The CLI
-  generated the 128-row, 107,528-byte index. The portable link passed. The suites retained
+  20 reasons and nine desktop index cases. The two-row golden underwent 128 corruption attempts
+  producing 94 distinct malformed indexes by byte offset. The CLI generated the 128-row,
+  107,528-byte index. The portable link passed. The suites retained
   all 63 base hashes and added nine PNG-reviewed frames. Gaming passed 12,000 navigation
   actions with zero mismatches, 1,090 Play checks and 18 SDL sessions per suite.
-- Desktop, GCC 15 syntax on ten changed C files, nine host launcher frame compilations and
-  252 Python tests passed. No added lines exceeded 100 characters. The pinned QEMU gate is
-  open (Docker socket denied, exit 126). Physical validation, launch and grants remain open.
+- Desktop, GCC 15 syntax on ten changed C files, nine host compilations in `test-desktop-frames`
+  and 252 Python tests passed. No added lines exceeded 100 characters. The maintainer later
+  verified pinned QEMU at `525c26d` (see fix round 1). Device validation, launch and grants
+  remain open.
 - All 19 compiled scratch mutants failed runtime assertions. `label` checks rendered pixels
   against expected glyphs. The table gives production line numbers at `f5f856e`.
 

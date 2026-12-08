@@ -177,13 +177,20 @@ range. B from Details restores the bound directory. Attaching an error discards 
 Trace screen values append `apps` (9), `app-details` (10) and `apps-error` (11).
 
 The desktop accepts `--apps-index PATH` independently of a games catalog or gaming storage.
-It opens the selected path with nonblocking I/O, refuses a leaf symlink, checks the descriptor
-for a regular file and reads at most 107,529 bytes, retrying interrupted reads. An open, type
-or read failure selects UNAVAILABLE. The portable reader classifies the captured prefix.
-Thus an oversized v1 index is INVALID and a future PFA envelope is VERSION even if oversized.
-Omitting the flag selects OFF. The portable launcher performs no index file operations.
+It follows parent symlinks, opens the selected leaf with nonblocking I/O, refuses a leaf symlink
+and checks that the descriptor is a regular file. It reads through short reads until EOF or
+107,529 bytes, retrying interrupted reads. The initial file size does not limit the read.
+An open, type or read failure selects UNAVAILABLE. The portable reader classifies the captured
+prefix. A trailing byte appended to a complete v1 index during the read makes it INVALID.
+A future PFA envelope is VERSION even if oversized. Omitting the flag selects OFF.
+The portable launcher performs no index file operations.
 
-`make test-apps-list` exercises the portable screens, directory identity, all PFA1 reason
-strings and generated corruptions of the synthetic golden. The desktop gaming test drives the
-option with a CLI-built index. These are host observations. Pinned QEMU and physical evidence
-for Q15b remain open. App execution, grants, install/remove and search are outside this slice.
+`make test-apps-list` exercises the portable screens, directory identity, all 20 PFA1 reasons
+and 128 corruption attempts producing 94 distinct malformed indexes in the two-row golden.
+The host loader tests use a CLI-built index. SDL dummy-driver sessions exercise the desktop
+entry point with a selected index, an omitted option and a missing file.
+
+Q15b is host + QEMU verified at `525c26d`. Pinned CI run 48062893548 executed
+`qemu-mipsel build/test-apps-list-mipsel` with 10,461 passing checks. The review fixes
+have host coverage. The updated MIPS stack gate and replacement tests await a pinned rerun.
+Device validation remains open. App execution, grants, install/remove and search are outside Q15b.

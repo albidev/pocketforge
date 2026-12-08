@@ -200,7 +200,7 @@ static void test_content(void)
     }
 }
 
-static void test_errors(const char *fixtures)
+static unsigned test_errors(const char *fixtures)
 {
     static const pf_apps_status statuses[] = {
         PF_APPS_UNAVAILABLE, PF_APPS_INVALID, PF_APPS_VERSION
@@ -230,9 +230,15 @@ static void test_errors(const char *fixtures)
     size_t size = 8 + state.registry.count * PF_REGISTRY_RECORD_SIZE;
     pf_launcher_set_registry(&state, PF_APPS_OFF, NULL);
     memcpy(bytes, golden, size);
+    unsigned char seen[8 + 2 * PF_REGISTRY_RECORD_SIZE] = {0};
+    unsigned distinct = 0;
     for (unsigned n = 0; n < 128; ++n) {
         seed = 1664525u * seed + 1013904223u;
         size_t pos = 8 + (n % 2) * PF_REGISTRY_RECORD_SIZE + 20 + seed % 200;
+        if (!seen[pos]) {
+            seen[pos] = 1;
+            ++distinct;
+        }
         bytes[pos] = 255;
         pf_registry view;
         CHECK(pf_registry_open(&view, bytes, size) == PF_REGISTRY_INVALID);
@@ -241,8 +247,10 @@ static void test_errors(const char *fixtures)
         CHECK(pf_launcher_screen(&state) == PF_SCREEN_APPS_ERROR);
         pf_launcher_draw(&surface, &state);
         label(34, 144, messages[1], 2, PF_COLOR_TEXT, PF_COLOR_BG, 46);
-        bytes[pos] = 0;
+        bytes[pos] = golden[pos];
     }
+    CHECK(distinct == 94);
+    return distinct;
 }
 
 static void test_bounds(void)
@@ -323,10 +331,10 @@ int main(int argc, char **argv)
     test_identity();
     test_replacement();
     test_content();
-    test_errors(argv[1]);
+    unsigned distinct = test_errors(argv[1]);
     test_bounds();
     test_attachment();
-    printf("apps-list: %u checks, 27/27 screen/events, 20 reasons, 128 malformed indexes\n",
-           checks);
+    printf("apps-list: %u checks, 27/27 screen/events, 20 reasons, "
+           "128 corruption attempts, %u distinct malformed indexes\n", checks, distinct);
     return 0;
 }
