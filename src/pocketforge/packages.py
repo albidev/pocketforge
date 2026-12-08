@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import ctypes
 from dataclasses import dataclass
+import errno
 import hashlib
 import json
 import os
@@ -277,7 +278,7 @@ def _exchange(left, right):
     elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
         rc = libc.renameat2(-100, a, -100, b, 2)  # AT_FDCWD, RENAME_EXCHANGE
     else:
-        raise OSError("host lacks atomic directory exchange")
+        raise OSError(errno.ENOSYS, "host lacks atomic directory exchange")
     if rc:
         error = ctypes.get_errno()
         raise OSError(error, os.strerror(error))
@@ -409,7 +410,12 @@ def _transact(root, target_id, app_id, old, new, prior, purge, hook, sync_dir):
     _phase(directory, journal, "ready", hook)
     live, stage = directory / app_id, directory / stage_name
     if old and new:
-        _exchange(live, stage)
+        try:
+            _exchange(live, stage)
+        except OSError as exc:
+            if exc.errno in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOSYS):
+                deploy._fail("EXCHANGE_UNSUPPORTED", "atomic directory exchange is unavailable")
+            raise
     elif new:
         stage.rename(live)
     else:

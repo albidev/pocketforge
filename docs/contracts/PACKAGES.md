@@ -111,9 +111,13 @@ differ. The purge boolean may be true only when the new generation is absent.
    there, then reopen the complete stage and check inventory, modes and bytes.
 2. Persist `ready`. Publish a first install with one rename, or detach a removal with one
    rename into the hidden stage slot. Replacing an active directory uses atomic exchange
-   (Darwin `renamex_np` with `RENAME_SWAP`, Linux `renameat2` with `RENAME_EXCHANGE`).
-   Readers can resolve the live name to a complete directory throughout replacement. An
-   unsupported exchange fails and leaves the old package active. Sync the parent.
+   (APFS via Darwin `renamex_np` with `RENAME_SWAP`, Linux via `renameat2` with
+   `RENAME_EXCHANGE` on a supporting filesystem). Readers can resolve the live name to a
+   complete directory throughout replacement. Sync the parent after activation.
+   An unavailable exchange returns `EXCHANGE_UNSUPPORTED` after staging and journaling.
+   The old package stays live. Run recovery to discard the stage and clear the ready journal.
+   FAT, exFAT and vfat device storage are expected to lack atomic directory exchange.
+   The device update strategy remains undecided.
 3. Persist `committed`. Verify and rename the prior backup into `.retired-<transaction>`
    before reclamation. Rename the displaced active generation into the backup slot and sync
    the parent. Delete retired contents and any explicitly purged data. Sync the existing
@@ -169,6 +173,7 @@ Exit 2 carries `status: "ERROR"`, a stable `code` and a diagnostic `message`.
 | NOT_INSTALLED / NO_BACKUP | Required active or retained package absent |
 | RECOVERY_REQUIRED | Unfinished package transaction |
 | STATE_INVALID | Unsafe or inconsistent installed package, directory, journal or backup |
+| EXCHANGE_UNSUPPORTED | Exchange returned ENOTSUP/EOPNOTSUPP, EINVAL or ENOSYS |
 | IO_ERROR | Storage, locking, rename, durability or other host operation failed |
 
 ## Evidence and open decisions

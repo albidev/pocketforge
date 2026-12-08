@@ -1,5 +1,6 @@
 """Generate disposable package directories and exercise the real host entry points."""
 from contextlib import redirect_stdout
+import errno
 import hashlib
 import io
 import json
@@ -994,6 +995,26 @@ class Transactions(Fixture):
         packages.recover(self.target, "host", sync_dir=observe)
         self.assertEqual([(parent, True), (self.live.parent, False)], syncs)
         self.assert_package_state(None, "1.0.0", purged=True)
+
+    def test_exchange_errors_preserve_ready_state(self):
+        self.success("install", self.src)
+        self.success("install", self.update)
+        for number, code in ((errno.ENOTSUP, "EXCHANGE_UNSUPPORTED"),
+                             (errno.EINVAL, "EXCHANGE_UNSUPPORTED"),
+                             (errno.ENOSYS, "EXCHANGE_UNSUPPORTED"), (errno.EIO, "IO_ERROR")):
+            for verb, args in (("install", (self.src, "--allow-downgrade")), ("rollback", (ID,))):
+                with self.subTest(number=number, verb=verb):
+                    error = OSError(number, os.strerror(number))
+                    with mock.patch.object(packages, "_exchange", side_effect=error):
+                        self.error(code, verb, *args)
+                    journal = json.loads((self.live.parent / packages.JOURNAL).read_bytes())
+                    self.assertEqual("ready", journal["state"])
+                    stage = "." + journal["transaction"]
+                    self.assert_generation(self.live.parent / stage, "1.0.0")
+                    self.assert_package_state("2.0.0", "1.0.0", hidden=(packages.JOURNAL, stage))
+                    self.error("RECOVERY_REQUIRED", "install", self.src, "--dry-run")
+                    self.assertEqual("RECOVERED", self.success("recover"))
+                    self.assert_package_state("2.0.0", "1.0.0")
 
     def test_wire_widths(self):
         descriptor = self.src / "package.json"
