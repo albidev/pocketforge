@@ -46,6 +46,13 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 ## Progress log
 Newest first. Each entry: slice, branch/PR, checks actually run, open items.
 
+### Q25 — PF-000 review round 4 (2026-12-08, `q25-pf000-core`, REVIEW)
+
+- At `efc489a` the maintainer reported the round-3 rerun in the pinned image:
+  `q25 r4 check=0 san=0 desk=0 gcc15=0 mips=0 long=0 status=0 head=efc489a`.
+  Gate 1 stock file-list/export inspection remains open. Physical gates 3–5 await approval
+  and device evidence. D01/D04 remain open.
+
 ### Q25 — PF-000 review round 3 (2026-12-08, `q25-pf000-core`, REVIEW)
 
 - Findings 10/12. Both multiline tests initially returned 0 instead of 1. The checker now

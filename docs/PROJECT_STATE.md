@@ -3,6 +3,9 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- Q25 round 4 (`q25-pf000-core`, REVIEW). At `efc489a` the maintainer reported the pinned pass
+  `q25 r4 check=0 san=0 desk=0 gcc15=0 mips=0 long=0 status=0 head=efc489a`.
+  Gate 1 stock file-list/export inspection remains open. Physical gates 3–5 await approval.
 - Q25 (REVIEW, `q25-pf000-core`) checks single-line ELF names, raw dynamic string bytes,
   flags2 and mixed frame callback registration across init and load. Host and sanitizer runs
   passed 230 frames and polls with 20 frozen vectors. The maintainer reported

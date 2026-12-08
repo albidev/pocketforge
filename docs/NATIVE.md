@@ -51,7 +51,8 @@ The round-2 host checks cover init before delayed registration, exact dependency
 names, and independent ISA-extension and ASE words using synthetic readelf reports.
 Round 3 adds video before init with both input callbacks after load, single-line table records,
 raw dynamic string validation and an independent flags2 test. The Clang/LLD o32 build passed
-the updated ELF gate. The pinned QEMU run for round 3 remains open.
+the updated ELF gate. For round 3 at `efc489a`, the maintainer reported the pinned rerun:
+`q25 r4 check=0 san=0 desk=0 gcc15=0 mips=0 long=0 status=0 head=efc489a`.
 The stock `filelist.xml` and exact NES exports were unavailable and still require inspection
 for gate 1. Gates 3–5 remain blocked. Stock loader acceptance, physical display and input,
 return to the stock launcher, gaming and saves, and physical USB remain unvalidated.
