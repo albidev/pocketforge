@@ -257,7 +257,8 @@ test-sdk-mipsel: test-emulator-frames-mipsel
 		-o build/launcher-portable-mipsel
 	@# 32-bit stack frames of the launcher core, unoptimized and with inlining.
 	@for opt in -O0 -O2 -Os; do \
-		for src in $(LAUNCHER_CORE) apps/graphics-demo/desktop_play.c; do \
+		for src in $(LAUNCHER_CORE) apps/graphics-demo/desktop_play.c sdk/src/app.c \
+			apps/sample/sample.c; do \
 			$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
 				-c $$src -o build/launcher-frame-mipsel.o || exit 1; done; done
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(EMULATOR_SRC) -o build/emulator-test-mipsel
@@ -468,3 +469,80 @@ test-pf000: test-pf000-elf test-pf000-prefix
 .PHONY: test-pf000-prefix
 test-pf000-prefix:
 	$(PYTHON) -m unittest discover -s tests -p test_pf000_make.py
+
+# Both backends link the same app, graphics primitives and lifecycle implementation.
+SAMPLE_SRC = $(UI_SRC) sdk/src/app.c apps/sample/sample.c
+SAMPLE_FLAGS = $(GRAPHICS_FLAGS) -Wframe-larger-than=4096
+SAMPLE_FIXTURES = tests/fixtures/sample
+SAMPLE_SCRIPT = UADADDAUALRA<Y>BA
+
+.PHONY: sample-headless sample-golden test-sample test-sample-sanitize test-sample-mipsel
+sample-headless:
+	mkdir -p build
+	$(HOST_CC) $(SAMPLE_FLAGS) $(SAMPLE_SRC) apps/sample/headless.c -o build/sample-headless
+
+sample-golden: sample-headless
+	build/sample-headless '$(SAMPLE_SCRIPT)' > build/sample-golden.txt
+	cp build/sample-golden.txt $(SAMPLE_FIXTURES)/frames.txt
+
+test-sample test-sample-sanitize: SAMPLE_CC = $(HOST_CC)
+test-sample test-sample-sanitize: SAMPLE_PIPE_TEST = \
+	$(PYTHON) tests/sample_closed_pipe.py build/$@/headless
+test-sample-sanitize: SAMPLE_EXTRA = $(SANITIZE_FLAGS)
+test-sample-mipsel: SAMPLE_CC = $(CROSS_CC)
+test-sample-mipsel: SAMPLE_EXTRA = $(CROSS_FLAGS)
+test-sample-mipsel: SAMPLE_RUN = $(QEMU)
+test-sample test-sample-sanitize test-sample-mipsel:
+	mkdir -p build/$@
+	$(SAMPLE_CC) $(SAMPLE_EXTRA) $(SAMPLE_FLAGS) $(SAMPLE_SRC) apps/sample/headless.c \
+		-o build/$@/headless
+	$(SAMPLE_CC) $(SAMPLE_EXTRA) $(SAMPLE_FLAGS) -Dmain=sample_headless_main \
+		-c apps/sample/headless.c -o build/$@/headless.o
+	$(SAMPLE_CC) $(SAMPLE_EXTRA) $(SAMPLE_FLAGS) $(SAMPLE_SRC) tests/sample_unbuffered.c \
+		build/$@/headless.o -o build/$@/headless-unbuffered
+	$(SAMPLE_CC) $(SAMPLE_EXTRA) $(SAMPLE_FLAGS) $(SAMPLE_SRC) tests/sample_test.c \
+		-o build/$@/sample-test
+	sh tests/sample_cli.sh build/$@ $(SAMPLE_RUN)
+	$(SAMPLE_PIPE_TEST)
+	$(SAMPLE_RUN) build/$@/headless '$(SAMPLE_SCRIPT)' > build/$@/frames.txt
+	$(SAMPLE_RUN) build/$@/sample-test $(SAMPLE_FIXTURES) < build/$@/frames.txt
+
+check: test-sample
+test-sanitize: test-sample-sanitize
+test-sdk-mipsel: test-sample-mipsel
+
+.PHONY: sample-desktop test-sample-desktop test-sample-desktop-san
+SAMPLE_SDL_CFLAGS = $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2)
+SAMPLE_SDL_LIBS = $$(pkg-config --libs sdl2)
+sample-desktop:
+	mkdir -p build
+	$(HOST_CC) $(SAMPLE_SDL_CFLAGS) $(SAMPLE_SRC) apps/sample/desktop.c \
+		-o build/sample-desktop $(SAMPLE_SDL_LIBS)
+
+test-sample-desktop-san: SAMPLE_EXTRA = $(SANITIZE_FLAGS)
+test-sample-desktop test-sample-desktop-san:
+	mkdir -p build/$@
+	$(HOST_CC) $(SAMPLE_EXTRA) $(SAMPLE_SDL_CFLAGS) -DSDL_CreateWindow=sample_test_window \
+		-DSDL_RenderPresent=sample_test_present -DSDL_WaitEvent=sample_test_wait \
+		-Dpf_app_run=sample_test_run -c apps/sample/desktop.c -o build/$@/desktop.o
+	$(HOST_CC) $(SAMPLE_EXTRA) $(SAMPLE_SDL_CFLAGS) $(SAMPLE_SRC) tests/sample_desktop_test.c \
+		build/$@/desktop.o -o build/$@/desktop $(SAMPLE_SDL_LIBS)
+	SDL_VIDEODRIVER=dummy build/$@/desktop > build/$@/native.txt
+	cmp $(SAMPLE_FIXTURES)/frames.txt build/$@/native.txt
+	PF_SAMPLE_TEST_DOUBLE=1 SDL_VIDEODRIVER=dummy build/$@/desktop > build/$@/scaled.txt
+	cmp $(SAMPLE_FIXTURES)/frames.txt build/$@/scaled.txt
+	@for last in escape backspace x quit close; do \
+		PF_SAMPLE_TEST_END=$$last SDL_VIDEODRIVER=dummy build/$@/desktop || exit 1; \
+	done
+	@rc=0; \
+		PF_SAMPLE_TEST_END=wait-error SDL_VIDEODRIVER=dummy build/$@/desktop \
+			2> build/$@/wait-error.txt || rc=$$?; \
+		test $$rc -eq 1
+	@printf '%s\n' 'Sample desktop: scripted wait failure' | cmp - build/$@/wait-error.txt
+	@echo "sample events: 14 key bindings, repeat, quit, close, resize, expose, wait error"
+	@echo "sample desktop: native and double-size SDL readbacks match the golden"
+
+ifeq ($(SDL2_AVAILABLE),yes)
+check: test-sample-desktop
+test-sanitize: test-sample-desktop-san
+endif
