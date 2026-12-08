@@ -44,6 +44,8 @@ jobs:
         run: make desktop test-desktop-frames
       - name: Exercise foreground Play with the SDL dummy video driver
         run: make test-desktop-play-trace test-desktop-play-trace-san
+      - name: Build and exercise the SDL sample with and without sanitizers
+        run: make sample-desktop test-sample-desktop test-sample-desktop-san
 
   mipsel-qemu:
     # QEMU user-mode evidence for the MIPS32r2 LE hard-float target. Not physical validation.
