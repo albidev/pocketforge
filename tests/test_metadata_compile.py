@@ -258,6 +258,28 @@ class CompileTests(unittest.TestCase):
                 self.error("PARENT_CYCLE", "-o", str(output))
                 self.assertFalse(output.exists())
 
+    def test_provider_and_catalog_cycles(self):
+        a = dict(mame_short_name="a", parent_short_name="b")
+        b = dict(mame_short_name="b", parent_short_name="a")
+        self.games = [dict(system="arcade", title="A", path="a.zip")]
+        self.spec["entries"] = [a, b]
+        self.build()
+        warnings = json.loads(self.side.read_bytes())["warnings"]
+        self.assertCountEqual([(w["code"], w["mame_short_name"]) for w in warnings],
+                              [("PARENT_CYCLE", "a"), ("PARENT_CYCLE", "b")])
+        self.assertEqual(self.compiled_rows(), [(15, 0, 0, 65535, 0)])
+
+        self.games.append(dict(system="arcade", title="B", path="b.zip"))
+        self.cat.write_bytes(catalog.compile_catalog(self.games))
+        providers = [self.write_provider("A", a), self.write_provider("B", b)]
+        metadata.build_sidecar(self.cat, "main", providers, str(self.side))
+        warnings = json.loads(self.side.read_bytes())["warnings"]
+        self.assertCountEqual([(w["code"], w["mame_short_name"]) for w in warnings],
+                              [("PARENT_DANGLING", "a"), ("PARENT_DANGLING", "b")])
+        output = self.root / "split.pfm"
+        self.error("PARENT_CYCLE", "-o", str(output))
+        self.assertFalse(output.exists())
+
     def test_parent_candidates_by_child_multiplicity(self):
         for children in (1, 2):
             for candidates in (0, 1, 2, 3):
