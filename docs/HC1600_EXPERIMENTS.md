@@ -223,6 +223,29 @@ runtime applicability is unknown. No configuration edits, hardware writes
 or new physical tests. Next gate: synthetic host and MIPS/QEMU reader tests,
 standalone shared-library import audit, then stock ABI validation.
 
+
+### REA-049 — IPC reader MIPS regression and DIAG-003 integration
+
+The maintainer's first container command stopped because native cc was absent;
+no MIPS test had run at that point. The corrected cross-only command passed
+all three synthetic IPC regression groups under qemu-mipsel. Standalone reader
+ELF32 LE MIPS32 O32 PIC hard-float double FP32, DT_NEEDED libc.so.6 only.
+Six imports match stock: ftok, shmdt, __errno_location, shmat, shmget at
+GLIBC_2.0 and shmctl at GLIBC_2.2. Stock shmid_ds layout and loader/runtime
+compatibility remain open. No live IPC or physical test performed.
+
+PF-DIAG-003 source package integrates the existing read-only reader and
+Libretro probe. Linux native GCC and ASan/UBSan tests passed synthetic cases:
+missing segment fallback, wrong size refusal, each of 64 native bits,
+FN bit 16 candidate indicator, logical inputs, no application-driven shutdown,
+and detach/relaunch. Production uses one attach attempt per load; test-only
+build uses a temporary key path. It shows both raw words, latest nonzero XOR
+delta and Libretro analog values. Attached does not prove producer liveness.
+Source archive SHA256 a1908099b6a67d21e5ab1bad8cc23136d2a851441554f53b3c87f9f339e81225.
+Integrated MIPS/QEMU, stock ABI layout and physical validation remain pending.
+No deployment, source publication, or SD writes in this step. FN mapping
+remains a hypothesis; do not intercept or remap stock shortcuts.
+
 ## Private local lab artifact locator
 
 Relative to maintainer's LAB (local r36s-lab directory, not repo). These are
