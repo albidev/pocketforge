@@ -96,17 +96,17 @@ The SDL thread owns the foreground run and Q10 acquires all three host no-op res
 While Q10 is RUNNING, the desktop consumes launcher input. SDL_QUIT, Escape or an
 SDL_WINDOWEVENT_CLOSE for the launcher window requests synchronous Q10 cancellation. The main
 loop also exits on these events. A close event for another window is ignored.
-Q10 returns ERR_CANCELLED/CANCELLED and reaches
-IDLE before the launcher finishes Play. The successful-play history stays unchanged. Q21
+Q10 returns ERR_CANCELLED/CANCELLED and reaches IDLE before the launcher finishes Play.
+The successful-play history stays unchanged. Q21
 allows 250 ms for synchronous reaping during cleanup. If the PID is still outstanding, Q21
 may transfer it to its detached waiter. Q10 restoration therefore permits reaping to continue.
 
 After the terminal poll and cleanup, the desktop drains pending input before finishing Play.
-This drain continues past Quit or Escape until the queue is empty, releasing owned payloads.
-Quit or Escape first seen here preserves the committed Q10 result. After EXITED, the launcher
+This drain continues past exit events until the queue is empty, releasing owned payloads.
+An exit event first seen here preserves the committed Q10 result. After EXITED, the launcher
 records success and the desktop saves dirty history to the selected gaming root before exiting.
 A normal return from Play resumes Details. On desktop shutdown, the app also releases payloads
-queued behind the Quit or Escape that ended the normal input loop.
+queued behind the event that ended the normal input loop.
 The desktop and its trace compile drop-file handling with SDL 2.0.4 headers. Drop-text handling
 requires SDL 2.0.5 headers and extended editing text requires SDL 2.0.22 headers.
 
@@ -137,9 +137,10 @@ still depends on the production Q21 one-second handshake.
 The dummy-driver trace injects a Q10 clock and delay through the desktop loop. The clock callback
 returns the start sample and then the first poll sample at deadline minus one, exactly the
 deadline or deadline plus one millisecond. Q21 keeps its real startup handshake.
-The Quit and Escape cases queue the event at startup and advance the next clock sample to the
-deadline. If the event is missed, Q10 reports TIMEOUT and Q21 cleans up the waiting child.
-The trace also checks input suppression, history persistence and map failure.
+The Quit, Escape and launcher-close cases queue the exit event at startup. The next clock
+sample injects owned payloads during cancellation and advances to the deadline. A missed exit
+times out the waiting child. The trace checks payload release before Play completion and compares
+every session's trace through EOF, including a nonzero child exit and rejected map paths.
 `make check` and `make test-sanitize` run the trace when pkg-config finds SDL2 and print a skip
 otherwise. The desktop CI job requires SDL2 and runs both traces.
 

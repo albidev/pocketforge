@@ -45,6 +45,42 @@ Q25 and Q15 are independent; Q22 and Q24 touch the launcher and run one after th
 
 ## Progress log
 
+### Q24 — fix round 4 (2026-12-08, `q24-play-details`, REVIEW)
+
+- Both PFEM readers open without waiting for a FIFO writer, check the descriptor type and
+  report IO for non-regular files. Before the fix each reader hit the three-second FIFO alarm.
+  With the fix, desktop startup logs IO for FIFO and directory arguments. [Play](contracts/PLAY.md)
+- A close for the launcher window cancels active Play and exits the main loop. With synthesized
+  Quit disabled, the old Play loop timed out and the old main loop presented another frame.
+  A foreign window close during Play preserves the running game.
+- The cancellation clock queues owned input at its second sample. The trace checks release
+  before launcher completion, the full sequence of lines through EOF and persisted history.
+  The portable launcher test checks the exact nested UTF-8 ROM path for SNES system ID 12.
+- Host check and ASan/UBSan each exited 0 with 1,090 Play checks, 15 PFEM parity vectors,
+  72 status/result pairs, 8/8 state/events, 20/20 disabled routes and four direct Q21 cases.
+  The 18 SDL sessions covered six successes, three cancellations, four timeouts, one failed exit,
+  three rejected maps and one main-loop close. Both suites passed 63 launcher hashes,
+  9,022 Q10 assertions and 106 Q21 scenarios. Host check passed 246 Python tests, six desktop
+  frame compilations and the portable launcher link. Portable mode on host passed 646 checks.
+  Desktop and GCC 15 syntax on all four changed C files exited 0.
+- Ten distinct scratch mutants failed at runtime. The blocking C open was tested twice.
+
+| Mutant | Source line | Killed by |
+|---|---|---|
+| Blocking C open | desktop_play.c:43 | test_maps and SDL FIFO alarms |
+| Blocking Python open | emulator.py:132 | play_fixture.generate FIFO alarm |
+| Skip regular-file check in C | desktop_play.c:53 | test_maps, CORRUPT for FIFO |
+| Skip regular-file check in Python | emulator.py:133 | play_fixture.generate, CORRUPT for FIFO |
+| Ignore launcher close in Play | desktop.c:56 | SDL PLAY_CLOSE, TIMEOUT |
+| Ignore launcher close in main loop | desktop.c:132 | SDL MAIN_CLOSE, unexpected present |
+| Accept a foreign window ID | desktop.c:30 | SDL DISCARD, CANCELLED |
+| Skip final drain after CANCELLED | desktop_play.c:179 | pf_test_play_finished release count |
+| Shift path offset for two-digit IDs | launcher.c:146 | test_two_digit_path exact path |
+| Append a record after FAILED | desktop_play.c:187 | SDL failing.pfem, expect_line |
+
+- Docker socket access exited 126 before the pinned MIPS/QEMU gate ran. Ubuntu CI, stock
+  arguments, physical launch/return and save compatibility remain open.
+
 ### Q24 — fix round 3 (2026-12-08, `q24-play-details`, REVIEW)
 
 - Normal desktop shutdown frees payloads queued behind Quit. The terminal Play trace queues
