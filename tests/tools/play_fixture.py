@@ -7,6 +7,7 @@ import sys
 import tempfile
 
 from pocketforge.catalog import compile_catalog
+from pocketforge.emulator import EmulatorError, read_map
 
 
 def generate(root, child):
@@ -48,6 +49,23 @@ def generate(root, child):
     }
     for name, data in versions.items():
         (root / f"{name}.pfem").write_bytes(data)
+
+    expected = {
+        "valid": "OK", "waiting": "OK", "full": "OK", "over": "LIMIT",
+        "invalid": "CORRUPT", "missing": "IO", "future": "UNSUPPORTED",
+        "malformed": "CORRUPT", "long": "UNSUPPORTED", "unterminated": "CORRUPT",
+        "split-cr": "UNSUPPORTED", "bad-cr": "CORRUPT",
+    }
+    with (root / "map-statuses").open("w") as vectors:
+        for stem, status in expected.items():
+            name = f"{stem}.pfem"
+            try:
+                read_map(root / name)
+                observed = "OK"
+            except EmulatorError as exc:
+                observed = exc.status.name
+            assert observed == status, (name, observed, status)
+            vectors.write(f"{name} {observed}\n")
 
 
 def main():

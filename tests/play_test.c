@@ -437,20 +437,22 @@ static void test_calls(void)
 
 static void test_maps(void)
 {
-    const char *names[] = {"full.pfem", "over.pfem", "invalid.pfem", "missing.pfem",
-                           "future.pfem", "malformed.pfem", "long.pfem", "unterminated.pfem",
-                           "split-cr.pfem", "bad-cr.pfem"};
-    const char *statuses[] = {NULL, "LIMIT", "CORRUPT", "IO", "UNSUPPORTED", "CORRUPT",
-                              "UNSUPPORTED", "CORRUPT", "UNSUPPORTED", "CORRUPT"};
-    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+    FILE *vectors = fopen("map-statuses", "r");
+    CHECK(vectors != NULL);
+    char name[32];
+    char status[16];
+    unsigned cases = 0;
+    while (fscanf(vectors, "%31s %15s", name, status) == 2) {
+        cases++;
+        int valid = !strcmp(status, "OK");
         FILE *log = tmpfile();
         CHECK(log != NULL);
-        CHECK(!!pf_desktop_load_emulators(&emulators, names[i], log) == (i == 0));
+        CHECK(!!pf_desktop_load_emulators(&emulators, name, log) == valid);
         rewind(log);
-        if (statuses[i]) {
+        if (!valid) {
             char line[128];
             char expected[128];
-            snprintf(expected, sizeof expected, "Emulator map %s (%s)\n", statuses[i], names[i]);
+            snprintf(expected, sizeof expected, "Emulator map %s (%s)\n", status, name);
             CHECK(fgets(line, sizeof line, log));
             if (strcmp(line, expected)) {
                 fprintf(stderr, "expected %sreceived %s", expected, line);
@@ -461,6 +463,9 @@ static void test_maps(void)
         }
         CHECK(fclose(log) == 0);
     }
+    CHECK(feof(vectors) && !ferror(vectors) && cases == 12);
+    CHECK(fclose(vectors) == 0);
+    printf("desktop PFEM: %u file status vectors agree with Python\n", cases);
 }
 
 static void test_other_system(void)
