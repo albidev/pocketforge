@@ -3,6 +3,8 @@
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Observed / reported evidence
+- PF-INTEGRATION-001 is an experimental desktop gateway candidate; R36S physical runtime and
+  gaming regression are still merge gates. See [integration handoff](ESP32_INTEGRATION.md).
 - Q26 (DONE, PR #42 `0a675a8`) merged after review approved fix round 9. Host, sanitizer and
   pinned QEMU evidence is recorded below; the sidecar format stays `format_version: 1` and is
   frozen at the first release (a v2 needs a new contract). No UI consumes PFM1 yet.
