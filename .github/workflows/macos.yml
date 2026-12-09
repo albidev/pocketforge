@@ -1,0 +1,34 @@
+name: macOS Compatibility
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'sdk/**'
+      - 'src/**'
+      - 'apps/**'
+      - 'tests/**'
+      - 'tools/**'
+      - 'cores/**'
+      - 'Makefile'
+      - 'pyproject.toml'
+      - '.github/workflows/macos.yml'
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-compatibility-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  macos-compatibility:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: C SDK tests + PFC1 contract (make check)
+        run: make check PYTHON=python
+      - name: Sanitizers (ASan + UBSan)
+        run: make test-sanitize
