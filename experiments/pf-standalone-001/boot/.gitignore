@@ -8,3 +8,5 @@
 *.uImage
 *.elf
 vmlinux
+
+/repro/output/
