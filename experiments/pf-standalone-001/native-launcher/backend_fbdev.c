@@ -46,16 +46,31 @@ static int detect_format(
     return -1;
 }
 
-void pf_fbdev_close(pf_fbdev *fb)
+int pf_fbdev_close(pf_fbdev *fb)
 {
-    if (fb->target.memory)
-        munmap(fb->target.memory, fb->target.size);
+    int saved = 0;
 
-    if (fb->fd >= 0)
-        close(fb->fd);
+    if (!fb) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    if (fb->target.memory &&
+        munmap(fb->target.memory, fb->target.size) < 0)
+        saved = errno;
+
+    if (fb->fd >= 0 && close(fb->fd) < 0 && !saved)
+        saved = errno;
 
     memset(fb, 0, sizeof *fb);
     fb->fd = -1;
+
+    if (saved) {
+        errno = saved;
+        return -1;
+    }
+
+    return 0;
 }
 
 int pf_fbdev_open(pf_fbdev *fb, const char *path)

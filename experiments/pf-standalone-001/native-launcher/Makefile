@@ -145,3 +145,68 @@ artifact-manifest: verify-elf
 
 test-host: golden-host
 test-qemu: golden-qemu verify-elf
+
+.PHONY: test-resource-host test-resource-qemu
+
+RESOURCE_SRC = resource_guard.c
+RUNTIME_SRC = $(SDK_ROOT)/src/runtime.c
+
+test-resource-host: | build
+	$(HOST_CC) $(FLAGS) -fsanitize=address,undefined $(RESOURCE_SRC) test_resource_guard.c -o build/test-resource-guard
+	./build/test-resource-guard
+	$(HOST_CC) $(FLAGS) -fsanitize=address,undefined $(RESOURCE_SRC) $(RUNTIME_SRC) test_resource_runtime.c -o build/test-resource-runtime
+	./build/test-resource-runtime
+
+test-resource-qemu: | build
+	$(CROSS_CC) $(CROSS_FLAGS) $(RESOURCE_SRC) test_resource_guard.c -o build/test-resource-guard-mipsel
+	$(QEMU) -cpu 74Kf build/test-resource-guard-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(RESOURCE_SRC) $(RUNTIME_SRC) test_resource_runtime.c -o build/test-resource-runtime-mipsel
+	$(QEMU) -cpu 74Kf build/test-resource-runtime-mipsel
+
+test-host: test-resource-host
+test-qemu: test-resource-qemu
+
+.PHONY: simulated-host simulated-mipsel
+.PHONY: test-simulated-host test-simulated-qemu
+
+SIM_SRC = simulated.c native_runtime.c resource_guard.c
+SIM_SRC += launcher_app.c backend_input.c fb_blit.c
+SIM_SRC += $(R1)/input_ipc.c $(SDK) $(RUNTIME_SRC)
+
+simulated-host: | build
+	$(HOST_CC) $(FLAGS) -I$(R1) -fsanitize=address,undefined $(SIM_SRC) -o build/native-sim-host
+
+simulated-mipsel: | build
+	$(CROSS_CC) $(CROSS_FLAGS) -I$(R1) $(SIM_SRC) -o build/native-sim-mipsel
+
+test-simulated-host: simulated-host
+	./build/native-sim-host "" > build/sim-host-frames.txt
+	./build/native-sim-host "RABLAB" >> build/sim-host-frames.txt
+	./build/native-sim-host "AYAB" $(R1)/build/fixture.pfc >> build/sim-host-frames.txt
+	diff -u fixtures/golden-frames.txt build/sim-host-frames.txt
+	@echo "[PASS] Host coordinated launcher golden parity"
+
+test-simulated-qemu: simulated-mipsel
+	$(QEMU) -cpu 74Kf build/native-sim-mipsel "" > build/sim-mips-frames.txt
+	$(QEMU) -cpu 74Kf build/native-sim-mipsel "RABLAB" >> build/sim-mips-frames.txt
+	$(QEMU) -cpu 74Kf build/native-sim-mipsel "AYAB" $(R1)/build/fixture.pfc >> build/sim-mips-frames.txt
+	diff -u fixtures/golden-frames.txt build/sim-mips-frames.txt
+	@echo "[PASS] MIPS coordinated launcher golden parity"
+
+test-host: test-simulated-host
+test-qemu: test-simulated-qemu
+
+.PHONY: test-sim-faults-host test-sim-faults-qemu
+
+test-sim-faults-host: simulated-host
+	@set -e; for fault in acquire input present release; do \
+		PF_SIM_FAULT=$$fault ./build/native-sim-host RABLAB > /dev/null; \
+	done
+
+test-sim-faults-qemu: simulated-mipsel
+	@set -e; for fault in acquire input present release; do \
+		PF_SIM_FAULT=$$fault $(QEMU) -cpu 74Kf build/native-sim-mipsel RABLAB > /dev/null; \
+	done
+
+test-host: test-sim-faults-host
+test-qemu: test-sim-faults-qemu

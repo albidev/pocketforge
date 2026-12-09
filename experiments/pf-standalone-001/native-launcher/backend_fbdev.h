@@ -10,6 +10,6 @@ typedef struct {
 
 int pf_fbdev_open(pf_fbdev *fb, const char *path);
 int pf_fbdev_present(pf_fbdev *fb, const pf_surface *surface);
-void pf_fbdev_close(pf_fbdev *fb);
+int pf_fbdev_close(pf_fbdev *fb);
 
 #endif

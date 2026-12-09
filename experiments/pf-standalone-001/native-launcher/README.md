@@ -70,3 +70,34 @@ Do not deploy the framebuffer launcher until display ownership
 and hardware compatibility have been established.
 
 No NOR or original SD writes are authorized.
+
+## Coordinated native runtime
+
+The native runtime integrates the existing SDK foreground
+coordinator with the application frame runner.
+
+Implemented:
+
+- Resource lease guard with FREE, HELD and UNCERTAIN states.
+- Fail-closed behavior after unsuccessful resource release.
+- Checked framebuffer cleanup.
+- Non-blocking application event dispatch.
+- Executable simulated native launcher.
+- Native input mapping and RGB565 framebuffer rendering.
+- Automated host and MIPS golden regressions.
+
+Reported local validation:
+
+- Resource guard: 7/7.
+- Runtime coordinator integration: 8/8.
+- Coordinated launcher golden frames: 13/13.
+- End-to-end acquisition, input, presentation and release
+  fault injection: PASS.
+- Full host and MIPS regression: PASS.
+
+Physical display ownership remains unverified.
+The simulated executable does not access physical devices.
+Logical launcher restoration is not proof of physical
+resource restoration.
+
+Remote CI and physical acceptance remain separate gates.
