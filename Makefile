@@ -641,3 +641,19 @@ ifeq ($(SDL2_AVAILABLE),yes)
 check: test-sample-desktop
 test-sanitize: test-sample-desktop-san
 endif
+
+# Public SDK header interoperability.
+.PHONY: test-sdk-headers test-sdk-headers-mipsel
+
+test-sdk-headers:
+	mkdir -p build/sdk-headers
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -Isdk/include tests/sdk_headers_test.c -o build/sdk-headers/test
+	./build/sdk-headers/test
+
+test-sdk-headers-mipsel:
+	mkdir -p build/sdk-headers
+	$(CROSS_CC) $(CROSS_FLAGS) -std=c11 -Wall -Wextra -Werror -Isdk/include tests/sdk_headers_test.c -o build/sdk-headers/test-mipsel
+	$(QEMU) build/sdk-headers/test-mipsel
+
+check: test-sdk-headers
+test-sdk-mipsel: test-sdk-headers-mipsel
