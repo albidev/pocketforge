@@ -20,13 +20,13 @@ that pointer for the call. A new session starts with a fresh runner.
 | STOPPED | EXITED | EXITED | EXITED |
 
 After init or handle, call `exit_requested` exactly once. A nonzero result sets STOPPED and
-returns `PF_APP_EXITED` immediately. Zero calls draw once with the bound surface, sets RUNNING
-and returns `PF_APP_DRAWN`. The first draw therefore occurs after init and before any action.
+returns `PF_APP_FRAME_EXITED` immediately. Zero calls draw once with the bound surface, sets RUNNING
+and returns `PF_APP_FRAME_DRAWN`. The first draw therefore occurs after init and before any action.
 Only DRAWN supplies a frame for presentation. Each accepted action, including an app-level
 no-op, follows the same sequence. There is no implicit timer or idle tick.
 
-DISPATCHING covers all four callbacks. A nested call on the same runner returns `PF_APP_BUSY`.
-BUSY, `PF_APP_INVALID` and calls after STOPPED invoke zero callbacks and preserve session state.
+DISPATCHING covers all four callbacks. A nested call on the same runner returns `PF_APP_FRAME_BUSY`.
+BUSY, `PF_APP_FRAME_INVALID` and calls after STOPPED invoke zero callbacks and preserve session state.
 
 ## Running a session
 
@@ -34,7 +34,7 @@ Call `pf_app_run` with a NEW runner, a backend with both functions bound, and it
 Keep these bindings valid until return. The SDK starts the app with `pf_app_frame`, calls
 `present(context, surface)` once per DRAWN frame, then asks `next_action(context, action)`
 for input. A backend returning `PF_APP_INPUT_ACTION` must write one action to that pointer
-before returning. `PF_APP_EXITED` ends the loop before presentation or polling.
+before returning. `PF_APP_FRAME_EXITED` ends the loop before presentation or polling.
 Both backend callbacks run in DISPATCHING. The backend may repaint a cached image
 during an expose or resize without advancing the app.
 
