@@ -44,7 +44,7 @@ static void record(probe *p, char event)
     const pf_action *events[] = {NULL, &accept, &unknown};
     CHECK(pf_app_run(r, &test_backend, p) == PF_APP_RUN_BUSY);
     for (size_t i = 0; i < 3; ++i) {
-        CHECK(pf_app_frame(r, events[i]) == PF_APP_BUSY);
+        CHECK(pf_app_frame(r, events[i]) == PF_APP_FRAME_BUSY);
         CHECK(r->phase == PF_APP_DISPATCHING);
         CHECK(r->state == before.state);
         CHECK(r->surface == before.surface);
@@ -98,35 +98,35 @@ static void test_lifecycle(int exit_value, int exit_on_init)
     probe p = {0};
     pf_app_runner runner = {&callbacks, &p, &surface, PF_APP_NEW};
     p.runner = &runner;
-    CHECK(pf_app_frame(&runner, &accept) == PF_APP_INVALID);
-    CHECK(pf_app_frame(&runner, &unknown) == PF_APP_INVALID);
+    CHECK(pf_app_frame(&runner, &accept) == PF_APP_FRAME_INVALID);
+    CHECK(pf_app_frame(&runner, &unknown) == PF_APP_FRAME_INVALID);
     expect_trace(&p, "");
     if (exit_on_init) {
         p.exit_value = exit_value;
-        CHECK(pf_app_frame(&runner, NULL) == PF_APP_EXITED);
+        CHECK(pf_app_frame(&runner, NULL) == PF_APP_FRAME_EXITED);
         expect_trace(&p, "IE");
         CHECK(pixel == 0);
     } else {
-        CHECK(pf_app_frame(&runner, NULL) == PF_APP_DRAWN);
+        CHECK(pf_app_frame(&runner, NULL) == PF_APP_FRAME_DRAWN);
         expect_trace(&p, "IED");
         CHECK(pixel == 1);
-        CHECK(pf_app_frame(&runner, NULL) == PF_APP_INVALID);
-        CHECK(pf_app_frame(&runner, &unknown) == PF_APP_INVALID);
+        CHECK(pf_app_frame(&runner, NULL) == PF_APP_FRAME_INVALID);
+        CHECK(pf_app_frame(&runner, &unknown) == PF_APP_FRAME_INVALID);
         expect_trace(&p, "");
         for (unsigned i = 0; i < PF_ACTION_COUNT; ++i) {
             pf_action action = (pf_action)i;
-            CHECK(pf_app_frame(&runner, &action) == PF_APP_DRAWN);
+            CHECK(pf_app_frame(&runner, &action) == PF_APP_FRAME_DRAWN);
             expect_trace(&p, "AED");
             CHECK(p.action == action);
         }
         p.exit_value = exit_value;
-        CHECK(pf_app_frame(&runner, &accept) == PF_APP_EXITED);
+        CHECK(pf_app_frame(&runner, &accept) == PF_APP_FRAME_EXITED);
         expect_trace(&p, "AE");
         CHECK(pixel == 1 + PF_ACTION_COUNT);
     }
-    CHECK(pf_app_frame(&runner, NULL) == PF_APP_EXITED);
-    CHECK(pf_app_frame(&runner, &accept) == PF_APP_EXITED);
-    CHECK(pf_app_frame(&runner, &unknown) == PF_APP_EXITED);
+    CHECK(pf_app_frame(&runner, NULL) == PF_APP_FRAME_EXITED);
+    CHECK(pf_app_frame(&runner, &accept) == PF_APP_FRAME_EXITED);
+    CHECK(pf_app_frame(&runner, &unknown) == PF_APP_FRAME_EXITED);
     expect_trace(&p, "");
     CHECK(runner.phase == PF_APP_STOPPED);
     CHECK(runner.app == &callbacks);
@@ -149,16 +149,16 @@ static void test_rebind(void)
         r.surface = &surface;
         r.state = &p;
         p.runner = &r;
-        CHECK(pf_app_frame(&r, NULL) == PF_APP_DRAWN);
+        CHECK(pf_app_frame(&r, NULL) == PF_APP_FRAME_DRAWN);
         expect_trace(&p, "IED");
         for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
-            CHECK(pf_app_frame(&r, &invalid[i]) == PF_APP_INVALID);
+            CHECK(pf_app_frame(&r, &invalid[i]) == PF_APP_FRAME_INVALID);
             CHECK(r.phase == PF_APP_RUNNING && pixels[session] == 1);
             CHECK(r.app == &callbacks && r.state == &p && r.surface == &surface);
             expect_trace(&p, "");
         }
         p.exit_value = 1;
-        CHECK(pf_app_frame(&r, &accept) == PF_APP_EXITED);
+        CHECK(pf_app_frame(&r, &accept) == PF_APP_FRAME_EXITED);
         expect_trace(&p, "AE");
         CHECK(r.phase == PF_APP_STOPPED);
         r = (pf_app_runner){0};
@@ -247,7 +247,7 @@ static uint32_t check_run(const run_case *c, const pf_action *sequence)
     expect_trace(&p, c->trace);
     CHECK(r.phase == PF_APP_STOPPED);
     CHECK(pf_app_run(&r, &test_backend, &b) == PF_APP_RUN_EXITED);
-    CHECK(pf_app_frame(&r, &accept) == PF_APP_EXITED);
+    CHECK(pf_app_frame(&r, &accept) == PF_APP_FRAME_EXITED);
     CHECK(r.app == &callbacks && r.state == &p && r.surface == &surface);
     if (c->limit || c->exit_action) {
         CHECK(p.action == c->action);
