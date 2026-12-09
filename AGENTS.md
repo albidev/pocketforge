@@ -7,6 +7,7 @@ Gaming first, not gaming only. Build an offline-first native handheld platform w
 1. [Project state](docs/PROJECT_STATE.md)
 2. [Execution queue](docs/EXECUTION_QUEUE.md)
 3. [Agent runbook](docs/AGENT_RUNBOOK.md)
+   - For HC1600/native/HAL/firmware: [physical lab handoff](docs/HC1600_HARDWARE_LAB.md) and [experiment ledger](docs/HC1600_EXPERIMENTS.md).
 4. [Master roadmap](ROADMAP.md), relevant vertical and [Wiring](docs/roadmaps/WIRING.md)
 5. Relevant source, tests and [PFC1 contract](docs/contracts/PFC1.md) for catalog work.
 
@@ -29,4 +30,4 @@ English UI/docs, 640x480 logical surface, D-pad/A/B, pixel icons, no console pho
 All UI work must follow [UI / UX Design Guidelines](docs/UI_DESIGN.md). Read it before modifying screens, rendering, navigation, typography or shared widgets. Apply its UI acceptance checks before handoff.
 
 ## HC1600 discovery gate
-Read [HC1600 firmware findings](docs/HC1600_FIRMWARE_FINDINGS.md) before native, HAL, firmware or connectivity work. PF-000 host work may proceed; physical deployment remains blocked pending approval. Preserve existing upstream adapters and do not assume SD rootfs is live.
+Read [HC1600 firmware findings](docs/HC1600_FIRMWARE_FINDINGS.md) before native, HAL, firmware or connectivity work. Read the physical lab handoff before any related task. Content-mode native execution is observed, but Q25's no-content core is not physically validated. Repeated Bliksem splash freezes block further physical deployment until a stable replacement baseline and explicit approval. Preserve existing upstream adapters and do not assume SD rootfs is live. Do not repeat failed media experiments or bypass integrity controls.
