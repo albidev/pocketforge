@@ -339,10 +339,12 @@ font). Long list titles are truncated with `...` (no marquee); Details (Q09b) sh
 title only when it fits, otherwise the same ellipsis. Desktop e2e runs only on macOS with
 cua-driver, not in CI. Device lifecycle, emulator integration, HAL and connected services are open.
 Q10's fake coordinator is portable-state-machine evidence only and does not restore physical
-input/display/audio. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (docs/CI.md); not
-required in branch protection yet. Toolchain pinned by image digest and Debian snapshot with a
-verified lock and byte-repeatable cross builds (Q11, docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while
-device FPU presence (74Kc) is unverified. No physical deployment approval implied.
+input/display/audio. CI gates (docs/CI.md) are required in branch protection on `main`: Python
+3.11/3.13, C/sanitizers, desktop and qemu-mipsel, all on Ubuntu. macOS (clang) runs only on `main`
+pushes and nightly, so a macOS-only regression surfaces after merge. Toolchain pinned by image
+digest and Debian snapshot with a verified lock and byte-repeatable cross builds (Q11,
+docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while device FPU presence (74Kc) is unverified. No
+physical deployment approval implied.
 Package store placement is a hypothesis until device logs exist: packages and rollback need a
 filesystem with atomic rename (ext4); FAT/exFAT is treated as an import inbox only (Q15c).
 
