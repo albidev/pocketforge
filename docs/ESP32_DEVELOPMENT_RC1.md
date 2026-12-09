@@ -1,0 +1,27 @@
+# PocketForge ESP32 Development RC1
+
+Baseline: 0629f6bc8543f3be15c9d23b0c57b6db19f90668.
+General CI #785 and ESP32 gateway #313 completed successfully.
+Artifact: esp32s3-discovery from https://github.com/albidev/pocketforge/actions/runs/48109254290 .
+This is a development candidate, not a production release. The protected variant is compile-only and must not be flashed.
+
+## Phase A — Mac, read-only preflight
+- Disconnect R36S; connect only the XIAO ESP32-S3 with a known data USB cable.
+- Record USB enumeration (system_profiler SPUSBDataType), and serial devices (ls /dev/cu.*) before and after connection.
+- Confirm the exact port and chip identity with esptool read-only chip_id and flash_id. Record existing security state with espefuse summary (read-only).
+- Preserve existing flash contents where readable; verify backup size and SHA256. Stop if target identity, flash size, security state or recovery path is uncertain.
+- Download the baseline artifact and record SHA256 of each file. Compare flasher_args.json to the target layout. Do not flash until the owner confirms the target and backup.
+
+## Phase B — development firmware, after owner approval
+- Use only the development artifact and its recorded flash layout. No erase-all, protected image, eFuse changes, or secure boot activation.
+- Verify USB serial protocol at 115200: HELLO 1, CFG MODE, STATUS, NET STATUS, SCAN START/STATUS/GET.
+- Use disposable Wi-Fi credentials and an isolated restricted test tailnet. Confirm reboot, association, IP, interactive pairing and reconnect. Do not use production credentials or public endpoints.
+- Record pass/fail and sanitized logs; never record pairing URLs, keys or passwords.
+
+## Phase C — R36S integration
+- Verify physical USB host enumeration and serial access before runtime integration.
+- Preserve original SD and NOR. Use a separate development SD.
+- Verify input/display lifecycle, reconnect and gaming regressions. Do not claim physical integration from QEMU results.
+
+## Open production gates
+See ESP32_SECURITY_RELEASE_GATE.md. V2 device proof is implemented and tested with simulated transport; independent cross-language vectors, injected RNG failure, real serial dispatch, protected bootstrap, hardware security and authorized protected-mode pairing/profile mutations remain open. Hermes application authentication is not validated. No production secrets.

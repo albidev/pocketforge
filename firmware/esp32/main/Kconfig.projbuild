@@ -1,0 +1,9 @@
+menu "PocketForge gateway"
+config PF_PROBE_IP
+    string "Authorized Tailnet IPv4 probe destination"
+    default ""
+config PF_PROBE_PORT
+    int "Authorized TCP probe port"
+    range 1 65535
+    default 443
+endmenu

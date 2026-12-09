@@ -2,7 +2,29 @@
 
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
+## Physical lab handoff — 2026-12-08
+- REA-056 R0: maintainer reports PF-LAUNCHER-001 physical acceptance 9/9 PASS, including navigation, X isolation, FN, stock Quit/relaunch and stock game launch. Real shared SDK Home works under H.OS. Catalog, actual Play, save preservation, exact artifact readback and stable boot remain open. See [R0 acceptance](HC1600_EXPERIMENTS.md#rea-056--pf-launcher-001-r0-physical-acceptance-99-pass).
+
+- REA-056 earlier milestone: the maintainer photo shows all four Home cards on physical HC1600.
+  The photo verifies rendering only; the later R0 result above covers navigation and lifecycle
+  for that reported session. See [first-render evidence](HC1600_EXPERIMENTS.md#rea-056--first-shared-sdk-launcher-render-on-physical-hc1600).
+
+- REA-055: physical DIAG-006 photos confirm empty proc input/sysfs input inventories, absent /dev/input (ENOENT), zero evdev/joystick scan, and registered major 13 INPUT in /proc/devices. IPC attached. Standard Linux analog discovery negative on this runtime; proportional analog capability remains unknown. Preserve DIAG-004 digital checkpoint, continue launcher integration; see [runtime evidence](HC1600_EXPERIMENTS.md#rea-055--diag-006-physical-runtime-inventory-2026-12-08).
+
+- REA-053: maintainer confirms left thumbstick mirrors D-pad, right mirrors ABXY (up X/down B/left Y/right A); down-right B+A. Native digital aliases cannot recover independent stick identity or proportional axes. See [confirmed mapping](HC1600_EXPERIMENTS.md#rea-053--integrated-thumbstick-digital-aliases-maintainer-confirmed). Analog capability discovery remains open.
+- REA-052: DIAG-004 physical digital decoder 19/19 reported PASS (15 independent controls including FN and four simultaneous pairs). FC Libretro aliases no longer block native digital input on this unit. Analog axes, physical lifecycle and storage reliability remain open; see [experiment ledger](HC1600_EXPERIMENTS.md#rea-052--diag-004-physical-digital-decoder-acceptance).
+- REA-050: DIAG-003 native IPC ATTACHED on real hardware; 15 distinct physical digital bit labels reported (ABXY, shoulders, D-pad, SELECT/START/FN). See [native mapping](HC1600_HARDWARE_LAB.md#rea-050--physical-native-input-milestone-2026-12-08). Word identity, simultaneous/release behavior, proportional analog axes and DIAG-003 lifecycle remain open. No general compatibility or storage stability claim.
+- REA-044: local DIAG-002 passed reported host and MIPS/QEMU checks and rendered on real FC profile. Digital L2/R2 observed, X/Y/L1/R1 zero in photo; analog SEEN flags but stationary crosshairs reported. Proportional input, exact physical mapping and V4 lifecycle remain open. No storage stability claim.
+- Maintainer reports content-mode PF-000 V2 9/10 hardware checks (stock Quit/relaunch and stock game PASS, app shutdown FAIL); local DIAG-001 V3 rendered on R36S-V3.0 HiChip with X->A and Y->B under FC. Not the merged Q25 no-content build; no full launcher/SDK physical acceptance.
+- REA-042 A/B experiment blocked at recurring stock splash freeze on Bliksem even after rollback. Later boot and DIAG-001 FC launch recovered; read-only checks confirmed V3 hash and FC-only configuration. Stable boot remains unproven. Original XB-6 consistently boots. No new physical writes until stable replacement-media baseline and approval. UART, analog axes, save regression and USB remain open.
+- Exact artifacts, positive/negative experiments and mandatory safety handoff: [hardware lab](HC1600_HARDWARE_LAB.md), [experiment ledger](HC1600_EXPERIMENTS.md). Local experimental source import still pending.
+
 ## Observed / reported evidence
+- PF-INTEGRATION-001 is an experimental desktop gateway candidate; R36S physical runtime and
+  gaming regression are still merge gates. See [integration handoff](ESP32_INTEGRATION.md).
+- Q26 (DONE, PR #42 `0a675a8`) merged after review approved fix round 9. Host, sanitizer and
+  pinned QEMU evidence is recorded below; the sidecar format stays `format_version: 1` and is
+  frozen at the first release (a v2 needs a new contract). No UI consumes PFM1 yet.
 - Q26 fix round 9 (REVIEW, `q26-metadata-index`) rejects four malformed sidecars. Public
   compiler tests killed 44/44 compound-condition mutants and 43/43 caller and field-kind mutants.
   Six conditions admit only constrained truth pairs. Host and sanitizer suites passed 417,465
@@ -336,10 +358,14 @@ font). Long list titles are truncated with `...` (no marquee); Details (Q09b) sh
 title only when it fits, otherwise the same ellipsis. Desktop e2e runs only on macOS with
 cua-driver, not in CI. Device lifecycle, emulator integration, HAL and connected services are open.
 Q10's fake coordinator is portable-state-machine evidence only and does not restore physical
-input/display/audio. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (docs/CI.md); not
-required in branch protection yet. Toolchain pinned by image digest and Debian snapshot with a
-verified lock and byte-repeatable cross builds (Q11, docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while
-device FPU presence (74Kc) is unverified. No physical deployment approval implied.
+input/display/audio. CI gates (docs/CI.md) are required in branch protection on `main`: Python
+3.11/3.13, C/sanitizers, desktop and qemu-mipsel, all on Ubuntu. macOS (clang) runs only on `main`
+pushes and nightly, so a macOS-only regression surfaces after merge. Toolchain pinned by image
+digest and Debian snapshot with a verified lock and byte-repeatable cross builds (Q11,
+docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while device FPU presence (74Kc) is unverified. No
+physical deployment approval implied.
+Package store placement is a hypothesis until device logs exist: packages and rollback need a
+filesystem with atomic rename (ext4); FAT/exFAT is treated as an import inbox only (Q15c).
 
 ## Next
 See EXECUTION_QUEUE.md. Host tasks can proceed without device. Update this document with evidence after each completed slice; do not erase unresolved risks.

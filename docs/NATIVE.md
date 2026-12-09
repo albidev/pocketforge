@@ -13,6 +13,9 @@ Inspect ELF class, endianness, machine, ABI flags and absence of an interpreter.
 
 The image is pinned (base digest, Debian snapshot, package versions) and verified against `toolchain/versions.lock`; clean builds are byte-repeatable. See [TOOLCHAIN.md](TOOLCHAIN.md) for the pin, the QEMU CPU model and what QEMU evidence does and does not show.
 
+## Physical content-mode lab (separate from Q25)
+See [HC1600 hardware lab](HC1600_HARDWARE_LAB.md) and [experiment ledger](HC1600_EXPERIMENTS.md). The local PR #10 lineage V2 and DIAG-001 V3 ran on real H.OS via a synthetic NES content association. Q25 below is a different no-content core; its physical gates remain open. Current replacement-media boot instability blocks further physical deployment, and the lab source import is pending separate review.
+
 ## PF-000 diagnostic core
 
 PF-000 exercises the standard Libretro frontend boundary with a no-game RGB565 pattern. The

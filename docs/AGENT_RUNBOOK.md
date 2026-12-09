@@ -6,6 +6,9 @@
 3. Read the selected track roadmap and WIRING.md; inspect open issues/PRs if accessible. Claim one bounded task in a branch/PR or issue comment when available. Do not duplicate active work.
 4. Run relevant baseline tests; record failures before editing. If tools or hardware are unavailable, record the limitation and select an unblocked host task.
 
+## HC1600 hardware gate
+Read [physical lab handoff](HC1600_HARDWARE_LAB.md) and [experiment ledger](HC1600_EXPERIMENTS.md) before native, HAL, firmware, USB or deployment work. Distinguish Q25 from the local content-mode builds. No more Bliksem writes or repeated forced boots; no powered card swaps. Keep unrelated host work moving. Record exact artifact hashes, boot stage and one controlled variable per physical experiment. Only resume after maintainer-approved stable replacement-media baseline. No integrity bypass or original SD/NOR writes.
+
 ## Execution loop
 Select the first ready queue item (or explicit maintainer task). Verify dependencies at the required contract or implementation level. Write a short implementation plan and acceptance tests. Implement the smallest complete slice, add positive/negative tests, run checks, inspect diff and update docs/state. Open a PR if permitted; never assume merge permission. Continue to the next independent ready item only when the current slice is tested or explicitly blocked. Stop on conflicting edits, security-sensitive changes, destructive operations, or missing approval. Do not wait for routine implementation decisions.
 

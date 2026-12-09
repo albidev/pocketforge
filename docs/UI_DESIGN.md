@@ -184,6 +184,15 @@ text. Their gaming wrappers retain the existing mappings. `pf_list_page_move` re
 destination index for a signed page direction, clamping the input and preserving the slot up to
 the last row. An empty list returns zero. The count and index are 32-bit unsigned integers.
 
+### Experimental desktop Connected settings (PF-INTEGRATION-001)
+
+With no explicitly selected gateway device, Connected retains the offline Mode screen and one B
+returns Home. In the lab adapter, A opens the focused settings section; B returns from the section,
+then to Home. Diagnostics distinguish unavailable telemetry from verified connectivity. TLS
+reachability is not Hermes health. Input handling and rendering never perform serial I/O. Back
+is available during a request; it leaves the view, not necessarily the device operation. Do not
+log or screenshot Wi-Fi input, owner keys or pairing QR screens.
+
 ## Performance and accessibility
 Keep renderer C portable and SDL2 confined to desktop adapter. Avoid per-frame heap allocations, unbounded caches and unnecessary redraws. Measure frame pacing and memory on real hardware before setting release performance claims. No background animation during games. Ensure readable contrast, focus cues beyond color, bounded text with ellipsis or fallback, and no clipped content at 640x480.
 

@@ -1,0 +1,6 @@
+# Compile-only protected variant. Never flash this configuration without review.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.protected.csv"
+CONFIG_NVS_ENCRYPTION=y
+CONFIG_SECURE_FLASH_ENC_ENABLED=y
+CONFIG_SECURE_FLASH_ENCRYPTION_MODE_DEVELOPMENT=y
