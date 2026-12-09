@@ -47,7 +47,9 @@ compares their hashes and runs virtual boot acceptance.
 
 The individual build stages and independent comparison
 were validated by the maintainer. The consolidated wrapper
-requires its own end-to-end execution.
+also passed an end-to-end run on 2026-12-09, including the
+nine-artifact SHA-256 comparison and QEMU boot acceptance.
+Three QEMU boot acceptance runs passed in total.
 
 Reconstructing the Docker images from scratch remains open.
 Physical deployment is not supported by this pipeline.
