@@ -8,6 +8,7 @@
 #include "pf_registry.h"
 #include "pf_theme.h"
 #include "pf_gaming_state.h"
+#include "pf_connected.h"
 /* Visible screen derived from the state; stable values. */
 typedef enum {
     PF_SCREEN_HOME,
@@ -118,6 +119,9 @@ typedef struct {
     pf_apps_status apps_status;
     pf_registry registry;
     uint32_t app_index;
+    /* Optional caller-owned, zero-initialized state. NULL preserves the offline Mode screen.
+     * The caller serializes access and clears private data before releasing the menu. */
+    pf_connected_menu *connected_menu;
 } pf_launcher;
 /* READY copies an opened view. Keep its bytes immutable and alive until replacement.
  * OFF detaches. The other statuses explain an unsuccessful open on the Applications card. */

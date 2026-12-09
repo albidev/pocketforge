@@ -1,0 +1,232 @@
+name: ESP32 gateway
+on:
+  push:
+    branches: [feat/esp32-tailnet-gateway]
+  pull_request:
+    paths:
+      - 'firmware/esp32/**'
+      - 'apps/graphics-demo/**'
+      - 'sdk/**'
+      - 'tests/desktop_gateway_test.c'
+      - 'tests/launcher_test.c'
+      - 'Makefile'
+      - 'toolchain/**'
+      - '.github/workflows/esp32-gateway.yml'
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd firmware/esp32/gateway
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined protocol.c test_protocol.c -o /tmp/pf-gateway-test
+          /tmp/pf-gateway-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined native_client.c test_native_client.c -o /tmp/pf-native-client-test
+          /tmp/pf-native-client-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined native_client.c service_status.c test_service_status.c -o /tmp/pf-service-test
+          /tmp/pf-service-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined wifi_scan.c test_wifi_scan.c -o /tmp/pf-scan-test
+          /tmp/pf-scan-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -I../../../sdk/include wifi_scan.c provision.c wifi_adapter.c test_wifi_adapter.c -o /tmp/pf-adapter-test
+          /tmp/pf-adapter-test
+          cc -pthread -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -I../../../sdk/include native_client.c wifi_scan.c provision.c wifi_adapter.c io_worker.c network_status.c profile_client.c pairing.c service_client.c service_profiles.c test_io_worker.c -o /tmp/pf-worker-test
+          /tmp/pf-worker-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined network_status.c test_network_status.c -o /tmp/pf-network-test
+          /tmp/pf-network-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined wifi_profiles.c test_wifi_profiles.c -o /tmp/pf-profiles-test
+          /tmp/pf-profiles-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined profile_client.c test_profile_client.c -o /tmp/pf-profile-client-test
+          /tmp/pf-profile-client-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined pairing.c test_pairing.c -o /tmp/pf-pairing-test
+          /tmp/pf-pairing-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined service_profiles.c test_service_profiles.c -o /tmp/pf-service-profiles-test
+          /tmp/pf-service-profiles-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined service_client.c service_profiles.c test_service_client.c -o /tmp/pf-service-client-test
+          /tmp/pf-service-client-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined vault.c test_vault.c -o /tmp/pf-vault-test
+          /tmp/pf-vault-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined vault.c vault_session.c test_vault_session.c -o /tmp/pf-vault-session-test
+          /tmp/pf-vault-session-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined provision_auth.c test_provision_auth.c -o /tmp/pf-provision-auth-test
+          /tmp/pf-provision-auth-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined provision_frame.c test_provision_frame.c -o /tmp/pf-provision-frame-test
+          /tmp/pf-provision-frame-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined provision.c test_provision.c -o /tmp/pf-provision-test
+          /tmp/pf-provision-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined serial_transport.c test_serial_transport.c -o /tmp/pf-serial-test
+          /tmp/pf-serial-test
+          cc -std=c11 -Wall -Wextra -Werror native_client.c serial_transport.c diagnostics.c -o /tmp/pf-gateway-diag
+      - run: |
+          cd firmware/esp32/gateway
+          python3 -m pip install 'cryptography>=44,<47'
+          python3 -m unittest -v test_simulator test_client test_vault_cli test_clock_cli
+  crypto-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libmbedtls-dev
+      - run: |
+          cd firmware/esp32/gateway
+          cc -std=c11 -Wall -Wextra -Werror -I. -I../main ../main/provision_aead.c provision_auth.c vault.c test_provision_aead.c -lmbedcrypto -o /tmp/pf-aead
+          /tmp/pf-aead
+          cc -std=c11 -Wall -Wextra -Werror -I. -I../main secure_provision.c ../main/provision_aead.c provision_auth.c provision_frame.c vault.c test_secure_provision.c -lmbedcrypto -o /tmp/pf-secure-provision
+          /tmp/pf-secure-provision
+          cc -std=c11 -Wall -Wextra -Werror test_device_proof.c -lmbedcrypto -o /tmp/pf-device-proof
+          /tmp/pf-device-proof
+          mkdir -p /tmp/pf-esp-stub
+          printf '#include <stddef.h>\nvoid esp_fill_random(void *,size_t);\n' > /tmp/pf-esp-stub/esp_random.h
+          cc -std=c11 -Wall -Wextra -Werror -I/tmp/pf-esp-stub -I../main ../main/provision_crypto.c test_provision_hmac.c -lmbedcrypto -o /tmp/pf-hmac
+          /tmp/pf-hmac "$(python3 -c 'import hmac; print(hmac.digest(bytes(range(32)),bytes(range(48)),"sha256").hex())')"
+          cc -std=c11 -Wall -Wextra -Werror -I../main ../main/service_tls.c test_service_tls.c -lmbedtls -lmbedx509 -lmbedcrypto -o /tmp/pf-tls
+          work=$(mktemp -d)
+          cd "$work"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=PocketForgeTestCA -addext basicConstraints=critical,CA:TRUE -keyout ca.key -out ca.pem
+          openssl req -new -newkey rsa:2048 -nodes -subj /CN=service.test -keyout server.key -out server.csr
+          printf 'subjectAltName=DNS:service.test\nbasicConstraints=CA:FALSE\n' > ext
+          openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 -extfile ext -out server.pem
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=OtherCA -keyout other.key -out other.pem
+          openssl s_server -accept 127.0.0.1:18443 -cert server.pem -key server.key -www -tls1_2 >server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
+          sleep 2
+          /tmp/pf-tls ca.pem service.test 1 1
+          /tmp/pf-tls ca.pem wrong.test 1 0
+          /tmp/pf-tls other.pem service.test 1 0
+          /tmp/pf-tls ca.pem service.test 0 0
+  mips-client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t pocketforge-mips:gateway toolchain
+      - run: |
+          docker run --rm -v "$PWD:/workspace" -w /workspace/firmware/esp32/gateway pocketforge-mips:gateway sh -ec '
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror native_client.c test_native_client.c -o /tmp/native-client
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror serial_transport.c test_serial_transport.c -o /tmp/serial-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/native-client
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror test_command_policy.c -o /tmp/pf-policy
+            QEMU_CPU=74Kf qemu-mipsel /tmp/pf-policy
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror native_client.c service_status.c test_service_status.c -o /tmp/service-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/service-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror wifi_scan.c test_wifi_scan.c -o /tmp/scan-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/scan-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror -I../../../sdk/include wifi_scan.c provision.c wifi_adapter.c test_wifi_adapter.c -o /tmp/adapter-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/adapter-test
+            mipsel-linux-gnu-gcc -pthread -static -std=c11 -Wall -Wextra -Werror -I../../../sdk/include native_client.c wifi_scan.c provision.c wifi_adapter.c io_worker.c network_status.c profile_client.c pairing.c service_client.c service_profiles.c test_io_worker.c -o /tmp/worker-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/worker-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror network_status.c test_network_status.c -o /tmp/network-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/network-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror wifi_profiles.c test_wifi_profiles.c -o /tmp/profiles-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/profiles-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror profile_client.c test_profile_client.c -o /tmp/profile-client-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/profile-client-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror pairing.c test_pairing.c -o /tmp/pairing-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/pairing-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror service_profiles.c test_service_profiles.c -o /tmp/service-profiles-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/service-profiles-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror service_client.c service_profiles.c test_service_client.c -o /tmp/service-client-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/service-client-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror vault.c test_vault.c -o /tmp/vault-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/vault-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror vault.c vault_session.c test_vault_session.c -o /tmp/vault-session-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/vault-session-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror provision_auth.c test_provision_auth.c -o /tmp/provision-auth-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/provision-auth-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror provision_frame.c test_provision_frame.c -o /tmp/provision-frame-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/provision-frame-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror provision.c test_provision.c -o /tmp/provision-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/provision-test
+            QEMU_CPU=74Kf qemu-mipsel /tmp/serial-test
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror native_client.c serial_transport.c diagnostics.c -o pf-gateway-diag
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mips-gateway-diagnostics
+          path: firmware/esp32/gateway/pf-gateway-diag
+          if-no-files-found: error
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.3.3@sha256:f467d0ff87ec6b3f80fef8fbebc360b66df96a444500d14da4783de486d139c8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build discovery firmware
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          cd firmware/esp32
+          idf.py set-target esp32s3
+          idf.py build
+          idf.py size
+          git diff --exit-code -- dependencies.lock
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32s3-discovery
+          path: |
+            firmware/esp32/build/pocketforge_gateway.bin
+            firmware/esp32/build/bootloader/bootloader.bin
+            firmware/esp32/build/partition_table/partition-table.bin
+            firmware/esp32/build/flasher_args.json
+          if-no-files-found: error
+  protected-compile:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.3.3@sha256:f467d0ff87ec6b3f80fef8fbebc360b66df96a444500d14da4783de486d139c8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile protected variant (never publish flash artifacts)
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          cd firmware/esp32
+          idf.py -B build-protected -D SDKCONFIG=sdkconfig.protected.generated -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.protected-ci' -D PF_PROTECTED_CI=ON set-target esp32s3
+          idf.py -B build-protected -D SDKCONFIG=sdkconfig.protected.generated -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.protected-ci' -D PF_PROTECTED_CI=ON build
+          grep -qx 'CONFIG_NVS_ENCRYPTION=y' sdkconfig.protected.generated
+          grep -qx 'CONFIG_SECURE_FLASH_ENC_ENABLED=y' sdkconfig.protected.generated
+          grep -qx 'CONFIG_PARTITION_TABLE_CUSTOM=y' sdkconfig.protected.generated
+          grep -q 'PF_VAULT_PROVISIONED_BUILD=1' build-protected/compile_commands.json
+          git diff --exit-code -- dependencies.lock
+  bootstrap-integration:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.3.3@sha256:f467d0ff87ec6b3f80fef8fbebc360b66df96a444500d14da4783de486d139c8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate encrypted factory image generation
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          python -m pip install 'cryptography>=44,<47'
+          cd firmware/esp32/gateway
+          python test_bootstrap_image.py
+  crypto-mips:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t pocketforge-mips:crypto toolchain
+      - name: Cross-link mbedTLS and execute secure provisioning under QEMU
+        run: |
+          docker run --rm -v "$PWD:/workspace" -w /workspace/firmware/esp32/gateway pocketforge-mips:crypto sh -ec '
+            dpkg --add-architecture mipsel
+            apt-get -o Acquire::Retries=5 update
+            deps=$(mktemp -d)
+            # Use the signed snapshot package without installing foreign libc on the runner.
+            (cd "$deps"; apt-get download libmbedtls-dev:mipsel; dpkg-deb -x ./*.deb sysroot)
+            inc="$deps/sysroot/usr/include"
+            lib="$deps/sysroot/usr/lib/mipsel-linux-gnu/libmbedcrypto.a"
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror -I. -I../main -I"$inc" secure_provision.c ../main/provision_aead.c provision_auth.c provision_frame.c vault.c test_secure_provision.c "$lib" -o /tmp/pf-secure-mips
+            QEMU_CPU=74Kf qemu-mipsel /tmp/pf-secure-mips
+            mipsel-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror -I"$inc" test_device_proof.c "$lib" -o /tmp/pf-device-proof
+            QEMU_CPU=74Kf qemu-mipsel /tmp/pf-device-proof
+          '
+  secure-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libmbedtls-dev
+      - run: make desktop test-desktop-frames test-desktop-gateway PF_SECURE_CLIENT=1
+      - run: cc -std=c11 -Wall -Wextra -Werror firmware/esp32/gateway/test_command_policy.c -o /tmp/pf-policy && /tmp/pf-policy
+      - run: cc -std=c11 -Wall -Wextra -Werror -Isdk/include tests/owner_key_test.c -o /tmp/pf-owner-key && /tmp/pf-owner-key
+      - name: Test worker with secure client enabled
+        run: |
+          cd firmware/esp32/gateway
+          cc -pthread -std=c11 -Wall -Wextra -Werror -DPF_SECURE_CLIENT -I../../../sdk/include native_client.c wifi_scan.c provision.c wifi_adapter.c io_worker.c network_status.c profile_client.c pairing.c service_client.c service_profiles.c secure_provision.c test_io_worker.c -lmbedcrypto -o /tmp/pf-secure-worker
+          /tmp/pf-secure-worker
