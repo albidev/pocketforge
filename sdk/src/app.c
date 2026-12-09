@@ -4,16 +4,16 @@
 pf_app_result pf_app_frame(pf_app_runner *runner, const pf_action *action)
 {
     if (runner->phase == PF_APP_DISPATCHING) {
-        return PF_APP_BUSY;
+        return PF_APP_FRAME_BUSY;
     }
     if (runner->phase == PF_APP_STOPPED) {
-        return PF_APP_EXITED;
+        return PF_APP_FRAME_EXITED;
     }
     if ((runner->phase == PF_APP_NEW) != (action == 0)) {
-        return PF_APP_INVALID;
+        return PF_APP_FRAME_INVALID;
     }
     if (action && (unsigned)*action >= PF_ACTION_COUNT) {
-        return PF_APP_INVALID;
+        return PF_APP_FRAME_INVALID;
     }
 
     runner->phase = PF_APP_DISPATCHING;
@@ -24,11 +24,11 @@ pf_app_result pf_app_frame(pf_app_runner *runner, const pf_action *action)
     }
     if (runner->app->exit_requested(runner->state)) {
         runner->phase = PF_APP_STOPPED;
-        return PF_APP_EXITED;
+        return PF_APP_FRAME_EXITED;
     }
     runner->app->draw(runner->state, runner->surface);
     runner->phase = PF_APP_RUNNING;
-    return PF_APP_DRAWN;
+    return PF_APP_FRAME_DRAWN;
 }
 
 pf_app_run_result pf_app_run(pf_app_runner *runner, const pf_app_backend *backend, void *context)
@@ -45,7 +45,7 @@ pf_app_run_result pf_app_run(pf_app_runner *runner, const pf_app_backend *backen
 
     pf_action action;
     pf_app_result frame = pf_app_frame(runner, NULL);
-    while (frame == PF_APP_DRAWN) {
+    while (frame == PF_APP_FRAME_DRAWN) {
         runner->phase = PF_APP_DISPATCHING;
         if (backend->present(context, runner->surface)) {
             runner->phase = PF_APP_STOPPED;
@@ -60,5 +60,5 @@ pf_app_run_result pf_app_run(pf_app_runner *runner, const pf_app_backend *backen
         frame = pf_app_frame(runner, &action);
     }
     runner->phase = PF_APP_STOPPED;
-    return frame == PF_APP_EXITED ? PF_APP_RUN_EXITED : PF_APP_RUN_INVALID;
+    return frame == PF_APP_FRAME_EXITED ? PF_APP_RUN_EXITED : PF_APP_RUN_INVALID;
 }

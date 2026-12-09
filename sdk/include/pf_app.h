@@ -23,7 +23,7 @@ typedef struct {
 } pf_app_runner;
 
 typedef enum {
-    PF_APP_DRAWN, PF_APP_EXITED, PF_APP_INVALID, PF_APP_BUSY
+    PF_APP_FRAME_DRAWN, PF_APP_FRAME_EXITED, PF_APP_FRAME_INVALID, PF_APP_FRAME_BUSY
 } pf_app_result;
 
 /* Bind all callbacks and caller-owned storage with phase NEW. Pass NULL once to start,
