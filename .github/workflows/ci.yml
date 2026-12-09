@@ -1,6 +1,6 @@
 name: CI
 # Branches are covered by pull_request; push runs only on main, so a PR commit runs once.
-# macOS runs on main pushes, nightly and manual dispatch, never on pull requests.
+# macOS compatibility is tracked separately in macos.yml.
 on:
   push:
     branches: [main]
@@ -19,7 +19,7 @@ jobs:
   test:
     # Job id/name kept stable: existing check names are "test (<os>, <python>)".
     # Python is stdlib-only, so both versions run on Ubuntu only. macOS Python coverage
-    # comes from `make check` in c-host (macos-latest), which skips pull requests.
+    # comes from `make check` in the separate macOS compatibility workflow.
     strategy:
       matrix:
         os: [ubuntu-latest]
@@ -36,12 +36,9 @@ jobs:
 
   c-host:
     name: c-host (${{ matrix.os }})
-    # macOS runners are scarce and starve PR runs; macOS runs on main, nightly and dispatch.
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        exclude:
-          - os: ${{ github.event_name == 'pull_request' && 'macos-latest' || 'none' }}
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
