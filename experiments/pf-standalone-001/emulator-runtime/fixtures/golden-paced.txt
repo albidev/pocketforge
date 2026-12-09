@@ -1,0 +1,49 @@
+[PASS] Libretro audio callback integration
+Core: PF-000 1
+[PASS] Libretro API and core initialization
+[PASS] No-content loading
+[PASS] RGB565 negotiation
+00 0001 fc01b7c5
+FB 00 7a9105c5
+01 0002 1e20f1c5
+FB 01 e60a6dc5
+02 0004 624e71c5
+FB 02 a5766dc5
+03 0008 6bf2a3c5
+FB 03 ac71b5c5
+04 0010 6f37b1c5
+FB 04 57206dc5
+05 0020 e5bca3c5
+FB 05 1abc35c5
+06 0040 2b2163c5
+FB 06 00e7b5c5
+07 0080 ff5815c5
+FB 07 a7cbfdc5
+08 0100 315d71c5
+FB 08 49ae6dc5
+09 0200 cd5c23c5
+FB 09 7992b5c5
+10 0400 cc88e3c5
+FB 10 bcfe35c5
+11 0800 d0c5d5c5
+FB 11 6a99fdc5
+12 1000 6c4663c5
+FB 12 2befb5c5
+13 2000 278e15c5
+FB 13 7b7bfdc5
+14 0000 e3363bc5
+FB 14 f1f095c5
+15 0000 c51a25c5
+FB 15 8151bdc5
+[PASS] Core reset
+[PASS] Native gamepad-to-framebuffer parity
+[PASS] Core-to-framebuffer pixel parity
+[PASS] Full framebuffer hashes generated
+[PASS] Core receives A+B simultaneously
+[PASS] Core receives held D-pad+A for 120 frames
+[PASS] FN not exposed to core
+[PASS] Core receives neutral input
+[PASS] 60 paced Libretro frames
+[PASS] Audio lifecycle cleanup
+[PASS] Core unload and deinitialization
+[PASS] Standalone core lifecycle
