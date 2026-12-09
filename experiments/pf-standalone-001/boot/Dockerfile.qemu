@@ -1,0 +1,5 @@
+FROM pocketforge-kernel:dev
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    qemu-system-mips seabios ipxe-qemu && \
+    rm -rf /var/lib/apt/lists/*
