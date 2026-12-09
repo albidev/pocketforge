@@ -1,0 +1,10 @@
+/build/
+/rootfs/
+/rootfs-r1/
+/upstream/
+*.cpio
+*.img
+*.dtb
+*.uImage
+*.elf
+vmlinux
