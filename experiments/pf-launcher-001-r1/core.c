@@ -1,0 +1,131 @@
+#include "retro.h"
+#include "input_ipc.h"
+#include "controls.h"
+#include "pf_launcher.h"
+#include <string.h>
+#ifdef PF_LAUNCHER_TEST
+#include <stdlib.h>
+#endif
+#define API __attribute__((visibility("default")))
+#define W 640u
+#define H 480u
+_Static_assert(PF_UP==0 && PF_DOWN==1 && PF_LEFT==2 && PF_RIGHT==3 &&
+               PF_ACCEPT==4 && PF_BACK==5 && PF_SEARCH==6 &&
+               PF_PAGE_PREV==7 && PF_PAGE_NEXT==8 && PF_ACTION_COUNT==9,
+               "SDK action order changed");
+static retro_environment_t env;
+static retro_video_refresh_t video;
+static retro_input_poll_t poll;
+static retro_input_state_t input;
+static retro_audio_sample_batch_t audio;
+static retro_audio_sample_t sample;
+static uint32_t pixels[W*H];
+static uint16_t frame[W*H];
+static int16_t silence[1600];
+static pf_launcher launcher;
+static pf_catalog catalog;
+#define MATCH_CAP 16384u
+static uint32_t matches[MATCH_CAP];
+#ifndef PF_LAUNCHER_TEST
+static char catalog_path[1024];
+#endif
+static bool catalog_ready;
+static void open_catalog(const struct retro_game_info *g) {
+    const char *path = NULL;
+#ifdef PF_LAUNCHER_TEST
+    (void)g;
+    path=getenv("PF_LAUNCHER_TEST_CATALOG");
+#else
+    const char suffix[]="/FC/PocketForge.nes";
+    const char tail[]="/cubegm/cores/pocketforge.pfc";
+    if(g && g->path && g->path[0]=='/') {
+        size_t n=strlen(g->path), k=sizeof suffix-1;
+        if(n>k && !strcmp(g->path+n-k,suffix) && n-k+sizeof tail<=sizeof catalog_path) {
+            memcpy(catalog_path,g->path,n-k);
+            memcpy(catalog_path+n-k,tail,sizeof tail);
+            path=catalog_path;
+        }
+    }
+    if(!path)path="/mnt/sdcard/cubegm/cores/pocketforge.pfc";
+#endif
+    catalog_ready=path && pf_catalog_open(&catalog,path);
+    if(catalog_ready && catalog.count>MATCH_CAP){pf_catalog_close(&catalog);catalog_ready=false;}
+}
+static pf_surface surface={pixels,W,H,W};
+static struct pf_input_ipc ipc;
+static struct pf_nav nav;
+static bool loaded,attached,dirty;
+static enum retro_pixel_format format;
+static void close_session(void){
+    loaded=false; attached=false;
+    launcher.catalog=NULL; launcher.matches=NULL; launcher.match_capacity=0;
+    pf_catalog_close(&catalog); catalog_ready=false;
+    (void)pf_input_detach(&ipc);
+}
+static void reset_launcher(void){
+    memset(&launcher,0,sizeof launcher);
+    nav=(struct pf_nav){0}; dirty=true;
+    if(catalog_ready){launcher.catalog=&catalog;launcher.matches=matches;launcher.match_capacity=MATCH_CAP;}
+    /* No emulator map, process adapter, registry or persistence. Play remains disabled. */
+}
+static void draw(void){
+    pf_launcher_draw(&surface,&launcher);
+    for(size_t i=0;i<W*H;i++){
+        uint32_t c=pixels[i];
+        unsigned r=(c>>19)&31u,g=(c>>10)&63u,b=(c>>3)&31u;
+        frame[i]=(uint16_t)(format==RETRO_PIXEL_FORMAT_RGB565?
+                             (r<<11)|(g<<5)|b:(r<<10)|((g>>1)<<5)|b);
+    }
+    dirty=false;
+}
+API unsigned retro_api_version(void){return 1;}
+API void retro_set_environment(retro_environment_t cb){env=cb;}
+API void retro_set_video_refresh(retro_video_refresh_t cb){video=cb;}
+API void retro_set_audio_sample(retro_audio_sample_t cb){sample=cb;}
+API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb){audio=cb;}
+API void retro_set_input_poll(retro_input_poll_t cb){poll=cb;}
+API void retro_set_input_state(retro_input_state_t cb){input=cb;}
+API void retro_init(void){close_session();reset_launcher();}
+API void retro_deinit(void){close_session();}
+API void retro_get_system_info(struct retro_system_info *i){*i=(struct retro_system_info){"PocketForge Launcher Lab","0.2","nes",true,false};}
+API void retro_get_system_av_info(struct retro_system_av_info *i){*i=(struct retro_system_av_info){{W,H,W,H,4.0f/3.0f},{60.0,48000.0}};}
+API void retro_set_controller_port_device(unsigned p,unsigned d){(void)p;(void)d;}
+API bool retro_load_game(const struct retro_game_info *g){
+    close_session();reset_launcher();
+    if(!g||!video||ipc.words)return false;
+    format=RETRO_PIXEL_FORMAT_RGB565;
+    if(!env||!env(10,&format))format=RETRO_PIXEL_FORMAT_0RGB1555;
+#ifdef PF_LAUNCHER_TEST
+    const char *path=getenv("PF_LAUNCHER_TEST_PATH");
+#else
+    const char *path="/tmp/joy_key";
+#endif
+    attached=pf_input_attach(&ipc,path);
+    open_catalog(g);reset_launcher();
+    loaded=true;return true;
+}
+API bool retro_load_game_special(unsigned t,const struct retro_game_info *g,size_t n){(void)t;(void)g;(void)n;return false;}
+API void retro_unload_game(void){close_session();}
+API void retro_reset(void){reset_launcher();}
+API void retro_run(void){
+    if(!loaded||!video)return;
+    if(poll)poll();
+    struct pf_input_sample s={0};
+    if(attached&&!pf_input_sample(&ipc,&s)){attached=false;(void)pf_input_detach(&ipc);}
+    unsigned lr=0;
+    if(!attached&&input)for(unsigned i=0;i<16;i++)if(input(0,1,0,i))lr|=1u<<i;
+    int a=pf_nav_step(&nav,attached,s.word0,lr);
+    if(a!=PF_NAV_NONE){pf_launcher_input(&launcher,(pf_action)a);dirty=true;}
+    if(dirty)draw();
+    video(frame,W,H,W*sizeof(uint16_t));
+    if(audio)(void)audio(silence,800);
+    else if(sample)for(unsigned i=0;i<800;i++)sample(0,0);
+}
+API size_t retro_serialize_size(void){return 0;}
+API bool retro_serialize(void *p,size_t n){(void)p;(void)n;return false;}
+API bool retro_unserialize(const void *p,size_t n){(void)p;(void)n;return false;}
+API void retro_cheat_reset(void){}
+API void retro_cheat_set(unsigned i,bool e,const char *c){(void)i;(void)e;(void)c;}
+API unsigned retro_get_region(void){return 0;}
+API void *retro_get_memory_data(unsigned i){(void)i;return 0;}
+API size_t retro_get_memory_size(unsigned i){(void)i;return 0;}
