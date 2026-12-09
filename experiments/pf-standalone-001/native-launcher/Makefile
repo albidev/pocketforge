@@ -210,3 +210,50 @@ test-sim-faults-qemu: simulated-mipsel
 
 test-host: test-sim-faults-host
 test-qemu: test-sim-faults-qemu
+
+# PF-EVDEV-001 — Independent Linux input backend
+EVDEV_DIR = ../evdev
+EVDEV_COMMON = $(EVDEV_DIR)/event_decoder.c
+EVDEV_COMMON += $(EVDEV_DIR)/button_map.c
+EVDEV_COMMON += $(EVDEV_DIR)/navigation.c
+
+EVDEV_LINUX = $(EVDEV_COMMON) $(EVDEV_DIR)/linux_evdev.c
+
+EVDEV_SRC = $(EVDEV_DIR)/evdev_simulated.c
+EVDEV_SRC += $(EVDEV_LINUX)
+EVDEV_SRC += $(EVDEV_DIR)/runtime_input.c
+EVDEV_SRC += native_runtime.c resource_guard.c
+EVDEV_SRC += launcher_app.c fb_blit.c
+EVDEV_SRC += $(SDK) $(RUNTIME_SRC)
+
+.PHONY: evdev-simulated test-evdev-host test-evdev-qemu
+
+evdev-simulated:
+	mkdir -p $(EVDEV_DIR)/build
+	$(CROSS_CC) $(CROSS_FLAGS) -I. -I$(R1) $(EVDEV_SRC) -o $(EVDEV_DIR)/build/evdev-simulated-mipsel
+
+test-evdev-host:
+	mkdir -p $(EVDEV_DIR)/build
+	@set -e; for unit in event_decoder button_map navigation; do \
+	  $(HOST_CC) $(FLAGS) -I$(R1) -fsanitize=address,undefined $(EVDEV_COMMON) $(EVDEV_DIR)/test_$$unit.c -o $(EVDEV_DIR)/build/test-$$unit-host; \
+	  $(EVDEV_DIR)/build/test-$$unit-host; \
+	done
+
+test-evdev-qemu: evdev-simulated
+	@set -e; for unit in event_decoder button_map navigation linux_evdev; do \
+	  $(CROSS_CC) $(CROSS_FLAGS) -I$(R1) $(EVDEV_LINUX) $(EVDEV_DIR)/test_$$unit.c -o $(EVDEV_DIR)/build/test-$$unit-mipsel; \
+	  $(QEMU) -cpu 74Kf $(EVDEV_DIR)/build/test-$$unit-mipsel; \
+	done
+	$(QEMU) -cpu 74Kf $(EVDEV_DIR)/build/evdev-simulated-mipsel "" > $(EVDEV_DIR)/build/frames.txt
+	$(QEMU) -cpu 74Kf $(EVDEV_DIR)/build/evdev-simulated-mipsel RABLAB >> $(EVDEV_DIR)/build/frames.txt
+	$(QEMU) -cpu 74Kf $(EVDEV_DIR)/build/evdev-simulated-mipsel AYAB $(R1)/build/fixture.pfc >> $(EVDEV_DIR)/build/frames.txt
+	diff -u fixtures/golden-frames.txt $(EVDEV_DIR)/build/frames.txt
+	@set -e; for fault in acquire input present release; do \
+	  PF_SIM_FAULT=$$fault $(QEMU) -cpu 74Kf $(EVDEV_DIR)/build/evdev-simulated-mipsel RABLAB > /dev/null; \
+	done
+	mipsel-linux-gnu-nm $(EVDEV_DIR)/build/evdev-simulated-mipsel > $(EVDEV_DIR)/build/symbols.txt
+	! grep -E 'pf_input_attach|pf_input_sample|pf_native_input_poll' $(EVDEV_DIR)/build/symbols.txt
+	@echo "[PASS] PF-EVDEV-001 complete MIPS regression"
+
+test-host: test-evdev-host
+test-qemu: test-evdev-qemu
