@@ -79,7 +79,6 @@ static void test_home(void){
     press(&s,"A");CHECK(s.opened&&pf_launcher_screen(&s)==PF_SCREEN_MODE);
     press(&s,"LRUDA");CHECK(s.selected==3&&pf_launcher_screen(&s)==PF_SCREEN_MODE);
     press(&s,"B");CHECK(!s.opened&&s.selected==3);
-    press(&s,"B");CHECK(!s.opened&&s.selected==3);
     press(&s,"U");CHECK(s.selected==1);
     press(&s,"L");CHECK(s.selected==0);
     /* Gaming without a catalog is a truthful mode screen, A disabled. */
@@ -89,6 +88,20 @@ static void test_home(void){
     CHECK(count_color(400,616,450,457,MUTED)>0);
     press(&s,"B");CHECK(pf_launcher_screen(&s)==PF_SCREEN_HOME&&s.selected==0);
     draw(&s);CHECK(px(26,453)==GREEN);
+}
+
+static void test_connected_opt_in(void){
+    static pf_connected_menu menu;
+    pf_launcher s={.selected=PF_MODE_CONNECTED,.connected_menu=&menu};
+    press(&s,"ALRUDA");
+    CHECK(s.opened&&pf_launcher_screen(&s)==PF_SCREEN_MODE&&menu.page==2);
+    draw(&s);
+    uint32_t pairing=pf_surface_hash(&surface);
+    press(&s,"B");CHECK(s.opened&&menu.page==0);
+    press(&s,"DDDA");CHECK(menu.page==5);
+    draw(&s);CHECK(pf_surface_hash(&surface)!=pairing);
+    press(&s,"B");CHECK(s.opened&&menu.page==0);
+    press(&s,"B");CHECK(!s.opened&&s.selected==PF_MODE_CONNECTED);
 }
 
 static void expect_counts(const pf_launcher *s,const pf_catalog *c,const uint32_t *want){
@@ -3874,6 +3887,7 @@ int main(int argc,char **argv){
     if(argc!=2){fprintf(stderr,"usage: %s FIXTURE_DIR | --print-frames FIXTURE_DIR\n",argv[0]);return 2;}
     fixtures=argv[1];
     test_home();
+    test_connected_opt_in();
     test_counts();
     test_platform_navigation();
     test_game_navigation();

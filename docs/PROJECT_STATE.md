@@ -18,6 +18,11 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 - Exact artifacts, positive/negative experiments and mandatory safety handoff: [hardware lab](HC1600_HARDWARE_LAB.md), [experiment ledger](HC1600_EXPERIMENTS.md). Local experimental source import still pending.
 
 ## Observed / reported evidence
+- PF-INTEGRATION-001 is an experimental desktop gateway candidate; R36S physical runtime and
+  gaming regression are still merge gates. See [integration handoff](ESP32_INTEGRATION.md).
+- Q26 (DONE, PR #42 `0a675a8`) merged after review approved fix round 9. Host, sanitizer and
+  pinned QEMU evidence is recorded below; the sidecar format stays `format_version: 1` and is
+  frozen at the first release (a v2 needs a new contract). No UI consumes PFM1 yet.
 - Q26 fix round 9 (REVIEW, `q26-metadata-index`) rejects four malformed sidecars. Public
   compiler tests killed 44/44 compound-condition mutants and 43/43 caller and field-kind mutants.
   Six conditions admit only constrained truth pairs. Host and sanitizer suites passed 417,465
@@ -351,10 +356,14 @@ font). Long list titles are truncated with `...` (no marquee); Details (Q09b) sh
 title only when it fits, otherwise the same ellipsis. Desktop e2e runs only on macOS with
 cua-driver, not in CI. Device lifecycle, emulator integration, HAL and connected services are open.
 Q10's fake coordinator is portable-state-machine evidence only and does not restore physical
-input/display/audio. CI C/sanitizer/desktop/qemu-mipsel gates proposed in Q04 (docs/CI.md); not
-required in branch protection yet. Toolchain pinned by image digest and Debian snapshot with a
-verified lock and byte-repeatable cross builds (Q11, docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while
-device FPU presence (74Kc) is unverified. No physical deployment approval implied.
+input/display/audio. CI gates (docs/CI.md) are required in branch protection on `main`: Python
+3.11/3.13, C/sanitizers, desktop and qemu-mipsel, all on Ubuntu. macOS (clang) runs only on `main`
+pushes and nightly, so a macOS-only regression surfaces after merge. Toolchain pinned by image
+digest and Debian snapshot with a verified lock and byte-repeatable cross builds (Q11,
+docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while device FPU presence (74Kc) is unverified. No
+physical deployment approval implied.
+Package store placement is a hypothesis until device logs exist: packages and rollback need a
+filesystem with atomic rename (ext4); FAT/exFAT is treated as an import inbox only (Q15c).
 
 ## Next
 See EXECUTION_QUEUE.md. Host tasks can proceed without device. Update this document with evidence after each completed slice; do not erase unresolved risks.

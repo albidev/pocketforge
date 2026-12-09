@@ -816,6 +816,14 @@ void pf_launcher_input(pf_launcher *s,pf_action a){
         pf_apps_input(s, a);
         return;
     }
+    if (s->selected == PF_MODE_CONNECTED && s->connected_menu) {
+        if (a == PF_BACK && !s->connected_menu->page) {
+            s->opened = 0;
+        } else {
+            pf_connected_menu_input(s->connected_menu, a);
+        }
+        return;
+    }
     if(s->selected!=0||!s->catalog){
         if(a==PF_BACK){
             s->opened=0;
@@ -1618,6 +1626,10 @@ void pf_launcher_draw_normalized(pf_surface *s,const pf_launcher *st){
         pf_apps_draw(s, st);
         break;
     case PF_SCREEN_MODE:
+        if (st->selected == PF_MODE_CONNECTED && st->connected_menu) {
+            pf_connected_menu_draw(s, st->connected_menu, NULL);
+            break;
+        }
         pf_text_draw(s,24,120,names[st->selected],4,pf_mode_accent(st->selected));
         const char *backend = st->selected==0 ? "NO CATALOG LOADED" : "BACKEND NOT CONNECTED";
         pf_text_draw(s,24,190,backend,2,PF_COLOR_TEXT);

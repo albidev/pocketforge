@@ -33,8 +33,11 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q25 | D01/D04 | DONE host (PR #31 `c04c037`; stock/physical open) | Q11 | PF-000 diagnostic core and host ABI checks |
 | Q15b | A03 | DONE (PR #40 `79d8b04`) | Q15a,Q05 | PFA1 Applications list and Details |
 | Q15c | A05/W07 | DONE (PR #41 `ea4ec9e`) | Q15a,Q13 | Host packages and rollback |
-| Q26 | G03/G04 | REVIEW (q26-metadata-index) | Q08b | Compiled PFM1 index and strict C reader |
+| Q26 | G03/G04 | DONE (PR #42 `0a675a8`) | Q08b | Compiled PFM1 index and strict C reader |
 | Q27 | A02/D03 | DONE (PR #39 `40005db`) | Q05,Q11 | One sample for SDL and QEMU mipsel |
+| Q28 | D01 | READY (host only) | none | Malformed-image fixtures for `pf inspect` (#2) |
+| Q29 | W05 | READY (host only) | Q10,Q27 | Audio API, SDL backend; device needs Q12 (#6) |
+| PF-INTEGRATION-001 | C01–C09/W08 | BLOCKED for merge | Q17 + owner-approved physical evidence | [ESP32 integration candidate](ESP32_INTEGRATION.md) |
 
 ## Physical lab reconciliation (2026-12-08)
 The [hardware lab handoff](HC1600_HARDWARE_LAB.md) and [experiment ledger](HC1600_EXPERIMENTS.md) govern HC1600 tasks. Local content-mode V2 and V3 have partial physical evidence, not acceptance of Q25's merged no-content core or Q27 SDK. Q12/Q14/Q17/Q19 and Q25 physical gates remain open. No new Bliksem writes or speculative firmware changes. Independent host work may proceed; review/import the lab sources separately before integration. Resume physical work only with explicit approval and a stable stock-only replacement-media baseline; then repeat exact V3 and isolate profile mapping. Do not claim SNES incompatibility from the REA-042 splash freeze.
