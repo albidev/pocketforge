@@ -1,0 +1,65 @@
+name: Native Launcher
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - experiment/pf-native-launcher-r0
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-launcher:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang make
+
+      - name: Prepare pinned SDK and catalog fixture
+        working-directory: experiments/pf-standalone-001/native-launcher
+        run: make bootstrap
+
+      - name: Host regression and golden frames
+        working-directory: experiments/pf-standalone-001/native-launcher
+        run: make test-host
+
+      - name: Build pinned MIPS toolchain
+        run: docker build -t pocketforge-mips:ci toolchain
+
+      - name: MIPS regression and ELF validation
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" \
+            -w /work/experiments/pf-standalone-001/native-launcher \
+            pocketforge-mips:ci \
+            make test-qemu artifact-manifest
+
+      - name: Upload regression evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-launcher-evidence
+          path: |
+            experiments/pf-standalone-001/native-launcher/build/*frames.txt
+            experiments/pf-standalone-001/native-launcher/build/lifecycle-*.txt
+            experiments/pf-standalone-001/native-launcher/build/*.elf.txt
+            experiments/pf-standalone-001/native-launcher/build/SHA256SUMS
+          if-no-files-found: error

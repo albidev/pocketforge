@@ -101,3 +101,47 @@ test-lifecycle-qemu: | build
 
 test-host: test-lifecycle-host
 test-qemu: test-lifecycle-qemu
+
+.PHONY: bootstrap golden-host golden-qemu verify-elf artifact-manifest
+
+bootstrap:
+	@test -d $(R1)/upstream || python3 $(R1)/prepare.py ../../..
+	$(MAKE) -C $(R1) fixture
+	$(MAKE) prepare
+
+golden-host: host test-lifecycle-host
+	./build/native-launcher-host "" > build/host-frames.txt
+	./build/native-launcher-host "RABLAB" >> build/host-frames.txt
+	./build/native-launcher-host "AYAB" $(R1)/build/fixture.pfc >> build/host-frames.txt
+	diff -u fixtures/golden-frames.txt build/host-frames.txt
+	./build/test-lifecycle-host > build/lifecycle-host.txt
+	diff -u fixtures/golden-lifecycle.txt build/lifecycle-host.txt
+	@echo "[PASS] Host golden regression"
+
+golden-qemu: cross test-lifecycle-qemu
+	$(QEMU) -cpu 74Kf build/native-launcher-mipsel "" > build/mips-frames.txt
+	$(QEMU) -cpu 74Kf build/native-launcher-mipsel "RABLAB" >> build/mips-frames.txt
+	$(QEMU) -cpu 74Kf build/native-launcher-mipsel "AYAB" $(R1)/build/fixture.pfc >> build/mips-frames.txt
+	diff -u fixtures/golden-frames.txt build/mips-frames.txt
+	$(QEMU) -cpu 74Kf build/test-lifecycle-mipsel > build/lifecycle-mips.txt
+	diff -u fixtures/golden-lifecycle.txt build/lifecycle-mips.txt
+	@echo "[PASS] MIPS golden regression"
+
+ARTIFACTS = build/native-launcher-mipsel
+ARTIFACTS += build/native-launcher-fbdev-mipsel
+ARTIFACTS += build/native-launcher-interactive-mipsel
+ARTIFACTS += build/fb-probe-mipsel
+
+verify-elf: cross cross-fbdev cross-interactive cross-probe
+	@set -e; for f in $(ARTIFACTS); do \
+		$(READELF) -W -l "$$f" > "$$f.elf.txt"; \
+		awk '/GNU_STACK/ { found=1; if ($$7 != "RW") exit 1 } END { if (!found) exit 1 }' "$$f.elf.txt"; \
+		echo "[PASS] Non-executable stack: $$f"; \
+	done
+
+artifact-manifest: verify-elf
+	sha256sum $(ARTIFACTS) > build/SHA256SUMS
+	cat build/SHA256SUMS
+
+test-host: golden-host
+test-qemu: golden-qemu verify-elf
