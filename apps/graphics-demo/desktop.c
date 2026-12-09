@@ -8,6 +8,7 @@
 #include "gaming_store.h"
 #include "desktop_play.h"
 #include "desktop_apps.h"
+#include "desktop_gateway.h"
 static uint32_t pixels[640*480];
 /* Optional e2e trace (PF_DESKTOP_TRACE=path): one line per handled action with
  * the resulting launcher state and frame hash. Desktop adapter only; off by default. */
@@ -83,6 +84,8 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
     pf_desktop_options options;
     pf_gaming_state *gaming=NULL;
     FILE *trace_file=NULL;
+    pf_desktop_gateway *gateway=NULL;
+    SDL_GameController *pad=NULL;
     SDL_Window *window=NULL;
     SDL_Renderer *renderer=NULL;
     SDL_Texture *texture=NULL;
@@ -122,12 +125,13 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
     static pf_desktop_emulators emulators;
     state.emulators = pf_desktop_load_emulators(&emulators,options.emulator_file,stderr);
     gaming=pf_desktop_open_gaming(&state,&options,stderr);
-    SDL_GameController *pad=NULL;
+    gateway=pf_desktop_gateway_open(&state,getenv("PF_GATEWAY_DEVICE"),
+                                    getenv("PF_GATEWAY_PROTECTED"));
     for(int i=0;i<SDL_NumJoysticks();i++) if(SDL_IsGameController(i)){pad=SDL_GameControllerOpen(i);if(pad)break;}
-    if(trace_path&&*trace_path&&!(trace_file=fopen(trace_path,"w"))){fprintf(stderr,"Cannot open trace file: %s\n",trace_path);if(pad)SDL_GameControllerClose(pad);goto done;}
+    if(trace_path&&*trace_path&&!(trace_file=fopen(trace_path,"w"))){fprintf(stderr,"Cannot open trace file: %s\n",trace_path);goto done;}
     pf_launcher_draw(&surface,&state);
     trace(trace_file,seq++,"start",&state,&surface);
-    if (SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0) {if(pad)SDL_GameControllerClose(pad);goto done;}
+    if (SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0) {goto done;}
     while (desktop.running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -164,27 +168,35 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
                 }
             }
             if(action>=0){
-                pf_launcher_input(&state,(pf_action)action);
+                int private_view=pf_desktop_gateway_active(gateway,&state);
+                pf_desktop_gateway_input(gateway,&state,(pf_action)action);
                 pf_desktop_play(&state, options.emulator_root, options.rom_root, trace_file, &loop);
                 pf_desktop_save_gaming_if_dirty(&state,options.gaming_root);
                 if (!desktop.running) {
                     break;
                 }
-                pf_launcher_draw(&surface,&state);
-                trace(trace_file,seq++,pf_launcher_action_name((pf_action)action),&state,&surface);
-                if(SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0){if(pad)SDL_GameControllerClose(pad);goto done;}
+                pf_desktop_gateway_draw(gateway,&state,&surface);
+                /* Pairing QR/credential snapshots must not be fingerprinted in traces. */
+                if(!private_view&&!pf_desktop_gateway_active(gateway,&state)) {
+                    trace(trace_file,seq++,pf_launcher_action_name((pf_action)action),&state,&surface);
+                }
+                if(SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0){goto done;}
             }
         }
         if (!desktop.running) {
             break;
         }
-        if (SDL_RenderClear(renderer)!=0 || SDL_RenderCopy(renderer,texture,NULL,NULL)!=0) {if(pad)SDL_GameControllerClose(pad);goto done;}
+        if(pf_desktop_gateway_tick(gateway,&state,SDL_GetTicks())) {
+            pf_desktop_gateway_draw(gateway,&state,&surface);
+            if(SDL_UpdateTexture(texture,NULL,pixels,640*sizeof(uint32_t))!=0)goto done;
+        }
+        if (SDL_RenderClear(renderer)!=0 || SDL_RenderCopy(renderer,texture,NULL,NULL)!=0) {goto done;}
         SDL_RenderPresent(renderer);
         SDL_Delay(33);
     }
-    if(pad)SDL_GameControllerClose(pad);
     rc=0;
 done:
+    if(pad)SDL_GameControllerClose(pad);
     if (trace_file) fclose(trace_file);
     free(matches);
     if(gaming){
@@ -200,6 +212,7 @@ done:
     if (renderer) SDL_DestroyRenderer(renderer);
     if (window) SDL_DestroyWindow(window);
     SDL_Quit();
+    pf_desktop_gateway_close(gateway,&state);
     return rc;
 }
 

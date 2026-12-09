@@ -31,9 +31,16 @@ GS_CORE_SRC = sdk/src/storage_id.c sdk/src/gaming_state_core.c
 GS_FS_SRC = sdk/src/storage.c sdk/src/gaming_state.c
 LAUNCHER_CORE = sdk/src/launcher.c sdk/src/launcher_saved.c sdk/src/launcher_view.c sdk/src/play.c
 LAUNCHER_CORE += sdk/src/launcher_apps.c
-LAUNCHER_SRC = $(UI_SRC) $(LAUNCHER_CORE) sdk/src/catalog.c $(GS_CORE_SRC)
+QR_SRC = sdk/src/qr.c sdk/vendor/qrcodegen/qrcodegen.c
+CONNECTED_SRC = sdk/src/connected.c sdk/src/keyboard.c $(QR_SRC)
+LAUNCHER_SRC = $(UI_SRC) $(LAUNCHER_CORE) $(CONNECTED_SRC) sdk/src/catalog.c $(GS_CORE_SRC)
 LAUNCHER_SRC += sdk/src/emulator.c sdk/src/registry.c
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
+GATEWAY_DIR = firmware/esp32/gateway
+GATEWAY_SRC = $(addprefix $(GATEWAY_DIR)/,native_client.c serial_transport.c wifi_scan.c \
+	provision.c wifi_adapter.c io_worker.c network_status.c profile_client.c pairing.c \
+	service_client.c service_profiles.c)
+DESKTOP_GATEWAY = apps/graphics-demo/desktop_gateway.c $(GATEWAY_SRC)
 GRAPHICS_FLAGS = -std=c11 -Wall -Wextra -Werror -Isdk/include
 # The launcher links without the persistence sources. No portable object imports a file
 # call, except that catalog.o may import the read-only stdio of the catalog reader. nm cannot
@@ -89,10 +96,33 @@ DESKTOP_APPS = apps/graphics-demo/desktop_apps.c
 DESKTOP_SRC = $(DESKTOP_APPS) apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c
 DESKTOP_SRC += sdk/src/runtime.c sdk/src/process_posix.c
 .PHONY: desktop test-graphics
+ifeq ($(PF_SECURE_CLIENT),1)
+GATEWAY_SRC += $(GATEWAY_DIR)/secure_provision.c
+GATEWAY_CRYPTO_FLAGS = -DPF_SECURE_CLIENT $(MBEDTLS_CFLAGS)
+GATEWAY_CRYPTO_LIBS = $(MBEDTLS_LDFLAGS) -lmbedcrypto
+endif
+GATEWAY_FLAGS = -I$(GATEWAY_DIR) $(GATEWAY_CRYPTO_FLAGS)
+ifeq ($(shell uname -s),Linux)
+GATEWAY_PTY_LIBS = -lutil
+endif
+
+.PHONY: test-desktop-gateway test-desktop-gateway-san
+test-desktop-gateway-san: GATEWAY_TEST_FLAGS = $(SANITIZE_FLAGS)
+test-desktop-gateway test-desktop-gateway-san:
+	mkdir -p build
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GATEWAY_FLAGS) $(GATEWAY_TEST_FLAGS) -pthread \
+		$(LAUNCHER_SRC) $(DESKTOP_GATEWAY) tests/desktop_gateway_test.c -o build/$@ \
+		$(GATEWAY_PTY_LIBS) $(GATEWAY_CRYPTO_LIBS)
+	./build/$@
+
+check: test-desktop-gateway
+test-sanitize: test-desktop-gateway-san
+
 desktop:
 	mkdir -p build
-	$(HOST_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $(GRAPHICS_SRC) \
-		-pthread $(DESKTOP_SRC) -o build/graphics-desktop $$(pkg-config --libs sdl2)
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GATEWAY_FLAGS) $$(pkg-config --cflags sdl2) $(GRAPHICS_SRC) \
+		-pthread $(DESKTOP_SRC) $(DESKTOP_GATEWAY) -o build/graphics-desktop \
+		$$(pkg-config --libs sdl2) $(GATEWAY_CRYPTO_LIBS)
 	@nm build/graphics-desktop > build/graphics-desktop.syms
 	@if grep pf_test_ build/graphics-desktop.syms; then exit 1; fi
 
@@ -109,16 +139,18 @@ test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD)
 		-Dpf_launcher_play_finished=pf_test_play_finished \
 		-Dclock_gettime=pf_test_clock_gettime \
 		-c apps/graphics-demo/desktop_play.c -o build/$@-play.o
-	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) -pthread \
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GATEWAY_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) -pthread \
 		$(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c build/$@.o \
-		build/$@-play.o $(DESKTOP_APPS) tests/desktop_play_trace.c \
-		-o build/$@ $$(pkg-config --libs sdl2)
+		build/$@-play.o $(DESKTOP_APPS) $(DESKTOP_GATEWAY) tests/desktop_play_trace.c \
+		-o build/$@ $$(pkg-config --libs sdl2) $(GATEWAY_CRYPTO_LIBS)
 	PYTHONPATH=src $(PLAY_DRIVER) build/$@ $(PLAY_CHILD)
 
 test-graphics:
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GRAPHICS_SRC) tests/graphics_test.c -o build/graphics-test
 	./build/graphics-test
+	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/graphics.c $(QR_SRC) tests/qr_test.c -o build/qr-test
+	./build/qr-test
 
 .PHONY: test-launcher launcher-snap test-launcher-e2e test-search-fixture
 test-search-fixture:
@@ -130,6 +162,8 @@ test-launcher: launcher-snap test-search-fixture
 	./build/launcher-test tests/fixtures
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(UI_SRC) tests/ui_test.c -o build/ui-test
 	./build/ui-test
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(UI_SRC) sdk/src/keyboard.c tests/keyboard_test.c -o build/keyboard-test
+	./build/keyboard-test
 # Portable-core renderer to PPM; review tool and e2e oracle (no SDL).
 launcher-snap:
 	mkdir -p build
@@ -163,12 +197,13 @@ test-desktop-frames: FRAME_CC = $(HOST_CC)
 test-desktop-frames:
 	mkdir -p build
 	@for opt in -O0 -O2 -Os; do \
-		for src in $(DESKTOP_APPS) apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c; do \
-			$(FRAME_CC) $(GRAPHICS_FLAGS) $$(pkg-config --cflags sdl2) $$opt \
+		for src in $(DESKTOP_APPS) apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c \
+			apps/graphics-demo/desktop_gateway.c; do \
+			$(FRAME_CC) $(GRAPHICS_FLAGS) $(GATEWAY_FLAGS) $$(pkg-config --cflags sdl2) $$opt \
 				-Wframe-larger-than=4096 -c $$src -o build/$@.o || exit 1; \
 		done; \
 	done
-	@echo "desktop-frames: 9 host compilations"
+	@echo "desktop-frames: 12 host compilations"
 
 test-emulator-frames: FRAME_CC = $(HOST_CC)
 test-emulator-frames-mipsel: FRAME_CC = $(CROSS_CC) $(CROSS_FLAGS)
@@ -295,9 +330,13 @@ test-sdk-mipsel: test-emulator-frames-mipsel
 		-o build/saved-lists-mipsel
 	$(QEMU) build/saved-lists-mipsel tests/fixtures
 	$(QEMU) build/graphics-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/graphics.c $(QR_SRC) tests/qr_test.c -o build/qr-test-mipsel
+	$(QEMU) build/qr-test-mipsel
 	$(QEMU) build/launcher-test-mipsel tests/fixtures
 	$(QEMU) build/catalog-test-mipsel $(CATALOG_FIXTURES) build/catalog-case-mipsel.pfc
 	$(QEMU) build/ui-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(UI_SRC) sdk/src/keyboard.c tests/keyboard_test.c -o build/keyboard-test-mipsel
+	$(QEMU) build/keyboard-test-mipsel
 	$(QEMU) build/storage-test-mipsel $(STORAGE_FIXTURES)
 	$(QEMU) build/gaming-state-test-mipsel $(GAMING_STATE_FIXTURES)
 	$(QEMU) build/runtime-test-mipsel tests/fixtures

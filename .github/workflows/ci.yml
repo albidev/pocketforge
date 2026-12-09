@@ -1,22 +1,28 @@
 name: CI
 # Branches are covered by pull_request; push runs only on main, so a PR commit runs once.
+# macOS runs on main pushes, nightly and manual dispatch, never on pull requests.
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '17 2 * * *'
   workflow_dispatch:
 # A newer commit on the same PR supersedes the older run. Runs on main are never cancelled.
+# Each event has its own group, so the nightly cannot displace a pending main push run.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
   test:
     # Job id/name kept stable: existing check names are "test (<os>, <python>)".
+    # Python is stdlib-only, so both versions run on Ubuntu only. macOS Python coverage
+    # comes from `make check` in c-host (macos-latest), which skips pull requests.
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         python: ['3.11', '3.13']
     runs-on: ${{ matrix.os }}
     steps:
@@ -30,9 +36,12 @@ jobs:
 
   c-host:
     name: c-host (${{ matrix.os }})
+    # macOS runners are scarce and starve PR runs; macOS runs on main, nightly and dispatch.
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
+        exclude:
+          - os: ${{ github.event_name == 'pull_request' && 'macos-latest' || 'none' }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
