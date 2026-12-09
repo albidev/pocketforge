@@ -1,0 +1,4 @@
+99a7f0868ba10b7f8d28e0bf7a97f46bd34989bbfabd914e74a5a2449b683549  build/native-launcher-mipsel
+d83795c3871b0baf47265bfdc9c0fc19309f6bbf3d19dc9f9952352eb013e90c  build/native-launcher-fbdev-mipsel
+71cbbe21c3555276a1033338f2f704fec1432aa16330d5bfa2e2cb0bf67d2939  build/native-launcher-interactive-mipsel
+04d511b3a180ff38019d01310fe79ee9c548c4659198ecc6f14d7ee3f81bcd82  build/fb-probe-mipsel
