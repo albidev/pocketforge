@@ -1,0 +1,212 @@
+
+HOST_CC ?= clang
+CROSS_CC ?= mipsel-linux-gnu-gcc
+QEMU ?= qemu-mipsel
+READELF ?= mipsel-linux-gnu-readelf
+
+R1 = ../../pf-launcher-001-r1
+SDK_ROOT = build/sdk
+
+FLAGS = -std=c11 -Wall -Wextra -Werror -Os
+FLAGS += -I$(SDK_ROOT)/include
+
+MIPS = -march=mips32r2 -mabi=32 -EL
+MIPS += -mhard-float -mfp32
+
+SDK_NAMES = graphics text widgets launcher
+SDK_NAMES += launcher_saved launcher_view play
+SDK_NAMES += launcher_apps catalog storage_id
+SDK_NAMES += gaming_state_core emulator registry app
+
+SDK = $(addprefix $(SDK_ROOT)/src/, \
+      $(addsuffix .c,$(SDK_NAMES)))
+
+SRC = launcher_app.c headless.c $(SDK)
+
+.PHONY: host cross test inspect clean
+
+build:
+	mkdir -p build
+
+host: | build
+	$(HOST_CC) $(FLAGS) $(SRC) -o build/native-launcher-host
+
+cross: | build
+	$(CROSS_CC) $(FLAGS) $(MIPS) -static -Wl,-z,noexecstack $(SRC) -o build/native-launcher-mipsel
+
+test: host
+	./build/native-launcher-host ""
+	./build/native-launcher-host "RABLAB"
+	./build/native-launcher-host "AYAB" $(R1)/build/fixture.pfc
+
+inspect: cross
+	$(READELF) -h -A -l -d build/native-launcher-mipsel
+
+clean:
+	rm -rf build
+
+.PHONY: cross-fbdev
+
+cross-fbdev: | build
+	$(CROSS_CC) $(FLAGS) $(MIPS) -static -Wl,-z,noexecstack -DPF_NATIVE_FBDEV $(SRC) backend_fbdev.c fb_blit.c -o build/native-launcher-fbdev-mipsel
+
+.PHONY: cross-interactive
+
+cross-interactive: | build
+	$(CROSS_CC) $(FLAGS) $(MIPS) -I$(R1) -static -Wl,-z,noexecstack launcher_app.c interactive.c backend_fbdev.c fb_blit.c backend_input.c $(R1)/input_ipc.c $(SDK) -o build/native-launcher-interactive-mipsel
+
+.PHONY: prepare test-host cross-tests test-qemu cross-probe
+
+prepare:
+	python3 prepare_sdk.py
+
+test-host: test
+	$(HOST_CC) $(FLAGS) test_pixel_format.c -o build/test-pixel-format
+	./build/test-pixel-format
+	$(HOST_CC) $(FLAGS) -fsanitize=address,undefined fb_blit.c test_fb_blit.c -o build/test-fb-blit
+	./build/test-fb-blit
+	$(HOST_CC) $(FLAGS) -I$(R1) -fsanitize=address,undefined backend_input.c $(R1)/input_ipc.c test_native_input.c -o build/test-native-input
+	./build/test-native-input
+
+CROSS_FLAGS = $(FLAGS) $(MIPS) -static -Wl,-z,noexecstack
+
+cross-probe: | build
+	$(CROSS_CC) $(CROSS_FLAGS) fb_probe.c -o build/fb-probe-mipsel
+
+cross-tests: | build
+	$(CROSS_CC) $(CROSS_FLAGS) test_pixel_format.c -o build/test-pixel-format-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) fb_blit.c test_fb_blit.c -o build/test-fb-blit-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) backend_fbdev.c fb_blit.c test_fbdev.c -o build/test-fbdev-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) -I$(R1) backend_input.c $(R1)/input_ipc.c test_native_input.c -o build/test-native-input-mipsel
+
+test-qemu: cross cross-fbdev cross-interactive cross-probe cross-tests
+	$(QEMU) -cpu 74Kf build/test-pixel-format-mipsel
+	$(QEMU) -cpu 74Kf build/test-fb-blit-mipsel
+	$(QEMU) -cpu 74Kf build/test-fbdev-mipsel
+	$(QEMU) -cpu 74Kf build/test-native-input-mipsel
+	$(QEMU) -cpu 74Kf build/native-launcher-interactive-mipsel --check
+
+.PHONY: test-lifecycle-host test-lifecycle-qemu
+
+LIFECYCLE_SRC = launcher_app.c backend_input.c fb_blit.c
+LIFECYCLE_SRC += $(R1)/input_ipc.c test_lifecycle.c $(SDK)
+
+test-lifecycle-host: | build
+	$(HOST_CC) $(FLAGS) -I$(R1) -fsanitize=address,undefined $(LIFECYCLE_SRC) -o build/test-lifecycle-host
+	./build/test-lifecycle-host
+
+test-lifecycle-qemu: | build
+	$(CROSS_CC) $(CROSS_FLAGS) -I$(R1) $(LIFECYCLE_SRC) -o build/test-lifecycle-mipsel
+	$(QEMU) -cpu 74Kf build/test-lifecycle-mipsel
+
+test-host: test-lifecycle-host
+test-qemu: test-lifecycle-qemu
+
+.PHONY: bootstrap golden-host golden-qemu verify-elf artifact-manifest
+
+bootstrap:
+	@test -d $(R1)/upstream || python3 $(R1)/prepare.py ../../..
+	$(MAKE) -C $(R1) fixture
+	$(MAKE) prepare
+
+golden-host: host test-lifecycle-host
+	./build/native-launcher-host "" > build/host-frames.txt
+	./build/native-launcher-host "RABLAB" >> build/host-frames.txt
+	./build/native-launcher-host "AYAB" $(R1)/build/fixture.pfc >> build/host-frames.txt
+	diff -u fixtures/golden-frames.txt build/host-frames.txt
+	./build/test-lifecycle-host > build/lifecycle-host.txt
+	diff -u fixtures/golden-lifecycle.txt build/lifecycle-host.txt
+	@echo "[PASS] Host golden regression"
+
+golden-qemu: cross test-lifecycle-qemu
+	$(QEMU) -cpu 74Kf build/native-launcher-mipsel "" > build/mips-frames.txt
+	$(QEMU) -cpu 74Kf build/native-launcher-mipsel "RABLAB" >> build/mips-frames.txt
+	$(QEMU) -cpu 74Kf build/native-launcher-mipsel "AYAB" $(R1)/build/fixture.pfc >> build/mips-frames.txt
+	diff -u fixtures/golden-frames.txt build/mips-frames.txt
+	$(QEMU) -cpu 74Kf build/test-lifecycle-mipsel > build/lifecycle-mips.txt
+	diff -u fixtures/golden-lifecycle.txt build/lifecycle-mips.txt
+	@echo "[PASS] MIPS golden regression"
+
+ARTIFACTS = build/native-launcher-mipsel
+ARTIFACTS += build/native-launcher-fbdev-mipsel
+ARTIFACTS += build/native-launcher-interactive-mipsel
+ARTIFACTS += build/fb-probe-mipsel
+
+verify-elf: cross cross-fbdev cross-interactive cross-probe
+	@set -e; for f in $(ARTIFACTS); do \
+		$(READELF) -W -l "$$f" > "$$f.elf.txt"; \
+		awk '/GNU_STACK/ { found=1; if ($$7 != "RW") exit 1 } END { if (!found) exit 1 }' "$$f.elf.txt"; \
+		echo "[PASS] Non-executable stack: $$f"; \
+	done
+
+artifact-manifest: verify-elf
+	sha256sum $(ARTIFACTS) > build/SHA256SUMS
+	cat build/SHA256SUMS
+
+test-host: golden-host
+test-qemu: golden-qemu verify-elf
+
+.PHONY: test-resource-host test-resource-qemu
+
+RESOURCE_SRC = resource_guard.c
+RUNTIME_SRC = $(SDK_ROOT)/src/runtime.c
+
+test-resource-host: | build
+	$(HOST_CC) $(FLAGS) -fsanitize=address,undefined $(RESOURCE_SRC) test_resource_guard.c -o build/test-resource-guard
+	./build/test-resource-guard
+	$(HOST_CC) $(FLAGS) -fsanitize=address,undefined $(RESOURCE_SRC) $(RUNTIME_SRC) test_resource_runtime.c -o build/test-resource-runtime
+	./build/test-resource-runtime
+
+test-resource-qemu: | build
+	$(CROSS_CC) $(CROSS_FLAGS) $(RESOURCE_SRC) test_resource_guard.c -o build/test-resource-guard-mipsel
+	$(QEMU) -cpu 74Kf build/test-resource-guard-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(RESOURCE_SRC) $(RUNTIME_SRC) test_resource_runtime.c -o build/test-resource-runtime-mipsel
+	$(QEMU) -cpu 74Kf build/test-resource-runtime-mipsel
+
+test-host: test-resource-host
+test-qemu: test-resource-qemu
+
+.PHONY: simulated-host simulated-mipsel
+.PHONY: test-simulated-host test-simulated-qemu
+
+SIM_SRC = simulated.c native_runtime.c resource_guard.c
+SIM_SRC += launcher_app.c backend_input.c fb_blit.c
+SIM_SRC += $(R1)/input_ipc.c $(SDK) $(RUNTIME_SRC)
+
+simulated-host: | build
+	$(HOST_CC) $(FLAGS) -I$(R1) -fsanitize=address,undefined $(SIM_SRC) -o build/native-sim-host
+
+simulated-mipsel: | build
+	$(CROSS_CC) $(CROSS_FLAGS) -I$(R1) $(SIM_SRC) -o build/native-sim-mipsel
+
+test-simulated-host: simulated-host
+	./build/native-sim-host "" > build/sim-host-frames.txt
+	./build/native-sim-host "RABLAB" >> build/sim-host-frames.txt
+	./build/native-sim-host "AYAB" $(R1)/build/fixture.pfc >> build/sim-host-frames.txt
+	diff -u fixtures/golden-frames.txt build/sim-host-frames.txt
+	@echo "[PASS] Host coordinated launcher golden parity"
+
+test-simulated-qemu: simulated-mipsel
+	$(QEMU) -cpu 74Kf build/native-sim-mipsel "" > build/sim-mips-frames.txt
+	$(QEMU) -cpu 74Kf build/native-sim-mipsel "RABLAB" >> build/sim-mips-frames.txt
+	$(QEMU) -cpu 74Kf build/native-sim-mipsel "AYAB" $(R1)/build/fixture.pfc >> build/sim-mips-frames.txt
+	diff -u fixtures/golden-frames.txt build/sim-mips-frames.txt
+	@echo "[PASS] MIPS coordinated launcher golden parity"
+
+test-host: test-simulated-host
+test-qemu: test-simulated-qemu
+
+.PHONY: test-sim-faults-host test-sim-faults-qemu
+
+test-sim-faults-host: simulated-host
+	@set -e; for fault in acquire input present release; do \
+		PF_SIM_FAULT=$$fault ./build/native-sim-host RABLAB > /dev/null; \
+	done
+
+test-sim-faults-qemu: simulated-mipsel
+	@set -e; for fault in acquire input present release; do \
+		PF_SIM_FAULT=$$fault $(QEMU) -cpu 74Kf build/native-sim-mipsel RABLAB > /dev/null; \
+	done
+
+test-host: test-sim-faults-host
+test-qemu: test-sim-faults-qemu
