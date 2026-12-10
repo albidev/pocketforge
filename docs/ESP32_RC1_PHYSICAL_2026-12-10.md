@@ -33,8 +33,23 @@ No SSID, MAC, password, pairing URL, private endpoint, dump or local environment
 
 - Serial framing: interactive terminal input produced no response until a LF-delimited request; first Python request returned ERR FRAME, subsequent clean HELLO returned OK 1. Parser source rejects CR/control characters. The exact original terminal byte sequence was not captured; CR contamination remains an explanation, not a proven trace. Keep CRLF compatibility as a separate protocol decision.
 - Console multiplexing: ESP-IDF Wi-Fi warnings appeared before NET responses. A host reader that consumes only one line can mistake a diagnostic for a reply.
-- Legacy setup CLI required a service IP and port even for Wi-Fi-only setup; empty IP raised AddressValueError before opening serial. A local patch added optional Wi-Fi-only mode, used environment credentials and skipped interleaved diagnostics. The consolidated implementation is distinct from that locally exercised patch and needs its own regression and hardware retest.
+- Legacy setup CLI required a service IP and port even for Wi-Fi-only setup; empty IP raised AddressValueError before opening serial. A local patch added optional Wi-Fi-only mode, used environment credentials and skipped interleaved diagnostics. The consolidated implementation is distinct from that locally exercised patch; its subsequent CI and physical retest passed (see below).
 - Wi-Fi-only means no service endpoint mutation; it does not guarantee network isolation or prevent MicroLink initialization after Wi-Fi comes up. Separate Wi-Fi/MicroLink lifecycle remains a follow-up.
 - Still open: disconnect/reconnect without power cycle, repeated boot/persistence trials, isolated authorized Tailnet pairing, secure provisioning and protected storage hardware validation, R36S USB host enumeration/serial permissions and gaming regression. No remote service or R36S validation claimed. No protected build flash authorization.
 
-Next: validate the consolidated CLI on the existing development firmware, then collect a bounded reconnect test. Keep R36S SD/NOR safeguards and protected release gates unchanged.
+## Consolidated host CLI and Wi-Fi stability — 2026-12-10
+
+Host source: `0018f0f3005c6b3b8ee202f61b683437b261683a` (PR #61, head `9ed7a6f8da18217599bba6b247250ba54542e4cd`). [General CI](https://github.com/albidev/pocketforge/actions/runs/48527608865), [Native Launcher](https://github.com/albidev/pocketforge/actions/runs/48527608927) and [ESP32 gateway CI](https://github.com/albidev/pocketforge/actions/runs/48527608818) all passed (14/14 checks). Firmware remained the original Development RC1.
+
+| Physical check (maintainer-reported) | Evidence | Result |
+| --- | --- | --- |
+| Consolidated CLI availability | `--wifi-only` shown by help at the merged commit | PASS |
+| Consolidated Wi-Fi provisioning and power-cycle regression | `NET 1 0 0`, nine `NET 0 0 0`, then `NET 1 1 0`; `MAIN RC1 REGRESSION: PASS` | PASS |
+| Recovery during startup | Wi-Fi/IP available at the eleventh reported sample without manual intervention | PASS for this trial |
+| Steady-state Wi-Fi/IP status | 90/90 samples of `NET 1 1 0`, from 0.0 to 178.5 seconds, approximately two-second cadence | PASS |
+| Serial status polling during steady-state test | 90 valid reported status replies | PASS |
+| Recovery after deliberate access-point loss | Access point remained on; maintainer cannot interrupt home network | DEFERRED / not exercised |
+
+The cause and precise duration of the transient startup loss are unknown; the first regression log has no timestamps. The stability result is sampled status, not proof of continuous packet delivery or long-term reliability. No Tailnet connection was reported. No new firmware flash, eFuse modification or R36S operation was reported.
+
+Next: defer access-point interruption until an isolated lab network is available. Continue with a separately authorized isolated Tailnet test and read-only R36S USB discovery. Keep R36S SD/NOR safeguards and protected release gates unchanged.

@@ -28,4 +28,4 @@ See ESP32_SECURITY_RELEASE_GATE.md. V2 device proof is implemented and tested wi
 
 ## Physical checkpoint — 2026-12-10
 
-See [sanitized physical bring-up evidence](ESP32_RC1_PHYSICAL_2026-12-10.md). One XIAO ESP32-S3 passed development flash, boot, serial handshake, Wi-Fi scan, Wi-Fi-only provisioning with a local CLI patch, and association/IP after power cycle (`NET 1 1 0`). Reconnect, Tailnet, R36S and protected gates remain open. The consolidated host CLI requires regression and hardware retest; the firmware baseline is unchanged.
+See [sanitized physical bring-up evidence](ESP32_RC1_PHYSICAL_2026-12-10.md). One XIAO ESP32-S3 passed development flash, boot, serial handshake, Wi-Fi scan, Wi-Fi-only provisioning with a local CLI patch, and association/IP after power cycle (`NET 1 1 0`). The consolidated host CLI (PR #61, `0018f0f`) subsequently passed CI and physical provisioning/power-cycle regression; 90/90 sampled Wi-Fi/IP statuses remained `NET 1 1 0` over 178.5 seconds. Access-point-loss reconnect is deferred because the home access point cannot be interrupted. Tailnet, R36S and protected gates remain open; the firmware baseline is unchanged.
