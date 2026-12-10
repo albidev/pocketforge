@@ -1,0 +1,9 @@
+# PF-CONNECTED-001 R2.0 — Shared Connected UI and local USB discovery
+
+Candidate derived from R1 core lifecycle and input; R1 source checkpoint stays unchanged. Uses the shared SDK in this commit, not a copied Connected screen. Reuses `pf_connected_menu_input/draw` and existing launcher attachment. An optional discovery-only state gates all configuration, pairing and remote actions; desktop default remains unchanged. The adapter is independent of Libretro and can be reused by the standalone Linux runtime.
+
+Only the Diagnostics entry is enabled. A enters/refreshes; B returns through the existing menu. Inventory scans at most 128 directory entries per pass, at most 16 matching candidate names, and eight ACM node paths. No serial node is opened, no commands sent, no module loaded, no network access or writes. The shared Espressif VID/PID is a candidate, not an ESP32-S3 identity proof. CDC binding and ACM path existence are independent observations; no node ownership or transport claim. Missing sysfs and incomplete metadata remain unavailable/unknown. Discovery runs on explicit UI action, not every frame; hardware latency is unverified.
+
+Host and QEMU fixtures are synthetic. CI builds the candidate and runs the existing launcher/catalog tests against the current SDK with the optional adapter detached, plus attached Connected navigation/refresh/reset tests. This is not a byte-for-byte comparison to the historical R1 SDK. Cross-build output and ELF inspection are not stock libc acceptance.
+
+No deployment helper or authorization in this slice. Before physical trial verify actual installed core and SD identity, stable replacement media, stock libc imports/ISA, candidate hash, rollback and explicit approval. Never write original SD or NOR. Serial transport, live network status, authorization review and full gaming regression remain open.
