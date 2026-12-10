@@ -82,3 +82,11 @@ Times are relative to the serial monitor start, not physical power-on; sampling 
 The device was enrolled in the owner's existing Tailnet, not the prescribed isolated test Tailnet. No independent device inventory or access-policy review was supplied; isolation and authorization acceptance therefore remain OPEN. Do not treat successful enrollment as approval to access private services. No identity, Tailnet address, authentication URL or credentials are recorded. No production service access, protected firmware validation, R36S connection or new flash is claimed.
 
 Next: review device authorization and keep remote service tests blocked until an isolated authorized environment is available. Read-only R36S USB discovery remains an independent hardware task, subject to existing media and power safety gates. Access-point-loss reconnect remains deferred; all protected and production release gates stay open.
+
+## R36S OTG power and gateway visibility — 2026-12-10
+
+Maintainer reports the XIAO ESP32-S3 disconnected from the Mac and connected to the R36S OTG port with the console running its existing launcher SD. Four observations passed: ESP32 powered, LED observable, console did not freeze/reboot, and menu/controls remained usable. The Mac Tailscale client subsequently listed the expected gateway as active with a direct connection and nonzero transmit/receive counters. Addresses, account identity and LAN details are omitted.
+
+This is evidence of OTG power and gateway visibility in the reported session, not a measurement of current draw, endurance, USB data enumeration, serial availability, R36S application traffic or service authorization. No new deployment or storage write was reported. USB data and runtime integration remain unverified. Existing Tailnet isolation/authorization and protected firmware gates remain open.
+
+Next candidate: [PF-CONNECTED-001](PF_CONNECTED_001.md), a read-only discovery view in a derivative of the existing R1 launcher. Preserve the existing working SD and original source checkpoint; no deployment before review, stock libc audit, verified replacement-media baseline and explicit approval.
