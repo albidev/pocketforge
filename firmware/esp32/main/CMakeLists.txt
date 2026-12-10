@@ -3,3 +3,11 @@ idf_component_register(SRCS "main.c" "service_tls.c" "service_health.c" "service
 if(PF_PROTECTED_CI)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE PF_VAULT_PROVISIONED_BUILD=1)
 endif()
+
+# Opt-in board-specific diagnostic, excluded from default and protected builds.
+if(PF_XIAO_LED_LAB)
+  if(PF_PROTECTED_CI)
+    message(FATAL_ERROR "LED lab is development-only")
+  endif()
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE PF_XIAO_LED_LAB=1)
+endif()

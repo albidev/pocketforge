@@ -26,6 +26,42 @@
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 
+#if defined(PF_XIAO_LED_LAB) && PF_XIAO_LED_LAB
+#if (defined(PF_VAULT_PROVISIONED_BUILD) && PF_VAULT_PROVISIONED_BUILD) || !defined(CONFIG_IDF_TARGET_ESP32S3)
+#error LED lab requires an unprotected XIAO ESP32-S3 development build
+#endif
+#include "driver/gpio.h"
+#include "led_lab.h"
+#define PF_XIAO_USER_LED GPIO_NUM_21
+static atomic_bool led_lab_busy;
+static bool led_lab_ready;
+static void led_lab_init(void){
+    /* Set the inactive output latch before enabling output. */
+    if(gpio_set_level(PF_XIAO_USER_LED,1)!=ESP_OK)return;
+    led_lab_ready=gpio_set_direction(PF_XIAO_USER_LED,GPIO_MODE_OUTPUT)==ESP_OK;
+}
+static void led_lab_task(void *arg){
+    (void)arg;
+    for(unsigned i=0;i<PF_LED_LAB_STEPS;i++){
+        if(gpio_set_level(PF_XIAO_USER_LED,pf_led_lab_level(i))!=ESP_OK)break;
+        vTaskDelay(pdMS_TO_TICKS(PF_LED_LAB_STEP_MS));
+    }
+    (void)gpio_set_level(PF_XIAO_USER_LED,1);
+    atomic_store(&led_lab_busy,false);
+    vTaskDelete(NULL);
+}
+static const char *led_lab_start(void){
+    if(!led_lab_ready)return "ERR LED_UNAVAILABLE\n";
+    if(atomic_exchange(&led_lab_busy,true))return "ERR LED_BUSY\n";
+    if(xTaskCreate(led_lab_task,"pf_led_lab",2048,NULL,tskIDLE_PRIORITY+1,NULL)!=pdPASS){
+        atomic_store(&led_lab_busy,false);
+        return "ERR LED_UNAVAILABLE\n";
+    }
+    /* Acknowledgement means scheduled, not that the LED was observed. */
+    return "OK LED SCHEDULED\n";
+}
+#endif
+
 typedef struct { char ssid[33]; char password[64]; char ip[16]; uint16_t port; } pf_settings;
 static pf_settings settings;
 static pf_wifi_profiles profiles;
@@ -388,6 +424,9 @@ static const char *stream_command(const char *cmd, bool online, char *out) {
 void app_main(void) {
     usb_serial_jtag_driver_config_t cfg = { .tx_buffer_size = 512, .rx_buffer_size = 512 };
     ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&cfg));
+#if defined(PF_XIAO_LED_LAB) && PF_XIAO_LED_LAB
+    led_lab_init();
+#endif
     pf_gateway_parser parser = {0};
     /* Protected builds must never initialize storage on an unencrypted device. */
 #if defined(PF_VAULT_PROVISIONED_BUILD) && PF_VAULT_PROVISIONED_BUILD
@@ -457,6 +496,9 @@ void app_main(void) {
 #endif
 
         char scan_reply[96];
+#if defined(PF_XIAO_LED_LAB) && PF_XIAO_LED_LAB
+        if(byte=='\n' && pf_led_lab_matches(cmd))reply=led_lab_start();
+#endif
         if(byte=='\n' && strcmp(cmd,"SCAN START")==0){
             reply="ERR SCAN_UNAVAILABLE\n";
             if(scan_pending)reply="ERR BUSY\n";
