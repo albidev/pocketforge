@@ -13,7 +13,7 @@
 
 static int path_join(char out[PATH_CAP],const char *root,const char *name,const char *tail){
     int n=snprintf(out,PATH_CAP,"%s/%s%s",root,name,tail);
-    return n>=0&&n<PATH_CAP;
+    return n>=0&&(size_t)n<PATH_CAP;
 }
 static int read_id(const char *root,const char *name,const char *tail,char out[5]){
     char path[PATH_CAP],buf[16];
