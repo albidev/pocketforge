@@ -137,6 +137,18 @@ int pf_usb_led_recheck_zero(pf_led_detail detail,unsigned reads){
 pf_led_detail pf_usb_led_residual_detail(const unsigned char *data,size_t n){
     return pf_usb_led_ack_matches(data,n)?PF_LED_DETAIL_PREFLIGHT_PRIOR_ACK:PF_LED_DETAIL_PREFLIGHT_DATA;
 }
+pf_led_preflight_action pf_usb_led_preflight_action(pf_led_detail detail,unsigned reads,int saw_data){
+    if(!reads||reads>PF_LED_PREFLIGHT_MAX_READS)return PF_LED_PREFLIGHT_STOP;
+    if(detail==PF_LED_DETAIL_PREFLIGHT_EMPTY)
+        return saw_data?PF_LED_PREFLIGHT_PREPARED:PF_LED_PREFLIGHT_SEND;
+    if(saw_data){
+        if(reads<PF_LED_PREFLIGHT_MAX_READS&&
+           (detail==PF_LED_DETAIL_PREFLIGHT_ZERO||detail==PF_LED_DETAIL_PREFLIGHT_DATA||
+            detail==PF_LED_DETAIL_PREFLIGHT_PRIOR_ACK))return PF_LED_PREFLIGHT_READ;
+        return PF_LED_PREFLIGHT_STOP;
+    }
+    return pf_usb_led_recheck_zero(detail,reads)?PF_LED_PREFLIGHT_READ:PF_LED_PREFLIGHT_STOP;
+}
 #if defined(__linux__)
 /* Only the board's CDC data interface is eligible. A different interface
  * (including JTAG) is never selected. Read bounded cached configuration data. */
@@ -188,20 +200,25 @@ static void led_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsign
     r->led_claim=PF_USB_PRESENT;
     unsigned char reply[64]={0};
     struct usbdevfs_bulktransfer rx={.ep=in,.len=sizeof reply,.timeout=50,.data=reply};
-    int stale=ioctl(fd,USBDEVFS_BULK,&rx);
-    r->led_detail=pf_usb_led_preflight_detail(stale,errno);
-    /* A zero-length USB completion is not a data frame and is not proof
-     * of an empty session. Recheck once, with the same bounded timeout.
-     * Never retry a transmitted command or accept residual data. */
-    if(pf_usb_led_recheck_zero(r->led_detail,1)){
-        stale=ioctl(fd,USBDEVFS_BULK,&rx);
-        r->led_detail=pf_usb_led_preflight_detail(stale,errno);
-    }
-    if(r->led_detail==PF_LED_DETAIL_PREFLIGHT_DATA&&stale>0&&
-       (size_t)stale<=sizeof reply){
-        r->led_detail=pf_usb_led_residual_detail(reply,(size_t)stale);
-    }
-    if(r->led_detail==PF_LED_DETAIL_PREFLIGHT_EMPTY){
+    unsigned reads=0;
+    int saw_data=0;
+    pf_led_preflight_action action;
+    /* Explicit local LED action only. A dirty receive phase is preparation,
+     * not a command: discard bounded residual bytes without logging them,
+     * and require a separate A press with a fresh preflight to blink. */
+    do{
+        int got=ioctl(fd,USBDEVFS_BULK,&rx);
+        ++reads;
+        r->led_detail=pf_usb_led_preflight_detail(got,errno);
+        if(got>0){
+            saw_data=1;
+            if((size_t)got<=sizeof reply)
+                r->led_detail=pf_usb_led_residual_detail(reply,(size_t)got);
+            else r->led_detail=PF_LED_DETAIL_PREFLIGHT_ERROR;
+        }
+        action=pf_usb_led_preflight_action(r->led_detail,reads,saw_data);
+    }while(action==PF_LED_PREFLIGHT_READ);
+    if(action==PF_LED_PREFLIGHT_SEND){
         char fixed[]="LED TEST\n";
         struct usbdevfs_bulktransfer tx={.ep=out,.len=sizeof fixed-1,.timeout=200,.data=fixed};
         int sent=ioctl(fd,USBDEVFS_BULK,&tx);
@@ -213,8 +230,13 @@ static void led_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsign
             int got=ioctl(fd,USBDEVFS_BULK,&rx);
             r->led_ack=got<0?PF_USB_UNKNOWN:pf_usb_led_ack_matches(reply,(size_t)got)?PF_USB_PRESENT:PF_USB_ABSENT;
         }
+    }else if(action==PF_LED_PREFLIGHT_PREPARED){
+        r->led_detail=PF_LED_DETAIL_PREPARED;
+        /* No OUT transfer: request and ACK remain UNTESTED. */
     }else{
-        /* Unexpected existing data or an I/O failure: stop rather than mix sessions. */
+        if(saw_data&&reads==PF_LED_PREFLIGHT_MAX_READS&&
+           r->led_detail!=PF_LED_DETAIL_PREFLIGHT_ERROR)
+            r->led_detail=PF_LED_DETAIL_PREP_LIMIT;
         r->led_request=PF_USB_UNKNOWN;
     }
     r->led_release=ioctl(fd,USBDEVFS_RELEASEINTERFACE,&iface)==0?PF_USB_PRESENT:PF_USB_UNKNOWN;
