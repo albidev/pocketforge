@@ -1,0 +1,40 @@
+# ESP32 Development RC1 — physical bring-up (2026-12-10)
+
+Task: PF-ESP-HW-001 / PF-ESP-CLI-001. Scope: one Seeed XIAO ESP32-S3 connected directly to a Mac. Evidence is maintainer-reported terminal output, not a new physical run by the PR author.
+
+## Identity and artifact
+
+- Firmware source baseline: `0629f6bc8543f3be15c9d23b0c57b6db19f90668`; [CI artifact esp32s3-discovery](https://github.com/albidev/pocketforge/actions/runs/48109254290), ESP-IDF 5.3.3.
+- ESP32-S3 QFN56 revision v0.2, 240 MHz, 8 MiB flash, 8 MiB embedded PSRAM, USB Serial/JTAG. esptool 5.7.0. Secure Boot and Flash Encryption disabled. USB download enabled.
+- Full original flash read: 8,388,608 bytes; local SHA-256 check PASS. Backup retained read-only outside the repository. Restore not exercised.
+- Artifact local SHA-256 checks PASS; bootloader/application internal checksums and validation hashes PASS. Local hashes do not independently authenticate provenance.
+- Bootloader 21,648 bytes at 0x0; partition table 3,072 bytes at 0x8000; application 1,104,464 bytes at 0x10000. 8 MiB, DIO, 80 MHz. Factory partition size 0x177000. All three writes reported hash verified. USB serial reappeared after reset. No erase-all or eFuse changes reported.
+
+## Sanitized physical observations
+
+| Check | Result |
+| --- | --- |
+| Bootloader loads application at 0x10000 | PASS |
+| USB application RX/TX | PASS |
+| HELLO 1 | OK 1 |
+| CFG MODE | CFG DEVELOPMENT |
+| STATUS before Wi-Fi setup | STATUS OFFLINE |
+| NET STATUS before setup | NET 0 0 0 |
+| SCAN START | OK SCAN |
+| SCAN STATUS | SCAN 3 |
+| Target SSID matched locally | PASS (RSSI -72 dBm, AUTH=4) |
+| Wi-Fi-only provisioning with local Python patch | Configuration saved. Power cycle the ESP32. |
+| NET STATUS after power cycle | NET 1 1 0 |
+| Association, IP acquisition, configuration persistence across power cycle | PASS |
+
+No SSID, MAC, password, pairing URL, private endpoint, dump or local environment file is included. The maintainer explicitly accepted the development credential-storage risk and used an owner-controlled home network rather than the prescribed isolated lab network. This is limited functional evidence, not acceptance of the security gate or a recommended production procedure.
+
+## Findings and follow-ups
+
+- Serial framing: interactive terminal input produced no response until a LF-delimited request; first Python request returned ERR FRAME, subsequent clean HELLO returned OK 1. Parser source rejects CR/control characters. The exact original terminal byte sequence was not captured; CR contamination remains an explanation, not a proven trace. Keep CRLF compatibility as a separate protocol decision.
+- Console multiplexing: ESP-IDF Wi-Fi warnings appeared before NET responses. A host reader that consumes only one line can mistake a diagnostic for a reply.
+- Legacy setup CLI required a service IP and port even for Wi-Fi-only setup; empty IP raised AddressValueError before opening serial. A local patch added optional Wi-Fi-only mode, used environment credentials and skipped interleaved diagnostics. The consolidated implementation is distinct from that locally exercised patch and needs its own regression and hardware retest.
+- Wi-Fi-only means no service endpoint mutation; it does not guarantee network isolation or prevent MicroLink initialization after Wi-Fi comes up. Separate Wi-Fi/MicroLink lifecycle remains a follow-up.
+- Still open: disconnect/reconnect without power cycle, repeated boot/persistence trials, isolated authorized Tailnet pairing, secure provisioning and protected storage hardware validation, R36S USB host enumeration/serial permissions and gaming regression. No remote service or R36S validation claimed. No protected build flash authorization.
+
+Next: validate the consolidated CLI on the existing development firmware, then collect a bounded reconnect test. Keep R36S SD/NOR safeguards and protected release gates unchanged.

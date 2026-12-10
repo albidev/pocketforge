@@ -1,5 +1,12 @@
 # Execution queue
 
+## ESP32 RC1 follow-up — 2026-12-10
+
+- PF-ESP-HW-001: partial physical milestone recorded ([evidence](ESP32_RC1_PHYSICAL_2026-12-10.md)); reconnect, Tailnet and R36S integration pending.
+- PF-ESP-CLI-001: REVIEW — optional Wi-Fi-only host mode and interleaved-log handling; synthetic regression tests wired into ESP32 CI, consolidated hardware retest pending. No firmware/protected deployment changes.
+- Next: bounded reconnect check, then explicit owner-approved isolated Tailnet and read-only R36S USB discovery; keep all production and media safety gates open.
+
+
 This is the operational queue, not a replacement for the five roadmaps. Parent tasks remain pending until their full acceptance gates pass. READY means host work may begin after baseline checks; BLOCKED means do not fabricate missing evidence. Claim tasks before concurrent work; update status and PR/commit when done.
 
 | Slice | Parent | Status | Depends on | Deliverable |

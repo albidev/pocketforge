@@ -1,5 +1,10 @@
 # Project state — handoff baseline
 
+## ESP32 physical checkpoint — 2026-12-10
+
+- PF-ESP-HW-001 / PF-ESP-CLI-001: maintainer-reported XIAO ESP32-S3 Development RC1 flash, boot, USB serial, Wi-Fi scan, provisioning and post-power-cycle Wi-Fi/IP (`NET 1 1 0`) PASS. [Evidence and limitations](ESP32_RC1_PHYSICAL_2026-12-10.md). Consolidated host CLI review/CI and hardware retest pending. Reconnect, Tailnet, protected hardware security and physical R36S transport/gaming remain open; no parent release gate closed.
+
+
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Physical lab handoff — 2026-12-08
