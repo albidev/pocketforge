@@ -75,6 +75,15 @@ static void check_stat_abi(const char *root){
     puts("PASS stat ABI wrappers on synthetic regular file and symlink");
 }
 #endif
+static void check_led_ack(void){
+    static const unsigned char ack[]="OK LED SCHEDULED\n";
+    static const unsigned char busy[]="ERR LED_BUSY\n";
+    assert(pf_usb_led_ack_matches(ack,sizeof ack-1));
+    assert(!pf_usb_led_ack_matches(ack,sizeof ack-2));
+    assert(!pf_usb_led_ack_matches(ack,sizeof ack));
+    assert(!pf_usb_led_ack_matches(busy,sizeof busy-1));
+    assert(!pf_usb_led_ack_matches(NULL,0));
+}
 static void check_headers(void){
     const unsigned char expected[18]={18,1,0,2,0,0,0,64,0x3a,0x30,1,0x10,0,1,1,2,3,1};
     unsigned char other[18]={18,1,0,2,0,0,0,64,0x3a,0x30,1,0x10,0,1,1,2,3,2};
@@ -115,6 +124,6 @@ int main(int argc,char **argv){
     check_probe(argv[1],"usbfs-missing-node",U);
     check_probe(argv[1],"usbfs-ambiguous",U);
     check_probe(argv[1],"usbfs-bad-descriptor",U);
-    check_headers();
+    check_headers();check_led_ack();
     puts("PASS eleven CDC, eight USBFS, five node probe and five live probe rejection cases, header matching");return 0;
 }

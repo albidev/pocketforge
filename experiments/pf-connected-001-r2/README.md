@@ -27,3 +27,7 @@ R2.1c1 original candidate rejected by stock audit at `fstat64@GLIBC_2.33`. Compa
 ## R2.1c2 follow-up
 
 Fourth page, explicit A: one standard device descriptor IN request only, after fresh candidate, node and cached-header validation. No generic request API or serial payload. Read/write handle required by USBFS control API; no write syscall, configuration or interface claims. See physical checkpoint and limits in [PF-CONNECTED-001](../../docs/PF_CONNECTED_001.md). CI, new stock audit and physical retest pending.
+
+## R2.1c4 follow-up
+
+Fifth page: one fixed local LED diagnostic on explicit A, exact ACK, interface release and handle close; visual observation required. No generic payload interface, no network/remote functions. Existing firmware LED Lab validated on Mac. See [checkpoint](../../docs/PF_CONNECTED_001.md). CI and physical test pending.
