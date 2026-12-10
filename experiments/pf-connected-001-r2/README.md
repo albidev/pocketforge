@@ -30,4 +30,4 @@ Fourth page, explicit A: one standard device descriptor IN request only, after f
 
 ## R2.1c4 follow-up
 
-Fifth page: one fixed local LED diagnostic on explicit A, exact ACK, interface release and handle close; visual observation required. No generic payload interface, no network/remote functions. Existing firmware LED Lab validated on Mac. See [checkpoint](../../docs/PF_CONNECTED_001.md). CI and physical test pending.
+Fifth page: one fixed local LED diagnostic on explicit A, exact ACK, interface release and handle close; visual observation required. No generic payload interface, no network/remote functions. Existing firmware LED Lab validated on Mac. See [checkpoint](../../docs/PF_CONNECTED_001.md). PR #73 CI 15/15, stock ABI audit and maintainer-reported physical acceptance 10/10 PASS. Deployment transcript and broader regressions remain open; see [physical checkpoint](../../docs/PF_CONNECTED_001.md#r21c4-physical-checkpoint--2026-12-10).
