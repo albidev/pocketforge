@@ -1,6 +1,6 @@
 # PF-CONNECTED-001 — R1 Connected USB discovery
 
-Status: R2.0 physical USB enumeration and hotplug PASS; R2.1a driver-discovery candidate in review. No new deploy authorization. Parent C01/C02/W05/W08 remain open.
+Status: R2.0 physical USB enumeration and hotplug PASS; R2.1a physical CDC diagnostics complete; R2.1b USBFS metadata candidate in review. No new deploy authorization. Parent C01/C02/W05/W08 remain open.
 
 ## Motivation and scope
 
@@ -40,3 +40,22 @@ The USB candidate follows physical attachment; no ttyACM0–7 path was observed.
 ## R2.1a — local CDC metadata
 
 Extend the shared Diagnostics view with candidate CDC ACM control-interface evidence (class 02/subclass 02), visible cdc_acm USB driver registration, and visible sysfs module entry. These are independent observations; no module entry is not proof of absent kernel support. The same bounded inventory and explicit refresh remain; no serial device open, driver loading, kernel changes or network operation. Eleven synthetic scenarios and UI refresh regression are prepared for CI. No claim of physical verification or stock ABI acceptance for the new candidate until retested. Retain R2.0 rollback and exact media verification before further deployment.
+
+
+## R2.1a physical checkpoint — 2026-12-10
+
+PR #67 merged as `16aa8d9`; CI 14/14 PASS on `a434b2a`. Maintainer reports candidate SHA-256 `2c1dc669845b3b38e0618df039f2328b8a72e20ba74f5369883841675622ebdf`, stock ABI audit (35 imports / 25 exports), approved deployment, installed readback, preserved catalog and verified R2.0 rollback, all PASS. Photograph confirms:
+
+| Observation | Result |
+| --- | --- |
+| USB inventory / ESP candidate / CDC ACM interface | PRESENT |
+| CDC ACM registered driver / sysfs module | NOT FOUND |
+| CDC ACM binding | UNKNOWN |
+| ACM node path | NOT FOUND |
+| Serial transport | NOT TESTED |
+
+Offline maintainer search found no matching CDC ACM module filename or manifest entry in the inspected stock staging trees (4.4.186-release). The local HiChip source checkout is `hc16xx-7.2`, commit `60c6f073a`, Linux 7.2.0-rc5; it contains CDC ACM source but is not the stock kernel source/ABI. Do not load a module built from this tree into stock. Missing live registration and staged files are negative evidence, not proof of stock compile-time configuration.
+
+## R2.1b — USBFS capability metadata
+
+Keep CDC page and add a second USBFS diagnostic page (LEFT/RIGHT, A refresh, B back). For a single unambiguous candidate with complete inventory, read bounded sysfs busnum/devnum and the first 18 bytes of its sysfs device descriptor. Check corresponding USBFS path existence and advisory real-UID read/write access. Report only metadata; no raw USB device opens, transfers, interface claims, permission changes, driver loading or network operations. Multiple candidates or incomplete inventory leave candidate-specific checks unknown. A positive access check is not proof of a usable USB character device, effective-UID access, driver/API compatibility or successful I/O. Synthetic fixtures use ordinary files; no hardware claim. Existing gaming, stock ABI, rollback and explicit approval gates apply before deployment.

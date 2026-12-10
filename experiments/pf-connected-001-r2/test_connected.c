@@ -61,12 +61,18 @@ int main(int argc,char **argv){
     PRESS(5,PF_DOWN);PRESS(8,PF_ACCEPT);
     assert(menu.page==5&&menu.usb.candidate==PF_USB_PRESENT&&menu.usb.cdc_binding==PF_USB_PRESENT);
     assert(menu.usb.cdc_interface==PF_USB_PRESENT&&menu.usb.cdc_driver==PF_USB_PRESENT&&menu.usb.cdc_module==PF_USB_PRESENT);
+    PRESS(7,PF_RIGHT);assert(menu.page==5&&menu.usb_detail_page==1);
+    assert(menu.usb.usbfs_root==PF_USB_PRESENT&&menu.usb.usbfs_address==PF_USB_PRESENT);
+    assert(menu.usb.usbfs_path==PF_USB_PRESENT&&menu.usb.usbfs_descriptor==PF_USB_PRESENT);
+    PRESS(6,PF_LEFT);assert(menu.usb_detail_page==0);
+    PRESS(7,PF_RIGHT);assert(menu.usb_detail_page==1);
     /* Refresh after inventory becomes unavailable; no stale PASS. */
     assert(!setenv("PF_R2_USB_ROOT",missing,1));
     assert(!setenv("PF_R2_DRIVER_ROOT",missing,1)&&!setenv("PF_R2_MODULE_ROOT",missing,1));
     PRESS(8,PF_ACCEPT);assert(menu.usb.inventory==PF_USB_UNAVAILABLE&&menu.usb.candidate==PF_USB_UNKNOWN);
     assert(menu.usb.cdc_interface==PF_USB_UNKNOWN&&menu.usb.cdc_driver==PF_USB_UNAVAILABLE&&menu.usb.cdc_module==PF_USB_UNAVAILABLE);
-    PRESS(0,PF_BACK);assert(menu.page==0);PRESS(0,PF_BACK);assert(!oracle.opened);
+    assert(menu.usb.usbfs_path==PF_USB_UNKNOWN&&menu.usb.usbfs_descriptor==PF_USB_UNKNOWN);
+    PRESS(0,PF_BACK);assert(menu.page==0&&menu.usb_detail_page==0);PRESS(0,PF_BACK);assert(!oracle.opened);
     retro_reset();reset_oracle();retro_run();compare();
     retro_unload_game();rgb=false;assert(retro_load_game(&g));retro_run();compare();
     retro_deinit();assert(!dlclose(h));puts("PASS shared Connected UI, disabled actions, refresh, B, reset and RGB1555");return 0;

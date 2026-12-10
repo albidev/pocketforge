@@ -24,6 +24,19 @@ static void check(const char *root,const char *name,pf_usb_state inv,pf_usb_stat
 #define A PF_USB_ABSENT
 #define U PF_USB_UNKNOWN
 #define X PF_USB_UNAVAILABLE
+static void check_usbfs(const char *root,const char *name,pf_usb_state tree,pf_usb_state address,
+                        pf_usb_state path,pf_usb_state rd,pf_usb_state wr,pf_usb_state descriptor){
+    char usb[512],dev[512];
+    int a=snprintf(usb,sizeof usb,"%s/%s/usb",root,name);
+    int b=snprintf(dev,sizeof dev,"%s/%s/dev",root,name);
+    assert(a>0&&a<(int)sizeof usb&&b>0&&b<(int)sizeof dev);
+    pf_usb_snapshot r=pf_usb_discover(usb,dev,NULL,NULL);
+    printf("usbfs fixture %s: %d/%d/%d/%d/%d/%d\n",name,(int)r.usbfs_root,
+        (int)r.usbfs_address,(int)r.usbfs_path,(int)r.usbfs_read,(int)r.usbfs_write,(int)r.usbfs_descriptor);
+    fflush(stdout);
+    assert(r.usbfs_root==tree&&r.usbfs_address==address&&r.usbfs_path==path);
+    assert(r.usbfs_read==rd&&r.usbfs_write==wr&&r.usbfs_descriptor==descriptor);
+}
 int main(int argc,char **argv){
     assert(argc==2);
     check(argv[1],"missing",X,U,U,X,U,X,X);
@@ -37,5 +50,13 @@ int main(int argc,char **argv){
     check(argv[1],"malformed-class",P,P,U,A,U,A,A);
     check(argv[1],"driver-only",P,A,U,A,U,P,A);
     check(argv[1],"module-only",P,A,U,A,U,A,P);
-    puts("PASS eleven synthetic USB driver inventory cases");return 0;
+    check_usbfs(argv[1],"missing",X,U,U,U,U,U);
+    check_usbfs(argv[1],"empty",A,U,U,U,U,U);
+    check_usbfs(argv[1],"match",P,P,P,P,P,P);
+    check_usbfs(argv[1],"usbfs-missing-node",P,P,A,U,U,P);
+    check_usbfs(argv[1],"usbfs-invalid-address",P,U,U,U,U,P);
+    check_usbfs(argv[1],"usbfs-bad-descriptor",P,P,P,P,P,U);
+    check_usbfs(argv[1],"usbfs-ambiguous",P,U,U,U,U,U);
+    check_usbfs(argv[1],"usbfs-partial",P,U,U,U,U,U);
+    puts("PASS eleven CDC and eight USBFS synthetic inventory cases");return 0;
 }

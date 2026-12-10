@@ -11,6 +11,7 @@ typedef enum { PF_USB_UNTESTED, PF_USB_PRESENT, PF_USB_ABSENT, PF_USB_UNKNOWN, P
 typedef struct {
     pf_usb_state inventory, candidate, cdc_binding, acm_path;
     pf_usb_state cdc_interface, cdc_driver, cdc_module;
+    pf_usb_state usbfs_root, usbfs_address, usbfs_path, usbfs_read, usbfs_write, usbfs_descriptor;
 } pf_usb_snapshot;
 typedef struct {
     unsigned page, focus;
@@ -38,6 +39,7 @@ typedef struct {
     int wifi_save_result; /* 0 pending, 1 saved, -1 rejected, -2 unknown */
     /* Optional local-discovery adapter. Zero preserves existing desktop behavior. */
     int usb_discovery_only, usb_refresh_requested;
+    unsigned usb_detail_page;
     pf_usb_snapshot usb;
 } pf_connected_menu;
 void pf_connected_menu_input(pf_connected_menu *menu, pf_action action);

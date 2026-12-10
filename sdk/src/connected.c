@@ -101,14 +101,16 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
     if(m->focus>4)m->focus=0;
     if(m->usb_discovery_only){
         if(m->page==5){
-            if(a==PF_BACK){m->page=0;m->usb_refresh_requested=0;}
+            if(a==PF_BACK){m->page=0;m->usb_refresh_requested=0;m->usb_detail_page=0;}
             else if(a==PF_ACCEPT)m->usb_refresh_requested=1;
+            else if(a==PF_LEFT)m->usb_detail_page=0;
+            else if(a==PF_RIGHT)m->usb_detail_page=1;
             return;
         }
         m->page=0;
         if(a==PF_UP&&m->focus)m->focus--;
         if(a==PF_DOWN&&m->focus<4)m->focus++;
-        if(a==PF_ACCEPT&&m->focus==4){m->page=5;m->usb_refresh_requested=1;}
+        if(a==PF_ACCEPT&&m->focus==4){m->page=5;m->usb_detail_page=0;m->usb_refresh_requested=1;}
         return;
     }
     if(m->page==1&&m->wifi_editor){
@@ -182,6 +184,25 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
     (void)state; /* Retain SDK signature; live diagnostics use menu telemetry. */
     if(m->usb_discovery_only&&m->page==5){
         pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
+        if(m->usb_detail_page==1){
+            pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"USBFS DIAGNOSTICS",3,PF_COLOR_CONNECTED);
+            const char *names[]={"USBFS ROOT PATH","USB BUS/DEV ADDRESS","USB DEVICE PATH","READ ACCESS CHECK","WRITE ACCESS CHECK","DEVICE DESCRIPTOR"};
+            const pf_usb_state values[]={m->usb.usbfs_root,m->usb.usbfs_address,m->usb.usbfs_path,m->usb.usbfs_read,m->usb.usbfs_write,m->usb.usbfs_descriptor};
+            for(unsigned i=0;i<6;i++){
+                int y=pf_list_row(s,i,0);
+                pf_text_draw(s,PF_MARGIN+12,y+12,names[i],2,PF_COLOR_TEXT);
+                const char *status=usb_label(values[i]);
+                if(i==3||i==4){
+                    if(values[i]==PF_USB_PRESENT)status="ALLOWED";
+                    else if(values[i]==PF_USB_ABSENT)status="NOT ALLOWED";
+                }
+                pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,status,2,PF_COLOR_MUTED);
+            }
+            pf_text_draw(s,PF_MARGIN,pf_list_row_y(6)+8,"ACCESS CHECK ONLY / NO TRANSFERS",1,PF_COLOR_MUTED);
+            pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"LEFT CDC / RIGHT USBFS  2 OF 2",1,PF_COLOR_MUTED);
+            pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,"LOCAL DISCOVERY ONLY");
+            return;
+        }
         pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"USB DIAGNOSTICS",3,PF_COLOR_CONNECTED);
         const char *names[]={"USB INVENTORY","ESP USB CANDIDATE","CDC ACM INTERFACE","CDC ACM DRIVER","CDC SYS MODULE","CDC ACM BINDING","ACM NODE PATH"};
         const pf_usb_state values[]={m->usb.inventory,m->usb.candidate,m->usb.cdc_interface,m->usb.cdc_driver,m->usb.cdc_module,m->usb.cdc_binding,m->usb.acm_path};
@@ -190,7 +211,7 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             pf_text_draw(s,PF_MARGIN+12,y+12,names[i],2,PF_COLOR_TEXT);
             pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,usb_label(values[i]),2,PF_COLOR_MUTED);
         }
-        pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"SERIAL TRANSPORT NOT TESTED",1,PF_COLOR_MUTED);
+        pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"RIGHT USBFS  1 OF 2 / SERIAL NOT TESTED",1,PF_COLOR_MUTED);
         pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,"LOCAL DISCOVERY ONLY");
         return;
     }
