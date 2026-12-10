@@ -100,7 +100,7 @@ API void retro_set_input_poll(retro_input_poll_t cb){poll=cb;}
 API void retro_set_input_state(retro_input_state_t cb){input=cb;}
 API void retro_init(void){close_session();reset_launcher();}
 API void retro_deinit(void){close_session();}
-API void retro_get_system_info(struct retro_system_info *i){*i=(struct retro_system_info){"PocketForge Connected Lab","0.3","nes",true,false};}
+API void retro_get_system_info(struct retro_system_info *i){*i=(struct retro_system_info){"PocketForge Connected Lab","0.3.1","nes",true,false};}
 API void retro_get_system_av_info(struct retro_system_av_info *i){*i=(struct retro_system_av_info){{W,H,W,H,4.0f/3.0f},{60.0,48000.0}};}
 API void retro_set_controller_port_device(unsigned p,unsigned d){(void)p;(void)d;}
 API bool retro_load_game(const struct retro_game_info *g){
@@ -132,9 +132,11 @@ API void retro_run(void){
     if(launcher.connected_menu&&launcher.selected==PF_MODE_CONNECTED&&launcher.opened&&
        connected.page==5&&connected.usb_refresh_requested){
 #ifdef PF_LAUNCHER_TEST
-        connected.usb=pf_usb_discover(getenv("PF_R2_USB_ROOT"),getenv("PF_R2_DEV_ROOT"));
+        connected.usb=pf_usb_discover(getenv("PF_R2_USB_ROOT"),getenv("PF_R2_DEV_ROOT"),
+                                      getenv("PF_R2_DRIVER_ROOT"),getenv("PF_R2_MODULE_ROOT"));
 #else
-        connected.usb=pf_usb_discover("/sys/bus/usb/devices","/dev");
+        connected.usb=pf_usb_discover("/sys/bus/usb/devices","/dev",
+                                      "/sys/bus/usb/drivers","/sys/module");
 #endif
         connected.usb_refresh_requested=0;dirty=true;
     }

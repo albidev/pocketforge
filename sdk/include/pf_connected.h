@@ -10,6 +10,7 @@ typedef struct { char ssid[33]; int rssi; unsigned auth; } pf_connected_ap;
 typedef enum { PF_USB_UNTESTED, PF_USB_PRESENT, PF_USB_ABSENT, PF_USB_UNKNOWN, PF_USB_UNAVAILABLE } pf_usb_state;
 typedef struct {
     pf_usb_state inventory, candidate, cdc_binding, acm_path;
+    pf_usb_state cdc_interface, cdc_driver, cdc_module;
 } pf_usb_snapshot;
 typedef struct {
     unsigned page, focus;

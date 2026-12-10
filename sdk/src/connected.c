@@ -183,14 +183,14 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
     if(m->usb_discovery_only&&m->page==5){
         pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
         pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"USB DIAGNOSTICS",3,PF_COLOR_CONNECTED);
-        const char *names[]={"USB INVENTORY","ESP USB CANDIDATE","CDC ACM BINDING","ACM NODE PATH"};
-        const pf_usb_state values[]={m->usb.inventory,m->usb.candidate,m->usb.cdc_binding,m->usb.acm_path};
-        for(unsigned i=0;i<4;i++){
+        const char *names[]={"USB INVENTORY","ESP USB CANDIDATE","CDC ACM INTERFACE","CDC ACM DRIVER","CDC SYS MODULE","CDC ACM BINDING","ACM NODE PATH"};
+        const pf_usb_state values[]={m->usb.inventory,m->usb.candidate,m->usb.cdc_interface,m->usb.cdc_driver,m->usb.cdc_module,m->usb.cdc_binding,m->usb.acm_path};
+        for(unsigned i=0;i<7;i++){
             int y=pf_list_row(s,i,0);
             pf_text_draw(s,PF_MARGIN+12,y+12,names[i],2,PF_COLOR_TEXT);
             pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,usb_label(values[i]),2,PF_COLOR_MUTED);
         }
-        pf_text_draw(s,PF_MARGIN,pf_list_row_y(5),"SERIAL TRANSPORT NOT TESTED",2,PF_COLOR_MUTED);
+        pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"SERIAL TRANSPORT NOT TESTED",1,PF_COLOR_MUTED);
         pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,"LOCAL DISCOVERY ONLY");
         return;
     }

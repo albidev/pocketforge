@@ -9,3 +9,7 @@ Host and QEMU fixtures are synthetic. CI builds the candidate and runs the exist
 No deployment helper or authorization in this slice. Before physical trial verify actual installed core and SD identity, stable replacement media, stock libc imports/ISA, candidate hash, rollback and explicit approval. Never write original SD or NOR. Serial transport, live network status, authorization review and full gaming regression remain open.
 
 CI follow-up: initial host compile warning fixed in `48e8224`; all seven host inventory fixtures, launcher/catalog parity against current SDK, and Connected UI host tests subsequently passed. MIPS candidate compiled, but the first QEMU inventory assertion failed before reporting its case. This follow-up addresses possible O32 directory inode overflow with the Linux large-inode directory interface and adds actual/expected fixture reporting. The exact failing case and root cause were not captured by the original assertion; QEMU rerun and stock libc import audit remain required.
+
+## R2.1a follow-up
+
+Read-only CDC interface class/subclass, driver registration and sysfs module-entry evidence extend the existing view to seven rows. Absence of sysfs module evidence does not establish missing kernel support. No serial opening or driver loading; audio unchanged. See [physical checkpoint](../../docs/PF_CONNECTED_001.md). Host/MIPS CI and physical retest pending for R2.1a.
