@@ -75,6 +75,25 @@ static void check_stat_abi(const char *root){
     puts("PASS stat ABI wrappers on synthetic regular file and symlink");
 }
 #endif
+static void check_led_metadata(const char *root,const char *name,pf_usb_state iface,pf_usb_state node){
+    char usb[512],dev[512];
+    int a=snprintf(usb,sizeof usb,"%s/%s/usb",root,name);
+    int b=snprintf(dev,sizeof dev,"%s/%s/dev",root,name);
+    assert(a>0&&a<(int)sizeof usb&&b>0&&b<(int)sizeof dev);
+    pf_usb_snapshot r=pf_usb_led_test(usb,dev,NULL,NULL);
+    assert(r.led_interface==iface&&r.usbfs_node_match==node);
+    assert(r.usbfs_open==PF_USB_UNTESTED&&r.led_claim==PF_USB_UNTESTED);
+    assert(r.led_request==PF_USB_UNTESTED&&r.led_ack==PF_USB_UNTESTED&&r.led_release==PF_USB_UNTESTED);
+}
+static void check_led_ack(void){
+    static const unsigned char ack[]="OK LED SCHEDULED\n";
+    static const unsigned char busy[]="ERR LED_BUSY\n";
+    assert(pf_usb_led_ack_matches(ack,sizeof ack-1));
+    assert(!pf_usb_led_ack_matches(ack,sizeof ack-2));
+    assert(!pf_usb_led_ack_matches(ack,sizeof ack));
+    assert(!pf_usb_led_ack_matches(busy,sizeof busy-1));
+    assert(!pf_usb_led_ack_matches(NULL,0));
+}
 static void check_headers(void){
     const unsigned char expected[18]={18,1,0,2,0,0,0,64,0x3a,0x30,1,0x10,0,1,1,2,3,1};
     unsigned char other[18]={18,1,0,2,0,0,0,64,0x3a,0x30,1,0x10,0,1,1,2,3,2};
@@ -115,6 +134,16 @@ int main(int argc,char **argv){
     check_probe(argv[1],"usbfs-missing-node",U);
     check_probe(argv[1],"usbfs-ambiguous",U);
     check_probe(argv[1],"usbfs-bad-descriptor",U);
-    check_headers();
+    check_headers();check_led_ack();
+#if defined(__linux__)
+    check_led_metadata(argv[1],"led-cdc",P,A);
+    check_led_metadata(argv[1],"led-vendor",U,U);
+    check_led_metadata(argv[1],"led-truncated",U,U);
+#else
+    check_led_metadata(argv[1],"led-cdc",X,U);
+    check_led_metadata(argv[1],"led-vendor",X,U);
+    check_led_metadata(argv[1],"led-truncated",X,U);
+#endif
+    puts("PASS LED metadata rejection and fixed ACK tests");
     puts("PASS eleven CDC, eight USBFS, five node probe and five live probe rejection cases, header matching");return 0;
 }

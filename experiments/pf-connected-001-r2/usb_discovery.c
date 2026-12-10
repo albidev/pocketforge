@@ -122,7 +122,78 @@ int pf_usb_header_matches(const unsigned char expected[18],const unsigned char *
         expected[8]==0x3a&&expected[9]==0x30&&expected[10]==1&&expected[11]==0x10&&
         memcmp(expected,actual,18)==0;
 }
+int pf_usb_led_ack_matches(const unsigned char *data,size_t n){
+    static const char ack[]="OK LED SCHEDULED\n";
+    return data&&n==sizeof ack-1&&memcmp(data,ack,sizeof ack-1)==0;
+}
 #if defined(__linux__)
+/* Only the board's CDC data interface is eligible. A different interface
+ * (including JTAG) is never selected. Read bounded cached configuration data. */
+static int led_interface(const char *root,const char *name,unsigned *iface,unsigned *in,unsigned *out){
+    char path[PATH_CAP];
+    unsigned config;
+    if(!read_address(root,name,"/bConfigurationValue",255,&config)||
+       !path_join(path,root,name,"/descriptors"))return 0;
+    FILE *f=fopen(path,"rb");
+    if(!f)return 0;
+    unsigned char b[512];
+    size_t n=fread(b,1,sizeof b,f);
+    int complete=feof(f)&&!ferror(f);
+    fclose(f);
+    if(!complete||n<27||b[0]!=18||b[1]!=1||b[17]!=1)return 0;
+    size_t pos=18;
+    if(b[pos]!=9||b[pos+1]!=2||b[pos+5]!=config)return 0;
+    size_t end=pos+(size_t)b[pos+2]+((size_t)b[pos+3]<<8);
+    if(end!=n)return 0;
+    pos+=9;
+    unsigned count=0,active=0,number=0,ei=0,eo=0,epcount=0;
+    for(;pos<end;){
+        if(end-pos<2)return 0;
+        unsigned len=b[pos],type=b[pos+1];
+        if(len<2||len>end-pos)return 0;
+        if(type==4){
+            if(len<9)return 0;
+            active=b[pos+5]==0x0a;
+            if(active){
+                if(b[pos+3]!=0||b[pos+4]!=2||++count!=1)return 0;
+                number=b[pos+2];
+            }
+        }else if(type==5&&active){
+            if(len<7||++epcount>2||(b[pos+3]&3u)!=2u)return 0;
+            unsigned ep=b[pos+2];
+            if(!(ep&15u)||(ep&0x70u)||b[pos+4]!=64||b[pos+5]!=0)return 0;
+            if(ep&0x80u){if(ei)return 0;ei=ep;}
+            else {if(eo)return 0;eo=ep;}
+        }
+        pos+=len;
+    }
+    if(count!=1||epcount!=2||!ei||!eo)return 0;
+    *iface=number;*in=ei;*out=eo;return 1;
+}
+static void led_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsigned out){
+    /* This diagnostic cannot accept a payload or select a different device.
+     * Do not detach drivers, change control-line state or retry a command. */
+    if(ioctl(fd,USBDEVFS_CLAIMINTERFACE,&iface)<0){r->led_claim=PF_USB_UNKNOWN;return;}
+    r->led_claim=PF_USB_PRESENT;
+    unsigned char reply[64]={0};
+    struct usbdevfs_bulktransfer rx={.ep=in,.len=sizeof reply,.timeout=50,.data=reply};
+    int stale=ioctl(fd,USBDEVFS_BULK,&rx);
+    if(stale<0&&errno==ETIMEDOUT){
+        char fixed[]="LED TEST\n";
+        struct usbdevfs_bulktransfer tx={.ep=out,.len=sizeof fixed-1,.timeout=200,.data=fixed};
+        int sent=ioctl(fd,USBDEVFS_BULK,&tx);
+        r->led_request=sent==(int)(sizeof fixed-1)?PF_USB_PRESENT:sent<0?PF_USB_UNKNOWN:PF_USB_ABSENT;
+        if(r->led_request==PF_USB_PRESENT){
+            rx.timeout=400;
+            int got=ioctl(fd,USBDEVFS_BULK,&rx);
+            r->led_ack=got<0?PF_USB_UNKNOWN:pf_usb_led_ack_matches(reply,(size_t)got)?PF_USB_PRESENT:PF_USB_ABSENT;
+        }
+    }else{
+        /* Unexpected existing data or an I/O failure: stop rather than mix sessions. */
+        r->led_request=PF_USB_UNKNOWN;
+    }
+    r->led_release=ioctl(fd,USBDEVFS_RELEASEINTERFACE,&iface)==0?PF_USB_PRESENT:PF_USB_UNKNOWN;
+}
 /* Linux USB device nodes use major 189 and 128 minors per bus.
  * Linux's dev_t encoding for this bounded range, without extra libc helpers. */
 static int usb_node_matches(const struct stat64 *st,unsigned bus,unsigned address){
@@ -132,7 +203,7 @@ static int usb_node_matches(const struct stat64 *st,unsigned bus,unsigned addres
 }
 #endif
 static void probe_header(pf_usb_snapshot *r,const char *path,unsigned bus,unsigned address,
-                         const unsigned char expected[18],int live){
+                         const unsigned char expected[18],int live,unsigned iface,unsigned in,unsigned out){
 #if defined(__linux__)
     struct stat64 st;
     if(pf_lstat64(path,&st)!=0){r->usbfs_node_match=PF_USB_UNKNOWN;return;}
@@ -163,10 +234,11 @@ static void probe_header(pf_usb_snapshot *r,const char *path,unsigned bus,unsign
             if(got<0)r->usbfs_live_descriptor=PF_USB_UNKNOWN;
             else r->usbfs_live_descriptor=pf_usb_header_matches(expected,response,(size_t)got)?PF_USB_PRESENT:PF_USB_ABSENT;
         }
+        if(live==2&&r->usbfs_live_descriptor==PF_USB_PRESENT)led_once(r,fd,iface,in,out);
     }
     r->usbfs_closed=close(fd)==0?PF_USB_PRESENT:PF_USB_UNKNOWN;
 #else
-    (void)path;(void)bus;(void)address;(void)expected;(void)live;
+    (void)path;(void)bus;(void)address;(void)expected;(void)live;(void)iface;(void)in;(void)out;
     r->usbfs_node_match=PF_USB_UNAVAILABLE;
 #endif
 }
@@ -186,7 +258,20 @@ static void usbfs_metadata(pf_usb_snapshot *r,const char *root,const char *candi
     if(r->usbfs_path!=PF_USB_PRESENT)return;
     r->usbfs_read=path_access(path,R_OK);
     r->usbfs_write=path_access(path,W_OK);
-    if(probe&&r->usbfs_descriptor==PF_USB_PRESENT)probe_header(r,path,bus,address,expected,probe==2);
+    if(probe&&r->usbfs_descriptor==PF_USB_PRESENT){
+        unsigned iface=0,in=0,out=0;
+        if(probe==3){
+#if defined(__linux__)
+            if(!led_interface(root,candidate,&iface,&in,&out)){
+                r->led_interface=PF_USB_UNKNOWN;return;
+            }
+            r->led_interface=PF_USB_PRESENT;
+#else
+            r->led_interface=PF_USB_UNAVAILABLE;return;
+#endif
+        }
+        probe_header(r,path,bus,address,expected,probe-1,iface,in,out);
+    }
 }
 static pf_usb_snapshot discover(const char *sys_usb,const char *dev,
                                 const char *sys_drivers,const char *sys_modules,int probe){
@@ -202,7 +287,9 @@ static pf_usb_snapshot discover(const char *sys_usb,const char *dev,
         .usbfs_descriptor=PF_USB_UNKNOWN,
         .usbfs_node_match=probe?PF_USB_UNKNOWN:PF_USB_UNTESTED,
         .usbfs_open=PF_USB_UNTESTED,.usbfs_header_match=PF_USB_UNTESTED,.usbfs_closed=PF_USB_UNTESTED,
-        .usbfs_live_descriptor=PF_USB_UNTESTED
+        .usbfs_live_descriptor=PF_USB_UNTESTED,
+        .led_interface=PF_USB_UNTESTED,.led_claim=PF_USB_UNTESTED,
+        .led_request=PF_USB_UNTESTED,.led_ack=PF_USB_UNTESTED,.led_release=PF_USB_UNTESTED
     };
     if(dev)r.acm_path=acm_paths(dev);
     if(!sys_usb)return r;
@@ -279,4 +366,9 @@ pf_usb_snapshot pf_usb_probe(const char *sys_usb,const char *dev,
 pf_usb_snapshot pf_usb_live_descriptor(const char *sys_usb,const char *dev,
                                       const char *sys_drivers,const char *sys_modules){
     return discover(sys_usb,dev,sys_drivers,sys_modules,2);
+}
+
+pf_usb_snapshot pf_usb_led_test(const char *sys_usb,const char *dev,
+                               const char *sys_drivers,const char *sys_modules){
+    return discover(sys_usb,dev,sys_drivers,sys_modules,3);
 }

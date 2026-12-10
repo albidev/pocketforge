@@ -1,6 +1,6 @@
 # PF-CONNECTED-001 — R1 Connected USB discovery
 
-Status: R2.0 physical USB enumeration and hotplug PASS; R2.1a physical CDC diagnostics complete; R2.1b physical USBFS metadata 6/6 PASS; R2.1c1 physical node validation 4/4 PASS; R2.1c2 physical live USB descriptor 5/5 PASS; R2.1c3 LED lab firmware candidate in review. No new deploy authorization. Parent C01/C02/W05/W08 remain open.
+Status: R2.0 physical USB enumeration and hotplug PASS; R2.1a physical CDC diagnostics complete; R2.1b physical USBFS metadata 6/6 PASS; R2.1c1 physical node validation 4/4 PASS; R2.1c2 physical live USB descriptor 5/5 PASS; R2.1c3 Mac visual LED test PASS; R2.1c4 fixed local LED diagnostic candidate in review. No new deploy authorization. Parent C01/C02/W05/W08 remain open.
 
 ## Motivation and scope
 
@@ -106,3 +106,14 @@ PR #71 merged as `6d806ac`; CI 14/14 PASS on `2635404`. Maintainer local build/c
 Opt-in XIAO ESP32-S3 development-only LED lab variant: exact local USB serial command `LED TEST` schedules three 300 ms ON/OFF pulses on the board user LED, active-low GPIO21, then requests OFF. Reply `OK LED SCHEDULED` means task scheduled, not completion or physical observation. Concurrent pulses rejected as busy; invalid commands retain existing behavior. No generic GPIO command, no arbitrary duration, no persistent changes. Default and protected firmware builds exclude the diagnostic, protected command policy remains unchanged. Board reference: [Seeed XIAO ESP32-S3 user LED](https://wiki.seeedstudio.com/xiao-esp32s3_pin_multiplexing/). Do not use this variant with a Sense SD expansion sharing GPIO21.
 
 Host tests cover exact command, fixed pattern and protected rejection; opt-in firmware compile in separate CI job. Existing RC1 flash remains unchanged until candidate/partition-layout review, backup, explicit approval and a safe app-only update plan. First validate the LED visually over a direct Mac USB connection, then evaluate a separately reviewed, fixed local-only console diagnostic. This PR adds no console USB payload transport, no network commands or bridge. The actual R36S-to-firmware application exchange is still pending.
+
+
+## R2.1c2 deployment and R2.1c3 physical LED checkpoint — 2026-12-10
+
+Maintainer supplied explicit R2.1c2 deployment approval, readback PASS, unchanged catalog, preserved R2.1c1 rollback and successful eject. PR #72 merged as `8bf86e0`; CI 15/15 PASS on `883e096`; LED lab artifact run 48583547478. Local app SHA-256 `c0ae9adcb02aea3c0de2a7a17f3f83e856338249a40951c9f662498ffafacd50`. Manifest layout matched RC1, 8 MiB flash, application at 0x10000 with 0x177000 capacity, development security state. First LED command failed while stock RC1 was still installed; read-only verify confirmed RC1, then owner reported successful app-only flash. Post-flash direct Mac test: HELLO OK, LED ACK, CFG DEVELOPMENT, STATUS ONLINE and NET 1 1 1. Initially blink not observed; repeat test accepted five commands and rejected five concurrent requests with ERR LED_BUSY; maintainer then confirmed physical blinking. No further firmware update needed for LED diagnostic. Full backup transcript and isolated Tailnet acceptance remain open.
+
+## R2.1c4 — fixed console LED lab diagnostic
+
+Fifth diagnostics page, explicit A only. Uses fresh unique candidate and matching cached and live device headers, bounded cached CDC data-interface metadata, and one fixed LED diagnostic request. No caller-supplied payload, generic serial API, network transport, JTAG actions, driver detach, reset, configuration or control-line change. Require a clean input session; unexpected existing data or I/O error stops the trial, no automatic retries. Check exact firmware ACK, release interface and close handle. An ACK is not proof of physical blinking; owner must observe the LED. The shared USB VID/PID is not unique identity proof; owner must connect only the verified lab board. Synthetic ACK and negative UI tests; actual positive I/O, latency and physical acceptance remain open. No new firmware flash. Existing stock ABI, media/rollback and gaming regression gates apply. Do not extend the fixed diagnostic into general-purpose network or command forwarding.
+
+The LED page separately reports CDC interface selection, live USB descriptor, interface claim, fixed request, firmware ACK, release and handle close. Added synthetic CDC/vendor/truncated configuration fixtures; even the valid metadata fixture is an ordinary file and must not be opened as USB. This does not emulate positive USB I/O.

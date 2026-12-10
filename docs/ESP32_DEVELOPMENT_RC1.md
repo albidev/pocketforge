@@ -33,3 +33,5 @@ See [sanitized physical bring-up evidence](ESP32_RC1_PHYSICAL_2026-12-10.md). On
 ## Separate LED lab candidate (R2.1c3)
 
 The RC1 baseline remains pinned. A separate opt-in development build (`PF_XIAO_LED_LAB=ON`) adds only a fixed user LED pulse diagnostic on XIAO ESP32-S3 GPIO21; no protected/default command change. See [R2.1c3](PF_CONNECTED_001.md#r21c3--local-visual-diagnostic-firmware-preparation). CI artifact is not flash authorization. Compare partition layout and app offset against the known baseline, back up first and require explicit approval; do not erase NVS or reflash protected/bootloader/partition components for this diagnostic. Validate on a direct Mac USB connection first. No console application transport or live LED observation yet.
+
+LED Lab physical follow-up: PR #72 CI 15/15, maintainer reports app-only flash complete and direct Mac command/physical LED test PASS (five accepted requests, five concurrent BUSY replies), post-flash NET 1 1 1. Keep this firmware baseline for the next local console diagnostic; no new flash needed. Full backup transcript and isolated network acceptance pending.
