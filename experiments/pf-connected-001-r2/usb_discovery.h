@@ -8,5 +8,8 @@ pf_usb_snapshot pf_usb_discover(const char *sys_usb, const char *dev,
                                 const char *sys_drivers, const char *sys_modules);
 pf_usb_snapshot pf_usb_probe(const char *sys_usb, const char *dev,
                               const char *sys_drivers, const char *sys_modules);
+/* Explicit fixed, read-only standard USB descriptor request; no payload API. */
+pf_usb_snapshot pf_usb_live_descriptor(const char *sys_usb, const char *dev,
+                                       const char *sys_drivers, const char *sys_modules);
 int pf_usb_header_matches(const unsigned char expected[18],const unsigned char *actual,size_t n);
 #endif

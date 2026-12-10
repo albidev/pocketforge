@@ -104,12 +104,13 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
             if(a==PF_BACK){m->page=0;m->usb_refresh_requested=0;m->usb_detail_page=0;}
             else if(a==PF_ACCEPT)m->usb_refresh_requested=1;
             else if(a==PF_LEFT&&m->usb_detail_page)m->usb_detail_page--;
-            else if(a==PF_RIGHT&&m->usb_detail_page<2)m->usb_detail_page++;
+            else if(a==PF_RIGHT&&m->usb_detail_page<3)m->usb_detail_page++;
             if(a==PF_LEFT||a==PF_RIGHT){
                 m->usb.usbfs_node_match=PF_USB_UNTESTED;
                 m->usb.usbfs_open=PF_USB_UNTESTED;
                 m->usb.usbfs_header_match=PF_USB_UNTESTED;
                 m->usb.usbfs_closed=PF_USB_UNTESTED;
+                m->usb.usbfs_live_descriptor=PF_USB_UNTESTED;
             }
             return;
         }
@@ -190,6 +191,23 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
     (void)state; /* Retain SDK signature; live diagnostics use menu telemetry. */
     if(m->usb_discovery_only&&m->page==5){
         pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
+        if(m->usb_detail_page==3){
+            pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"USB LIVE DESCRIPTOR",3,PF_COLOR_CONNECTED);
+            const char *names[]={"USB CHARACTER NODE","DEVICE OPEN","CACHED DESCRIPTOR","LIVE DESCRIPTOR","HANDLE CLOSED"};
+            const pf_usb_state values[]={m->usb.usbfs_node_match,m->usb.usbfs_open,m->usb.usbfs_header_match,m->usb.usbfs_live_descriptor,m->usb.usbfs_closed};
+            for(unsigned i=0;i<5;i++){
+                int y=pf_list_row(s,i,0);
+                pf_text_draw(s,PF_MARGIN+12,y+12,names[i],2,PF_COLOR_TEXT);
+                const char *status=usb_label(values[i]);
+                if(values[i]==PF_USB_PRESENT)status="PASS";
+                else if(values[i]==PF_USB_ABSENT)status="FAIL";
+                pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,status,2,PF_COLOR_MUTED);
+            }
+            pf_text_draw(s,PF_MARGIN,pf_list_row_y(6),"STANDARD DESCRIPTOR ONLY",2,PF_COLOR_MUTED);
+            pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"LEFT NODE TEST  4 OF 4 / NO SERIAL DATA",1,PF_COLOR_MUTED);
+            pf_footer(s,"TEST",1,PF_COLOR_CONNECTED,"LOCAL USB ONLY");
+            return;
+        }
         if(m->usb_detail_page==2){
             pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"USB NODE READ TEST",3,PF_COLOR_CONNECTED);
             const char *names[]={"USB CHARACTER NODE","READ ONLY OPEN","DESCRIPTOR MATCH","HANDLE CLOSED"};
@@ -203,7 +221,7 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
                 pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,status,2,PF_COLOR_MUTED);
             }
             pf_text_draw(s,PF_MARGIN,pf_list_row_y(5),"CACHED DESCRIPTOR ONLY",2,PF_COLOR_MUTED);
-            pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"LEFT USBFS  3 OF 3 / NO DEVICE COMMANDS",1,PF_COLOR_MUTED);
+            pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"LEFT USBFS / RIGHT LIVE  3 OF 4",1,PF_COLOR_MUTED);
             pf_footer(s,"TEST",1,PF_COLOR_CONNECTED,"LOCAL READ ONLY");
             return;
         }
@@ -222,7 +240,7 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
                 pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,status,2,PF_COLOR_MUTED);
             }
             pf_text_draw(s,PF_MARGIN,pf_list_row_y(6)+8,"ACCESS CHECK ONLY / NO TRANSFERS",1,PF_COLOR_MUTED);
-            pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"LEFT CDC / RIGHT TEST  2 OF 3",1,PF_COLOR_MUTED);
+            pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"LEFT CDC / RIGHT TEST  2 OF 4",1,PF_COLOR_MUTED);
             pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,"LOCAL DISCOVERY ONLY");
             return;
         }
@@ -234,7 +252,7 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             pf_text_draw(s,PF_MARGIN+12,y+12,names[i],2,PF_COLOR_TEXT);
             pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,usb_label(values[i]),2,PF_COLOR_MUTED);
         }
-        pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"RIGHT USBFS  1 OF 3 / SERIAL NOT TESTED",1,PF_COLOR_MUTED);
+        pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"RIGHT USBFS  1 OF 4 / SERIAL NOT TESTED",1,PF_COLOR_MUTED);
         pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,"LOCAL DISCOVERY ONLY");
         return;
     }

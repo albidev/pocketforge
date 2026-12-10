@@ -52,6 +52,10 @@ static void check_probe(const char *root,const char *name,pf_usb_state node){
     r=pf_usb_probe(usb,dev,NULL,NULL);
     assert(r.usbfs_node_match==node);
     assert(r.usbfs_open==PF_USB_UNTESTED&&r.usbfs_header_match==PF_USB_UNTESTED&&r.usbfs_closed==PF_USB_UNTESTED);
+    assert(r.usbfs_live_descriptor==PF_USB_UNTESTED);
+    r=pf_usb_live_descriptor(usb,dev,NULL,NULL);
+    assert(r.usbfs_node_match==node&&r.usbfs_open==PF_USB_UNTESTED);
+    assert(r.usbfs_live_descriptor==PF_USB_UNTESTED&&r.usbfs_closed==PF_USB_UNTESTED);
 }
 #if defined(__linux__)
 static void check_stat_abi(const char *root){
@@ -112,5 +116,5 @@ int main(int argc,char **argv){
     check_probe(argv[1],"usbfs-ambiguous",U);
     check_probe(argv[1],"usbfs-bad-descriptor",U);
     check_headers();
-    puts("PASS eleven CDC, eight USBFS, five node probe cases and header matching");return 0;
+    puts("PASS eleven CDC, eight USBFS, five node probe and five live probe rejection cases, header matching");return 0;
 }

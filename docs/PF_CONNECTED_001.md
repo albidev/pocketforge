@@ -1,6 +1,6 @@
 # PF-CONNECTED-001 — R1 Connected USB discovery
 
-Status: R2.0 physical USB enumeration and hotplug PASS; R2.1a physical CDC diagnostics complete; R2.1b physical USBFS metadata 6/6 PASS; R2.1c1 read-only node validation candidate in review. No new deploy authorization. Parent C01/C02/W05/W08 remain open.
+Status: R2.0 physical USB enumeration and hotplug PASS; R2.1a physical CDC diagnostics complete; R2.1b physical USBFS metadata 6/6 PASS; R2.1c1 physical node validation 4/4 PASS; R2.1c2 fixed live USB descriptor candidate in review. No new deploy authorization. Parent C01/C02/W05/W08 remain open.
 
 ## Motivation and scope
 
@@ -86,3 +86,12 @@ Fix candidate: retain both large-inode stat checks and bind MIPS O32 glibc compa
 PR #70 initial CI: native-launcher cross compilation and ELF inspection completed, then the Makefile inline AWK recipe failed because the field reference was consumed by Make. Replace the recipe with a standalone Python validator and synthetic positive/negative checks; remove stale checksum before rebuilding. No compatibility or safety gate waived. MIPS runtime wrapper regression and vendor ABI audit still pending.
 
 PR #70 second CI on `92d2347`: cross compilation and ELF inspection PASS, validator failed to start because the pinned MIPS Docker image does not contain Python. Move the validator to a standalone POSIX AWK file and run the same eight synthetic acceptance/rejection cases with POSIX shell in both host and cross targets. Local shell/AWK tests 8/8 PASS; full CI, MIPS wrapper runtime and vendor audit remain pending. No changes to the pinned toolchain or safety checks.
+
+
+## R2.1c1 physical checkpoint — 2026-12-10
+
+PR #70 merged as `a5903d5`; six applicable CI checks PASS on `d498ae9`. Native Launcher logs confirm ABI gate 8/8, GLIBC ceiling, host and MIPS wrapper tests, USB fixtures and Connected UI regression. Maintainer local build/checksum and complete stock ABI audit PASS (40 versioned imports, 25 Libretro exports), candidate SHA-256 `2565bca2b79955f6235bf0052ee8ca36a9dbe775919c6b071e4918ed0b641433`. Both legacy stat imports verified on stock libc. Photograph confirms four PASS indicators: USB character node, read-only open, cached descriptor match and handle closed. The installed readback and rollback transcript for this deployment was not supplied; preflight transcript for R2.1b also not supplied. No live transfer, serial payload or firmware handshake established. Full gaming/lifecycle and authorization gates remain open.
+
+## R2.1c2 — fixed live USB descriptor diagnostic
+
+Fourth page, explicit A only. Reuse the unique-candidate and node checks from R2.1c1 and require the cached header to match before one standard device descriptor IN request with a 200 ms USB timeout. The kernel USBFS API requires a read/write handle for control requests; no write syscall, vendor request, interface claim, configuration change, bulk traffic, application payload or network access is implemented. No generic command interface. Compare the returned 18 bytes against the cached expected header and close immediately. A negative return is UNKNOWN, a truncated or mismatched response is FAIL. Navigation clears results. The USB timeout is not a universal bound on syscall latency. Synthetic tests exercise rejection of ordinary/symlink/missing nodes, ambiguous inventory and invalid metadata without touching actual hardware; header comparison tests cover positive, short and mismatched responses. Positive active I/O is hardware-only. This is a USB-level diagnostic, not a firmware application protocol or identity authentication. No serial or network capability is enabled. Existing ABI audit and media/rollback gates remain mandatory; new ioctl import must be verified against stock libc.
