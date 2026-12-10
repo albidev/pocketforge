@@ -111,6 +111,32 @@ static void check_led_zero_policy(void){
     assert(pf_usb_led_residual_detail(NULL,0)==PF_LED_DETAIL_PREFLIGHT_DATA);
     puts("PASS LED zero-length recheck and residual classification (10/10)");
 }
+static void check_led_session_policy(void){
+    /* Synthetic classifications only: no USB transfers. */
+    const pf_led_detail data=PF_LED_DETAIL_PREFLIGHT_DATA;
+    const pf_led_detail zero=PF_LED_DETAIL_PREFLIGHT_ZERO;
+    const pf_led_detail empty=PF_LED_DETAIL_PREFLIGHT_EMPTY;
+    const pf_led_detail error=PF_LED_DETAIL_PREFLIGHT_ERROR;
+    const pf_led_detail old=PF_LED_DETAIL_PREFLIGHT_PRIOR_ACK;
+    assert(pf_usb_led_preflight_action(empty,1,0)==PF_LED_PREFLIGHT_SEND);
+    assert(pf_usb_led_preflight_action(zero,1,0)==PF_LED_PREFLIGHT_READ);
+    assert(pf_usb_led_preflight_action(empty,2,0)==PF_LED_PREFLIGHT_SEND);
+    assert(pf_usb_led_preflight_action(zero,2,0)==PF_LED_PREFLIGHT_STOP);
+    assert(pf_usb_led_preflight_action(data,1,1)==PF_LED_PREFLIGHT_READ);
+    assert(pf_usb_led_preflight_action(data,2,1)==PF_LED_PREFLIGHT_READ);
+    assert(pf_usb_led_preflight_action(zero,3,1)==PF_LED_PREFLIGHT_READ);
+    assert(pf_usb_led_preflight_action(empty,4,1)==PF_LED_PREFLIGHT_PREPARED);
+    assert(pf_usb_led_preflight_action(empty,5,1)==PF_LED_PREFLIGHT_PREPARED);
+    assert(pf_usb_led_preflight_action(data,5,1)==PF_LED_PREFLIGHT_STOP);
+    assert(pf_usb_led_preflight_action(zero,5,1)==PF_LED_PREFLIGHT_STOP);
+    assert(pf_usb_led_preflight_action(error,2,1)==PF_LED_PREFLIGHT_STOP);
+    assert(pf_usb_led_preflight_action(error,1,0)==PF_LED_PREFLIGHT_STOP);
+    assert(pf_usb_led_preflight_action(old,1,1)==PF_LED_PREFLIGHT_READ);
+    assert(pf_usb_led_preflight_action(empty,2,1)==PF_LED_PREFLIGHT_PREPARED);
+    assert(pf_usb_led_preflight_action(empty,0,0)==PF_LED_PREFLIGHT_STOP);
+    assert(pf_usb_led_preflight_action(empty,6,0)==PF_LED_PREFLIGHT_STOP);
+    puts("PASS LED session preparation policy (17/17)");
+}
 static void check_led_ack(void){
     static const unsigned char ack[]="OK LED SCHEDULED\n";
     static const unsigned char busy[]="ERR LED_BUSY\n";
@@ -160,7 +186,7 @@ int main(int argc,char **argv){
     check_probe(argv[1],"usbfs-missing-node",U);
     check_probe(argv[1],"usbfs-ambiguous",U);
     check_probe(argv[1],"usbfs-bad-descriptor",U);
-    check_headers();check_led_ack();check_led_preflight_detail();check_led_zero_policy();
+    check_headers();check_led_ack();check_led_preflight_detail();check_led_zero_policy();check_led_session_policy();
 #if defined(__linux__)
     check_led_metadata(argv[1],"led-cdc",P,A);
     check_led_metadata(argv[1],"led-vendor",U,U);

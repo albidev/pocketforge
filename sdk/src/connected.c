@@ -217,6 +217,12 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
                 case PF_LED_DETAIL_PREFLIGHT_ERROR: hint="LEFT LIVE  5 OF 5 / RX ERROR";break;
                 case PF_LED_DETAIL_SEND_ERROR: hint="LEFT LIVE  5 OF 5 / TX ERROR";break;
                 case PF_LED_DETAIL_SEND_SHORT: hint="LEFT LIVE  5 OF 5 / TX SHORT";break;
+                case PF_LED_DETAIL_PREPARED:
+                    hint=(m->usb.led_release==PF_USB_PRESENT&&m->usb.usbfs_closed==PF_USB_PRESENT)?
+                        "LEFT LIVE  5 OF 5 / RX QUIET - A TO BLINK":
+                        "LEFT LIVE  5 OF 5 / CLEANUP UNKNOWN";
+                    break;
+                case PF_LED_DETAIL_PREP_LIMIT: hint="LEFT LIVE  5 OF 5 / RX PREP LIMIT";break;
                 default:break;
             }
             pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,hint,1,PF_COLOR_MUTED);
