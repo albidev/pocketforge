@@ -1,4 +1,9 @@
+#define _POSIX_C_SOURCE 200809L
+#define _LARGEFILE64_SOURCE 1
 #include "usb_discovery.h"
+#include "stock_stat.h"
+#include <fcntl.h>
+#include <unistd.h>
 #include <assert.h>
 #include <stdio.h>
 static void check(const char *root,const char *name,pf_usb_state inv,pf_usb_state candidate,
@@ -48,6 +53,24 @@ static void check_probe(const char *root,const char *name,pf_usb_state node){
     assert(r.usbfs_node_match==node);
     assert(r.usbfs_open==PF_USB_UNTESTED&&r.usbfs_header_match==PF_USB_UNTESTED&&r.usbfs_closed==PF_USB_UNTESTED);
 }
+#if defined(__linux__)
+static void check_stat_abi(const char *root){
+    char path[512];
+    int n=snprintf(path,sizeof path,"%s/match/dev/bus/usb/001/007",root);
+    assert(n>0&&n<(int)sizeof path);
+    struct stat64 a,b;
+    assert(pf_lstat64(path,&a)==0&&S_ISREG(a.st_mode));
+    int fd=open(path,O_RDONLY);
+    assert(fd>=0);
+    assert(pf_fstat64(fd,&b)==0&&S_ISREG(b.st_mode));
+    assert(a.st_ino==b.st_ino&&a.st_dev==b.st_dev&&a.st_mode==b.st_mode);
+    assert(close(fd)==0);
+    n=snprintf(path,sizeof path,"%s/usbfs-symlink/dev/bus/usb/001/007",root);
+    assert(n>0&&n<(int)sizeof path);
+    assert(pf_lstat64(path,&a)==0&&S_ISLNK(a.st_mode));
+    puts("PASS stat ABI wrappers on synthetic regular file and symlink");
+}
+#endif
 static void check_headers(void){
     const unsigned char expected[18]={18,1,0,2,0,0,0,64,0x3a,0x30,1,0x10,0,1,1,2,3,1};
     unsigned char other[18]={18,1,0,2,0,0,0,64,0x3a,0x30,1,0x10,0,1,1,2,3,2};
@@ -78,6 +101,7 @@ int main(int argc,char **argv){
     check_usbfs(argv[1],"usbfs-ambiguous",P,U,U,U,U,U);
     check_usbfs(argv[1],"usbfs-partial",P,U,U,U,U,U);
 #if defined(__linux__)
+    check_stat_abi(argv[1]);
     check_probe(argv[1],"match",A);
     check_probe(argv[1],"usbfs-symlink",A);
 #else

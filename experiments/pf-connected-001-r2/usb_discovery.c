@@ -7,7 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
-#include <sys/stat.h>
+#include "stock_stat.h"
 #include <stdint.h>
 
 #define ENTRY_CAP 128u
@@ -130,14 +130,14 @@ static void probe_header(pf_usb_snapshot *r,const char *path,unsigned bus,unsign
                          const unsigned char expected[18]){
 #if defined(__linux__)
     struct stat64 st;
-    if(lstat64(path,&st)!=0){r->usbfs_node_match=PF_USB_UNKNOWN;return;}
+    if(pf_lstat64(path,&st)!=0){r->usbfs_node_match=PF_USB_UNKNOWN;return;}
     if(!usb_node_matches(&st,bus,address)){r->usbfs_node_match=PF_USB_ABSENT;return;}
     r->usbfs_node_match=PF_USB_PRESENT;
     int fd=open(path,O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC);
     if(fd<0){r->usbfs_open=PF_USB_ABSENT;return;}
     r->usbfs_open=PF_USB_PRESENT;
     /* Recheck the opened node; never read a substituted non-USB file. */
-    if(fstat64(fd,&st)!=0)r->usbfs_node_match=PF_USB_UNKNOWN;
+    if(pf_fstat64(fd,&st)!=0)r->usbfs_node_match=PF_USB_UNKNOWN;
     else if(!usb_node_matches(&st,bus,address))r->usbfs_node_match=PF_USB_ABSENT;
     else{
         unsigned char actual[18];
