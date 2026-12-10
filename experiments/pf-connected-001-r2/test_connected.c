@@ -52,7 +52,7 @@ int main(int argc,char **argv){
     reset_oracle();assert(retro_load_game(&g));retro_run();compare();
 #define PRESS(id,action) do { \
     keys=1u<<(id);retro_run();pf_launcher_input(&oracle,(action)); \
-    if(menu.usb_refresh_requested){menu.usb=(menu.usb_detail_page==2?pf_usb_probe:pf_usb_discover)(getenv("PF_R2_USB_ROOT"),getenv("PF_R2_DEV_ROOT"),getenv("PF_R2_DRIVER_ROOT"),getenv("PF_R2_MODULE_ROOT"));menu.usb_refresh_requested=0;} \
+    if(menu.usb_refresh_requested){menu.usb=(menu.usb_detail_page==3?pf_usb_live_descriptor:menu.usb_detail_page==2?pf_usb_probe:pf_usb_discover)(getenv("PF_R2_USB_ROOT"),getenv("PF_R2_DEV_ROOT"),getenv("PF_R2_DRIVER_ROOT"),getenv("PF_R2_MODULE_ROOT"));menu.usb_refresh_requested=0;} \
     compare();keys=0;retro_run();compare(); \
 } while(0)
     PRESS(7,PF_RIGHT);PRESS(5,PF_DOWN);PRESS(8,PF_ACCEPT);
@@ -74,6 +74,11 @@ int main(int argc,char **argv){
     assert(menu.usb.usbfs_node_match==PF_USB_UNAVAILABLE);
 #endif
     assert(menu.usb.usbfs_open==PF_USB_UNTESTED);
+    PRESS(7,PF_RIGHT);assert(menu.usb_detail_page==3&&menu.usb.usbfs_live_descriptor==PF_USB_UNTESTED);
+    assert(menu.usb.usbfs_open==PF_USB_UNTESTED);
+    PRESS(8,PF_ACCEPT);assert(menu.usb.usbfs_live_descriptor==PF_USB_UNTESTED);
+    assert(menu.usb.usbfs_open==PF_USB_UNTESTED);
+    PRESS(6,PF_LEFT);assert(menu.usb_detail_page==2&&menu.usb.usbfs_live_descriptor==PF_USB_UNTESTED);
     PRESS(6,PF_LEFT);assert(menu.usb_detail_page==1&&menu.usb.usbfs_node_match==PF_USB_UNTESTED);
     /* Refresh after inventory becomes unavailable; no stale PASS. */
     assert(!setenv("PF_R2_USB_ROOT",missing,1));
