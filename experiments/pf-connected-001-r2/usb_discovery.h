@@ -1,7 +1,12 @@
 #ifndef PF_R2_USB_DISCOVERY_H
 #define PF_R2_USB_DISCOVERY_H
 #include "pf_connected.h"
-/* Local metadata only. Never opens a serial node or sends USB traffic. */
+/* Metadata-only discovery. The separate explicit probe reads a cached device
+ * descriptor from the matching local USB character node, never writes. */
+#include <stddef.h>
 pf_usb_snapshot pf_usb_discover(const char *sys_usb, const char *dev,
                                 const char *sys_drivers, const char *sys_modules);
+pf_usb_snapshot pf_usb_probe(const char *sys_usb, const char *dev,
+                              const char *sys_drivers, const char *sys_modules);
+int pf_usb_header_matches(const unsigned char expected[18],const unsigned char *actual,size_t n);
 #endif

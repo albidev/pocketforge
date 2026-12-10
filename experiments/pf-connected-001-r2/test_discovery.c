@@ -37,6 +37,25 @@ static void check_usbfs(const char *root,const char *name,pf_usb_state tree,pf_u
     assert(r.usbfs_root==tree&&r.usbfs_address==address&&r.usbfs_path==path);
     assert(r.usbfs_read==rd&&r.usbfs_write==wr&&r.usbfs_descriptor==descriptor);
 }
+static void check_probe(const char *root,const char *name,pf_usb_state node){
+    char usb[512],dev[512];
+    int a=snprintf(usb,sizeof usb,"%s/%s/usb",root,name);
+    int b=snprintf(dev,sizeof dev,"%s/%s/dev",root,name);
+    assert(a>0&&a<(int)sizeof usb&&b>0&&b<(int)sizeof dev);
+    pf_usb_snapshot r=pf_usb_discover(usb,dev,NULL,NULL);
+    assert(r.usbfs_node_match==PF_USB_UNTESTED&&r.usbfs_open==PF_USB_UNTESTED);
+    r=pf_usb_probe(usb,dev,NULL,NULL);
+    assert(r.usbfs_node_match==node);
+    assert(r.usbfs_open==PF_USB_UNTESTED&&r.usbfs_header_match==PF_USB_UNTESTED&&r.usbfs_closed==PF_USB_UNTESTED);
+}
+static void check_headers(void){
+    const unsigned char expected[18]={18,1,0,2,0,0,0,64,0x3a,0x30,1,0x10,0,1,1,2,3,1};
+    unsigned char other[18]={18,1,0,2,0,0,0,64,0x3a,0x30,1,0x10,0,1,1,2,3,2};
+    assert(pf_usb_header_matches(expected,expected,18));
+    assert(!pf_usb_header_matches(expected,expected,17));
+    assert(!pf_usb_header_matches(expected,other,18));
+    assert(!pf_usb_header_matches(expected,NULL,18));
+}
 int main(int argc,char **argv){
     assert(argc==2);
     check(argv[1],"missing",X,U,U,X,U,X,X);
@@ -58,5 +77,16 @@ int main(int argc,char **argv){
     check_usbfs(argv[1],"usbfs-bad-descriptor",P,P,P,P,P,U);
     check_usbfs(argv[1],"usbfs-ambiguous",P,U,U,U,U,U);
     check_usbfs(argv[1],"usbfs-partial",P,U,U,U,U,U);
-    puts("PASS eleven CDC and eight USBFS synthetic inventory cases");return 0;
+#if defined(__linux__)
+    check_probe(argv[1],"match",A);
+    check_probe(argv[1],"usbfs-symlink",A);
+#else
+    check_probe(argv[1],"match",X);
+    check_probe(argv[1],"usbfs-symlink",X);
+#endif
+    check_probe(argv[1],"usbfs-missing-node",U);
+    check_probe(argv[1],"usbfs-ambiguous",U);
+    check_probe(argv[1],"usbfs-bad-descriptor",U);
+    check_headers();
+    puts("PASS eleven CDC, eight USBFS, five node probe cases and header matching");return 0;
 }

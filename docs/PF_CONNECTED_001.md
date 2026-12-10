@@ -1,6 +1,6 @@
 # PF-CONNECTED-001 — R1 Connected USB discovery
 
-Status: R2.0 physical USB enumeration and hotplug PASS; R2.1a physical CDC diagnostics complete; R2.1b USBFS metadata candidate in review. No new deploy authorization. Parent C01/C02/W05/W08 remain open.
+Status: R2.0 physical USB enumeration and hotplug PASS; R2.1a physical CDC diagnostics complete; R2.1b physical USBFS metadata 6/6 PASS; R2.1c1 read-only node validation candidate in review. No new deploy authorization. Parent C01/C02/W05/W08 remain open.
 
 ## Motivation and scope
 
@@ -59,3 +59,20 @@ Offline maintainer search found no matching CDC ACM module filename or manifest 
 ## R2.1b — USBFS capability metadata
 
 Keep CDC page and add a second USBFS diagnostic page (LEFT/RIGHT, A refresh, B back). For a single unambiguous candidate with complete inventory, read bounded sysfs busnum/devnum and the first 18 bytes of its sysfs device descriptor. Check corresponding USBFS path existence and advisory real-UID read/write access. Report only metadata; no raw USB device opens, transfers, interface claims, permission changes, driver loading or network operations. Multiple candidates or incomplete inventory leave candidate-specific checks unknown. A positive access check is not proof of a usable USB character device, effective-UID access, driver/API compatibility or successful I/O. Synthetic fixtures use ordinary files; no hardware claim. Existing gaming, stock ABI, rollback and explicit approval gates apply before deployment.
+
+
+## R2.1b physical checkpoint — 2026-12-10
+
+PR #68 merged as `97e4e20`; CI 14/14 PASS on `8542680`. Maintainer local build and SHA-256 verification PASS (`fe8442eb028ad2ffc43c8ea8830825323f74c30b1bc24f9b87766a798cc5ff9f`); stock audit PASS (35 versioned imports, 25 Libretro exports). Photo confirms the USBFS Diagnostics page on physical console:
+
+| Observation | Result |
+| --- | --- |
+| USBFS root / bus-device address / corresponding path | PRESENT |
+| Advisory read and write access | ALLOWED |
+| Sysfs device descriptor header | PRESENT |
+
+All six metadata indicators positive. No R2.1b installed readback/rollback transcript supplied yet. No actual USB node open, device I/O, protocol handshake, or remote connectivity proven. Physical gaming/lifecycle and save checks remain open.
+
+## R2.1c1 — explicit local node descriptor read
+
+Add a third Diagnostics page. Only A on that page triggers a fresh inventory and one read-only probe of a single unambiguous local candidate. Validate expected Linux USB character-node type and device number before opening; reject symlinks and ordinary files; recheck opened handle. Open read-only, nonblocking, close-on-exec, no-follow. Read at most 18 cached descriptor bytes once, compare with sysfs header, close immediately. No interface claim, USB control/bulk commands, serial payload, network access, permission changes, driver loading or firmware mutation. Positive result means only local node access and descriptor consistency, not live protocol transport. Navigation invalidates probe status; no automatic probe when entering the screen or on frames. Synthetic cases reject ordinary files, symlinks, missing nodes, invalid descriptors and ambiguous inventory; pure header tests cover exact match, mismatch, truncation and null. Positive real character-device path remains hardware-only; nonblocking flag is not a general kernel latency guarantee. New stock libc imports must pass the existing audit before any deployment. Full gaming and storage gates unchanged.

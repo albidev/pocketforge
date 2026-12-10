@@ -17,3 +17,7 @@ Read-only CDC interface class/subclass, driver registration and sysfs module-ent
 ## R2.1b follow-up
 
 Second Diagnostics page uses LEFT/RIGHT. It checks USBFS root, single-candidate bus/device metadata, corresponding path, advisory access and bounded sysfs descriptor header. No USB device opens or transfers. Eight additional synthetic cases; host/MIPS CI and hardware retest pending. See [checkpoint](../../docs/PF_CONNECTED_001.md).
+
+## R2.1c1 follow-up
+
+Third page: explicit A reads only the cached 18-byte device descriptor from a verified local USB character node and closes the handle. No writes, USB commands or interface claims. Synthetic rejection and header matching cases; positive character-device result requires hardware. New libc imports must pass stock audit. See [checkpoint](../../docs/PF_CONNECTED_001.md).
