@@ -60,8 +60,8 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror native_client.c serial_transport.c diagnostics.c -o /tmp/pf-gateway-diag
       - run: |
           cd firmware/esp32/gateway
-          python3 -m pip install 'cryptography>=44,<47'
-          python3 -m unittest -v test_simulator test_client test_vault_cli test_clock_cli
+          python3 -m pip install 'cryptography>=44,<47' 'pyserial>=3.5,<4'
+          python3 -m unittest -v test_simulator test_client test_vault_cli test_clock_cli test_setup_cli
   crypto-host:
     runs-on: ubuntu-latest
     steps:

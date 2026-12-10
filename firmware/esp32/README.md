@@ -13,3 +13,7 @@ The development firmware includes USB discovery, Wi-Fi configuration and MicroLi
 
 See the [integration handoff](../../docs/ESP32_INTEGRATION.md) for desktop opt-in, test evidence,
 and the merge/release gates. ESP32-C3 is not a supported target in this baseline.
+
+## Host setup CLI
+
+`python gateway/setup_cli.py DEVICE --wifi-only` configures only Wi-Fi on a Development device; it leaves the existing service endpoint unchanged. Optional `PF_WIFI_SSID` and `PF_WIFI_PASSWORD` environment variables are read only in this mode; otherwise interactive prompts are used. Without the flag the original Wi-Fi and authorized service endpoint prompts remain. Keep credentials outside the repository and use the isolated lab policy above. Wi-Fi-only is not an isolation switch: firmware may initialize MicroLink after association. See [physical checkpoint](../../docs/ESP32_RC1_PHYSICAL_2026-12-10.md).

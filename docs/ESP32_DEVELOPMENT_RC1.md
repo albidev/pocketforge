@@ -25,3 +25,7 @@ This is a development candidate, not a production release. The protected variant
 
 ## Open production gates
 See ESP32_SECURITY_RELEASE_GATE.md. V2 device proof is implemented and tested with simulated transport; independent cross-language vectors, injected RNG failure, real serial dispatch, protected bootstrap, hardware security and authorized protected-mode pairing/profile mutations remain open. Hermes application authentication is not validated. No production secrets.
+
+## Physical checkpoint — 2026-12-10
+
+See [sanitized physical bring-up evidence](ESP32_RC1_PHYSICAL_2026-12-10.md). One XIAO ESP32-S3 passed development flash, boot, serial handshake, Wi-Fi scan, Wi-Fi-only provisioning with a local CLI patch, and association/IP after power cycle (`NET 1 1 0`). Reconnect, Tailnet, R36S and protected gates remain open. The consolidated host CLI requires regression and hardware retest; the firmware baseline is unchanged.
