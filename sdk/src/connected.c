@@ -213,6 +213,7 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             switch(m->usb.led_detail){
                 case PF_LED_DETAIL_PREFLIGHT_ZERO: hint="LEFT LIVE  5 OF 5 / RX ZERO BYTES";break;
                 case PF_LED_DETAIL_PREFLIGHT_DATA: hint="LEFT LIVE  5 OF 5 / RX EXISTING DATA";break;
+                case PF_LED_DETAIL_PREFLIGHT_PRIOR_ACK: hint="LEFT LIVE  5 OF 5 / RX OLD LED ACK";break;
                 case PF_LED_DETAIL_PREFLIGHT_ERROR: hint="LEFT LIVE  5 OF 5 / RX ERROR";break;
                 case PF_LED_DETAIL_SEND_ERROR: hint="LEFT LIVE  5 OF 5 / TX ERROR";break;
                 case PF_LED_DETAIL_SEND_SHORT: hint="LEFT LIVE  5 OF 5 / TX SHORT";break;

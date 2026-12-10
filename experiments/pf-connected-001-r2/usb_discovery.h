@@ -17,5 +17,9 @@ pf_usb_snapshot pf_usb_led_test(const char *sys_usb, const char *dev,
 /* Classification only; no payload logging or change to I/O policy. */
 pf_led_detail pf_usb_led_preflight_detail(int result,int error);
 int pf_usb_led_ack_matches(const unsigned char *data,size_t n);
+/* Fixed LED lab policy: one extra receive after an empty packet only.
+ * Nonempty input is never accepted as a fresh acknowledgement. */
+int pf_usb_led_recheck_zero(pf_led_detail detail,unsigned reads);
+pf_led_detail pf_usb_led_residual_detail(const unsigned char *data,size_t n);
 int pf_usb_header_matches(const unsigned char expected[18],const unsigned char *actual,size_t n);
 #endif

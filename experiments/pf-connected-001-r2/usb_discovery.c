@@ -131,6 +131,12 @@ int pf_usb_led_ack_matches(const unsigned char *data,size_t n){
     static const char ack[]="OK LED SCHEDULED\n";
     return data&&n==sizeof ack-1&&memcmp(data,ack,sizeof ack-1)==0;
 }
+int pf_usb_led_recheck_zero(pf_led_detail detail,unsigned reads){
+    return detail==PF_LED_DETAIL_PREFLIGHT_ZERO&&reads==1;
+}
+pf_led_detail pf_usb_led_residual_detail(const unsigned char *data,size_t n){
+    return pf_usb_led_ack_matches(data,n)?PF_LED_DETAIL_PREFLIGHT_PRIOR_ACK:PF_LED_DETAIL_PREFLIGHT_DATA;
+}
 #if defined(__linux__)
 /* Only the board's CDC data interface is eligible. A different interface
  * (including JTAG) is never selected. Read bounded cached configuration data. */
@@ -184,6 +190,17 @@ static void led_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsign
     struct usbdevfs_bulktransfer rx={.ep=in,.len=sizeof reply,.timeout=50,.data=reply};
     int stale=ioctl(fd,USBDEVFS_BULK,&rx);
     r->led_detail=pf_usb_led_preflight_detail(stale,errno);
+    /* A zero-length USB completion is not a data frame and is not proof
+     * of an empty session. Recheck once, with the same bounded timeout.
+     * Never retry a transmitted command or accept residual data. */
+    if(pf_usb_led_recheck_zero(r->led_detail,1)){
+        stale=ioctl(fd,USBDEVFS_BULK,&rx);
+        r->led_detail=pf_usb_led_preflight_detail(stale,errno);
+    }
+    if(r->led_detail==PF_LED_DETAIL_PREFLIGHT_DATA&&stale>0&&
+       (size_t)stale<=sizeof reply){
+        r->led_detail=pf_usb_led_residual_detail(reply,(size_t)stale);
+    }
     if(r->led_detail==PF_LED_DETAIL_PREFLIGHT_EMPTY){
         char fixed[]="LED TEST\n";
         struct usbdevfs_bulktransfer tx={.ep=out,.len=sizeof fixed-1,.timeout=200,.data=fixed};
