@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#define _LARGEFILE64_SOURCE 1
 #include "usb_discovery.h"
 #include <dirent.h>
 #include <errno.h>
@@ -10,6 +11,18 @@
 #define CANDIDATE_CAP 16u
 #define NAME_CAP 64u
 #define PATH_CAP 512u
+
+/* Linux O32 readdir can fail with EOVERFLOW for large directory inode
+ * numbers (including QEMU's host-backed fixtures). Use the large-inode
+ * interface on Linux; the stock libc import must still pass deployment audit.
+ * Other hosts retain the native POSIX directory interface. */
+#if defined(__linux__)
+typedef struct dirent64 pf_dirent;
+#define pf_readdir readdir64
+#else
+typedef struct dirent pf_dirent;
+#define pf_readdir readdir
+#endif
 
 static int path_join(char out[PATH_CAP],const char *root,const char *name,const char *tail){
     int n=snprintf(out,PATH_CAP,"%s/%s%s",root,name,tail);
@@ -60,7 +73,7 @@ pf_usb_snapshot pf_usb_discover(const char *sys_usb,const char *dev){
     int partial=0;
     for(;;){
         errno=0;
-        struct dirent *e=readdir(d);
+        pf_dirent *e=pf_readdir(d);
         if(!e){if(errno)partial=1;break;}
         if(++seen>ENTRY_CAP){partial=1;break;}
         const char *name=e->d_name;
@@ -81,7 +94,7 @@ pf_usb_snapshot pf_usb_discover(const char *sys_usb,const char *dev){
     int bound=0,interfaces=0,uncertain=partial;
     for(;;){
         errno=0;
-        struct dirent *e=readdir(d);
+        pf_dirent *e=pf_readdir(d);
         if(!e){if(errno)uncertain=1;break;}
         if(++seen>ENTRY_CAP){uncertain=1;break;}
         for(unsigned i=0;i<count;i++){
