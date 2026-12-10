@@ -3,7 +3,7 @@ from pathlib import Path
 from pocketforge.catalog import compile_catalog
 
 root = Path("build/fixtures")
-for name in ("empty", "match", "unrelated", "partial", "node-only", "other-driver", "unbound", "malformed-class", "driver-only", "module-only"):
+for name in ("empty", "match", "unrelated", "partial", "node-only", "other-driver", "unbound", "malformed-class", "driver-only", "module-only", "usbfs-missing-node", "usbfs-invalid-address", "usbfs-bad-descriptor", "usbfs-ambiguous", "usbfs-partial"):
     for sub in ("usb", "dev", "drivers", "modules"):
         (root / name / sub).mkdir(parents=True, exist_ok=True)
 
@@ -38,6 +38,25 @@ for case in ("match", "module-only"):
     (root / case / "modules/cdc_acm").mkdir(exist_ok=True)
 for case in ("match", "node-only"):
     (root / case / "dev/ttyACM0").touch()
+
+# Synthetic paths, not character devices. No USB access or ioctl.
+for case in ("match", "usbfs-missing-node", "usbfs-invalid-address", "usbfs-bad-descriptor", "usbfs-ambiguous", "usbfs-partial"):
+    device(case, "303a", "1001")
+    p = root / case / "usb/1-1"
+    (p / "busnum").write_text("1\n" if case != "usbfs-invalid-address" else "0\n")
+    (p / "devnum").write_text("7\n")
+    descriptor = bytes.fromhex("12010002000000403a300110000101020301")
+    (p / "descriptors").write_bytes(descriptor if case != "usbfs-bad-descriptor" else b"bad")
+    bus = root / case / "dev/bus/usb/001"
+    bus.mkdir(parents=True, exist_ok=True)
+    if case != "usbfs-missing-node":
+        (bus / "007").touch()
+    if case in ("usbfs-ambiguous", "usbfs-partial"):
+        q = root / case / "usb/1-2"
+        q.mkdir(exist_ok=True)
+        (q / "idVendor").write_text("303a\n")
+        if case == "usbfs-ambiguous":
+            (q / "idProduct").write_text("1001\n")
 
 games = [
     {"system":"arcade","title":"Example Alpha","path":"MAME/alpha.zip"},

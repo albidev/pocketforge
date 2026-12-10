@@ -73,6 +73,59 @@ static pf_usb_state registered_entry(const char *root,const char *name){
     if(access(path,F_OK)==0)return PF_USB_PRESENT;
     return errno==ENOENT?PF_USB_ABSENT:PF_USB_UNKNOWN;
 }
+/* Metadata only: access() is advisory for the real UID, not proof that
+ * opening the USB character device or performing transfers will succeed. */
+static pf_usb_state path_access(const char *path,int mode){
+    if(access(path,mode)==0)return PF_USB_PRESENT;
+    if(errno==ENOENT||errno==ENOTDIR)return PF_USB_ABSENT;
+    if(errno==EACCES||errno==EPERM)return mode==F_OK?PF_USB_UNKNOWN:PF_USB_ABSENT;
+    return PF_USB_UNKNOWN;
+}
+static int read_address(const char *root,const char *name,const char *attr,unsigned max,unsigned *out){
+    char path[PATH_CAP],buf[16];
+    if(!path_join(path,root,name,attr))return 0;
+    FILE *f=fopen(path,"rb");
+    if(!f)return 0;
+    int ok=fgets(buf,sizeof buf,f)!=NULL;
+    fclose(f);
+    if(!ok)return 0;
+    unsigned value=0,i=0;
+    for(;buf[i]>='0'&&buf[i]<='9';i++){
+        if(i==3)return 0;
+        value=value*10u+(unsigned)(buf[i]-'0');
+    }
+    if(!i||!value||value>max||
+       (buf[i]!='\0'&&!(buf[i]=='\n'&&buf[i+1]=='\0')))return 0;
+    *out=value;return 1;
+}
+static pf_usb_state descriptor_header(const char *root,const char *name){
+    char path[PATH_CAP];
+    if(!path_join(path,root,name,"/descriptors"))return PF_USB_UNKNOWN;
+    FILE *f=fopen(path,"rb");
+    if(!f)return errno==ENOENT?PF_USB_ABSENT:PF_USB_UNKNOWN;
+    unsigned char b[18];
+    size_t n=fread(b,1,sizeof b,f);
+    fclose(f);
+    if(n!=sizeof b||b[0]!=18||b[1]!=1||
+       b[8]!=0x3a||b[9]!=0x30||b[10]!=1||b[11]!=0x10)return PF_USB_UNKNOWN;
+    return PF_USB_PRESENT;
+}
+static void usbfs_metadata(pf_usb_snapshot *r,const char *root,const char *candidate,
+                           const char *dev){
+    unsigned bus,address;
+    r->usbfs_descriptor=descriptor_header(root,candidate);
+    if(!read_address(root,candidate,"/busnum",255,&bus)||
+       !read_address(root,candidate,"/devnum",127,&address))return;
+    r->usbfs_address=PF_USB_PRESENT;
+    if(!dev||r->usbfs_root!=PF_USB_PRESENT)return;
+    char path[PATH_CAP],suffix[32];
+    int n=snprintf(suffix,sizeof suffix,"bus/usb/%03u/%03u",bus,address);
+    if(n<0||(size_t)n>=sizeof suffix||!path_join(path,dev,suffix,""))return;
+    r->usbfs_path=path_access(path,F_OK);
+    if(r->usbfs_path!=PF_USB_PRESENT)return;
+    r->usbfs_read=path_access(path,R_OK);
+    r->usbfs_write=path_access(path,W_OK);
+}
 pf_usb_snapshot pf_usb_discover(const char *sys_usb,const char *dev,
                                 const char *sys_drivers,const char *sys_modules){
     pf_usb_snapshot r={
@@ -80,7 +133,11 @@ pf_usb_snapshot pf_usb_discover(const char *sys_usb,const char *dev,
         .cdc_binding=PF_USB_UNKNOWN,.acm_path=PF_USB_UNKNOWN,
         .cdc_interface=PF_USB_UNKNOWN,
         .cdc_driver=registered_entry(sys_drivers,"cdc_acm"),
-        .cdc_module=registered_entry(sys_modules,"cdc_acm")
+        .cdc_module=registered_entry(sys_modules,"cdc_acm"),
+        .usbfs_root=registered_entry(dev,"bus/usb"),
+        .usbfs_address=PF_USB_UNKNOWN,.usbfs_path=PF_USB_UNKNOWN,
+        .usbfs_read=PF_USB_UNKNOWN,.usbfs_write=PF_USB_UNKNOWN,
+        .usbfs_descriptor=PF_USB_UNKNOWN
     };
     if(dev)r.acm_path=acm_paths(dev);
     if(!sys_usb)return r;
@@ -108,6 +165,8 @@ pf_usb_snapshot pf_usb_discover(const char *sys_usb,const char *dev,
     r.inventory=partial?PF_USB_UNKNOWN:PF_USB_PRESENT;
     r.candidate=count?PF_USB_PRESENT:partial?PF_USB_UNKNOWN:PF_USB_ABSENT;
     if(!count){closedir(d);return r;}
+    /* Do not select an arbitrary device when inventory is incomplete or ambiguous. */
+    if(count==1&&!partial)usbfs_metadata(&r,sys_usb,candidates[0],dev);
     rewinddir(d);seen=0;
     int bound=0,interfaces=0,uncertain=partial;
     int cdc_control=0,class_uncertain=partial;
