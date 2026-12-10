@@ -35,7 +35,7 @@ No SSID, MAC, password, pairing URL, private endpoint, dump or local environment
 - Console multiplexing: ESP-IDF Wi-Fi warnings appeared before NET responses. A host reader that consumes only one line can mistake a diagnostic for a reply.
 - Legacy setup CLI required a service IP and port even for Wi-Fi-only setup; empty IP raised AddressValueError before opening serial. A local patch added optional Wi-Fi-only mode, used environment credentials and skipped interleaved diagnostics. The consolidated implementation is distinct from that locally exercised patch; its subsequent CI and physical retest passed (see below).
 - Wi-Fi-only means no service endpoint mutation; it does not guarantee network isolation or prevent MicroLink initialization after Wi-Fi comes up. Separate Wi-Fi/MicroLink lifecycle remains a follow-up.
-- Still open: disconnect/reconnect without power cycle, repeated boot/persistence trials, isolated authorized Tailnet pairing, secure provisioning and protected storage hardware validation, R36S USB host enumeration/serial permissions and gaming regression. No remote service or R36S validation claimed. No protected build flash authorization.
+- Still open: disconnect/reconnect without power cycle, repeated boot/persistence trials, isolated Tailnet acceptance and authorization review (see functional pairing checkpoint below), secure provisioning and protected storage hardware validation, R36S USB host enumeration/serial permissions and gaming regression. No remote service or R36S validation claimed. No protected build flash authorization.
 
 ## Consolidated host CLI and Wi-Fi stability — 2026-12-10
 
@@ -50,6 +50,35 @@ Host source: `0018f0f3005c6b3b8ee202f61b683437b261683a` (PR #61, head `9ed7a6f8d
 | Serial status polling during steady-state test | 90 valid reported status replies | PASS |
 | Recovery after deliberate access-point loss | Access point remained on; maintainer cannot interrupt home network | DEFERRED / not exercised |
 
-The cause and precise duration of the transient startup loss are unknown; the first regression log has no timestamps. The stability result is sampled status, not proof of continuous packet delivery or long-term reliability. No Tailnet connection was reported. No new firmware flash, eFuse modification or R36S operation was reported.
+The cause and precise duration of the transient startup loss are unknown; the first regression log has no timestamps. The stability result is sampled status, not proof of continuous packet delivery or long-term reliability. No Tailnet connection was reported during the Wi-Fi-only test. No new firmware flash, eFuse modification or R36S operation was reported.
 
-Next: defer access-point interruption until an isolated lab network is available. Continue with a separately authorized isolated Tailnet test and read-only R36S USB discovery. Keep R36S SD/NOR safeguards and protected release gates unchanged.
+## Tailnet interactive pairing and power-cycle persistence — 2026-12-10
+
+Same physical XIAO ESP32-S3 and unchanged Development RC1 firmware. Maintainer-reported evidence only. Before pairing, USB handshake returned `OK 1`, gateway status `STATUS OFFLINE`, and network status `NET 1 1 0`. The maintainer reported successful interactive login for the expected gateway device; subsequent serial checks returned `OK 1`, `STATUS ONLINE`, and `NET 1 1 1`.
+
+| Physical check | Evidence | Result |
+| --- | --- | --- |
+| Interactive login | Owner reports successful login confirmation | PASS |
+| Gateway online status | `STATUS ONLINE` | PASS |
+| Tailnet connection status | `NET 1 1 1` | PASS (device-reported) |
+| Power-cycle recovery without new login | See samples below; `TAILNET PERSISTENCE: PASS` | PASS for one reported trial |
+
+Sanitized post-power-cycle serial observations:
+
+```text
+[0.0s] NET 0 0 0
+[2.0s] NET 0 0 0
+[4.0s] NET 0 0 0
+[6.0s] NET 0 0 0
+[8.1s] NET 1 1 0
+[10.1s] NET 1 1 0
+[12.2s] NET 1 1 0
+[14.2s] NET 1 1 1
+TAILNET PERSISTENCE: PASS
+```
+
+Times are relative to the serial monitor start, not physical power-on; sampling interval approximately two seconds. Wi-Fi/IP was first reported ready at 8.1 s and Tailnet online at 14.2 s. The observed interval between those samples is 6.1 s. No new interactive login was reported. This establishes functional recovery in the reported trial, not independent proof of device-key continuity, data-plane connectivity, long-term reliability or secure storage.
+
+The device was enrolled in the owner's existing Tailnet, not the prescribed isolated test Tailnet. No independent device inventory or access-policy review was supplied; isolation and authorization acceptance therefore remain OPEN. Do not treat successful enrollment as approval to access private services. No identity, Tailnet address, authentication URL or credentials are recorded. No production service access, protected firmware validation, R36S connection or new flash is claimed.
+
+Next: review device authorization and keep remote service tests blocked until an isolated authorized environment is available. Read-only R36S USB discovery remains an independent hardware task, subject to existing media and power safety gates. Access-point-loss reconnect remains deferred; all protected and production release gates stay open.
