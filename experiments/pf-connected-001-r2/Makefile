@@ -16,7 +16,7 @@ build:
 fixture: | build
 	PYTHONPATH=../../src python3 fixtures.py
 test-host: fixture
-	python3 check_stock_abi.py --self-test
+	sh test_stock_abi.sh
 	$(HOST_CC) $(FLAGS) usb_discovery.c test_discovery.c -o build/test-discovery
 	./build/test-discovery build/fixtures
 	$(HOST_CC) $(FLAGS) -DPF_LAUNCHER_TEST -fPIC -shared -fvisibility=hidden $(CORE) -o build/core-host.so
@@ -31,7 +31,8 @@ cross: | build
 	$(CROSS_CC) $(FLAGS) $(MIPS) -fPIC -shared -nostdlib -fno-stack-protector -fvisibility=hidden -ffunction-sections -fdata-sections -Wl,--gc-sections,--no-undefined,--exclude-libs,ALL,--version-script=$(R1)/exports.map $(CORE) -lc -lgcc -o build/libemu_pocketforge.so
 	$(READELF) -h -A -d -V --dyn-syms --wide build/libemu_pocketforge.so > build/core.elf.txt
 	# Catch new libc versions before the stock machine audit; not a substitute for it.
-	python3 check_stock_abi.py build/core.elf.txt
+	sh test_stock_abi.sh
+	awk -f check_stock_abi.awk build/core.elf.txt
 	sha256sum build/libemu_pocketforge.so > build/SHA256SUMS
 test-qemu: cross
 	$(CROSS_CC) $(FLAGS) $(MIPS) usb_discovery.c test_discovery.c -o build/test-discovery-mips
