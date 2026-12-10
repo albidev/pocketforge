@@ -96,6 +96,21 @@ static void check_led_preflight_detail(void){
     assert(pf_usb_led_preflight_detail(-1,ENODEV)==PF_LED_DETAIL_PREFLIGHT_ERROR);
     puts("PASS LED preflight classification (7/7)");
 }
+static void check_led_zero_policy(void){
+    static const unsigned char ack[]="OK LED SCHEDULED\n";
+    static const unsigned char other[]="unrelated";
+    assert(pf_usb_led_recheck_zero(PF_LED_DETAIL_PREFLIGHT_ZERO,1));
+    assert(!pf_usb_led_recheck_zero(PF_LED_DETAIL_PREFLIGHT_ZERO,2));
+    assert(!pf_usb_led_recheck_zero(PF_LED_DETAIL_PREFLIGHT_EMPTY,1));
+    assert(!pf_usb_led_recheck_zero(PF_LED_DETAIL_PREFLIGHT_DATA,1));
+    assert(!pf_usb_led_recheck_zero(PF_LED_DETAIL_PREFLIGHT_ERROR,1));
+    assert(!pf_usb_led_recheck_zero(PF_LED_DETAIL_PREFLIGHT_PRIOR_ACK,1));
+    assert(pf_usb_led_residual_detail(ack,sizeof ack-1)==PF_LED_DETAIL_PREFLIGHT_PRIOR_ACK);
+    assert(pf_usb_led_residual_detail(ack,sizeof ack-2)==PF_LED_DETAIL_PREFLIGHT_DATA);
+    assert(pf_usb_led_residual_detail(other,sizeof other-1)==PF_LED_DETAIL_PREFLIGHT_DATA);
+    assert(pf_usb_led_residual_detail(NULL,0)==PF_LED_DETAIL_PREFLIGHT_DATA);
+    puts("PASS LED zero-length recheck and residual classification (10/10)");
+}
 static void check_led_ack(void){
     static const unsigned char ack[]="OK LED SCHEDULED\n";
     static const unsigned char busy[]="ERR LED_BUSY\n";
@@ -145,7 +160,7 @@ int main(int argc,char **argv){
     check_probe(argv[1],"usbfs-missing-node",U);
     check_probe(argv[1],"usbfs-ambiguous",U);
     check_probe(argv[1],"usbfs-bad-descriptor",U);
-    check_headers();check_led_ack();check_led_preflight_detail();
+    check_headers();check_led_ack();check_led_preflight_detail();check_led_zero_policy();
 #if defined(__linux__)
     check_led_metadata(argv[1],"led-cdc",P,A);
     check_led_metadata(argv[1],"led-vendor",U,U);
