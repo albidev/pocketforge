@@ -8,6 +8,12 @@ typedef struct { pf_conn_state gateway, tailnet, endpoint, service; } pf_connect
 #define PF_CONNECTED_AP_MAX 12u
 typedef struct { char ssid[33]; int rssi; unsigned auth; } pf_connected_ap;
 typedef enum { PF_USB_UNTESTED, PF_USB_PRESENT, PF_USB_ABSENT, PF_USB_UNKNOWN, PF_USB_UNAVAILABLE } pf_usb_state;
+typedef enum {
+    PF_LED_DETAIL_NONE, PF_LED_DETAIL_PREFLIGHT_EMPTY,
+    PF_LED_DETAIL_PREFLIGHT_ZERO, PF_LED_DETAIL_PREFLIGHT_DATA,
+    PF_LED_DETAIL_PREFLIGHT_ERROR, PF_LED_DETAIL_SEND_ERROR,
+    PF_LED_DETAIL_SEND_SHORT
+} pf_led_detail;
 typedef struct {
     pf_usb_state inventory, candidate, cdc_binding, acm_path;
     pf_usb_state cdc_interface, cdc_driver, cdc_module;
@@ -15,6 +21,7 @@ typedef struct {
     pf_usb_state usbfs_node_match, usbfs_open, usbfs_header_match, usbfs_closed;
     pf_usb_state usbfs_live_descriptor;
     pf_usb_state led_interface, led_claim, led_request, led_ack, led_release;
+    pf_led_detail led_detail;
 } pf_usb_snapshot;
 typedef struct {
     unsigned page, focus;

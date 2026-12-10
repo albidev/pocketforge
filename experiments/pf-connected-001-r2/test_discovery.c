@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 static void check(const char *root,const char *name,pf_usb_state inv,pf_usb_state candidate,
                   pf_usb_state binding,pf_usb_state node,pf_usb_state cls,
@@ -85,6 +86,16 @@ static void check_led_metadata(const char *root,const char *name,pf_usb_state if
     assert(r.usbfs_open==PF_USB_UNTESTED&&r.led_claim==PF_USB_UNTESTED);
     assert(r.led_request==PF_USB_UNTESTED&&r.led_ack==PF_USB_UNTESTED&&r.led_release==PF_USB_UNTESTED);
 }
+static void check_led_preflight_detail(void){
+    assert(pf_usb_led_preflight_detail(-1,ETIMEDOUT)==PF_LED_DETAIL_PREFLIGHT_EMPTY);
+    assert(pf_usb_led_preflight_detail(0,0)==PF_LED_DETAIL_PREFLIGHT_ZERO);
+    assert(pf_usb_led_preflight_detail(0,ETIMEDOUT)==PF_LED_DETAIL_PREFLIGHT_ZERO);
+    assert(pf_usb_led_preflight_detail(1,0)==PF_LED_DETAIL_PREFLIGHT_DATA);
+    assert(pf_usb_led_preflight_detail(64,ETIMEDOUT)==PF_LED_DETAIL_PREFLIGHT_DATA);
+    assert(pf_usb_led_preflight_detail(-1,EIO)==PF_LED_DETAIL_PREFLIGHT_ERROR);
+    assert(pf_usb_led_preflight_detail(-1,ENODEV)==PF_LED_DETAIL_PREFLIGHT_ERROR);
+    puts("PASS LED preflight classification (7/7)");
+}
 static void check_led_ack(void){
     static const unsigned char ack[]="OK LED SCHEDULED\n";
     static const unsigned char busy[]="ERR LED_BUSY\n";
@@ -134,7 +145,7 @@ int main(int argc,char **argv){
     check_probe(argv[1],"usbfs-missing-node",U);
     check_probe(argv[1],"usbfs-ambiguous",U);
     check_probe(argv[1],"usbfs-bad-descriptor",U);
-    check_headers();check_led_ack();
+    check_headers();check_led_ack();check_led_preflight_detail();
 #if defined(__linux__)
     check_led_metadata(argv[1],"led-cdc",P,A);
     check_led_metadata(argv[1],"led-vendor",U,U);
