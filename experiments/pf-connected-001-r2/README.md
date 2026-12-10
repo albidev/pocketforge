@@ -21,3 +21,5 @@ Second Diagnostics page uses LEFT/RIGHT. It checks USBFS root, single-candidate 
 ## R2.1c1 follow-up
 
 Third page: explicit A reads only the cached 18-byte device descriptor from a verified local USB character node and closes the handle. No writes, USB commands or interface claims. Synthetic rejection and header matching cases; positive character-device result requires hardware. New libc imports must pass stock audit. See [checkpoint](../../docs/PF_CONNECTED_001.md).
+
+R2.1c1 original candidate rejected by stock audit at `fstat64@GLIBC_2.33`. Compatibility fix retains pre/post-open validation; cross-build version ceiling and stock audit both required. See [ABI checkpoint](../../docs/PF_CONNECTED_001.md#r21c1-stock-abi-rejection--2026-12-10).

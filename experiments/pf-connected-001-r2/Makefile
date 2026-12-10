@@ -28,6 +28,10 @@ test-host: fixture
 cross: | build
 	$(CROSS_CC) $(FLAGS) $(MIPS) -fPIC -shared -nostdlib -fno-stack-protector -fvisibility=hidden -ffunction-sections -fdata-sections -Wl,--gc-sections,--no-undefined,--exclude-libs,ALL,--version-script=$(R1)/exports.map $(CORE) -lc -lgcc -o build/libemu_pocketforge.so
 	$(READELF) -h -A -d -V --dyn-syms --wide build/libemu_pocketforge.so > build/core.elf.txt
+	# Catch new libc versions before the stock machine audit; not a substitute for it.
+	awk '/ UND / && /@GLIBC_/ { v=$0; sub(/^.*@GLIBC_/,"",v); split(v,a,"."); if (a[1]+0>2 || (a[1]+0==2 && a[2]+0>19)) { print "Unsupported stock GLIBC import:",$0; bad=1 } } END { exit bad+0 }' build/core.elf.txt
+	grep -q '__fxstat64@GLIBC_2.2' build/core.elf.txt
+	grep -q '__lxstat64@GLIBC_2.2' build/core.elf.txt
 	sha256sum build/libemu_pocketforge.so > build/SHA256SUMS
 test-qemu: cross
 	$(CROSS_CC) $(FLAGS) $(MIPS) usb_discovery.c test_discovery.c -o build/test-discovery-mips
