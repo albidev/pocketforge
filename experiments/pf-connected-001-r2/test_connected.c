@@ -32,13 +32,16 @@ static void reset_oracle(void){
 #define GET(ret,n,args) ret (*n) args=(ret (*) args)dlsym(h,#n);assert(n)
 int main(int argc,char **argv){
     assert(argc==3);
-    char usb[512],dev[512],missing[]="/tmp/pf-r2-test.XXXXXX";
+    char usb[512],dev[512],drivers[512],modules[512],missing[]="/tmp/pf-r2-test.XXXXXX";
     int n=snprintf(usb,sizeof usb,"%s/usb",argv[2]);assert(n>0&&n<(int)sizeof usb);
     n=snprintf(dev,sizeof dev,"%s/dev",argv[2]);assert(n>0&&n<(int)sizeof dev);
+    n=snprintf(drivers,sizeof drivers,"%s/drivers",argv[2]);assert(n>0&&n<(int)sizeof drivers);
+    n=snprintf(modules,sizeof modules,"%s/modules",argv[2]);assert(n>0&&n<(int)sizeof modules);
     int fd=mkstemp(missing);assert(fd>=0&&!close(fd)&&!unlink(missing));
     assert(!setenv("PF_LAUNCHER_TEST_PATH",missing,1));
     assert(!unsetenv("PF_LAUNCHER_TEST_CATALOG"));
     assert(!setenv("PF_R2_USB_ROOT",usb,1)&&!setenv("PF_R2_DEV_ROOT",dev,1));
+    assert(!setenv("PF_R2_DRIVER_ROOT",drivers,1)&&!setenv("PF_R2_MODULE_ROOT",modules,1));
     void *h=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);if(!h){puts(dlerror());return 1;}
     GET(void,retro_init,(void));GET(void,retro_deinit,(void));
     GET(void,retro_set_environment,(retro_environment_t));GET(void,retro_set_video_refresh,(retro_video_refresh_t));
@@ -49,7 +52,7 @@ int main(int argc,char **argv){
     reset_oracle();assert(retro_load_game(&g));retro_run();compare();
 #define PRESS(id,action) do { \
     keys=1u<<(id);retro_run();pf_launcher_input(&oracle,(action)); \
-    if(menu.usb_refresh_requested){menu.usb=pf_usb_discover(getenv("PF_R2_USB_ROOT"),getenv("PF_R2_DEV_ROOT"));menu.usb_refresh_requested=0;} \
+    if(menu.usb_refresh_requested){menu.usb=pf_usb_discover(getenv("PF_R2_USB_ROOT"),getenv("PF_R2_DEV_ROOT"),getenv("PF_R2_DRIVER_ROOT"),getenv("PF_R2_MODULE_ROOT"));menu.usb_refresh_requested=0;} \
     compare();keys=0;retro_run();compare(); \
 } while(0)
     PRESS(7,PF_RIGHT);PRESS(5,PF_DOWN);PRESS(8,PF_ACCEPT);
@@ -57,9 +60,12 @@ int main(int argc,char **argv){
     PRESS(4,PF_UP);PRESS(8,PF_ACCEPT);assert(menu.page==0);
     PRESS(5,PF_DOWN);PRESS(8,PF_ACCEPT);
     assert(menu.page==5&&menu.usb.candidate==PF_USB_PRESENT&&menu.usb.cdc_binding==PF_USB_PRESENT);
+    assert(menu.usb.cdc_interface==PF_USB_PRESENT&&menu.usb.cdc_driver==PF_USB_PRESENT&&menu.usb.cdc_module==PF_USB_PRESENT);
     /* Refresh after inventory becomes unavailable; no stale PASS. */
     assert(!setenv("PF_R2_USB_ROOT",missing,1));
+    assert(!setenv("PF_R2_DRIVER_ROOT",missing,1)&&!setenv("PF_R2_MODULE_ROOT",missing,1));
     PRESS(8,PF_ACCEPT);assert(menu.usb.inventory==PF_USB_UNAVAILABLE&&menu.usb.candidate==PF_USB_UNKNOWN);
+    assert(menu.usb.cdc_interface==PF_USB_UNKNOWN&&menu.usb.cdc_driver==PF_USB_UNAVAILABLE&&menu.usb.cdc_module==PF_USB_UNAVAILABLE);
     PRESS(0,PF_BACK);assert(menu.page==0);PRESS(0,PF_BACK);assert(!oracle.opened);
     retro_reset();reset_oracle();retro_run();compare();
     retro_unload_game();rgb=false;assert(retro_load_game(&g));retro_run();compare();

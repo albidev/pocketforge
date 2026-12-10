@@ -1,6 +1,6 @@
 # PF-CONNECTED-001 — R1 Connected USB discovery
 
-Status: READY for host implementation; no deploy authorization. Parent C01/C02/W05/W08 remain open.
+Status: R2.0 physical USB enumeration and hotplug PASS; R2.1a driver-discovery candidate in review. No new deploy authorization. Parent C01/C02/W05/W08 remain open.
 
 ## Motivation and scope
 
@@ -20,3 +20,23 @@ Use an isolated derivative of R1, preserving Gaming, catalog, native input, RGB5
 ## Follow-up
 
 After physical enumeration evidence, review a separate local transport slice and keep remote service access blocked until authorization gates are met. Current gateway visibility and OTG power are not evidence of USB data transport.
+
+
+## R2.0 physical checkpoint — 2026-12-10
+
+PR #65 merged as `d186b92`, CI 14/14 PASS on `cf58879` (host and MIPS/QEMU). Maintainer reports local build/checksum and stock ABI audit PASS (35 versioned imports, 25 Libretro exports; readdir64@GLIBC_2.2 available). The working replacement SD's installed R1 hash matched the checkpoint, catalog and rollback copies were verified, and R2.0 candidate SHA-256 was `c31e8a9fe982b555b79991af97573ae9e1f684a243dd7e0aebaf135d85403170`. Deployment explicitly approved; photographs confirm execution of the R2.0 diagnostics UI. Exact installed post-deploy hash log not supplied.
+
+| Observation | Result |
+| --- | --- |
+| USB inventory | PRESENT |
+| ESP USB candidate | PRESENT |
+| CDC ACM binding | UNKNOWN |
+| ACM node path | NOT FOUND |
+| Hotplug and manual refresh | PASS (maintainer confirms unplug/replug detected) |
+| Serial transport | NOT TESTED |
+
+The USB candidate follows physical attachment; no ttyACM0–7 path was observed. Binding unknown is not proof of driver absence. Full stock gaming/lifecycle and save regression remain pending. Audio hiss also occurs with ESP32 removed and stock game at volume zero: [PF-AUDIO-001 #66](https://github.com/albidev/pocketforge/issues/66), no PocketForge-specific reproduction yet.
+
+## R2.1a — local CDC metadata
+
+Extend the shared Diagnostics view with candidate CDC ACM control-interface evidence (class 02/subclass 02), visible cdc_acm USB driver registration, and visible sysfs module entry. These are independent observations; no module entry is not proof of absent kernel support. The same bounded inventory and explicit refresh remain; no serial device open, driver loading, kernel changes or network operation. Eleven synthetic scenarios and UI refresh regression are prepared for CI. No claim of physical verification or stock ABI acceptance for the new candidate until retested. Retain R2.0 rollback and exact media verification before further deployment.

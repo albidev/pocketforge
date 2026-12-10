@@ -2,7 +2,7 @@
 
 ## ESP32 RC1 follow-up — 2026-12-10
 
-- PF-CONNECTED-001: READY for isolated host implementation of read-only USB discovery in an R1-derived Connected view. Maintainer-reported OTG power 4/4 and independent gateway visibility PASS. Physical deployment BLOCKED pending exact SD/core identity, stable replacement-media baseline, ABI audit, rollback and explicit approval. [Scope and gates](PF_CONNECTED_001.md).
+- PF-CONNECTED-001 R2.0: physical USB inventory/candidate and hotplug PASS; stock ABI and CI PASS. CDC binding UNKNOWN, ACM path NOT FOUND. R2.1a REVIEW: read-only class, driver and module metadata, CI pending. No new physical deploy before verified candidate/media/rollback and explicit approval; serial transport and full gaming/lifecycle gates remain open. PF-AUDIO-001 #66: stock-game hiss at zero volume, non-blocking investigation; audio unchanged. [Scope and gates](PF_CONNECTED_001.md).
 
 - PF-ESP-HW-001: partial physical milestone recorded ([evidence](ESP32_RC1_PHYSICAL_2026-12-10.md)); steady-state Wi-Fi status 90/90 PASS over 178.5 s; startup recovery observed. Access-point-loss reconnect DEFERRED (home AP cannot be interrupted); Interactive Tailnet login, device-reported online status and one power-cycle recovery PASS (14.2 s from monitor start). Tailnet isolation/authorization and R36S integration pending.
 - PF-ESP-CLI-001: DONE for Development host CLI — PR #61 merged `0018f0f`, CI 14/14 PASS, consolidated physical provisioning/power-cycle regression PASS. No firmware/protected deployment changes.
