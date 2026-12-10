@@ -14,7 +14,7 @@ typedef struct {
     pf_usb_state usbfs_root, usbfs_address, usbfs_path, usbfs_read, usbfs_write, usbfs_descriptor;
     pf_usb_state usbfs_node_match, usbfs_open, usbfs_header_match, usbfs_closed;
     pf_usb_state usbfs_live_descriptor;
-    pf_usb_state led_request, led_ack, led_release;
+    pf_usb_state led_interface, led_claim, led_request, led_ack, led_release;
 } pf_usb_snapshot;
 typedef struct {
     unsigned page, focus;

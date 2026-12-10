@@ -63,6 +63,27 @@ for case in ("match", "usbfs-missing-node", "usbfs-invalid-address", "usbfs-bad-
         if case == "usbfs-ambiguous":
             (q / "idProduct").write_text("1001\n")
 
+# LED metadata fixtures are ordinary files only; no kernel USB operations.
+for case in ("led-cdc", "led-vendor", "led-truncated"):
+    for sub in ("usb", "dev"):
+        (root / case / sub).mkdir(parents=True, exist_ok=True)
+    device(case, "303a", "1001")
+    p = root / case / "usb/1-1"
+    (p / "busnum").write_text("1\n")
+    (p / "devnum").write_text("7\n")
+    (p / "bConfigurationValue").write_text("1\n")
+    header = bytes.fromhex("12010002000000403a300110000101020301")
+    # Minimal synthetic configuration: one interface with two bulk endpoints.
+    config = bytes.fromhex("09022000010100803209040100020a0000000705020240000007058202400000")
+    if case == "led-vendor":
+        config = config[:14] + bytes([0xff]) + config[15:]
+    if case == "led-truncated":
+        config = config[:-1]
+    (p / "descriptors").write_bytes(header + config)
+    bus = root / case / "dev/bus/usb/001"
+    bus.mkdir(parents=True, exist_ok=True)
+    (bus / "007").touch()
+
 games = [
     {"system":"arcade","title":"Example Alpha","path":"MAME/alpha.zip"},
     {"system":"arcade","title":"Example Beta","path":"MAME/beta.zip"},

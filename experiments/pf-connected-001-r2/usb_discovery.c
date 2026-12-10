@@ -173,7 +173,8 @@ static int led_interface(const char *root,const char *name,unsigned *iface,unsig
 static void led_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsigned out){
     /* This diagnostic cannot accept a payload or select a different device.
      * Do not detach drivers, change control-line state or retry a command. */
-    if(ioctl(fd,USBDEVFS_CLAIMINTERFACE,&iface)<0){r->led_request=PF_USB_UNKNOWN;return;}
+    if(ioctl(fd,USBDEVFS_CLAIMINTERFACE,&iface)<0){r->led_claim=PF_USB_UNKNOWN;return;}
+    r->led_claim=PF_USB_PRESENT;
     unsigned char reply[64]={0};
     struct usbdevfs_bulktransfer rx={.ep=in,.len=sizeof reply,.timeout=50,.data=reply};
     int stale=ioctl(fd,USBDEVFS_BULK,&rx);
@@ -262,10 +263,11 @@ static void usbfs_metadata(pf_usb_snapshot *r,const char *root,const char *candi
         if(probe==3){
 #if defined(__linux__)
             if(!led_interface(root,candidate,&iface,&in,&out)){
-                r->led_request=PF_USB_UNKNOWN;return;
+                r->led_interface=PF_USB_UNKNOWN;return;
             }
+            r->led_interface=PF_USB_PRESENT;
 #else
-            r->led_request=PF_USB_UNAVAILABLE;return;
+            r->led_interface=PF_USB_UNAVAILABLE;return;
 #endif
         }
         probe_header(r,path,bus,address,expected,probe-1,iface,in,out);
@@ -286,6 +288,7 @@ static pf_usb_snapshot discover(const char *sys_usb,const char *dev,
         .usbfs_node_match=probe?PF_USB_UNKNOWN:PF_USB_UNTESTED,
         .usbfs_open=PF_USB_UNTESTED,.usbfs_header_match=PF_USB_UNTESTED,.usbfs_closed=PF_USB_UNTESTED,
         .usbfs_live_descriptor=PF_USB_UNTESTED,
+        .led_interface=PF_USB_UNTESTED,.led_claim=PF_USB_UNTESTED,
         .led_request=PF_USB_UNTESTED,.led_ack=PF_USB_UNTESTED,.led_release=PF_USB_UNTESTED
     };
     if(dev)r.acm_path=acm_paths(dev);

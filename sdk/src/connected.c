@@ -111,6 +111,8 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
                 m->usb.usbfs_header_match=PF_USB_UNTESTED;
                 m->usb.usbfs_closed=PF_USB_UNTESTED;
                 m->usb.usbfs_live_descriptor=PF_USB_UNTESTED;
+                m->usb.led_interface=PF_USB_UNTESTED;
+                m->usb.led_claim=PF_USB_UNTESTED;
                 m->usb.led_request=PF_USB_UNTESTED;
                 m->usb.led_ack=PF_USB_UNTESTED;
                 m->usb.led_release=PF_USB_UNTESTED;
@@ -196,9 +198,9 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
         pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
         if(m->usb_detail_page==4){
             pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"ESP32 LED LAB",3,PF_COLOR_CONNECTED);
-            const char *names[]={"LIVE USB DESCRIPTOR","LED REQUEST","FIRMWARE ACK","INTERFACE RELEASE","HANDLE CLOSED"};
-            const pf_usb_state values[]={m->usb.usbfs_live_descriptor,m->usb.led_request,m->usb.led_ack,m->usb.led_release,m->usb.usbfs_closed};
-            for(unsigned i=0;i<5;i++){
+            const char *names[]={"CDC DATA INTERFACE","LIVE USB DESCRIPTOR","INTERFACE CLAIM","LED REQUEST","FIRMWARE ACK","INTERFACE RELEASE","HANDLE CLOSED"};
+            const pf_usb_state values[]={m->usb.led_interface,m->usb.usbfs_live_descriptor,m->usb.led_claim,m->usb.led_request,m->usb.led_ack,m->usb.led_release,m->usb.usbfs_closed};
+            for(unsigned i=0;i<7;i++){
                 int y=pf_list_row(s,i,0);
                 pf_text_draw(s,PF_MARGIN+12,y+12,names[i],2,PF_COLOR_TEXT);
                 const char *status=usb_label(values[i]);
@@ -206,8 +208,7 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
                 else if(values[i]==PF_USB_ABSENT)status="FAIL";
                 pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,status,2,PF_COLOR_MUTED);
             }
-            pf_text_draw(s,PF_MARGIN,pf_list_row_y(5),"OBSERVE THREE LED FLASHES",2,PF_COLOR_MUTED);
-            pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"LEFT LIVE  5 OF 5 / VISUAL CHECK REQUIRED",1,PF_COLOR_MUTED);
+            pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"LEFT LIVE  5 OF 5 / OBSERVE LED FLASHES",1,PF_COLOR_MUTED);
             pf_footer(s,"BLINK",1,PF_COLOR_CONNECTED,"LOCAL LAB ONLY");
             return;
         }
