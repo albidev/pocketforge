@@ -122,6 +122,11 @@ int pf_usb_header_matches(const unsigned char expected[18],const unsigned char *
         expected[8]==0x3a&&expected[9]==0x30&&expected[10]==1&&expected[11]==0x10&&
         memcmp(expected,actual,18)==0;
 }
+pf_led_detail pf_usb_led_preflight_detail(int result,int error){
+    if(result==0)return PF_LED_DETAIL_PREFLIGHT_ZERO;
+    if(result>0)return PF_LED_DETAIL_PREFLIGHT_DATA;
+    return error==ETIMEDOUT?PF_LED_DETAIL_PREFLIGHT_EMPTY:PF_LED_DETAIL_PREFLIGHT_ERROR;
+}
 int pf_usb_led_ack_matches(const unsigned char *data,size_t n){
     static const char ack[]="OK LED SCHEDULED\n";
     return data&&n==sizeof ack-1&&memcmp(data,ack,sizeof ack-1)==0;
@@ -178,11 +183,14 @@ static void led_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsign
     unsigned char reply[64]={0};
     struct usbdevfs_bulktransfer rx={.ep=in,.len=sizeof reply,.timeout=50,.data=reply};
     int stale=ioctl(fd,USBDEVFS_BULK,&rx);
-    if(stale<0&&errno==ETIMEDOUT){
+    r->led_detail=pf_usb_led_preflight_detail(stale,errno);
+    if(r->led_detail==PF_LED_DETAIL_PREFLIGHT_EMPTY){
         char fixed[]="LED TEST\n";
         struct usbdevfs_bulktransfer tx={.ep=out,.len=sizeof fixed-1,.timeout=200,.data=fixed};
         int sent=ioctl(fd,USBDEVFS_BULK,&tx);
         r->led_request=sent==(int)(sizeof fixed-1)?PF_USB_PRESENT:sent<0?PF_USB_UNKNOWN:PF_USB_ABSENT;
+        if(sent<0)r->led_detail=PF_LED_DETAIL_SEND_ERROR;
+        else if(r->led_request!=PF_USB_PRESENT)r->led_detail=PF_LED_DETAIL_SEND_SHORT;
         if(r->led_request==PF_USB_PRESENT){
             rx.timeout=400;
             int got=ioctl(fd,USBDEVFS_BULK,&rx);

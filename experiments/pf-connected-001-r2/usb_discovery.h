@@ -14,6 +14,8 @@ pf_usb_snapshot pf_usb_live_descriptor(const char *sys_usb, const char *dev,
 /* Fixed visual lab diagnostic only; no caller-supplied payload. */
 pf_usb_snapshot pf_usb_led_test(const char *sys_usb, const char *dev,
                                const char *sys_drivers, const char *sys_modules);
+/* Classification only; no payload logging or change to I/O policy. */
+pf_led_detail pf_usb_led_preflight_detail(int result,int error);
 int pf_usb_led_ack_matches(const unsigned char *data,size_t n);
 int pf_usb_header_matches(const unsigned char expected[18],const unsigned char *actual,size_t n);
 #endif

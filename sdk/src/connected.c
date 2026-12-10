@@ -116,6 +116,7 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
                 m->usb.led_request=PF_USB_UNTESTED;
                 m->usb.led_ack=PF_USB_UNTESTED;
                 m->usb.led_release=PF_USB_UNTESTED;
+                m->usb.led_detail=PF_LED_DETAIL_NONE;
             }
             return;
         }
@@ -208,7 +209,16 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
                 else if(values[i]==PF_USB_ABSENT)status="FAIL";
                 pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,status,2,PF_COLOR_MUTED);
             }
-            pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,"LEFT LIVE  5 OF 5 / OBSERVE LED FLASHES",1,PF_COLOR_MUTED);
+            const char *hint="LEFT LIVE  5 OF 5 / OBSERVE LED FLASHES";
+            switch(m->usb.led_detail){
+                case PF_LED_DETAIL_PREFLIGHT_ZERO: hint="LEFT LIVE  5 OF 5 / RX ZERO BYTES";break;
+                case PF_LED_DETAIL_PREFLIGHT_DATA: hint="LEFT LIVE  5 OF 5 / RX EXISTING DATA";break;
+                case PF_LED_DETAIL_PREFLIGHT_ERROR: hint="LEFT LIVE  5 OF 5 / RX ERROR";break;
+                case PF_LED_DETAIL_SEND_ERROR: hint="LEFT LIVE  5 OF 5 / TX ERROR";break;
+                case PF_LED_DETAIL_SEND_SHORT: hint="LEFT LIVE  5 OF 5 / TX SHORT";break;
+                default:break;
+            }
+            pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,hint,1,PF_COLOR_MUTED);
             pf_footer(s,"BLINK",1,PF_COLOR_CONNECTED,"LOCAL LAB ONLY");
             return;
         }
