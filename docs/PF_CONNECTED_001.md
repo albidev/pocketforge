@@ -1,6 +1,6 @@
 # PF-CONNECTED-001 — R1 Connected USB discovery
 
-Status: R2.0 physical USB enumeration and hotplug PASS; R2.1a physical CDC diagnostics complete; R2.1b physical USBFS metadata 6/6 PASS; R2.1c1 physical node validation 4/4 PASS; R2.1c2 fixed live USB descriptor candidate in review. No new deploy authorization. Parent C01/C02/W05/W08 remain open.
+Status: R2.0 physical USB enumeration and hotplug PASS; R2.1a physical CDC diagnostics complete; R2.1b physical USBFS metadata 6/6 PASS; R2.1c1 physical node validation 4/4 PASS; R2.1c2 physical live USB descriptor 5/5 PASS; R2.1c3 LED lab firmware candidate in review. No new deploy authorization. Parent C01/C02/W05/W08 remain open.
 
 ## Motivation and scope
 
@@ -95,3 +95,14 @@ PR #70 merged as `a5903d5`; six applicable CI checks PASS on `d498ae9`. Native L
 ## R2.1c2 — fixed live USB descriptor diagnostic
 
 Fourth page, explicit A only. Reuse the unique-candidate and node checks from R2.1c1 and require the cached header to match before one standard device descriptor IN request with a 200 ms USB timeout. The kernel USBFS API requires a read/write handle for control requests; no write syscall, vendor request, interface claim, configuration change, bulk traffic, application payload or network access is implemented. No generic command interface. Compare the returned 18 bytes against the cached expected header and close immediately. A negative return is UNKNOWN, a truncated or mismatched response is FAIL. Navigation clears results. The USB timeout is not a universal bound on syscall latency. Synthetic tests exercise rejection of ordinary/symlink/missing nodes, ambiguous inventory and invalid metadata without touching actual hardware; header comparison tests cover positive, short and mismatched responses. Positive active I/O is hardware-only. This is a USB-level diagnostic, not a firmware application protocol or identity authentication. No serial or network capability is enabled. Existing ABI audit and media/rollback gates remain mandatory; new ioctl import must be verified against stock libc.
+
+
+## R2.1c2 physical checkpoint — 2026-12-10
+
+PR #71 merged as `6d806ac`; CI 14/14 PASS on `2635404`. Maintainer local build/checksum and stock ABI audit PASS (41 imports, 25 Libretro exports, including ioctl@GLIBC_2.0); candidate SHA-256 `df5bcbfc7de370f3b04ea111bb6c27b33e2dd2636390474546827adcd633eb4c`. Photo confirms all five positive indicators: USB character node, device open, cached descriptor, live descriptor and handle closed. The fixed standard USB request returned the matching device descriptor. This establishes active USB control communication, not application-level serial data or identity authentication. Installed readback/rollback transcript not supplied. Full gaming/lifecycle and authorization gates remain open.
+
+## R2.1c3 — local visual diagnostic, firmware preparation
+
+Opt-in XIAO ESP32-S3 development-only LED lab variant: exact local USB serial command `LED TEST` schedules three 300 ms ON/OFF pulses on the board user LED, active-low GPIO21, then requests OFF. Reply `OK LED SCHEDULED` means task scheduled, not completion or physical observation. Concurrent pulses rejected as busy; invalid commands retain existing behavior. No generic GPIO command, no arbitrary duration, no persistent changes. Default and protected firmware builds exclude the diagnostic, protected command policy remains unchanged. Board reference: [Seeed XIAO ESP32-S3 user LED](https://wiki.seeedstudio.com/xiao-esp32s3_pin_multiplexing/). Do not use this variant with a Sense SD expansion sharing GPIO21.
+
+Host tests cover exact command, fixed pattern and protected rejection; opt-in firmware compile in separate CI job. Existing RC1 flash remains unchanged until candidate/partition-layout review, backup, explicit approval and a safe app-only update plan. First validate the LED visually over a direct Mac USB connection, then evaluate a separately reviewed, fixed local-only console diagnostic. This PR adds no console USB payload transport, no network commands or bridge. The actual R36S-to-firmware application exchange is still pending.

@@ -23,6 +23,8 @@ jobs:
           cd firmware/esp32/gateway
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined protocol.c test_protocol.c -o /tmp/pf-gateway-test
           /tmp/pf-gateway-test
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined test_led_lab.c -o /tmp/pf-led-lab-test
+          /tmp/pf-led-lab-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined native_client.c test_native_client.c -o /tmp/pf-native-client-test
           /tmp/pf-native-client-test
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined native_client.c service_status.c test_service_status.c -o /tmp/pf-service-test
@@ -170,6 +172,30 @@ jobs:
             firmware/esp32/build/bootloader/bootloader.bin
             firmware/esp32/build/partition_table/partition-table.bin
             firmware/esp32/build/flasher_args.json
+          if-no-files-found: error
+  led-lab-compile:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.3.3@sha256:f467d0ff87ec6b3f80fef8fbebc360b66df96a444500d14da4783de486d139c8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile opt-in XIAO LED development variant
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          cd firmware/esp32
+          lock=$(mktemp)
+          trap 'rm -f -- "$lock"' EXIT
+          cp dependencies.lock "$lock"
+          idf.py -B build-led-lab -D SDKCONFIG=sdkconfig.led-lab.generated -D PF_XIAO_LED_LAB=ON set-target esp32s3
+          idf.py -B build-led-lab -D SDKCONFIG=sdkconfig.led-lab.generated -D PF_XIAO_LED_LAB=ON build
+          grep -q 'PF_XIAO_LED_LAB=1' build-led-lab/compile_commands.json
+          cmp "$lock" dependencies.lock
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32s3-led-lab-development
+          path: |
+            firmware/esp32/build-led-lab/pocketforge_gateway.bin
+            firmware/esp32/build-led-lab/flasher_args.json
           if-no-files-found: error
   protected-compile:
     runs-on: ubuntu-latest
