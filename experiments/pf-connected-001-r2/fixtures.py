@@ -3,7 +3,7 @@ from pathlib import Path
 from pocketforge.catalog import compile_catalog
 
 root = Path("build/fixtures")
-for name in ("empty", "match", "unrelated", "partial", "node-only", "other-driver", "unbound", "malformed-class", "driver-only", "module-only", "usbfs-missing-node", "usbfs-invalid-address", "usbfs-bad-descriptor", "usbfs-ambiguous", "usbfs-partial"):
+for name in ("empty", "match", "unrelated", "partial", "node-only", "other-driver", "unbound", "malformed-class", "driver-only", "module-only", "usbfs-missing-node", "usbfs-invalid-address", "usbfs-bad-descriptor", "usbfs-ambiguous", "usbfs-partial", "usbfs-symlink"):
     for sub in ("usb", "dev", "drivers", "modules"):
         (root / name / sub).mkdir(parents=True, exist_ok=True)
 
@@ -40,7 +40,7 @@ for case in ("match", "node-only"):
     (root / case / "dev/ttyACM0").touch()
 
 # Synthetic paths, not character devices. No USB access or ioctl.
-for case in ("match", "usbfs-missing-node", "usbfs-invalid-address", "usbfs-bad-descriptor", "usbfs-ambiguous", "usbfs-partial"):
+for case in ("match", "usbfs-missing-node", "usbfs-invalid-address", "usbfs-bad-descriptor", "usbfs-ambiguous", "usbfs-partial", "usbfs-symlink"):
     device(case, "303a", "1001")
     p = root / case / "usb/1-1"
     (p / "busnum").write_text("1\n" if case != "usbfs-invalid-address" else "0\n")
@@ -49,7 +49,12 @@ for case in ("match", "usbfs-missing-node", "usbfs-invalid-address", "usbfs-bad-
     (p / "descriptors").write_bytes(descriptor if case != "usbfs-bad-descriptor" else b"bad")
     bus = root / case / "dev/bus/usb/001"
     bus.mkdir(parents=True, exist_ok=True)
-    if case != "usbfs-missing-node":
+    if case == "usbfs-symlink":
+        (bus / "ordinary").touch()
+        link = bus / "007"
+        if not link.is_symlink():
+            link.symlink_to("ordinary")
+    elif case != "usbfs-missing-node":
         (bus / "007").touch()
     if case in ("usbfs-ambiguous", "usbfs-partial"):
         q = root / case / "usb/1-2"

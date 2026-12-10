@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <stdint.h>
 
 #define ENTRY_CAP 128u
 #define CANDIDATE_CAP 16u
@@ -98,22 +101,61 @@ static int read_address(const char *root,const char *name,const char *attr,unsig
        (buf[i]!='\0'&&!(buf[i]=='\n'&&buf[i+1]=='\0')))return 0;
     *out=value;return 1;
 }
-static pf_usb_state descriptor_header(const char *root,const char *name){
+static pf_usb_state descriptor_header(const char *root,const char *name,unsigned char b[18]){
     char path[PATH_CAP];
     if(!path_join(path,root,name,"/descriptors"))return PF_USB_UNKNOWN;
     FILE *f=fopen(path,"rb");
     if(!f)return errno==ENOENT?PF_USB_ABSENT:PF_USB_UNKNOWN;
-    unsigned char b[18];
-    size_t n=fread(b,1,sizeof b,f);
+    size_t n=fread(b,1,18,f);
     fclose(f);
-    if(n!=sizeof b||b[0]!=18||b[1]!=1||
+    if(n!=18||b[0]!=18||b[1]!=1||
        b[8]!=0x3a||b[9]!=0x30||b[10]!=1||b[11]!=0x10)return PF_USB_UNKNOWN;
     return PF_USB_PRESENT;
 }
+int pf_usb_header_matches(const unsigned char expected[18],const unsigned char *actual,size_t n){
+    return expected&&actual&&n==18&&expected[0]==18&&expected[1]==1&&
+        expected[8]==0x3a&&expected[9]==0x30&&expected[10]==1&&expected[11]==0x10&&
+        memcmp(expected,actual,18)==0;
+}
+#if defined(__linux__)
+/* Linux USB device nodes use major 189 and 128 minors per bus.
+ * Linux's dev_t encoding for this bounded range, without extra libc helpers. */
+static int usb_node_matches(const struct stat64 *st,unsigned bus,unsigned address){
+    unsigned minor_number=(bus-1u)*128u+(address-1u);
+    uint64_t encoded=(189u<<8)|(minor_number&255u)|((uint64_t)(minor_number&~255u)<<12);
+    return S_ISCHR(st->st_mode)&&(uint64_t)st->st_rdev==encoded;
+}
+#endif
+static void probe_header(pf_usb_snapshot *r,const char *path,unsigned bus,unsigned address,
+                         const unsigned char expected[18]){
+#if defined(__linux__)
+    struct stat64 st;
+    if(lstat64(path,&st)!=0){r->usbfs_node_match=PF_USB_UNKNOWN;return;}
+    if(!usb_node_matches(&st,bus,address)){r->usbfs_node_match=PF_USB_ABSENT;return;}
+    r->usbfs_node_match=PF_USB_PRESENT;
+    int fd=open(path,O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC);
+    if(fd<0){r->usbfs_open=PF_USB_ABSENT;return;}
+    r->usbfs_open=PF_USB_PRESENT;
+    /* Recheck the opened node; never read a substituted non-USB file. */
+    if(fstat64(fd,&st)!=0)r->usbfs_node_match=PF_USB_UNKNOWN;
+    else if(!usb_node_matches(&st,bus,address))r->usbfs_node_match=PF_USB_ABSENT;
+    else{
+        unsigned char actual[18];
+        ssize_t n=read(fd,actual,sizeof actual);
+        if(n<0)r->usbfs_header_match=PF_USB_UNKNOWN;
+        else r->usbfs_header_match=pf_usb_header_matches(expected,actual,(size_t)n)?PF_USB_PRESENT:PF_USB_ABSENT;
+    }
+    r->usbfs_closed=close(fd)==0?PF_USB_PRESENT:PF_USB_UNKNOWN;
+#else
+    (void)path;(void)bus;(void)address;(void)expected;
+    r->usbfs_node_match=PF_USB_UNAVAILABLE;
+#endif
+}
 static void usbfs_metadata(pf_usb_snapshot *r,const char *root,const char *candidate,
-                           const char *dev){
+                           const char *dev,int probe){
     unsigned bus,address;
-    r->usbfs_descriptor=descriptor_header(root,candidate);
+    unsigned char expected[18];
+    r->usbfs_descriptor=descriptor_header(root,candidate,expected);
     if(!read_address(root,candidate,"/busnum",255,&bus)||
        !read_address(root,candidate,"/devnum",127,&address))return;
     r->usbfs_address=PF_USB_PRESENT;
@@ -125,9 +167,10 @@ static void usbfs_metadata(pf_usb_snapshot *r,const char *root,const char *candi
     if(r->usbfs_path!=PF_USB_PRESENT)return;
     r->usbfs_read=path_access(path,R_OK);
     r->usbfs_write=path_access(path,W_OK);
+    if(probe&&r->usbfs_descriptor==PF_USB_PRESENT)probe_header(r,path,bus,address,expected);
 }
-pf_usb_snapshot pf_usb_discover(const char *sys_usb,const char *dev,
-                                const char *sys_drivers,const char *sys_modules){
+static pf_usb_snapshot discover(const char *sys_usb,const char *dev,
+                                const char *sys_drivers,const char *sys_modules,int probe){
     pf_usb_snapshot r={
         .inventory=PF_USB_UNAVAILABLE,.candidate=PF_USB_UNKNOWN,
         .cdc_binding=PF_USB_UNKNOWN,.acm_path=PF_USB_UNKNOWN,
@@ -137,7 +180,9 @@ pf_usb_snapshot pf_usb_discover(const char *sys_usb,const char *dev,
         .usbfs_root=registered_entry(dev,"bus/usb"),
         .usbfs_address=PF_USB_UNKNOWN,.usbfs_path=PF_USB_UNKNOWN,
         .usbfs_read=PF_USB_UNKNOWN,.usbfs_write=PF_USB_UNKNOWN,
-        .usbfs_descriptor=PF_USB_UNKNOWN
+        .usbfs_descriptor=PF_USB_UNKNOWN,
+        .usbfs_node_match=probe?PF_USB_UNKNOWN:PF_USB_UNTESTED,
+        .usbfs_open=PF_USB_UNTESTED,.usbfs_header_match=PF_USB_UNTESTED,.usbfs_closed=PF_USB_UNTESTED
     };
     if(dev)r.acm_path=acm_paths(dev);
     if(!sys_usb)return r;
@@ -166,7 +211,7 @@ pf_usb_snapshot pf_usb_discover(const char *sys_usb,const char *dev,
     r.candidate=count?PF_USB_PRESENT:partial?PF_USB_UNKNOWN:PF_USB_ABSENT;
     if(!count){closedir(d);return r;}
     /* Do not select an arbitrary device when inventory is incomplete or ambiguous. */
-    if(count==1&&!partial)usbfs_metadata(&r,sys_usb,candidates[0],dev);
+    if(count==1&&!partial)usbfs_metadata(&r,sys_usb,candidates[0],dev,probe);
     rewinddir(d);seen=0;
     int bound=0,interfaces=0,uncertain=partial;
     int cdc_control=0,class_uncertain=partial;
@@ -200,4 +245,13 @@ pf_usb_snapshot pf_usb_discover(const char *sys_usb,const char *dev,
     r.cdc_binding=bound?PF_USB_PRESENT:interfaces&&!uncertain?PF_USB_ABSENT:PF_USB_UNKNOWN;
     r.cdc_interface=cdc_control?PF_USB_PRESENT:interfaces&&!class_uncertain?PF_USB_ABSENT:PF_USB_UNKNOWN;
     return r;
+}
+
+pf_usb_snapshot pf_usb_discover(const char *sys_usb,const char *dev,
+                                const char *sys_drivers,const char *sys_modules){
+    return discover(sys_usb,dev,sys_drivers,sys_modules,0);
+}
+pf_usb_snapshot pf_usb_probe(const char *sys_usb,const char *dev,
+                             const char *sys_drivers,const char *sys_modules){
+    return discover(sys_usb,dev,sys_drivers,sys_modules,1);
 }

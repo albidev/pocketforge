@@ -12,6 +12,7 @@ typedef struct {
     pf_usb_state inventory, candidate, cdc_binding, acm_path;
     pf_usb_state cdc_interface, cdc_driver, cdc_module;
     pf_usb_state usbfs_root, usbfs_address, usbfs_path, usbfs_read, usbfs_write, usbfs_descriptor;
+    pf_usb_state usbfs_node_match, usbfs_open, usbfs_header_match, usbfs_closed;
 } pf_usb_snapshot;
 typedef struct {
     unsigned page, focus;
