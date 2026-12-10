@@ -117,3 +117,27 @@ Maintainer supplied explicit R2.1c2 deployment approval, readback PASS, unchange
 Fifth diagnostics page, explicit A only. Uses fresh unique candidate and matching cached and live device headers, bounded cached CDC data-interface metadata, and one fixed LED diagnostic request. No caller-supplied payload, generic serial API, network transport, JTAG actions, driver detach, reset, configuration or control-line change. Require a clean input session; unexpected existing data or I/O error stops the trial, no automatic retries. Check exact firmware ACK, release interface and close handle. An ACK is not proof of physical blinking; owner must observe the LED. The shared USB VID/PID is not unique identity proof; owner must connect only the verified lab board. Synthetic ACK and negative UI tests; actual positive I/O, latency and physical acceptance remain open. No new firmware flash. Existing stock ABI, media/rollback and gaming regression gates apply. Do not extend the fixed diagnostic into general-purpose network or command forwarding.
 
 The LED page separately reports CDC interface selection, live USB descriptor, interface claim, fixed request, firmware ACK, release and handle close. Added synthetic CDC/vendor/truncated configuration fixtures; even the valid metadata fixture is an ordinary file and must not be opened as USB. This does not emulate positive USB I/O.
+
+
+## R2.1c4 physical checkpoint — 2026-12-10
+
+PR #73 merged as `fb048e7`; CI 15/15 PASS on `86f10a9`. Initial secure-runtime job failed at APT dependency installation, before tests; retry passed. Native launcher logs confirm MIPS/QEMU, synthetic LED metadata rejection and fixed ACK tests, Connected UI regression and stock ABI ceiling. Maintainer local build/checksum and complete stock libc audit PASS (43 versioned imports, 25 Libretro exports). Candidate SHA-256 `8d9d09d97e208e344e63a1838f489436de3f89c70fc2091d1d2aa92d934d28f3`.
+
+Maintainer-reported physical acceptance, 10/10 PASS:
+
+| Check | Result |
+|---|---|
+| CDC data interface | PASS |
+| Live USB descriptor | PASS |
+| Interface claim | PASS |
+| LED request | PASS |
+| Firmware ACK | PASS |
+| Interface release | PASS |
+| Handle closed | PASS |
+| Three physical ESP32 LED flashes | PASS |
+| LED off at completion | PASS |
+| B navigation | PASS |
+
+This establishes a bidirectional fixed local application exchange on the tested R36S and XIAO ESP32-S3 development firmware, with an observed physical effect. It does not establish a general serial transport, device authentication, R36S network access or protected-mode acceptance. The installed readback/rollback/eject transcript for R2.1c4 has not been supplied; no independent post-deployment hash verification is claimed. Full gaming/save/lifecycle regression, repeated hotplug and unplug-during-test behavior, latency and independent isolation/authorization acceptance remain open. No new firmware flash or network feature is required for consolidation.
+
+Recommended next gate: preserve this exact checkpoint, record the deployment transcript if available, verify repeatability and disconnected behavior of the existing fixed diagnostic, and complete stock gaming/lifecycle/save regression before expanding functionality. Keep original SD and NOR untouched. No new transport functionality is added by this documentation change.
