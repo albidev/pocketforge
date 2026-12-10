@@ -25,6 +25,15 @@ void pf_connected_draw(pf_surface *s,const pf_connected *state){
     pf_footer(s,"REFRESH",0,PF_COLOR_CONNECTED,"ADAPTER REQUIRED");
 }
 
+static const char *usb_label(pf_usb_state state){
+    switch(state){
+    case PF_USB_PRESENT:return "PRESENT";
+    case PF_USB_ABSENT:return "NOT FOUND";
+    case PF_USB_UNKNOWN:return "UNKNOWN";
+    case PF_USB_UNAVAILABLE:return "UNAVAILABLE";
+    default:return "NOT TESTED";
+    }
+}
 static const char *sections[]={"WI-FI NETWORKS","TAILSCALE","REMOTE SERVICES","SECURITY","DIAGNOSTICS"};
 static const char *service_labels[]={"ID","NAME","TLS HOST","TAILNET IP","PORT","PATH","CREDENTIAL REF","SAVE"};
 static char *service_value(pf_connected_menu *m,unsigned i,size_t *cap){
@@ -90,6 +99,18 @@ static void service_input(pf_connected_menu *m,pf_action a){
 void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
     if(m->page>6)m->page=0;
     if(m->focus>4)m->focus=0;
+    if(m->usb_discovery_only){
+        if(m->page==5){
+            if(a==PF_BACK){m->page=0;m->usb_refresh_requested=0;}
+            else if(a==PF_ACCEPT)m->usb_refresh_requested=1;
+            return;
+        }
+        m->page=0;
+        if(a==PF_UP&&m->focus)m->focus--;
+        if(a==PF_DOWN&&m->focus<4)m->focus++;
+        if(a==PF_ACCEPT&&m->focus==4){m->page=5;m->usb_refresh_requested=1;}
+        return;
+    }
     if(m->page==1&&m->wifi_editor){
         if(m->wifi_editor==1){
             pf_keyboard_input(&m->password,a);
@@ -159,6 +180,20 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
 }
 void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_connected *state){
     (void)state; /* Retain SDK signature; live diagnostics use menu telemetry. */
+    if(m->usb_discovery_only&&m->page==5){
+        pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
+        pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"USB DIAGNOSTICS",3,PF_COLOR_CONNECTED);
+        const char *names[]={"USB INVENTORY","ESP USB CANDIDATE","CDC ACM BINDING","ACM NODE PATH"};
+        const pf_usb_state values[]={m->usb.inventory,m->usb.candidate,m->usb.cdc_binding,m->usb.acm_path};
+        for(unsigned i=0;i<4;i++){
+            int y=pf_list_row(s,i,0);
+            pf_text_draw(s,PF_MARGIN+12,y+12,names[i],2,PF_COLOR_TEXT);
+            pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,usb_label(values[i]),2,PF_COLOR_MUTED);
+        }
+        pf_text_draw(s,PF_MARGIN,pf_list_row_y(5),"SERIAL TRANSPORT NOT TESTED",2,PF_COLOR_MUTED);
+        pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,"LOCAL DISCOVERY ONLY");
+        return;
+    }
     if(m->page==6){
         pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
         pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"WI-FI PROFILES",3,PF_COLOR_CONNECTED);
@@ -291,6 +326,9 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
     for(unsigned i=0;i<5;i++){
         int y=pf_list_row(s,i,i==m->focus);
         pf_text_draw(s,PF_MARGIN+12,y+12,sections[i],2,PF_COLOR_TEXT);
+        if(m->usb_discovery_only&&i!=4)
+            pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,"NOT AVAILABLE",2,PF_COLOR_MUTED);
     }
-    pf_footer(s,"SELECT",1,PF_COLOR_CONNECTED,0);
+    pf_footer(s,"SELECT",!m->usb_discovery_only||m->focus==4,PF_COLOR_CONNECTED,
+              m->usb_discovery_only&&m->focus!=4?"ADAPTER REQUIRED":0);
 }

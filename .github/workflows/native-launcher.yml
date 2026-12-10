@@ -42,6 +42,10 @@ jobs:
         working-directory: experiments/pf-standalone-001/native-launcher
         run: make test-host
 
+      - name: Connected R2 host regression
+        working-directory: experiments/pf-connected-001-r2
+        run: make test-host
+
       - name: Build pinned MIPS toolchain
         run: docker build -t pocketforge-mips:ci toolchain
 
@@ -52,6 +56,20 @@ jobs:
             -w /work/experiments/pf-standalone-001/native-launcher \
             pocketforge-mips:ci \
             make test-qemu artifact-manifest
+
+      - name: Connected R2 MIPS regression and candidate inspection
+        run: |
+          docker run --rm -e QEMU_CPU=74Kf -v "$PWD:/work" \
+            -w /work/experiments/pf-connected-001-r2 pocketforge-mips:ci make test-qemu
+
+      - name: Upload Connected R2 candidate evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: connected-r2-candidate-evidence
+          path: |
+            experiments/pf-connected-001-r2/build/core.elf.txt
+            experiments/pf-connected-001-r2/build/SHA256SUMS
+          if-no-files-found: error
 
       - name: Upload regression evidence
         uses: actions/upload-artifact@v4

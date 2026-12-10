@@ -7,6 +7,10 @@ typedef enum { PF_CONN_UNKNOWN, PF_CONN_DOWN, PF_CONN_UP } pf_conn_state;
 typedef struct { pf_conn_state gateway, tailnet, endpoint, service; } pf_connected;
 #define PF_CONNECTED_AP_MAX 12u
 typedef struct { char ssid[33]; int rssi; unsigned auth; } pf_connected_ap;
+typedef enum { PF_USB_UNTESTED, PF_USB_PRESENT, PF_USB_ABSENT, PF_USB_UNKNOWN, PF_USB_UNAVAILABLE } pf_usb_state;
+typedef struct {
+    pf_usb_state inventory, candidate, cdc_binding, acm_path;
+} pf_usb_snapshot;
 typedef struct {
     unsigned page, focus;
     unsigned wifi_count, wifi_focus;
@@ -31,6 +35,9 @@ typedef struct {
     int wifi_reboot_result; /* 0 pending, 1 acknowledged, -1 refused, -2 unknown */
     int wifi_save_requested;
     int wifi_save_result; /* 0 pending, 1 saved, -1 rejected, -2 unknown */
+    /* Optional local-discovery adapter. Zero preserves existing desktop behavior. */
+    int usb_discovery_only, usb_refresh_requested;
+    pf_usb_snapshot usb;
 } pf_connected_menu;
 void pf_connected_menu_input(pf_connected_menu *menu, pf_action action);
 void pf_connected_menu_draw(pf_surface *surface, const pf_connected_menu *menu, const pf_connected *state);
