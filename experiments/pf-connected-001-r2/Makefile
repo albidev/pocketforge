@@ -12,7 +12,7 @@ SDK = $(addprefix $(SDKROOT)/src/,$(addsuffix .c,$(SDK_NAMES))) $(SDKROOT)/vendo
 CORE = core.c usb_discovery.c $(R1)/input_ipc.c $(SDK)
 PROBE_GRAPHICS = $(SDKROOT)/src/graphics.c $(SDKROOT)/src/text.c
 FRONTEND_PROBE = frontend_worker_probe.c status_worker.c $(R1)/input_ipc.c $(PROBE_GRAPHICS)
-.PHONY: fixture test-host cross test-qemu test-stock-threads test-stock-shared-worker build-stock-frontend-worker cross-timing
+.PHONY: fixture test-host cross test-qemu test-stock-threads test-stock-shared-worker build-stock-frontend-worker cross-timing test-stock-status-composition
 build:
 	mkdir -p build
 fixture: | build
@@ -112,3 +112,7 @@ cross-timing: | build
 	sh test_stock_abi.sh
 	awk -f check_stock_abi.awk build/status-timing/core.elf.txt
 	sha256sum build/status-timing/libpf_status_timing.so > build/status-timing/SHA256SUMS
+
+# Local-only stubbed composition using pinned stock runtime, never the deployed core.
+test-stock-status-composition: | build
+	sh stock_status_composition.sh
