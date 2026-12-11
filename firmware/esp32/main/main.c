@@ -32,6 +32,7 @@
 #endif
 #include "driver/gpio.h"
 #include "led_lab.h"
+#include "wifi_detail_wire.h"
 #define PF_XIAO_USER_LED GPIO_NUM_21
 static atomic_bool led_lab_busy;
 static bool led_lab_ready;
@@ -587,6 +588,36 @@ void app_main(void) {
                      (unsigned)association,(unsigned)ip_ready,(unsigned)(ip_ready&&online));
             reply=scan_reply;
         }
+#if defined(PF_XIAO_LED_LAB) && PF_XIAO_LED_LAB
+        /* Explicit owner-local diagnostics only, excluded from default and
+         * protected firmware. Report only this station, never peer data. */
+        if(byte=='\n'&&!strcmp(cmd,"WIFI DETAIL")){
+            wifi_ap_record_t ap={0};
+            unsigned a=radio_ready&&esp_wifi_sta_get_ap_info(&ap)==ESP_OK;
+            unsigned rssi=255,auth=255;
+            if(a){
+                if(ap.rssi<=0&&ap.rssi>=-127)rssi=(unsigned)(-ap.rssi);
+                switch(ap.authmode){
+                    case WIFI_AUTH_OPEN:auth=0;break;
+                    case WIFI_AUTH_WPA2_PSK:auth=1;break;
+                    case WIFI_AUTH_WPA3_PSK:auth=2;break;
+                    case WIFI_AUTH_WPA2_WPA3_PSK:auth=3;break;
+                    default:auth=4;break;
+                }
+            }
+            esp_netif_ip_info_t info={0};
+            esp_netif_dns_info_t dns={0};
+            esp_netif_t *sta=a?esp_netif_get_handle_from_ifkey("WIFI_STA_DEF"):NULL;
+            unsigned i=sta&&atomic_load(&wifi_ready)&&
+                esp_netif_get_ip_info(sta,&info)==ESP_OK&&info.ip.addr!=0;
+            uint32_t primary=0;
+            if(i&&esp_netif_get_dns_info(sta,ESP_NETIF_DNS_MAIN,&dns)==ESP_OK&&
+               dns.ip.type==ESP_IPADDR_TYPE_V4)primary=ntohl(dns.ip.u_addr.ip4.addr);
+            reply=pf_wifi_detail_encode(scan_reply,sizeof scan_reply,a,i,i&&online,rssi,auth,
+                i?ntohl(info.ip.addr):0,i?ntohl(info.gw.addr):0,
+                i?ntohl(info.netmask.addr):0,primary)?scan_reply:"ERR DETAIL\n";
+        }
+#endif
         if(byte=='\n' && !strcmp(cmd,"PROFILE LIST")){
             snprintf(scan_reply,sizeof scan_reply,"PROFILES %u %d\n",profiles.count,profiles.active);
             reply=scan_reply;

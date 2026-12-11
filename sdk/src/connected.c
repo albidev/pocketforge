@@ -97,12 +97,15 @@ static void service_input(pf_connected_menu *m,pf_action a){
     if(a==PF_RIGHT&&m->service_focus<m->service_count){m->service_request=5;m->service_health=0;m->service_result=0;}
 }
 void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
-    if(m->page>(m->usb_discovery_only?7u:6u))m->page=0;
+    if(m->page>(m->usb_discovery_only?9u:6u))m->page=0;
     if(m->focus>4)m->focus=0;
     if(m->usb_discovery_only){
-        if(m->page==7){
-            if(a==PF_BACK){m->page=0;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);}
+        if(m->page>=7){
+            if(a==PF_BACK){m->page=m->page==9?7:0;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);}
             else if(a==PF_ACCEPT){memset(&m->usb,0,sizeof m->usb);m->usb_refresh_requested=1;}
+            else if((m->page==7&&a==PF_RIGHT)||(m->page==9&&a==PF_LEFT)){
+                m->page=m->page==7?9:7;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);
+            }
             return;
         }
         if(m->page==5){
@@ -130,7 +133,7 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
         if(a==PF_DOWN&&m->focus<4)m->focus++;
         if(a==PF_ACCEPT&&m->focus==4){m->page=5;m->usb_detail_page=0;m->usb_refresh_requested=1;}
         else if(a==PF_ACCEPT&&m->focus<2){
-            m->page=7;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);
+            m->page=m->focus==0?7:8;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);
         }
         return;
     }
@@ -201,23 +204,61 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
     if(a==PF_DOWN&&m->focus<4)m->focus++;
     if(a==PF_ACCEPT){m->page=m->focus+1;if(m->page==5){m->wifi_net_valid=0;m->wifi_ready=0;}}
 }
+static const char *detail_ip(uint32_t ip,char out[16]){
+    if(!ip)return "UNKNOWN";
+    snprintf(out,16,"%u.%u.%u.%u",(unsigned)(ip>>24),(unsigned)((ip>>16)&255u),
+             (unsigned)((ip>>8)&255u),(unsigned)(ip&255u));
+    return out;
+}
+static const char *detail_auth(unsigned auth){
+    switch(auth){case 0:return "OPEN";case 1:return "WPA2-PSK";case 2:return "WPA3-PSK";
+        case 3:return "WPA2/WPA3";case 4:return "OTHER";default:return "UNKNOWN";}
+}
 void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_connected *state){
     (void)state; /* Retain SDK signature; live diagnostics use menu telemetry. */
-    if(m->usb_discovery_only&&m->page==7){
+    if(m->usb_discovery_only&&m->page>=7&&m->page<=9){
         pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
-        pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"ESP32 NETWORK STATUS",3,PF_COLOR_CONNECTED);
         int valid=m->usb.net_result==PF_NET_VALID;
-        const char *names[]={"USB CANDIDATE","GATEWAY RESPONSE","WI-FI ASSOCIATION","IP ACQUISITION","TAILNET"};
-        const pf_conn_state values[]={valid?PF_CONN_UP:PF_CONN_UNKNOWN,
-            valid?m->usb.net.associated:PF_CONN_UNKNOWN,
-            valid?m->usb.net.ip:PF_CONN_UNKNOWN,
-            valid?m->usb.net.tailnet:PF_CONN_UNKNOWN};
-        for(unsigned i=0;i<5;i++){
+        const char *names[7],*values[7];unsigned count=0;
+        const char *assoc=label(valid?m->usb.net.associated:PF_CONN_UNKNOWN);
+        const char *ip=label(valid?m->usb.net.ip:PF_CONN_UNKNOWN);
+        const char *tail=label(valid?m->usb.net.tailnet:PF_CONN_UNKNOWN);
+        const char *gateway=label(valid?PF_CONN_UP:PF_CONN_UNKNOWN);
+        char address[16],router[16],mask[16],dns[16],signal[16];
+        const char *heading;
+        if(m->page==9){
+            heading="WI-FI DETAILS";count=7;
+            const pf_wifi_detail *d=&m->usb.wifi_detail;
+            names[0]="IP ADDRESS";values[0]=detail_ip(valid?d->ip:0,address);
+            names[1]="GATEWAY";values[1]=detail_ip(valid?d->gateway:0,router);
+            names[2]="SUBNET MASK";values[2]=detail_ip(valid?d->mask:0,mask);
+            names[3]="MAIN DNS";values[3]=detail_ip(valid?d->dns:0,dns);
+            names[4]="SIGNAL";values[4]="UNKNOWN";
+            if(valid&&d->rssi<=127){snprintf(signal,sizeof signal,"-%u DBM",d->rssi);values[4]=signal;}
+            names[5]="SECURITY";values[5]=valid?detail_auth(d->auth):"UNKNOWN";
+            names[6]="WI-FI ASSOCIATION";values[6]=assoc;
+        }else if(m->page==8){
+            heading="TAILSCALE STATUS";count=6;
+            names[0]="TAILNET";values[0]=tail;
+            names[1]="TAILNET IP";values[1]="NOT REPORTED";
+            names[2]="WI-FI LINK";values[2]=assoc;
+            names[3]="IP ACQUISITION";values[3]=ip;
+            names[4]="USB CANDIDATE";values[4]=usb_label(m->usb.candidate);
+            names[5]="GATEWAY RESPONSE";values[5]=gateway;
+        }else{
+            heading="WI-FI STATUS";count=6;
+            names[0]="WI-FI ASSOCIATION";values[0]=assoc;
+            names[1]="IP ACQUISITION";values[1]=ip;
+            names[2]="NETWORK NAME";values[2]="NOT REPORTED";
+            names[3]="TAILNET";values[3]=tail;
+            names[4]="USB CANDIDATE";values[4]=usb_label(m->usb.candidate);
+            names[5]="GATEWAY RESPONSE";values[5]=gateway;
+        }
+        pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,heading,3,PF_COLOR_CONNECTED);
+        for(unsigned i=0;i<count;i++){
             int y=pf_list_row(s,i,0);
             pf_text_draw(s,PF_MARGIN+12,y+12,names[i],2,PF_COLOR_TEXT);
-            const char *v=i?label(values[i-1]):usb_label(m->usb.candidate);
-            int up=i?values[i-1]==PF_CONN_UP:m->usb.candidate==PF_USB_PRESENT;
-            pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,v,2,up?PF_COLOR_CONNECTED:PF_COLOR_MUTED);
+            pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,values[i],2,PF_COLOR_MUTED);
         }
         const char *hint="A TO READ / STATUS ONLY";
         switch(m->usb.net_result){
@@ -228,11 +269,12 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             case PF_NET_IO_ERROR:hint="USB I/O UNKNOWN";break;
             case PF_NET_INVALID_REPLY:hint="INVALID STATUS REPLY";break;
             case PF_NET_CLEANUP_UNKNOWN:hint="CLEANUP UNKNOWN";break;
+            case PF_NET_UNSUPPORTED:hint="DETAILS NOT SUPPORTED BY FIRMWARE";break;
             default:break;
         }
-        pf_text_draw(s,PF_MARGIN,pf_list_row_y(5),"ESP32 REPORTED / NO R36S NETWORK",1,PF_COLOR_MUTED);
+        if(count<7)pf_text_draw(s,PF_MARGIN,pf_list_row_y(6),"ESP32 REPORTED / NO R36S NETWORK",1,PF_COLOR_MUTED);
         pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,hint,1,PF_COLOR_MUTED);
-        pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,"LOCAL STATUS ONLY");
+        pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,m->page==7?"RIGHT DETAILS":m->page==9?"LEFT STATUS":"LOCAL STATUS ONLY");
         return;
     }
     if(m->usb_discovery_only&&m->page==5){

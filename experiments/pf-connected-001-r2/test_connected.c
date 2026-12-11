@@ -52,19 +52,24 @@ int main(int argc,char **argv){
     reset_oracle();assert(retro_load_game(&g));retro_run();compare();
 #define PRESS(id,action) do { \
     keys=1u<<(id);retro_run();pf_launcher_input(&oracle,(action)); \
-    if(menu.usb_refresh_requested){menu.usb=(menu.page==7?pf_usb_net_status:menu.usb_detail_page==4?pf_usb_led_test:menu.usb_detail_page==3?pf_usb_live_descriptor:menu.usb_detail_page==2?pf_usb_probe:pf_usb_discover)(getenv("PF_R2_USB_ROOT"),getenv("PF_R2_DEV_ROOT"),getenv("PF_R2_DRIVER_ROOT"),getenv("PF_R2_MODULE_ROOT"));menu.usb_refresh_requested=0;} \
+    if(menu.usb_refresh_requested){menu.usb=(menu.page==9?pf_usb_wifi_detail:menu.page>=7?pf_usb_net_status:menu.usb_detail_page==4?pf_usb_led_test:menu.usb_detail_page==3?pf_usb_live_descriptor:menu.usb_detail_page==2?pf_usb_probe:pf_usb_discover)(getenv("PF_R2_USB_ROOT"),getenv("PF_R2_DEV_ROOT"),getenv("PF_R2_DRIVER_ROOT"),getenv("PF_R2_MODULE_ROOT"));menu.usb_refresh_requested=0;} \
     compare();keys=0;retro_run();compare(); \
 } while(0)
     PRESS(7,PF_RIGHT);PRESS(5,PF_DOWN);PRESS(8,PF_ACCEPT);
     assert(oracle.selected==PF_MODE_CONNECTED&&oracle.opened&&menu.page==0&&menu.focus==4);
     PRESS(4,PF_UP);PRESS(8,PF_ACCEPT);assert(menu.page==0);
     PRESS(4,PF_UP);PRESS(8,PF_ACCEPT);assert(menu.page==0);
-    PRESS(4,PF_UP);PRESS(8,PF_ACCEPT);assert(menu.page==7&&menu.focus==1);
+    PRESS(4,PF_UP);PRESS(8,PF_ACCEPT);assert(menu.page==8&&menu.focus==1);
     assert(menu.usb.net_result==PF_NET_NOT_TESTED&&!menu.usb_refresh_requested);
     PRESS(8,PF_ACCEPT);assert(menu.usb.net_result==PF_NET_UNAVAILABLE);
     assert(menu.usb.net.tailnet==PF_CONN_UNKNOWN);
     PRESS(0,PF_BACK);assert(menu.page==0&&menu.focus==1&&menu.usb.net_result==PF_NET_NOT_TESTED);
     PRESS(4,PF_UP);PRESS(8,PF_ACCEPT);assert(menu.page==7&&menu.focus==0);
+    PRESS(7,PF_RIGHT);assert(menu.page==9&&menu.usb.net_result==PF_NET_NOT_TESTED);
+    PRESS(8,PF_ACCEPT);assert(menu.usb.net_result==PF_NET_UNAVAILABLE&&menu.usb.wifi_detail.ip==0);
+    PRESS(6,PF_LEFT);assert(menu.page==7&&menu.usb.net_result==PF_NET_NOT_TESTED);
+    PRESS(7,PF_RIGHT);assert(menu.page==9);
+    PRESS(0,PF_BACK);assert(menu.page==7);
     PRESS(0,PF_BACK);assert(menu.page==0&&menu.focus==0);
     PRESS(5,PF_DOWN);PRESS(5,PF_DOWN);PRESS(5,PF_DOWN);PRESS(5,PF_DOWN);PRESS(8,PF_ACCEPT);
     assert(menu.page==5&&menu.usb.candidate==PF_USB_PRESENT&&menu.usb.cdc_binding==PF_USB_PRESENT);

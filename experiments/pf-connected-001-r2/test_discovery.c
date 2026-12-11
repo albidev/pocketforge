@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #define _LARGEFILE64_SOURCE 1
 #include "usb_discovery.h"
+#include "../../firmware/esp32/gateway/wifi_detail_wire.h"
+#include <string.h>
 #include "stock_stat.h"
 #include <fcntl.h>
 #include <unistd.h>
@@ -159,6 +161,28 @@ static void check_net_report(void){
     assert(!pf_net_report_parse((const unsigned char*)valid[0],10,NULL));
     puts("PASS fixed NET report parser (4 valid, 13 invalid)");
 }
+static void check_wifi_detail(void){
+    char frame[64];
+    pf_net_report r;pf_wifi_detail d;
+    assert(pf_wifi_detail_encode(frame,sizeof frame,1,1,1,42,1,0xc0a80169,0xc0a80101,0xffffff00,0xc0a80101));
+    assert(strlen(frame)==PF_WIFI_DETAIL_WIRE_LEN);
+    assert(pf_wifi_detail_parse((const unsigned char*)frame,strlen(frame),&r,&d));
+    assert(r.associated==PF_CONN_UP&&r.ip==PF_CONN_UP&&r.tailnet==PF_CONN_UP);
+    assert(d.ip==0xc0a80169&&d.gateway==0xc0a80101&&d.mask==0xffffff00&&d.dns==0xc0a80101&&d.rssi==42&&d.auth==1);
+    assert(!pf_wifi_detail_parse((const unsigned char*)frame,53,&r,&d));
+    assert(r.ip==PF_CONN_UNKNOWN&&d.ip==0);
+    frame[18]='z';assert(!pf_wifi_detail_parse((const unsigned char*)frame,54,&r,&d));
+    assert(pf_wifi_detail_encode(frame,sizeof frame,0,0,0,255,255,0,0,0,0));
+    assert(pf_wifi_detail_parse((const unsigned char*)frame,54,&r,&d));
+    assert(r.ip==PF_CONN_DOWN&&d.ip==0&&d.rssi==255&&d.auth==255);
+    frame[18]='1';assert(!pf_wifi_detail_parse((const unsigned char*)frame,54,&r,&d));
+    assert(!pf_wifi_detail_encode(frame,sizeof frame,0,1,0,255,255,0,0,0,0));
+    assert(!pf_wifi_detail_encode(frame,sizeof frame,1,0,0,42,1,1,0,0,0));
+    assert(!pf_wifi_detail_encode(frame,54,1,0,0,42,1,0,0,0,0));
+    assert(!pf_wifi_detail_parse(NULL,54,&r,&d));
+    assert(!pf_wifi_detail_parse((const unsigned char*)"ERR COMMAND\n",12,&r,&d));
+    puts("PASS fixed Wi-Fi detail wire roundtrip and rejection");
+}
 static void check_net_rejection(const char *root,const char *name){
     char usb[512],dev[512];
     int a=snprintf(usb,sizeof usb,"%s/%s/usb",root,name);
@@ -167,6 +191,9 @@ static void check_net_rejection(const char *root,const char *name){
     pf_usb_snapshot r=pf_usb_net_status(usb,dev,NULL,NULL);
     assert(r.net_result==PF_NET_UNAVAILABLE);
     assert(r.net.associated==PF_CONN_UNKNOWN&&r.net.ip==PF_CONN_UNKNOWN&&r.net.tailnet==PF_CONN_UNKNOWN);
+    assert(r.usbfs_open==PF_USB_UNTESTED);
+    r=pf_usb_wifi_detail(usb,dev,NULL,NULL);
+    assert(r.net_result==PF_NET_UNAVAILABLE&&r.wifi_detail.ip==0);
     assert(r.usbfs_open==PF_USB_UNTESTED);
 }
 static void check_led_ack(void){
@@ -218,7 +245,7 @@ int main(int argc,char **argv){
     check_probe(argv[1],"usbfs-missing-node",U);
     check_probe(argv[1],"usbfs-ambiguous",U);
     check_probe(argv[1],"usbfs-bad-descriptor",U);
-    check_headers();check_led_ack();check_led_preflight_detail();check_led_zero_policy();check_led_session_policy();check_net_report();
+    check_headers();check_led_ack();check_led_preflight_detail();check_led_zero_policy();check_led_session_policy();check_net_report();check_wifi_detail();
     check_net_rejection(argv[1],"led-cdc");
     check_net_rejection(argv[1],"led-vendor");
     check_net_rejection(argv[1],"usbfs-ambiguous");

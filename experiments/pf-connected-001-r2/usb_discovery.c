@@ -164,6 +164,42 @@ int pf_net_report_parse(const unsigned char *data,size_t n,pf_net_report *report
     report->tailnet=t=='1'?PF_CONN_UP:PF_CONN_DOWN;
     return 1;
 }
+static int detail_hex(const unsigned char *s,unsigned n,uint32_t *value){
+    uint32_t v=0;
+    for(unsigned i=0;i<n;i++){
+        unsigned ch=s[i],d;
+        if(ch>='0'&&ch<='9')d=ch-'0';
+        else if(ch>='a'&&ch<='f')d=ch-'a'+10;
+        else return 0;
+        v=(v<<4)|d;
+    }
+    *value=v;return 1;
+}
+int pf_wifi_detail_parse(const unsigned char *data,size_t n,pf_net_report *net,pf_wifi_detail *detail){
+    if(net)*net=(pf_net_report){0};
+    if(detail)*detail=(pf_wifi_detail){0};
+    if(!net||!detail||!data||n!=54||memcmp(data,"WFD1 ",5)||
+       data[6]!=' '||data[8]!=' '||data[10]!=' '||data[14]!=' '||
+       data[17]!=' '||data[26]!=' '||data[35]!=' '||data[44]!=' '||data[53]!='\n')return 0;
+    unsigned char status[10]={'N','E','T',' ',data[5],' ',data[7],' ',data[9],'\n'};
+    pf_net_report r;
+    if(!pf_net_report_parse(status,sizeof status,&r))return 0;
+    pf_wifi_detail d={0};
+    for(unsigned i=11;i<14;i++){
+        if(data[i]<'0'||data[i]>'9')return 0;
+        d.rssi=d.rssi*10u+(unsigned)(data[i]-'0');
+    }
+    uint32_t auth;
+    if(!detail_hex(data+15,2,&auth)||(auth>4&&auth!=255)||
+       (d.rssi>127&&d.rssi!=255)||
+       !detail_hex(data+18,8,&d.ip)||!detail_hex(data+27,8,&d.gateway)||
+       !detail_hex(data+36,8,&d.mask)||!detail_hex(data+45,8,&d.dns))return 0;
+    d.auth=(unsigned)auth;
+    if((r.associated!=PF_CONN_UP&&(d.rssi!=255||d.auth!=255))||
+       (r.ip!=PF_CONN_UP&&(d.ip||d.gateway||d.mask||d.dns))||
+       (r.ip==PF_CONN_UP&&!d.ip))return 0;
+    *net=r;*detail=d;return 1;
+}
 #if defined(__linux__)
 /* Only the board's CDC data interface is eligible. A different interface
  * (including JTAG) is never selected. Read bounded cached configuration data. */
@@ -258,7 +294,7 @@ static void led_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsign
 }
 /* Separate, fixed read-only board telemetry. No caller-supplied command,
  * automatic retry, network connection or configuration operation. */
-static void net_status_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsigned out){
+static void net_status_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsigned out,int wifi_detail){
     r->net_result=PF_NET_IO_ERROR;
     if(ioctl(fd,USBDEVFS_CLAIMINTERFACE,&iface)<0)return;
     unsigned char reply[64]={0};
@@ -278,14 +314,22 @@ static void net_status_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in
     if(action==PF_LED_PREFLIGHT_PREPARED){
         r->net_result=PF_NET_PREPARED;
     }else if(action==PF_LED_PREFLIGHT_SEND){
-        char fixed[]="NET STATUS\n";
-        struct usbdevfs_bulktransfer tx={.ep=out,.len=sizeof fixed-1,.timeout=200,.data=fixed};
-        if(ioctl(fd,USBDEVFS_BULK,&tx)==(int)(sizeof fixed-1)){
+        char status_request[]="NET STATUS\n";
+        char detail_request[]="WIFI DETAIL\n";
+        unsigned len=wifi_detail?sizeof detail_request-1:sizeof status_request-1;
+        struct usbdevfs_bulktransfer tx={.ep=out,.len=len,.timeout=200,
+            .data=wifi_detail?(void*)detail_request:(void*)status_request};
+        if(ioctl(fd,USBDEVFS_BULK,&tx)==(int)len){
             rx.timeout=400;
             int got=ioctl(fd,USBDEVFS_BULK,&rx);
             if(got>=0){
-                r->net_result=pf_net_report_parse(reply,(size_t)got,&r->net)?
-                    PF_NET_VALID:PF_NET_INVALID_REPLY;
+                if(wifi_detail&&got==12&&!memcmp(reply,"ERR COMMAND\n",12))
+                    r->net_result=PF_NET_UNSUPPORTED;
+                else{
+                    int valid=wifi_detail?pf_wifi_detail_parse(reply,(size_t)got,&r->net,&r->wifi_detail):
+                        pf_net_report_parse(reply,(size_t)got,&r->net);
+                    r->net_result=valid?PF_NET_VALID:PF_NET_INVALID_REPLY;
+                }
             }
         }
     }else if(saw_data&&reads==PF_LED_PREFLIGHT_MAX_READS&&
@@ -293,7 +337,7 @@ static void net_status_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in
         r->net_result=PF_NET_PREP_LIMIT;
     }
     if(ioctl(fd,USBDEVFS_RELEASEINTERFACE,&iface)!=0){
-        r->net=(pf_net_report){0};
+        r->net=(pf_net_report){0};r->wifi_detail=(pf_wifi_detail){0};
         r->net_result=PF_NET_CLEANUP_UNKNOWN;
     }
 }
@@ -338,11 +382,12 @@ static void probe_header(pf_usb_snapshot *r,const char *path,unsigned bus,unsign
             else r->usbfs_live_descriptor=pf_usb_header_matches(expected,response,(size_t)got)?PF_USB_PRESENT:PF_USB_ABSENT;
         }
         if(live==2&&r->usbfs_live_descriptor==PF_USB_PRESENT)led_once(r,fd,iface,in,out);
-        if(live==3&&r->usbfs_live_descriptor==PF_USB_PRESENT)net_status_once(r,fd,iface,in,out);
+        if((live==3||live==4)&&r->usbfs_live_descriptor==PF_USB_PRESENT)
+            net_status_once(r,fd,iface,in,out,live==4);
     }
     r->usbfs_closed=close(fd)==0?PF_USB_PRESENT:PF_USB_UNKNOWN;
-    if(live==3&&r->usbfs_closed!=PF_USB_PRESENT){
-        r->net=(pf_net_report){0};r->net_result=PF_NET_CLEANUP_UNKNOWN;
+    if((live==3||live==4)&&r->usbfs_closed!=PF_USB_PRESENT){
+        r->net=(pf_net_report){0};r->wifi_detail=(pf_wifi_detail){0};r->net_result=PF_NET_CLEANUP_UNKNOWN;
     }
 #else
     (void)path;(void)bus;(void)address;(void)expected;(void)live;(void)iface;(void)in;(void)out;
@@ -367,7 +412,7 @@ static void usbfs_metadata(pf_usb_snapshot *r,const char *root,const char *candi
     r->usbfs_write=path_access(path,W_OK);
     if(probe&&r->usbfs_descriptor==PF_USB_PRESENT){
         unsigned iface=0,in=0,out=0;
-        if(probe==3||probe==4){
+        if(probe==3||probe==4||probe==5){
 #if defined(__linux__)
             if(!led_interface(root,candidate,&iface,&in,&out)){
                 r->led_interface=PF_USB_UNKNOWN;return;
@@ -397,7 +442,7 @@ static pf_usb_snapshot discover(const char *sys_usb,const char *dev,
         .usbfs_live_descriptor=PF_USB_UNTESTED,
         .led_interface=PF_USB_UNTESTED,.led_claim=PF_USB_UNTESTED,
         .led_request=PF_USB_UNTESTED,.led_ack=PF_USB_UNTESTED,.led_release=PF_USB_UNTESTED,
-        .net_result=probe==4?PF_NET_UNAVAILABLE:PF_NET_NOT_TESTED
+        .net_result=probe>=4?PF_NET_UNAVAILABLE:PF_NET_NOT_TESTED
     };
     if(dev)r.acm_path=acm_paths(dev);
     if(!sys_usb)return r;
@@ -484,4 +529,9 @@ pf_usb_snapshot pf_usb_led_test(const char *sys_usb,const char *dev,
 pf_usb_snapshot pf_usb_net_status(const char *sys_usb,const char *dev,
                                  const char *sys_drivers,const char *sys_modules){
     return discover(sys_usb,dev,sys_drivers,sys_modules,4);
+}
+
+pf_usb_snapshot pf_usb_wifi_detail(const char *sys_usb,const char *dev,
+                                  const char *sys_drivers,const char *sys_modules){
+    return discover(sys_usb,dev,sys_drivers,sys_modules,5);
 }
