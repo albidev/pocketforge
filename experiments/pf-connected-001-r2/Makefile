@@ -26,6 +26,8 @@ test-host: fixture
 	./build/test-status-timing
 	$(HOST_CC) $(FLAGS) status_source.c test_status_source.c -o build/test-status-source
 	./build/test-status-source
+	$(HOST_CC) $(FLAGS) -pthread status_source.c status_worker.c status_poll_policy.c status_controller.c test_status_source_composition.c -o build/test-status-source-composition
+	./build/test-status-source-composition
 	$(HOST_CC) $(FLAGS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker
 	./build/test-status-worker
 	$(HOST_CC) $(FLAGS) -pthread status_poll_policy.c status_worker.c status_controller.c test_status_controller.c -o build/test-status-controller
@@ -65,6 +67,8 @@ test-qemu: cross cross-timing
 	$(QEMU) -L $(SYSROOT) build/test-status-timing-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_source.c test_status_source.c -o build/test-status-source-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-source-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread status_source.c status_worker.c status_poll_policy.c status_controller.c test_status_source_composition.c -o build/test-status-source-composition-mips
+	$(QEMU) -L $(SYSROOT) build/test-status-source-composition-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-worker-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread status_poll_policy.c status_worker.c status_controller.c test_status_controller.c -o build/test-status-controller-mips
