@@ -4,6 +4,10 @@
 #include "pf_launcher.h"
 #include "usb_discovery.h"
 #include <string.h>
+#ifdef PF_R2_TIMING_DIAG
+#include <sys/time.h>
+#include "status_timing.h"
+#endif
 #ifdef PF_LAUNCHER_TEST
 #include <stdlib.h>
 #endif
@@ -58,8 +62,23 @@ static struct pf_input_ipc ipc;
 static struct pf_nav nav;
 static bool loaded,attached,dirty;
 static enum retro_pixel_format format;
+#ifdef PF_R2_TIMING_DIAG
+static pf_status_timing timing;
+static unsigned timing_page(void){
+    return launcher.connected_menu&&launcher.selected==PF_MODE_CONNECTED&&launcher.opened&&
+        connected.page>=7&&connected.page<=9?connected.page:0;
+}
+static pf_timing_stamp timing_stamp(void){
+    struct timeval t={0};
+    if(gettimeofday(&t,0)!=0)return (pf_timing_stamp){0};
+    return (pf_timing_stamp){1,(int64_t)t.tv_sec,(int32_t)t.tv_usec};
+}
+#endif
 static void close_session(void){
     loaded=false; attached=false;
+#ifdef PF_R2_TIMING_DIAG
+    timing=(pf_status_timing){0};
+#endif
     launcher.connected_menu=NULL;
     memset(&connected,0,sizeof connected);
     launcher.catalog=NULL; launcher.matches=NULL; launcher.match_capacity=0;
@@ -67,6 +86,9 @@ static void close_session(void){
     (void)pf_input_detach(&ipc);
 }
 static void reset_launcher(void){
+#ifdef PF_R2_TIMING_DIAG
+    timing=(pf_status_timing){0};
+#endif
     memset(&launcher,0,sizeof launcher);
     memset(&connected,0,sizeof connected);
 #ifdef PF_LAUNCHER_TEST
@@ -83,6 +105,9 @@ static void reset_launcher(void){
 }
 static void draw(void){
     pf_launcher_draw(&surface,&launcher);
+#ifdef PF_R2_TIMING_DIAG
+    if(timing_page())pf_status_timing_draw(&surface,&timing);
+#endif
     for(size_t i=0;i<W*H;i++){
         uint32_t c=pixels[i];
         unsigned r=(c>>19)&31u,g=(c>>10)&63u,b=(c>>3)&31u;
@@ -128,7 +153,15 @@ API void retro_run(void){
     unsigned lr=0;
     if(!attached&&input)for(unsigned i=0;i<16;i++)if(input(0,1,0,i))lr|=1u<<i;
     int a=pf_nav_step(&nav,attached,s.word0,lr);
-    if(a!=PF_NAV_NONE){pf_launcher_input(&launcher,(pf_action)a);dirty=true;}
+    if(a!=PF_NAV_NONE){
+#ifdef PF_R2_TIMING_DIAG
+        unsigned prior=timing_page();
+#endif
+        pf_launcher_input(&launcher,(pf_action)a);dirty=true;
+#ifdef PF_R2_TIMING_DIAG
+        if(prior!=timing_page())timing=(pf_status_timing){0};
+#endif
+    }
     if(launcher.connected_menu&&launcher.selected==PF_MODE_CONNECTED&&launcher.opened&&
        (connected.page==5||(connected.page>=7&&connected.page<=9))&&connected.usb_refresh_requested){
         pf_usb_snapshot (*scan)(const char*,const char*,const char*,const char*)=
@@ -137,12 +170,18 @@ API void retro_run(void){
             connected.usb_detail_page==4?pf_usb_led_test:
             connected.usb_detail_page==3?pf_usb_live_descriptor:
             connected.usb_detail_page==2?pf_usb_probe:pf_usb_discover;
+#ifdef PF_R2_TIMING_DIAG
+        pf_timing_stamp before=timing_page()?timing_stamp():(pf_timing_stamp){0};
+#endif
 #ifdef PF_LAUNCHER_TEST
         connected.usb=scan(getenv("PF_R2_USB_ROOT"),getenv("PF_R2_DEV_ROOT"),
                                       getenv("PF_R2_DRIVER_ROOT"),getenv("PF_R2_MODULE_ROOT"));
 #else
         connected.usb=scan("/sys/bus/usb/devices","/dev",
                                       "/sys/bus/usb/drivers","/sys/module");
+#endif
+#ifdef PF_R2_TIMING_DIAG
+        if(timing_page())timing=pf_status_timing_measure(before,timing_stamp(),connected.usb.usbfs_closed);
 #endif
         connected.usb_refresh_requested=0;dirty=true;
     }
