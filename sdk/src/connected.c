@@ -97,9 +97,14 @@ static void service_input(pf_connected_menu *m,pf_action a){
     if(a==PF_RIGHT&&m->service_focus<m->service_count){m->service_request=5;m->service_health=0;m->service_result=0;}
 }
 void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
-    if(m->page>6)m->page=0;
+    if(m->page>(m->usb_discovery_only?7u:6u))m->page=0;
     if(m->focus>4)m->focus=0;
     if(m->usb_discovery_only){
+        if(m->page==7){
+            if(a==PF_BACK){m->page=0;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);}
+            else if(a==PF_ACCEPT){memset(&m->usb,0,sizeof m->usb);m->usb_refresh_requested=1;}
+            return;
+        }
         if(m->page==5){
             if(a==PF_BACK){m->page=0;m->usb_refresh_requested=0;m->usb_detail_page=0;}
             else if(a==PF_ACCEPT)m->usb_refresh_requested=1;
@@ -124,6 +129,9 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
         if(a==PF_UP&&m->focus)m->focus--;
         if(a==PF_DOWN&&m->focus<4)m->focus++;
         if(a==PF_ACCEPT&&m->focus==4){m->page=5;m->usb_detail_page=0;m->usb_refresh_requested=1;}
+        else if(a==PF_ACCEPT&&m->focus<2){
+            m->page=7;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);
+        }
         return;
     }
     if(m->page==1&&m->wifi_editor){
@@ -195,6 +203,38 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
 }
 void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_connected *state){
     (void)state; /* Retain SDK signature; live diagnostics use menu telemetry. */
+    if(m->usb_discovery_only&&m->page==7){
+        pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
+        pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,"ESP32 NETWORK STATUS",3,PF_COLOR_CONNECTED);
+        int valid=m->usb.net_result==PF_NET_VALID;
+        const char *names[]={"USB CANDIDATE","GATEWAY RESPONSE","WI-FI ASSOCIATION","IP ACQUISITION","TAILNET"};
+        const pf_conn_state values[]={valid?PF_CONN_UP:PF_CONN_UNKNOWN,
+            valid?m->usb.net.associated:PF_CONN_UNKNOWN,
+            valid?m->usb.net.ip:PF_CONN_UNKNOWN,
+            valid?m->usb.net.tailnet:PF_CONN_UNKNOWN};
+        for(unsigned i=0;i<5;i++){
+            int y=pf_list_row(s,i,0);
+            pf_text_draw(s,PF_MARGIN+12,y+12,names[i],2,PF_COLOR_TEXT);
+            const char *v=i?label(values[i-1]):usb_label(m->usb.candidate);
+            int up=i?values[i-1]==PF_CONN_UP:m->usb.candidate==PF_USB_PRESENT;
+            pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,v,2,up?PF_COLOR_CONNECTED:PF_COLOR_MUTED);
+        }
+        const char *hint="A TO READ / STATUS ONLY";
+        switch(m->usb.net_result){
+            case PF_NET_VALID:hint="LAST SAMPLE / A TO REFRESH";break;
+            case PF_NET_UNAVAILABLE:hint="NO VERIFIED USB SESSION";break;
+            case PF_NET_PREPARED:hint="RX QUIET / A TO REFRESH";break;
+            case PF_NET_PREP_LIMIT:hint="RX PREP LIMIT";break;
+            case PF_NET_IO_ERROR:hint="USB I/O UNKNOWN";break;
+            case PF_NET_INVALID_REPLY:hint="INVALID STATUS REPLY";break;
+            case PF_NET_CLEANUP_UNKNOWN:hint="CLEANUP UNKNOWN";break;
+            default:break;
+        }
+        pf_text_draw(s,PF_MARGIN,pf_list_row_y(5),"ESP32 REPORTED / NO R36S NETWORK",1,PF_COLOR_MUTED);
+        pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,hint,1,PF_COLOR_MUTED);
+        pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,"LOCAL STATUS ONLY");
+        return;
+    }
     if(m->usb_discovery_only&&m->page==5){
         pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
         if(m->usb_detail_page==4){
@@ -427,8 +467,8 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
         int y=pf_list_row(s,i,i==m->focus);
         pf_text_draw(s,PF_MARGIN+12,y+12,sections[i],2,PF_COLOR_TEXT);
         if(m->usb_discovery_only&&i!=4)
-            pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,"NOT AVAILABLE",2,PF_COLOR_MUTED);
+            pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,y+12,i<2?"STATUS ONLY":"NOT AVAILABLE",2,PF_COLOR_MUTED);
     }
-    pf_footer(s,"SELECT",!m->usb_discovery_only||m->focus==4,PF_COLOR_CONNECTED,
-              m->usb_discovery_only&&m->focus!=4?"ADAPTER REQUIRED":0);
+    pf_footer(s,"SELECT",!m->usb_discovery_only||m->focus==4||m->focus<2,PF_COLOR_CONNECTED,
+              m->usb_discovery_only?(m->focus<2?"STATUS ONLY":m->focus!=4?"ADAPTER REQUIRED":0):0);
 }

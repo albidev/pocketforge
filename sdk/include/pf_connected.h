@@ -15,6 +15,12 @@ typedef enum {
     PF_LED_DETAIL_SEND_SHORT, PF_LED_DETAIL_PREFLIGHT_PRIOR_ACK,
     PF_LED_DETAIL_PREPARED, PF_LED_DETAIL_PREP_LIMIT
 } pf_led_detail;
+typedef enum {
+    PF_NET_NOT_TESTED, PF_NET_UNAVAILABLE, PF_NET_PREPARED,
+    PF_NET_PREP_LIMIT, PF_NET_IO_ERROR, PF_NET_INVALID_REPLY,
+    PF_NET_CLEANUP_UNKNOWN, PF_NET_VALID
+} pf_net_result;
+typedef struct { pf_conn_state associated, ip, tailnet; } pf_net_report;
 typedef struct {
     pf_usb_state inventory, candidate, cdc_binding, acm_path;
     pf_usb_state cdc_interface, cdc_driver, cdc_module;
@@ -23,6 +29,8 @@ typedef struct {
     pf_usb_state usbfs_live_descriptor;
     pf_usb_state led_interface, led_claim, led_request, led_ack, led_release;
     pf_led_detail led_detail;
+    pf_net_result net_result;
+    pf_net_report net;
 } pf_usb_snapshot;
 typedef struct {
     unsigned page, focus;

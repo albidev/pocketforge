@@ -137,6 +137,38 @@ static void check_led_session_policy(void){
     assert(pf_usb_led_preflight_action(empty,6,0)==PF_LED_PREFLIGHT_STOP);
     puts("PASS LED session preparation policy (17/17)");
 }
+static void check_net_report(void){
+    static const char *valid[]={"NET 0 0 0\n","NET 1 0 0\n","NET 1 1 0\n","NET 1 1 1\n"};
+    static const char *invalid[]={"NET 0 1 0\n","NET 0 0 1\n","NET 1 0 1\n",
+        "NET 0 1 1\n","NET 2 1 1\n","NET 1 1 1","NET 1 1 1\r\n",
+        "NET 1 1 1\nX","NET 1  1 1\n","OK LED SCHEDULED\n",""};
+    pf_net_report r;
+    for(unsigned i=0;i<4;i++){
+        assert(pf_net_report_parse((const unsigned char*)valid[i],10,&r));
+        assert(r.associated==(i>=1?PF_CONN_UP:PF_CONN_DOWN));
+        assert(r.ip==(i>=2?PF_CONN_UP:PF_CONN_DOWN));
+        assert(r.tailnet==(i>=3?PF_CONN_UP:PF_CONN_DOWN));
+    }
+    for(unsigned i=0;i<sizeof invalid/sizeof invalid[0];i++){
+        r=(pf_net_report){PF_CONN_UP,PF_CONN_UP,PF_CONN_UP};
+        size_t n=0;while(invalid[i][n])++n;
+        assert(!pf_net_report_parse((const unsigned char*)invalid[i],n,&r));
+        assert(r.associated==PF_CONN_UNKNOWN&&r.ip==PF_CONN_UNKNOWN&&r.tailnet==PF_CONN_UNKNOWN);
+    }
+    assert(!pf_net_report_parse(NULL,10,&r));
+    assert(!pf_net_report_parse((const unsigned char*)valid[0],10,NULL));
+    puts("PASS fixed NET report parser (4 valid, 13 invalid)");
+}
+static void check_net_rejection(const char *root,const char *name){
+    char usb[512],dev[512];
+    int a=snprintf(usb,sizeof usb,"%s/%s/usb",root,name);
+    int b=snprintf(dev,sizeof dev,"%s/%s/dev",root,name);
+    assert(a>0&&a<(int)sizeof usb&&b>0&&b<(int)sizeof dev);
+    pf_usb_snapshot r=pf_usb_net_status(usb,dev,NULL,NULL);
+    assert(r.net_result==PF_NET_UNAVAILABLE);
+    assert(r.net.associated==PF_CONN_UNKNOWN&&r.net.ip==PF_CONN_UNKNOWN&&r.net.tailnet==PF_CONN_UNKNOWN);
+    assert(r.usbfs_open==PF_USB_UNTESTED);
+}
 static void check_led_ack(void){
     static const unsigned char ack[]="OK LED SCHEDULED\n";
     static const unsigned char busy[]="ERR LED_BUSY\n";
@@ -186,7 +218,12 @@ int main(int argc,char **argv){
     check_probe(argv[1],"usbfs-missing-node",U);
     check_probe(argv[1],"usbfs-ambiguous",U);
     check_probe(argv[1],"usbfs-bad-descriptor",U);
-    check_headers();check_led_ack();check_led_preflight_detail();check_led_zero_policy();check_led_session_policy();
+    check_headers();check_led_ack();check_led_preflight_detail();check_led_zero_policy();check_led_session_policy();check_net_report();
+    check_net_rejection(argv[1],"led-cdc");
+    check_net_rejection(argv[1],"led-vendor");
+    check_net_rejection(argv[1],"usbfs-ambiguous");
+    check_net_rejection(argv[1],"missing");
+    puts("PASS fixed NET status synthetic rejection (4/4)");
 #if defined(__linux__)
     check_led_metadata(argv[1],"led-cdc",P,A);
     check_led_metadata(argv[1],"led-vendor",U,U);

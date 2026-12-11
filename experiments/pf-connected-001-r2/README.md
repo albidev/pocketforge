@@ -31,3 +31,8 @@ Fourth page, explicit A: one standard device descriptor IN request only, after f
 ## R2.1c4 follow-up
 
 Fifth page: one fixed local LED diagnostic on explicit A, exact ACK, interface release and handle close; visual observation required. No generic payload interface, no network/remote functions. Existing firmware LED Lab validated on Mac. See [checkpoint](../../docs/PF_CONNECTED_001.md). PR #73 CI 15/15, stock ABI audit and maintainer-reported physical acceptance 10/10 PASS. Deployment transcript and broader regressions remain open; see [physical checkpoint](../../docs/PF_CONNECTED_001.md#r21c4-physical-checkpoint--2026-12-10).
+
+
+## R2.2a — Local ESP32 status view
+
+See [R2.2a scope and acceptance](../../docs/PF_CONNECTED_R22A.md). Wi-Fi and Tailscale menu entries open the same read-only board-reported status page. No configuration or pairing action is enabled, and no R36S network access is provided. CI and physical acceptance pending.

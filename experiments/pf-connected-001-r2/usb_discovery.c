@@ -149,6 +149,21 @@ pf_led_preflight_action pf_usb_led_preflight_action(pf_led_detail detail,unsigne
     }
     return pf_usb_led_recheck_zero(detail,reads)?PF_LED_PREFLIGHT_READ:PF_LED_PREFLIGHT_STOP;
 }
+/* Accept only the complete firmware status line and consistent flags.
+ * No identifiers, addresses, credentials or arbitrary text leave this parser. */
+int pf_net_report_parse(const unsigned char *data,size_t n,pf_net_report *report){
+    if(!report)return 0;
+    *report=(pf_net_report){0};
+    if(!data||n!=10||memcmp(data,"NET ",4)||data[5]!=' '||
+       data[7]!=' '||data[9]!='\n')return 0;
+    unsigned a=data[4],i=data[6],t=data[8];
+    if((a!='0'&&a!='1')||(i!='0'&&i!='1')||(t!='0'&&t!='1')||
+       (i=='1'&&a!='1')||(t=='1'&&i!='1'))return 0;
+    report->associated=a=='1'?PF_CONN_UP:PF_CONN_DOWN;
+    report->ip=i=='1'?PF_CONN_UP:PF_CONN_DOWN;
+    report->tailnet=t=='1'?PF_CONN_UP:PF_CONN_DOWN;
+    return 1;
+}
 #if defined(__linux__)
 /* Only the board's CDC data interface is eligible. A different interface
  * (including JTAG) is never selected. Read bounded cached configuration data. */
@@ -241,6 +256,47 @@ static void led_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsign
     }
     r->led_release=ioctl(fd,USBDEVFS_RELEASEINTERFACE,&iface)==0?PF_USB_PRESENT:PF_USB_UNKNOWN;
 }
+/* Separate, fixed read-only board telemetry. No caller-supplied command,
+ * automatic retry, network connection or configuration operation. */
+static void net_status_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsigned out){
+    r->net_result=PF_NET_IO_ERROR;
+    if(ioctl(fd,USBDEVFS_CLAIMINTERFACE,&iface)<0)return;
+    unsigned char reply[64]={0};
+    struct usbdevfs_bulktransfer rx={.ep=in,.len=sizeof reply,.timeout=50,.data=reply};
+    unsigned reads=0;
+    int saw_data=0;
+    pf_led_preflight_action action;
+    pf_led_detail detail;
+    do{
+        int got=ioctl(fd,USBDEVFS_BULK,&rx);
+        ++reads;
+        detail=pf_usb_led_preflight_detail(got,errno);
+        if(got>0)saw_data=1;
+        if(got>(int)sizeof reply)detail=PF_LED_DETAIL_PREFLIGHT_ERROR;
+        action=pf_usb_led_preflight_action(detail,reads,saw_data);
+    }while(action==PF_LED_PREFLIGHT_READ);
+    if(action==PF_LED_PREFLIGHT_PREPARED){
+        r->net_result=PF_NET_PREPARED;
+    }else if(action==PF_LED_PREFLIGHT_SEND){
+        char fixed[]="NET STATUS\n";
+        struct usbdevfs_bulktransfer tx={.ep=out,.len=sizeof fixed-1,.timeout=200,.data=fixed};
+        if(ioctl(fd,USBDEVFS_BULK,&tx)==(int)(sizeof fixed-1)){
+            rx.timeout=400;
+            int got=ioctl(fd,USBDEVFS_BULK,&rx);
+            if(got>=0){
+                r->net_result=pf_net_report_parse(reply,(size_t)got,&r->net)?
+                    PF_NET_VALID:PF_NET_INVALID_REPLY;
+            }
+        }
+    }else if(saw_data&&reads==PF_LED_PREFLIGHT_MAX_READS&&
+             detail!=PF_LED_DETAIL_PREFLIGHT_ERROR){
+        r->net_result=PF_NET_PREP_LIMIT;
+    }
+    if(ioctl(fd,USBDEVFS_RELEASEINTERFACE,&iface)!=0){
+        r->net=(pf_net_report){0};
+        r->net_result=PF_NET_CLEANUP_UNKNOWN;
+    }
+}
 /* Linux USB device nodes use major 189 and 128 minors per bus.
  * Linux's dev_t encoding for this bounded range, without extra libc helpers. */
 static int usb_node_matches(const struct stat64 *st,unsigned bus,unsigned address){
@@ -282,8 +338,12 @@ static void probe_header(pf_usb_snapshot *r,const char *path,unsigned bus,unsign
             else r->usbfs_live_descriptor=pf_usb_header_matches(expected,response,(size_t)got)?PF_USB_PRESENT:PF_USB_ABSENT;
         }
         if(live==2&&r->usbfs_live_descriptor==PF_USB_PRESENT)led_once(r,fd,iface,in,out);
+        if(live==3&&r->usbfs_live_descriptor==PF_USB_PRESENT)net_status_once(r,fd,iface,in,out);
     }
     r->usbfs_closed=close(fd)==0?PF_USB_PRESENT:PF_USB_UNKNOWN;
+    if(live==3&&r->usbfs_closed!=PF_USB_PRESENT){
+        r->net=(pf_net_report){0};r->net_result=PF_NET_CLEANUP_UNKNOWN;
+    }
 #else
     (void)path;(void)bus;(void)address;(void)expected;(void)live;(void)iface;(void)in;(void)out;
     r->usbfs_node_match=PF_USB_UNAVAILABLE;
@@ -307,7 +367,7 @@ static void usbfs_metadata(pf_usb_snapshot *r,const char *root,const char *candi
     r->usbfs_write=path_access(path,W_OK);
     if(probe&&r->usbfs_descriptor==PF_USB_PRESENT){
         unsigned iface=0,in=0,out=0;
-        if(probe==3){
+        if(probe==3||probe==4){
 #if defined(__linux__)
             if(!led_interface(root,candidate,&iface,&in,&out)){
                 r->led_interface=PF_USB_UNKNOWN;return;
@@ -336,7 +396,8 @@ static pf_usb_snapshot discover(const char *sys_usb,const char *dev,
         .usbfs_open=PF_USB_UNTESTED,.usbfs_header_match=PF_USB_UNTESTED,.usbfs_closed=PF_USB_UNTESTED,
         .usbfs_live_descriptor=PF_USB_UNTESTED,
         .led_interface=PF_USB_UNTESTED,.led_claim=PF_USB_UNTESTED,
-        .led_request=PF_USB_UNTESTED,.led_ack=PF_USB_UNTESTED,.led_release=PF_USB_UNTESTED
+        .led_request=PF_USB_UNTESTED,.led_ack=PF_USB_UNTESTED,.led_release=PF_USB_UNTESTED,
+        .net_result=probe==4?PF_NET_UNAVAILABLE:PF_NET_NOT_TESTED
     };
     if(dev)r.acm_path=acm_paths(dev);
     if(!sys_usb)return r;
@@ -418,4 +479,9 @@ pf_usb_snapshot pf_usb_live_descriptor(const char *sys_usb,const char *dev,
 pf_usb_snapshot pf_usb_led_test(const char *sys_usb,const char *dev,
                                const char *sys_drivers,const char *sys_modules){
     return discover(sys_usb,dev,sys_drivers,sys_modules,3);
+}
+
+pf_usb_snapshot pf_usb_net_status(const char *sys_usb,const char *dev,
+                                 const char *sys_drivers,const char *sys_modules){
+    return discover(sys_usb,dev,sys_drivers,sys_modules,4);
 }
