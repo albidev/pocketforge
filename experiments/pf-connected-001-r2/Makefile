@@ -18,6 +18,8 @@ fixture: | build
 test-host: fixture
 	$(HOST_CC) $(FLAGS) status_poll_policy.c test_status_poll_policy.c -o build/test-status-poll-policy
 	./build/test-status-poll-policy
+	$(HOST_CC) $(FLAGS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker
+	./build/test-status-worker
 	sh test_stock_abi.sh
 	$(HOST_CC) $(FLAGS) usb_discovery.c test_discovery.c -o build/test-discovery
 	./build/test-discovery build/fixtures
@@ -39,6 +41,8 @@ cross: | build
 test-qemu: cross
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_poll_policy.c test_status_poll_policy.c -o build/test-status-poll-policy-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-poll-policy-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker-mips
+	$(QEMU) -L $(SYSROOT) build/test-status-worker-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) usb_discovery.c test_discovery.c -o build/test-discovery-mips
 	$(QEMU) -L $(SYSROOT) build/test-discovery-mips build/fixtures
 	$(CROSS_CC) $(FLAGS) $(MIPS) -DPF_LAUNCHER_TEST -fPIC -shared -fvisibility=hidden $(CORE) -o build/core-test-mips.so
