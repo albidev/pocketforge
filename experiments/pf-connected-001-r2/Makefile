@@ -10,7 +10,7 @@ MIPS = -march=mips32 -mabi=32 -EL -mhard-float -mfp32
 SDK_NAMES = graphics text widgets launcher launcher_saved launcher_view play launcher_apps catalog storage_id gaming_state_core emulator registry connected keyboard qr
 SDK = $(addprefix $(SDKROOT)/src/,$(addsuffix .c,$(SDK_NAMES))) $(SDKROOT)/vendor/qrcodegen/qrcodegen.c
 CORE = core.c usb_discovery.c $(R1)/input_ipc.c $(SDK)
-.PHONY: fixture test-host cross test-qemu
+.PHONY: fixture test-host cross test-qemu test-stock-threads
 build:
 	mkdir -p build
 fixture: | build
@@ -20,6 +20,8 @@ test-host: fixture
 	./build/test-status-poll-policy
 	$(HOST_CC) $(FLAGS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker
 	./build/test-status-worker
+	$(HOST_CC) $(FLAGS) -pthread test_stock_threads.c -o build/test-stock-threads
+	./build/test-stock-threads
 	sh test_stock_abi.sh
 	$(HOST_CC) $(FLAGS) usb_discovery.c test_discovery.c -o build/test-discovery
 	./build/test-discovery build/fixtures
@@ -43,6 +45,8 @@ test-qemu: cross
 	$(QEMU) -L $(SYSROOT) build/test-status-poll-policy-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-worker-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread test_stock_threads.c -o build/test-stock-threads-mips
+	$(QEMU) -L $(SYSROOT) build/test-stock-threads-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) usb_discovery.c test_discovery.c -o build/test-discovery-mips
 	$(QEMU) -L $(SYSROOT) build/test-discovery-mips build/fixtures
 	$(CROSS_CC) $(FLAGS) $(MIPS) -DPF_LAUNCHER_TEST -fPIC -shared -fvisibility=hidden $(CORE) -o build/core-test-mips.so
@@ -52,3 +56,7 @@ test-qemu: cross
 	env -u PF_R2_USB_ROOT $(QEMU) -L $(SYSROOT) build/test-catalog-launcher-mips ./build/core-test-mips.so build/fixture.pfc
 	$(CROSS_CC) $(FLAGS) $(MIPS) test_connected.c usb_discovery.c $(SDK) -ldl -o build/test-connected-mips
 	$(QEMU) -L $(SYSROOT) build/test-connected-mips ./build/core-test-mips.so build/fixtures/match
+
+# Local-only: /stock must be the verified read-only vendor library directory.
+test-stock-threads: | build
+	sh stock_thread_probe.sh

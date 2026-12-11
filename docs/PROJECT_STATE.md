@@ -9,7 +9,7 @@
 
 - PF-CONNECTED-001 R2.2a (#80, 277a326c): CI 15/15, stock ABI 43 imports/25 exports PASS; photo shows five positive local status indicators and maintainer reports seven regression checks PASS (12/12). Five consecutive refreshes, disconnected refresh without stale online status, reconnect, LED and B navigation confirmed. Readback/rollback transcript and independent Mac comparison pending. Board telemetry only; no console network, pairing or configuration acceptance. [Evidence](PF_CONNECTED_R22A.md#physical-acceptance--2026-12-11).
 
-- PF-CONNECTED-001 R2.2b (#82, cf329fb2): CI/stock ABI PASS, new development app flash reported complete, Mac status/details and console seven-field photo observed; remaining regression, exact security type, SSID/Tailnet address and deployment transcript pending. R2.2c1 (#83, c1589471) CI 6/6 and host/MIPS policy PASS; R2.2c2 standalone synthetic status worker in review, not wired to live I/O. Manual baseline retained pending ABI/standby gates. [Polling scope](PF_CONNECTED_R22C.md).
+- PF-CONNECTED-001 R2.2b (#82, cf329fb2): CI/stock ABI PASS, new development app flash reported complete, Mac status/details and console seven-field photo observed; remaining regression, exact security type, SSID/Tailnet address and deployment transcript pending. R2.2c1 (#83, c1589471) CI 6/6 and host/MIPS policy PASS; R2.2c2 (#84, 5c3e6b9f) CI 6/6 PASS, standalone synthetic worker host/MIPS PASS. R2.2c3a stock static pthread inventory and ELF metadata observed; isolated stock-loader diagnostic in review, not wired to live I/O. Manual baseline retained pending ABI/standby gates. [Polling scope](PF_CONNECTED_R22C.md).
 
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
