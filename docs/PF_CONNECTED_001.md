@@ -171,3 +171,7 @@ R2.1c6 is an acceptance-only gate on the unchanged R2.1c5c core and LED Lab firm
 ### R2.1c6 initial hotplug physical acceptance
 
 Maintainer reports all five checklist items PASS in each of three controlled reconnect cycles (15/15 checklist items): correct disconnected behavior, at most one RX preparation action, successful first request after preparation, five successful physical LED sequences, and no freeze or crash. This establishes 3/3 initial reconnect cycles and 15 successful blink sequences on the reported unchanged lab configuration. Exact number of preparation actions and per-request timing were not supplied. The initial reconnect gate passes; the larger 20-cycle sample, separate 100-action warm-session sample, 60-minute soak, in-flight disconnect behavior, RTT measurement, deployment transcript and full gaming/lifecycle/save regression remain open. No general-purpose transport or network acceptance is claimed.
+
+### Duration trial interruption — 2026-12-11
+
+Maintainer reports display did not enter standby while PocketForge was open and console subsequently powered off; otherwise considers the current behavior satisfactory. Elapsed duration, battery level and shutdown cause were not supplied. Record PF-POWER-001 (#79) separately; compare stock menu/game idle behavior before changing any power policy. The 60-minute soak is not verified; no further transport failures were reported, but the complete reliability gate remains open. Preserve the current development baseline and all existing deployment, gaming and security gates.
