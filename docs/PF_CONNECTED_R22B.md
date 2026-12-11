@@ -9,3 +9,8 @@ New fixed WIFI DETAIL command exists only in the opt-in XIAO LED Lab development
 ## Acceptance
 
 Host/MIPS roundtrip, malformed report and unavailable-device rejection, navigation and existing regression. CI pending; no independent execution or hardware validation in this editing session. Require CI, stock audit and owner-approved experimental SD deployment. IPv4 details additionally require separate reviewed LED Lab app-only flash with verified manifests, partition table, backup and explicit approval; keep default and protected firmware unchanged, no eFuse/NOR/original SD changes. Compare with owner-local observation, do not publish personal addresses. Standby #79, soak, gaming and security gates remain open.
+
+
+## Physical checkpoint — 2026-12-11
+
+PR #82 merged as `cf329fb2`; CI 15/15 PASS on `638c1c4`, host/MIPS wire tests, UI regression and protected-policy exclusion PASS. Maintainer cross-build and stock audit 43 imports/25 exports PASS, core SHA-256 `61708d655fb6eecfbbf4068e889a40d6b363ccc9c288d317cfec6924fbf7af9d`. Development app SHA-256 `538fde92339dbc504f6dba33974ca0a5a51a8f0bab7332b7a7b236278591b4ee`, matching flash manifest, app-only flash reported complete. Direct Mac HELLO/CFG DEVELOPMENT/STATUS ONLINE/NET 1 1 1 PASS, local detail report received and LED request acknowledged. Console photo confirms all seven displayed detail fields, matching Mac IPv4/gateway/mask/DNS and coarse security OTHER, signal changes by 1 dBm. No personal addresses reproduced here. Exact security type, physical LED regression on the new firmware, remaining navigation/reconnect regression and R2.2b deployment transcript are not yet supplied. R2.2a deployment transcript was subsequently supplied and readback/catalog/rollback/eject PASS.

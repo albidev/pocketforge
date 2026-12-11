@@ -9,6 +9,8 @@
 
 - PF-CONNECTED-001 R2.2a (#80, 277a326c): CI 15/15, stock ABI 43 imports/25 exports PASS; photo shows five positive local status indicators and maintainer reports seven regression checks PASS (12/12). Five consecutive refreshes, disconnected refresh without stale online status, reconnect, LED and B navigation confirmed. Readback/rollback transcript and independent Mac comparison pending. Board telemetry only; no console network, pairing or configuration acceptance. [Evidence](PF_CONNECTED_R22A.md#physical-acceptance--2026-12-11).
 
+- PF-CONNECTED-001 R2.2b (#82, cf329fb2): CI/stock ABI PASS, new development app flash reported complete, Mac status/details and console seven-field photo observed; remaining regression, exact security type, SSID/Tailnet address and deployment transcript pending. R2.2c1 foreground polling policy in review, not wired to live I/O; manual baseline retained pending worker/standby gates. [Polling scope](PF_CONNECTED_R22C.md).
+
 Snapshot: 2026-12-06. Reconcile with current git and test evidence at session start.
 
 ## Physical lab handoff — 2026-12-08
