@@ -101,10 +101,10 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
     if(m->focus>4)m->focus=0;
     if(m->usb_discovery_only){
         if(m->page>=7){
-            if(a==PF_BACK){m->page=m->page==9?7:0;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);}
-            else if(a==PF_ACCEPT){memset(&m->usb,0,sizeof m->usb);m->usb_refresh_requested=1;}
+            if(a==PF_BACK){m->page=m->page==9?7:0;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);m->status_ui=(pf_status_ui){0};}
+            else if(a==PF_ACCEPT){memset(&m->usb,0,sizeof m->usb);m->usb_refresh_requested=1;m->status_ui=(pf_status_ui){0};}
             else if((m->page==7&&a==PF_RIGHT)||(m->page==9&&a==PF_LEFT)){
-                m->page=m->page==7?9:7;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);
+                m->page=m->page==7?9:7;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);m->status_ui=(pf_status_ui){0};
             }
             return;
         }
@@ -133,7 +133,7 @@ void pf_connected_menu_input(pf_connected_menu *m,pf_action a){
         if(a==PF_DOWN&&m->focus<4)m->focus++;
         if(a==PF_ACCEPT&&m->focus==4){m->page=5;m->usb_detail_page=0;m->usb_refresh_requested=1;}
         else if(a==PF_ACCEPT&&m->focus<2){
-            m->page=m->focus==0?7:8;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);
+            m->page=m->focus==0?7:8;m->usb_refresh_requested=0;memset(&m->usb,0,sizeof m->usb);m->status_ui=(pf_status_ui){0};
         }
         return;
     }
@@ -218,7 +218,13 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
     (void)state; /* Retain SDK signature; live diagnostics use menu telemetry. */
     if(m->usb_discovery_only&&m->page>=7&&m->page<=9){
         pf_clear(s,PF_COLOR_BG);pf_header(s,"CONNECTED");
+        pf_status_ui_phase phase=m->status_ui.phase;
         int valid=m->usb.net_result==PF_NET_VALID;
+        /* Never display old details or a LIVE label after expiry or invalid input. */
+        if(phase==PF_STATUS_UI_LIVE&&(!valid||m->status_ui.sample_age_s>=15))
+            phase=PF_STATUS_UI_STALE;
+        int automatic=phase!=PF_STATUS_UI_MANUAL;
+        if(automatic&&phase!=PF_STATUS_UI_LIVE)valid=0;
         const char *names[7],*values[7];unsigned count=0;
         const char *assoc=label(valid?m->usb.net.associated:PF_CONN_UNKNOWN);
         const char *ip=label(valid?m->usb.net.ip:PF_CONN_UNKNOWN);
@@ -243,7 +249,7 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             names[1]="TAILNET IP";values[1]="NOT REPORTED";
             names[2]="WI-FI LINK";values[2]=assoc;
             names[3]="IP ACQUISITION";values[3]=ip;
-            names[4]="USB CANDIDATE";values[4]=usb_label(m->usb.candidate);
+            names[4]="USB CANDIDATE";values[4]=usb_label(automatic&&!valid?PF_USB_UNKNOWN:m->usb.candidate);
             names[5]="GATEWAY RESPONSE";values[5]=gateway;
         }else{
             heading="WI-FI STATUS";count=6;
@@ -251,10 +257,22 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             names[1]="IP ACQUISITION";values[1]=ip;
             names[2]="NETWORK NAME";values[2]="NOT REPORTED";
             names[3]="TAILNET";values[3]=tail;
-            names[4]="USB CANDIDATE";values[4]=usb_label(m->usb.candidate);
+            names[4]="USB CANDIDATE";values[4]=usb_label(automatic&&!valid?PF_USB_UNKNOWN:m->usb.candidate);
             names[5]="GATEWAY RESPONSE";values[5]=gateway;
         }
         pf_text_draw(s,PF_MARGIN,PF_LIST_TITLE_Y,heading,3,PF_COLOR_CONNECTED);
+        const char *phase_label="";
+        switch(phase){
+            case PF_STATUS_UI_WAITING:phase_label="WAITING";break;
+            case PF_STATUS_UI_REFRESHING:phase_label="REFRESHING";break;
+            case PF_STATUS_UI_LIVE:phase_label="LIVE";break;
+            case PF_STATUS_UI_STALE:phase_label="STALE";break;
+            case PF_STATUS_UI_PAUSED:phase_label="PAUSED";break;
+            case PF_STATUS_UI_MANUAL:break;
+            default:phase_label="UNKNOWN";break;
+        }
+        if(automatic)pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,PF_LIST_TITLE_Y+6,
+            phase_label,2,phase==PF_STATUS_UI_LIVE?PF_COLOR_GAMING:PF_COLOR_MUTED);
         for(unsigned i=0;i<count;i++){
             int y=pf_list_row(s,i,0);
             pf_text_draw(s,PF_MARGIN+12,y+12,names[i],2,PF_COLOR_TEXT);
@@ -273,6 +291,22 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             default:break;
         }
         if(count<7)pf_text_draw(s,PF_MARGIN,pf_list_row_y(6),"ESP32 REPORTED / NO R36S NETWORK",1,PF_COLOR_MUTED);
+        if(automatic){
+            char age[32];
+            const char *right="NO FRESH SAMPLE";
+            switch(phase){
+                case PF_STATUS_UI_LIVE:
+                    hint="AUTO REFRESH: 5S / A REFRESH";
+                    snprintf(age,sizeof age,"LAST UPDATE: %uS AGO",m->status_ui.sample_age_s);
+                    right=age;break;
+                case PF_STATUS_UI_WAITING:hint="WAITING FOR STATUS";break;
+                case PF_STATUS_UI_REFRESHING:hint="READING STATUS";break;
+                case PF_STATUS_UI_STALE:hint="STALE DATA / A TO REFRESH";break;
+                case PF_STATUS_UI_PAUSED:hint="AUTO PAUSED / A TO REFRESH";break;
+                default:hint="STATUS UNKNOWN / A TO REFRESH";break;
+            }
+            pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,PF_LIST_HINT_Y,right,1,PF_COLOR_MUTED);
+        }
         pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,hint,1,PF_COLOR_MUTED);
         pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,m->page==7?"RIGHT DETAILS":m->page==9?"LEFT STATUS":"LOCAL STATUS ONLY");
         return;
