@@ -4,6 +4,13 @@
 #include "pf_launcher.h"
 #include "usb_discovery.h"
 #include <string.h>
+#if defined(PF_R2_AUTO_STATUS) && !defined(PF_R2_MANUAL_ASYNC)
+#error "Automatic candidate requires the manual asynchronous baseline"
+#endif
+#ifdef PF_R2_AUTO_STATUS
+#include "status_controller.h"
+#include "status_lifecycle.h"
+#endif
 #ifdef PF_R2_MANUAL_ASYNC
 #include "status_source.h"
 #ifdef PF_R2_TIMING_DIAG
@@ -87,6 +94,10 @@ static pf_status_worker async_worker;
 static bool async_pending,async_cancelled;
 static uint64_t async_ticket;
 static pf_poll_view async_view;
+#ifdef PF_R2_AUTO_STATUS
+static pf_status_controller auto_controller;
+static bool auto_engaged;
+#endif
 static pf_poll_view async_page(void){
     if(!launcher.connected_menu||launcher.selected!=PF_MODE_CONNECTED||!launcher.opened)return PF_POLL_NONE;
     switch(connected.page){
@@ -99,6 +110,9 @@ static pf_poll_view async_page(void){
 static void async_stop(void){
     pf_status_worker_destroy(&async_worker);
     async_pending=false;async_cancelled=false;async_ticket=0;async_view=PF_POLL_NONE;
+#ifdef PF_R2_AUTO_STATUS
+    pf_status_controller_init(&auto_controller);auto_engaged=false;
+#endif
 }
 static void async_begin(pf_poll_view view){
     connected.usb_refresh_requested=0;
@@ -139,6 +153,37 @@ static void async_take(void){
     }
     async_cancelled=false;async_view=PF_POLL_NONE;
 }
+#ifdef PF_R2_AUTO_STATUS
+/* The auto controller and existing manual path share exactly one worker.
+ * Ownership cannot transfer before the terminal result has been consumed. */
+static bool auto_step(void){
+    if(async_pending)return true;
+    pf_status_lifecycle sig=pf_status_lifecycle_observe();
+    pf_poll_view view=async_page();
+    int gate=sig.verified==1&&(sig.awake==0||sig.awake==1)&&
+        (sig.board_present==0||sig.board_present==1);
+    bool managed=gate&&view!=PF_POLL_NONE;
+    bool was_pending=auto_controller.policy.pending!=0;
+    if(!managed&&!auto_engaged&&!was_pending)return false;
+    if(managed&&sig.awake&&sig.board_present&&!async_worker.initialized)
+        (void)pf_status_worker_init(&async_worker,pf_status_local_source,0);
+    int manual=managed&&connected.usb_refresh_requested;
+    if(managed||was_pending)connected.usb_refresh_requested=0;
+    pf_status_ui previous_ui=connected.status_ui;
+    pf_usb_snapshot previous_usb=connected.usb;
+    pf_status_controller_step(&auto_controller,&async_worker,view,gate,
+                              sig.awake,sig.board_present,manual,sig.now_ms);
+    (void)pf_status_controller_apply(&auto_controller,&connected);
+    if(!managed&&auto_controller.policy.pending&&view!=PF_POLL_NONE){
+        connected.usb=(pf_usb_snapshot){0};
+        connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_DRAINING,0};
+    }
+    if(memcmp(&previous_ui,&connected.status_ui,sizeof previous_ui)||
+       memcmp(&previous_usb,&connected.usb,sizeof previous_usb))dirty=true;
+    auto_engaged=managed;
+    return managed||was_pending||auto_controller.policy.pending;
+}
+#endif
 #endif
 static void close_session(void){
     loaded=false; attached=false;
@@ -226,6 +271,12 @@ API void retro_run(void){
     if(!attached&&input)for(unsigned i=0;i<16;i++)if(input(0,1,0,i))lr|=1u<<i;
     int a=pf_nav_step(&nav,attached,s.word0,lr);
     if(a!=PF_NAV_NONE){
+#ifdef PF_R2_AUTO_STATUS
+        /* Leaving a status page is safe: invalidate its in-flight result.
+         * Do not enter another USB action while that request is draining. */
+        if(auto_controller.policy.pending&&async_page()==PF_POLL_NONE&&a==PF_ACCEPT)
+            a=PF_NAV_NONE;
+#endif
 #ifdef PF_R2_MANUAL_ASYNC
         /* While I/O is owned, retain the status screen. B cancels and drains;
          * no navigation or other USB operation may start until completion. */
@@ -246,12 +297,20 @@ API void retro_run(void){
 #ifdef PF_R2_MANUAL_ASYNC
     }
     async_take();
+#ifdef PF_R2_AUTO_STATUS
+    bool auto_owned=auto_step();
+    if(!auto_owned)
+#endif
     if(!async_pending&&async_page()!=PF_POLL_NONE&&connected.usb_refresh_requested)
         async_begin(async_page());
 #endif
     if(launcher.connected_menu&&launcher.selected==PF_MODE_CONNECTED&&launcher.opened&&
 #ifdef PF_R2_MANUAL_ASYNC
-       !async_pending&&connected.page==5&&connected.usb_refresh_requested){
+       !async_pending&&
+#ifdef PF_R2_AUTO_STATUS
+       !auto_owned&&
+#endif
+       connected.page==5&&connected.usb_refresh_requested){
 #else
        (connected.page==5||(connected.page>=7&&connected.page<=9))&&connected.usb_refresh_requested){
 #endif
