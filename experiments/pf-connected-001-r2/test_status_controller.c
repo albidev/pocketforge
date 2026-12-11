@@ -88,6 +88,10 @@ int main(void){
     wait_entered(&f);
     tick(&c,&w,PF_POLL_TAILNET,0,1,1,0,40002);
     assert(!c.active&&c.ui.phase==PF_STATUS_UI_MANUAL);
+    m.page=8;m.status_ui=(pf_status_ui){PF_STATUS_UI_LIVE,1};
+    m.usb.net_result=PF_NET_VALID;
+    assert(pf_status_controller_apply(&c,&m)&&m.status_ui.phase==PF_STATUS_UI_MANUAL);
+    assert(m.usb.net_result==PF_NET_NOT_TESTED);
     atomic_store(&f.release,1);drain(&c,&w,PF_POLL_TAILNET,0,1,1,40100);
     tick(&c,&w,PF_POLL_TAILNET,1,1,1,0,50000);
     assert(c.ui.phase==PF_STATUS_UI_PAUSED&&!c.policy.pending);

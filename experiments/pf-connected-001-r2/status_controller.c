@@ -11,12 +11,14 @@ static void project(pf_status_controller *c){
     if(!p->valid||!pf_status_poll_fresh(p))c->cached=(pf_status_sample){0};
     if(!c->active)return;
     c->snapshot.candidate=PF_USB_UNKNOWN;
-    if(!p->eligible||p->paused){
+    if(!p->eligible){
         c->ui.phase=PF_STATUS_UI_PAUSED;
     }else if(p->valid&&!pf_status_poll_fresh(p)){
         c->ui.phase=PF_STATUS_UI_STALE;
     }else if(p->pending&&p->accept_result){
         c->ui.phase=PF_STATUS_UI_REFRESHING;
+    }else if(p->paused){
+        c->ui.phase=PF_STATUS_UI_PAUSED;
     }else if(pf_status_poll_fresh(p)){
         c->ui.phase=PF_STATUS_UI_LIVE;
         c->ui.sample_age_s=(unsigned)((p->now-p->sample_time)/1000u);
@@ -50,7 +52,12 @@ void pf_status_controller_step(pf_status_controller *c,pf_status_worker *w,
     project(c);
 }
 int pf_status_controller_apply(const pf_status_controller *c,pf_connected_menu *m){
-    if(!m||!m->usb_discovery_only||!c->active)return 0;
+    if(!m||!m->usb_discovery_only||m->page<7||m->page>9)return 0;
+    if(!c->active){
+        if(m->status_ui.phase==PF_STATUS_UI_MANUAL)return 0;
+        m->status_ui=(pf_status_ui){0};m->usb=(pf_usb_snapshot){0};
+        return 1;
+    }
     unsigned page=c->policy.view==PF_POLL_WIFI?7u:
                   c->policy.view==PF_POLL_TAILNET?8u:
                   c->policy.view==PF_POLL_DETAILS?9u:0u;

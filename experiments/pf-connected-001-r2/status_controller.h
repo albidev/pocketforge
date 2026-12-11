@@ -16,12 +16,14 @@ typedef struct {
 
 void pf_status_controller_init(pf_status_controller *);
 /* Gate must be explicitly supplied by a verified lifecycle adapter.
- * With gate false, no work is submitted and manual fallback is untouched.
+ * With gate false, no work is submitted and an already manual sample is untouched.
  * Outstanding invalidated work must finish before the worker can be reused. */
 void pf_status_controller_step(pf_status_controller *,pf_status_worker *,
                                pf_poll_view,int gate,int awake,int board_present,
                                int manual,uint64_t now);
 /* Only apply to the exact matching local status page; no other UI state
- * or action is modified. Returns zero in manual mode. */
+ * or action is modified. Clears previous automatic presentation on gate
+ * withdrawal; an already manual view is untouched. While policy.pending,
+ * a caller must not run a separate manual source. */
 int pf_status_controller_apply(const pf_status_controller *,pf_connected_menu *);
 #endif
