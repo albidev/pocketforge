@@ -12,12 +12,13 @@ SDK = $(addprefix $(SDKROOT)/src/,$(addsuffix .c,$(SDK_NAMES))) $(SDKROOT)/vendo
 CORE = core.c usb_discovery.c $(R1)/input_ipc.c $(SDK)
 PROBE_GRAPHICS = $(SDKROOT)/src/graphics.c $(SDKROOT)/src/text.c
 FRONTEND_PROBE = frontend_worker_probe.c status_worker.c $(R1)/input_ipc.c $(PROBE_GRAPHICS)
-.PHONY: fixture test-host cross test-qemu test-stock-threads test-stock-shared-worker build-stock-frontend-worker cross-timing test-stock-status-composition build-stock-frontend-status build-stock-launcher-async-status
+.PHONY: fixture test-host cross test-qemu test-stock-threads test-stock-shared-worker build-stock-frontend-worker cross-timing test-stock-status-composition build-stock-frontend-status build-stock-launcher-async-status build-stock-launcher-auto-status
 build:
 	mkdir -p build
 fixture: | build
 	PYTHONPATH=../../src python3 fixtures.py
 test-host: fixture
+	sh -n build_launcher_auto_status.sh
 	sh -n build_launcher_async_status.sh
 	sh -n build_frontend_status_probe.sh
 	sh -n stock_status_composition.sh
@@ -59,6 +60,11 @@ test-host: fixture
 	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c launcher_async_test_source.c -o build/core-async-host.so
 	$(HOST_CC) $(FLAGS) test_launcher_async_status.c $(SDK) -ldl -o build/test-launcher-async-status
 	./build/test-launcher-async-status ./build/core-async-host.so build/fixtures/match
+	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c launcher_async_test_source.c status_lifecycle.c -o build/core-auto-locked-host.so
+	./build/test-launcher-async-status ./build/core-auto-locked-host.so build/fixtures/match
+	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c launcher_async_test_source.c launcher_auto_test_lifecycle.c -o build/core-auto-host.so
+	$(HOST_CC) $(FLAGS) test_launcher_auto_status.c $(SDK) -ldl -o build/test-launcher-auto-status
+	./build/test-launcher-auto-status ./build/core-auto-host.so build/fixtures/match
 cross: | build
 	rm -f build/SHA256SUMS
 	$(CROSS_CC) $(FLAGS) $(MIPS) -fPIC -shared -nostdlib -fno-stack-protector -fvisibility=hidden -ffunction-sections -fdata-sections -Wl,--gc-sections,--no-undefined,--exclude-libs,ALL,--version-script=$(R1)/exports.map $(CORE) -lc -lgcc -o build/libemu_pocketforge.so
@@ -105,6 +111,11 @@ test-qemu: cross cross-timing
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c launcher_async_test_source.c -o build/core-async-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) test_launcher_async_status.c $(SDK) -ldl -o build/test-launcher-async-status-mips
 	$(QEMU) -L $(SYSROOT) build/test-launcher-async-status-mips ./build/core-async-mips.so build/fixtures/match
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c launcher_async_test_source.c status_lifecycle.c -o build/core-auto-locked-mips.so
+	$(QEMU) -L $(SYSROOT) build/test-launcher-async-status-mips ./build/core-auto-locked-mips.so build/fixtures/match
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c launcher_async_test_source.c launcher_auto_test_lifecycle.c -o build/core-auto-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) test_launcher_auto_status.c $(SDK) -ldl -o build/test-launcher-auto-status-mips
+	$(QEMU) -L $(SYSROOT) build/test-launcher-auto-status-mips ./build/core-auto-mips.so build/fixtures/match
 
 # Local-only: /stock must be the verified read-only vendor library directory.
 test-stock-threads: | build
@@ -139,3 +150,7 @@ build-stock-frontend-status: | build
 # Separate local-only manual async launcher candidate; normal core unchanged.
 build-stock-launcher-async-status: | build
 	sh build_launcher_async_status.sh
+
+# Local-only candidate; the stock lifecycle provider intentionally denies auto activation.
+build-stock-launcher-auto-status: | build
+	sh build_launcher_auto_status.sh
