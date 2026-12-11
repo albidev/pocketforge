@@ -12,12 +12,13 @@ SDK = $(addprefix $(SDKROOT)/src/,$(addsuffix .c,$(SDK_NAMES))) $(SDKROOT)/vendo
 CORE = core.c usb_discovery.c $(R1)/input_ipc.c $(SDK)
 PROBE_GRAPHICS = $(SDKROOT)/src/graphics.c $(SDKROOT)/src/text.c
 FRONTEND_PROBE = frontend_worker_probe.c status_worker.c $(R1)/input_ipc.c $(PROBE_GRAPHICS)
-.PHONY: fixture test-host cross test-qemu test-stock-threads test-stock-shared-worker build-stock-frontend-worker cross-timing test-stock-status-composition
+.PHONY: fixture test-host cross test-qemu test-stock-threads test-stock-shared-worker build-stock-frontend-worker cross-timing test-stock-status-composition build-stock-frontend-status
 build:
 	mkdir -p build
 fixture: | build
 	PYTHONPATH=../../src python3 fixtures.py
 test-host: fixture
+	sh -n build_frontend_status_probe.sh
 	sh -n stock_status_composition.sh
 	$(HOST_CC) $(FLAGS) status_poll_policy.c test_status_poll_policy.c -o build/test-status-poll-policy
 	./build/test-status-poll-policy
@@ -41,6 +42,9 @@ test-host: fixture
 	$(HOST_CC) $(FLAGS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden $(FRONTEND_PROBE) -o build/frontend-probe-host.so
 	$(HOST_CC) $(FLAGS) test_frontend_worker_probe.c $(PROBE_GRAPHICS) -ldl -o build/test-frontend-probe
 	./build/test-frontend-probe ./build/frontend-probe-host.so
+	$(HOST_CC) $(FLAGS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_status_probe.c status_source.c status_worker.c frontend_status_probe_stub.c $(R1)/input_ipc.c $(PROBE_GRAPHICS) -o build/frontend-status-probe-host.so
+	$(HOST_CC) $(FLAGS) test_frontend_status_probe.c $(PROBE_GRAPHICS) -ldl -o build/test-frontend-status-probe
+	./build/test-frontend-status-probe ./build/frontend-status-probe-host.so
 	sh test_stock_abi.sh
 	$(HOST_CC) $(FLAGS) usb_discovery.c test_discovery.c -o build/test-discovery
 	./build/test-discovery build/fixtures
@@ -82,6 +86,9 @@ test-qemu: cross cross-timing
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden $(FRONTEND_PROBE) -o build/frontend-probe-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) test_frontend_worker_probe.c $(PROBE_GRAPHICS) -ldl -o build/test-frontend-probe-mips
 	$(QEMU) -L $(SYSROOT) build/test-frontend-probe-mips ./build/frontend-probe-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_status_probe.c status_source.c status_worker.c frontend_status_probe_stub.c $(R1)/input_ipc.c $(PROBE_GRAPHICS) -o build/frontend-status-probe-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) test_frontend_status_probe.c $(PROBE_GRAPHICS) -ldl -o build/test-frontend-status-probe-mips
+	$(QEMU) -L $(SYSROOT) build/test-frontend-status-probe-mips ./build/frontend-status-probe-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) usb_discovery.c test_discovery.c -o build/test-discovery-mips
 	$(QEMU) -L $(SYSROOT) build/test-discovery-mips build/fixtures
 	$(CROSS_CC) $(FLAGS) $(MIPS) -DPF_LAUNCHER_TEST -fPIC -shared -fvisibility=hidden $(CORE) -o build/core-test-mips.so
@@ -117,3 +124,7 @@ cross-timing: | build
 # Local-only stubbed composition using pinned stock runtime, never the deployed core.
 test-stock-status-composition: | build
 	sh stock_status_composition.sh
+
+# Separate local-only manual status candidate; no automatic polling.
+build-stock-frontend-status: | build
+	sh build_frontend_status_probe.sh
