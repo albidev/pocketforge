@@ -1,5 +1,6 @@
 #ifndef PF_CONNECTED_H
 #define PF_CONNECTED_H
+#include <stdint.h>
 #include "pf_graphics.h"
 #include "pf_input.h"
 #include "pf_keyboard.h"
@@ -18,9 +19,10 @@ typedef enum {
 typedef enum {
     PF_NET_NOT_TESTED, PF_NET_UNAVAILABLE, PF_NET_PREPARED,
     PF_NET_PREP_LIMIT, PF_NET_IO_ERROR, PF_NET_INVALID_REPLY,
-    PF_NET_CLEANUP_UNKNOWN, PF_NET_VALID
+    PF_NET_CLEANUP_UNKNOWN, PF_NET_VALID, PF_NET_UNSUPPORTED
 } pf_net_result;
 typedef struct { pf_conn_state associated, ip, tailnet; } pf_net_report;
+typedef struct { uint32_t ip, gateway, mask, dns; unsigned rssi,auth; } pf_wifi_detail;
 typedef struct {
     pf_usb_state inventory, candidate, cdc_binding, acm_path;
     pf_usb_state cdc_interface, cdc_driver, cdc_module;
@@ -31,6 +33,7 @@ typedef struct {
     pf_led_detail led_detail;
     pf_net_result net_result;
     pf_net_report net;
+    pf_wifi_detail wifi_detail;
 } pf_usb_snapshot;
 typedef struct {
     unsigned page, focus;

@@ -17,6 +17,9 @@ pf_usb_snapshot pf_usb_led_test(const char *sys_usb, const char *dev,
 /* One fixed local board status read, no network traffic or configuration. */
 pf_usb_snapshot pf_usb_net_status(const char *sys_usb, const char *dev,
                                  const char *sys_drivers, const char *sys_modules);
+pf_usb_snapshot pf_usb_wifi_detail(const char *sys_usb, const char *dev,
+                                  const char *sys_drivers, const char *sys_modules);
+int pf_wifi_detail_parse(const unsigned char *data,size_t n,pf_net_report *net,pf_wifi_detail *detail);
 int pf_net_report_parse(const unsigned char *data,size_t n,pf_net_report *report);
 /* Classification only; no payload logging or change to I/O policy. */
 pf_led_detail pf_usb_led_preflight_detail(int result,int error);
