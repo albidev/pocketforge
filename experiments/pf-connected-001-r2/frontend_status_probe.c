@@ -29,10 +29,14 @@ static bool loaded,attached,dirty,pending,cancelled;
 static unsigned completed;
 static uint64_t ticket;
 static const char *state="IDLE";
+static pf_net_report report;
+static const char *label(pf_conn_state s){
+    return s==PF_CONN_UP?"UP":s==PF_CONN_DOWN?"DOWN":"--";
+}
 
 static void stop_worker(void){
     pf_status_worker_destroy(&worker);
-    pending=false;cancelled=false;state="IDLE";dirty=true;
+    pending=false;cancelled=false;report=(pf_net_report){0};state="IDLE";dirty=true;
 }
 static void close_session(void){
     loaded=false;stop_worker();attached=false;
@@ -40,8 +44,9 @@ static void close_session(void){
     nav=(struct pf_nav){0};completed=0;ticket=0;
 }
 static void draw(void){
-    char count[40];
+    char count[40],status[64];
     snprintf(count,sizeof count,"COMPLETED: %u",completed);
+    snprintf(status,sizeof status,"WIFI %s  IP %s  TAILNET %s",label(report.associated),label(report.ip),label(report.tailnet));
     pf_clear(&surface,PF_COLOR_BG);
     pf_text_draw(&surface,24,24,"POCKETFORGE",3,PF_COLOR_GAMING);
     pf_text_draw(&surface,24,82,"ASYNC STATUS PROBE",3,PF_COLOR_CONNECTED);
@@ -49,8 +54,10 @@ static void draw(void){
     pf_text_draw(&surface,24,180,"STATE",2,PF_COLOR_MUTED);
     pf_text_draw(&surface,24,210,state,3,PF_COLOR_CONNECTED);
     pf_text_draw(&surface,24,268,count,2,PF_COLOR_TEXT);
-    pf_text_draw(&surface,24,305,attached?"NATIVE INPUT":"FRONTEND INPUT",2,PF_COLOR_MUTED);
-    pf_text_draw(&surface,24,365,"SELECT + START: STOCK MENU",2,PF_COLOR_MUTED);
+    pf_text_draw(&surface,24,305,status,2,PF_COLOR_TEXT);
+    pf_text_draw(&surface,24,335,attached?"NATIVE INPUT":"FRONTEND INPUT",2,PF_COLOR_MUTED);
+    pf_text_draw(&surface,24,365,"EXIT ONLY AFTER READ OR CANCEL",2,PF_COLOR_MUTED);
+    pf_text_draw(&surface,24,390,"SELECT + START: STOCK MENU",2,PF_COLOR_MUTED);
     pf_rect(&surface,24,430,592,1,PF_COLOR_BORDER);
     pf_text_draw(&surface,24,445,"A READ     B CANCEL",2,PF_COLOR_TEXT);
     for(size_t i=0;i<W*H;i++){
@@ -95,10 +102,11 @@ API void retro_run(void){
     if(!attached&&input)for(unsigned i=0;i<16;i++)if(input(0,1,0,i))lr|=1u<<i;
     int a=pf_nav_step(&nav,attached,s.word0,lr);
     if(a==5){
-        if(pending){pf_status_worker_cancel(&worker);cancelled=true;state="DRAINING";dirty=true;}
+        if(pending){report=(pf_net_report){0};pf_status_worker_cancel(&worker);cancelled=true;state="DRAINING";dirty=true;}
         else stop_worker();
     }
     else if(a==4&&!pending){
+        report=(pf_net_report){0};
         if(!worker.initialized&&!pf_status_worker_init(&worker,pf_status_local_source,0))state="INIT FAILED";
         else if(ticket==UINT64_MAX||!pf_status_worker_submit(&worker,PF_POLL_WIFI,++ticket))state="SUBMIT FAILED";
         else {pending=true;state="READ RUNNING";}
@@ -110,6 +118,7 @@ API void retro_run(void){
         if(cancelled){stop_worker();}
         else if(result.ticket==ticket&&result.view==PF_POLL_WIFI&&result.outcome==PF_STATUS_WORK_OK){
             if(completed<9999)completed++;
+            report=result.sample.net;
             state="STATUS PASS";
         }else state="STATUS FAILED";
         dirty=true;
