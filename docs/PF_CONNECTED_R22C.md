@@ -107,3 +107,14 @@ PR #94 merged as `9e2154b`; all six CI jobs PASS, including Native Launcher host
 ## R2.2c5b: source/worker/controller composition
 
 Test-only executable links the actual local status source callback, worker, polling policy and presentation controller. Both existing local USB read functions are replaced by deterministic gated stubs. Test explicit gate denial, single flight under repeated A, successful details and summary projection, cross-view cancellation of an in-flight result, cleanup failure, inconsistent state, prepared/no sample, invalid detail field, no automatic retry on failure, gate withdrawal and join. Host and MIPS/QEMU targets added; CI pending. No device I/O, distributed core linkage, new commands, firmware, network or power changes. This does not establish a hard teardown deadline for the actual USB functions. Keep the current manual baseline and #79 open; actual stock-linked composition and foreground/awake verification remain separate gates.
+
+
+### R2.2c5b acceptance
+
+PR #95 merged as `bbc430a`, CI 6/6 PASS, including Native Launcher host/MIPS composition tests. No physical deployment or live I/O.
+
+## R2.2c5c: isolated stock-linked composition
+
+Reuse the composed test executable from R2.2c5b, including the deterministic local USB stubs. The new local-only `make test-stock-status-composition` target links it directly against the three pinned, read-only stock libraries using the previously exercised toolchain/CRT approach. Verify all three library hashes, exact dynamic dependencies, versioned imports against the pinned libraries, and the ten required pthread imports. Record executable SHA-256 and run under the explicit stock loader with a 30-second QEMU timeout; no fallback to modern sysroot libraries. CI checks shell syntax and reruns the ordinary host/MIPS tests; the vendor-linked execution is a separate maintainer-side gate. No real USB, network, device access or deployment. This is an executable compatibility check, not a shared-object or actual frontend lifecycle test, nor evidence of bounded real I/O teardown. No production ABI gate changes. Keep manual refresh and #79 open.
+
+Run only after review, using the pinned local toolchain container with `/stock` mounted read-only. Link, import audit, runtime assertion, timeout or guard failure must block subsequent physical integration. Do not copy vendor libraries into the repository.
