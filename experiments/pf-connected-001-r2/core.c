@@ -4,6 +4,12 @@
 #include "pf_launcher.h"
 #include "usb_discovery.h"
 #include <string.h>
+#ifdef PF_R2_MANUAL_ASYNC
+#include "status_source.h"
+#ifdef PF_R2_TIMING_DIAG
+#error "Use separate timing and asynchronous variants"
+#endif
+#endif
 #ifdef PF_R2_TIMING_DIAG
 #include <sys/time.h>
 #include "status_timing.h"
@@ -74,8 +80,71 @@ static pf_timing_stamp timing_stamp(void){
     return (pf_timing_stamp){1,(int64_t)t.tv_sec,(int32_t)t.tv_usec};
 }
 #endif
+#ifdef PF_R2_MANUAL_ASYNC
+/* Owner-thread only; no scheduler or automatic reads. The worker owns the
+ * local status operation until take() returns a terminal result. */
+static pf_status_worker async_worker;
+static bool async_pending,async_cancelled;
+static uint64_t async_ticket;
+static pf_poll_view async_view;
+static pf_poll_view async_page(void){
+    if(!launcher.connected_menu||launcher.selected!=PF_MODE_CONNECTED||!launcher.opened)return PF_POLL_NONE;
+    switch(connected.page){
+        case 7:return PF_POLL_WIFI;
+        case 8:return PF_POLL_TAILNET;
+        case 9:return PF_POLL_DETAILS;
+        default:return PF_POLL_NONE;
+    }
+}
+static void async_stop(void){
+    pf_status_worker_destroy(&async_worker);
+    async_pending=false;async_cancelled=false;async_ticket=0;async_view=PF_POLL_NONE;
+}
+static void async_begin(pf_poll_view view){
+    connected.usb_refresh_requested=0;
+    connected.usb=(pf_usb_snapshot){0};
+    connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
+    dirty=true;
+    if(async_pending||view==PF_POLL_NONE)return;
+    if(!async_worker.initialized&&!pf_status_worker_init(&async_worker,pf_status_local_source,0))return;
+    if(async_ticket==UINT64_MAX||!pf_status_worker_submit(&async_worker,view,++async_ticket))return;
+    async_view=view;async_pending=true;async_cancelled=false;
+    connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_READING,0};
+}
+static void async_cancel(void){
+    if(!async_pending||async_cancelled)return;
+    pf_status_worker_cancel(&async_worker);
+    async_cancelled=true;
+    connected.usb=(pf_usb_snapshot){0};
+    connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_DRAINING,0};
+    dirty=true;
+}
+static void async_take(void){
+    pf_status_work_result r;
+    if(!async_pending||!pf_status_worker_take(&async_worker,&r))return;
+    async_pending=false;
+    if(async_page()==async_view){
+        connected.usb=(pf_usb_snapshot){0};
+        connected.status_ui=(pf_status_ui){0};
+        if(!async_cancelled){
+            if(r.ticket==async_ticket&&r.view==async_view&&r.outcome==PF_STATUS_WORK_OK){
+                connected.usb.net_result=PF_NET_VALID;
+                connected.usb.net=r.sample.net;
+                connected.usb.wifi_detail=r.sample.wifi;
+                /* No inventory fields in the typed worker result. */
+                connected.usb.candidate=PF_USB_UNKNOWN;
+            }else connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
+        }
+        dirty=true;
+    }
+    async_cancelled=false;async_view=PF_POLL_NONE;
+}
+#endif
 static void close_session(void){
     loaded=false; attached=false;
+#ifdef PF_R2_MANUAL_ASYNC
+    async_stop();
+#endif
 #ifdef PF_R2_TIMING_DIAG
     timing=(pf_status_timing){0};
 #endif
@@ -86,6 +155,9 @@ static void close_session(void){
     (void)pf_input_detach(&ipc);
 }
 static void reset_launcher(void){
+#ifdef PF_R2_MANUAL_ASYNC
+    async_stop();
+#endif
 #ifdef PF_R2_TIMING_DIAG
     timing=(pf_status_timing){0};
 #endif
@@ -154,6 +226,15 @@ API void retro_run(void){
     if(!attached&&input)for(unsigned i=0;i<16;i++)if(input(0,1,0,i))lr|=1u<<i;
     int a=pf_nav_step(&nav,attached,s.word0,lr);
     if(a!=PF_NAV_NONE){
+#ifdef PF_R2_MANUAL_ASYNC
+        /* While I/O is owned, retain the status screen. B cancels and drains;
+         * no navigation or other USB operation may start until completion. */
+        if(async_pending){
+            if(a==PF_BACK)async_cancel();
+            a=PF_NAV_NONE;
+        }
+        if(a!=PF_NAV_NONE){
+#endif
 #ifdef PF_R2_TIMING_DIAG
         unsigned prior=timing_page();
 #endif
@@ -162,8 +243,18 @@ API void retro_run(void){
         if(prior!=timing_page())timing=(pf_status_timing){0};
 #endif
     }
+#ifdef PF_R2_MANUAL_ASYNC
+    }
+    async_take();
+    if(!async_pending&&async_page()!=PF_POLL_NONE&&connected.usb_refresh_requested)
+        async_begin(async_page());
+#endif
     if(launcher.connected_menu&&launcher.selected==PF_MODE_CONNECTED&&launcher.opened&&
+#ifdef PF_R2_MANUAL_ASYNC
+       !async_pending&&connected.page==5&&connected.usb_refresh_requested){
+#else
        (connected.page==5||(connected.page>=7&&connected.page<=9))&&connected.usb_refresh_requested){
+#endif
         pf_usb_snapshot (*scan)(const char*,const char*,const char*,const char*)=
             connected.page==9?pf_usb_wifi_detail:
             connected.page>=7?pf_usb_net_status:
