@@ -10,7 +10,9 @@ MIPS = -march=mips32 -mabi=32 -EL -mhard-float -mfp32
 SDK_NAMES = graphics text widgets launcher launcher_saved launcher_view play launcher_apps catalog storage_id gaming_state_core emulator registry connected keyboard qr
 SDK = $(addprefix $(SDKROOT)/src/,$(addsuffix .c,$(SDK_NAMES))) $(SDKROOT)/vendor/qrcodegen/qrcodegen.c
 CORE = core.c usb_discovery.c $(R1)/input_ipc.c $(SDK)
-.PHONY: fixture test-host cross test-qemu test-stock-threads test-stock-shared-worker
+PROBE_GRAPHICS = $(SDKROOT)/src/graphics.c $(SDKROOT)/src/text.c
+FRONTEND_PROBE = frontend_worker_probe.c status_worker.c $(R1)/input_ipc.c $(PROBE_GRAPHICS)
+.PHONY: fixture test-host cross test-qemu test-stock-threads test-stock-shared-worker build-stock-frontend-worker
 build:
 	mkdir -p build
 fixture: | build
@@ -27,6 +29,9 @@ test-host: fixture
 	$(HOST_CC) $(FLAGS) -pthread -fPIC -shared -fvisibility=hidden status_lifecycle_probe.c status_worker.c status_poll_policy.c -o build/status-probe-host.so
 	$(HOST_CC) $(FLAGS) test_status_lifecycle_probe.c -ldl -o build/test-status-probe
 	./build/test-status-probe ./build/status-probe-host.so
+	$(HOST_CC) $(FLAGS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden $(FRONTEND_PROBE) -o build/frontend-probe-host.so
+	$(HOST_CC) $(FLAGS) test_frontend_worker_probe.c $(PROBE_GRAPHICS) -ldl -o build/test-frontend-probe
+	./build/test-frontend-probe ./build/frontend-probe-host.so
 	sh test_stock_abi.sh
 	$(HOST_CC) $(FLAGS) usb_discovery.c test_discovery.c -o build/test-discovery
 	./build/test-discovery build/fixtures
@@ -57,6 +62,9 @@ test-qemu: cross
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -fPIC -shared -fvisibility=hidden status_lifecycle_probe.c status_worker.c status_poll_policy.c -o build/status-probe-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) test_status_lifecycle_probe.c -ldl -o build/test-status-probe-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-probe-mips ./build/status-probe-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden $(FRONTEND_PROBE) -o build/frontend-probe-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) test_frontend_worker_probe.c $(PROBE_GRAPHICS) -ldl -o build/test-frontend-probe-mips
+	$(QEMU) -L $(SYSROOT) build/test-frontend-probe-mips ./build/frontend-probe-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) usb_discovery.c test_discovery.c -o build/test-discovery-mips
 	$(QEMU) -L $(SYSROOT) build/test-discovery-mips build/fixtures
 	$(CROSS_CC) $(FLAGS) $(MIPS) -DPF_LAUNCHER_TEST -fPIC -shared -fvisibility=hidden $(CORE) -o build/core-test-mips.so
@@ -73,3 +81,7 @@ test-stock-threads: | build
 
 test-stock-shared-worker: | build
 	sh stock_shared_worker_probe.sh
+
+# Local-only diagnostic, not the normal core. /stock read-only.
+build-stock-frontend-worker: | build
+	sh build_frontend_worker_probe.sh
