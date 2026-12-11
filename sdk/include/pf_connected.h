@@ -39,7 +39,8 @@ typedef struct {
  * Set by a verified foreground status adapter, never by the renderer. */
 typedef enum {
     PF_STATUS_UI_MANUAL, PF_STATUS_UI_WAITING, PF_STATUS_UI_REFRESHING,
-    PF_STATUS_UI_LIVE, PF_STATUS_UI_STALE, PF_STATUS_UI_PAUSED
+    PF_STATUS_UI_LIVE, PF_STATUS_UI_STALE, PF_STATUS_UI_PAUSED,
+    PF_STATUS_UI_MANUAL_READING, PF_STATUS_UI_MANUAL_DRAINING, PF_STATUS_UI_MANUAL_FAILED
 } pf_status_ui_phase;
 typedef struct {
     pf_status_ui_phase phase;
