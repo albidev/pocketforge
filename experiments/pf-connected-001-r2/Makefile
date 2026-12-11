@@ -12,7 +12,7 @@ SDK = $(addprefix $(SDKROOT)/src/,$(addsuffix .c,$(SDK_NAMES))) $(SDKROOT)/vendo
 CORE = core.c usb_discovery.c $(R1)/input_ipc.c $(SDK)
 PROBE_GRAPHICS = $(SDKROOT)/src/graphics.c $(SDKROOT)/src/text.c
 FRONTEND_PROBE = frontend_worker_probe.c status_worker.c $(R1)/input_ipc.c $(PROBE_GRAPHICS)
-.PHONY: fixture test-host cross test-qemu test-stock-threads test-stock-shared-worker build-stock-frontend-worker
+.PHONY: fixture test-host cross test-qemu test-stock-threads test-stock-shared-worker build-stock-frontend-worker cross-timing
 build:
 	mkdir -p build
 fixture: | build
@@ -22,6 +22,8 @@ test-host: fixture
 	./build/test-status-poll-policy
 	$(HOST_CC) $(FLAGS) test_status_ui.c $(SDK) -o build/test-status-ui
 	./build/test-status-ui
+	$(HOST_CC) $(FLAGS) test_status_timing.c status_timing.c $(PROBE_GRAPHICS) -o build/test-status-timing
+	./build/test-status-timing
 	$(HOST_CC) $(FLAGS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker
 	./build/test-status-worker
 	$(HOST_CC) $(FLAGS) -pthread status_poll_policy.c status_worker.c status_controller.c test_status_controller.c -o build/test-status-controller
@@ -52,11 +54,13 @@ cross: | build
 	sh test_stock_abi.sh
 	awk -f check_stock_abi.awk build/core.elf.txt
 	sha256sum build/libemu_pocketforge.so > build/SHA256SUMS
-test-qemu: cross
+test-qemu: cross cross-timing
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_poll_policy.c test_status_poll_policy.c -o build/test-status-poll-policy-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-poll-policy-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) test_status_ui.c $(SDK) -o build/test-status-ui-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-ui-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) test_status_timing.c status_timing.c $(PROBE_GRAPHICS) -o build/test-status-timing-mips
+	$(QEMU) -L $(SYSROOT) build/test-status-timing-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-worker-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread status_poll_policy.c status_worker.c status_controller.c test_status_controller.c -o build/test-status-controller-mips
@@ -89,3 +93,14 @@ test-stock-shared-worker: | build
 # Local-only diagnostic, not the normal core. /stock read-only.
 build-stock-frontend-worker: | build
 	sh build_frontend_worker_probe.sh
+
+# Separate, manual-only timing variant. The normal artifact is untouched.
+cross-timing: | build
+	mkdir -p build/status-timing
+	rm -f build/status-timing/SHA256SUMS
+	$(CROSS_CC) $(FLAGS) $(MIPS) -fPIC -shared -nostdlib -fno-stack-protector -fvisibility=hidden -ffunction-sections -fdata-sections -Wl,--gc-sections,--no-undefined,--exclude-libs,ALL,--version-script=$(R1)/exports.map -DPF_R2_TIMING_DIAG $(CORE) status_timing.c -lc -lgcc -o build/status-timing/libpf_status_timing.so
+	$(READELF) -h -A -d -V --dyn-syms --wide build/status-timing/libpf_status_timing.so > build/status-timing/core.elf.txt
+	# Catch new libc versions before the stock machine audit; not a substitute for it.
+	sh test_stock_abi.sh
+	awk -f check_stock_abi.awk build/status-timing/core.elf.txt
+	sha256sum build/status-timing/libpf_status_timing.so > build/status-timing/SHA256SUMS
