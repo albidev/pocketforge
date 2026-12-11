@@ -206,3 +206,8 @@ Keep renderer C portable and SDL2 confined to desktop adapter. Avoid per-frame h
 - No new UI framework, external artwork or major visual redesign without maintainer approval.
 
 Current implementation is not yet a complete public design system: Q05 extracted text, theme, input actions and the header, footer and list widgets (`docs/GRAPHICS.md`); focus/back-stack APIs, loading/error/confirmation widgets and the other launcher routes remain. W02 owns extraction of reusable primitives, typography, widgets, focus and theme APIs. This document is the design contract for that work.
+
+
+### Connected local status freshness (R2.2c3c foundation)
+
+Optional presentation-only state on Wi-Fi Status, Wi-Fi Details and Tailscale Status: title left, phase right at scale 2, sample age right in the existing scale-1 hint line. Text labels WAITING, REFRESHING, LIVE, STALE, PAUSED; LIVE uses the existing brand token and valid data younger than 15 seconds. Other optional phases hide all cached local telemetry. Manual mode remains unchanged by default, A and B remain available, and navigation clears presentation state. No live polling enabled by the renderer; the adapter owns verified lifecycle, time and samples. Synthetic frame tests are not physical visual acceptance.

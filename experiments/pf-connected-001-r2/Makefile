@@ -18,6 +18,8 @@ fixture: | build
 test-host: fixture
 	$(HOST_CC) $(FLAGS) status_poll_policy.c test_status_poll_policy.c -o build/test-status-poll-policy
 	./build/test-status-poll-policy
+	$(HOST_CC) $(FLAGS) test_status_ui.c $(SDK) -o build/test-status-ui
+	./build/test-status-ui
 	$(HOST_CC) $(FLAGS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker
 	./build/test-status-worker
 	$(HOST_CC) $(FLAGS) -pthread test_stock_threads.c -o build/test-stock-threads
@@ -46,6 +48,8 @@ cross: | build
 test-qemu: cross
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_poll_policy.c test_status_poll_policy.c -o build/test-status-poll-policy-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-poll-policy-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) test_status_ui.c $(SDK) -o build/test-status-ui-mips
+	$(QEMU) -L $(SYSROOT) build/test-status-ui-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-worker-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread test_stock_threads.c -o build/test-stock-threads-mips

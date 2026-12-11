@@ -35,6 +35,16 @@ typedef struct {
     pf_net_report net;
     pf_wifi_detail wifi_detail;
 } pf_usb_snapshot;
+/* Optional presentation state. Zero keeps the existing manual-only UI.
+ * Set by a verified foreground status adapter, never by the renderer. */
+typedef enum {
+    PF_STATUS_UI_MANUAL, PF_STATUS_UI_WAITING, PF_STATUS_UI_REFRESHING,
+    PF_STATUS_UI_LIVE, PF_STATUS_UI_STALE, PF_STATUS_UI_PAUSED
+} pf_status_ui_phase;
+typedef struct {
+    pf_status_ui_phase phase;
+    unsigned sample_age_s;
+} pf_status_ui;
 typedef struct {
     unsigned page, focus;
     unsigned wifi_count, wifi_focus;
@@ -63,6 +73,7 @@ typedef struct {
     int usb_discovery_only, usb_refresh_requested;
     unsigned usb_detail_page;
     pf_usb_snapshot usb;
+    pf_status_ui status_ui;
 } pf_connected_menu;
 void pf_connected_menu_input(pf_connected_menu *menu, pf_action action);
 void pf_connected_menu_draw(pf_surface *surface, const pf_connected_menu *menu, const pf_connected *state);
