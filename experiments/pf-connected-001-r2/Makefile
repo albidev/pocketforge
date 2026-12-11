@@ -18,6 +18,7 @@ build:
 fixture: | build
 	PYTHONPATH=../../src python3 fixtures.py
 test-host: fixture
+	sh -n stock_status_composition.sh
 	$(HOST_CC) $(FLAGS) status_poll_policy.c test_status_poll_policy.c -o build/test-status-poll-policy
 	./build/test-status-poll-policy
 	$(HOST_CC) $(FLAGS) test_status_ui.c $(SDK) -o build/test-status-ui
