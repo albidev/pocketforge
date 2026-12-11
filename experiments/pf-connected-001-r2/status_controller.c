@@ -1,0 +1,68 @@
+#include "status_controller.h"
+
+void pf_status_controller_init(pf_status_controller *c){
+    *c=(pf_status_controller){0};
+    pf_status_poll_init(&c->policy);
+}
+static void project(pf_status_controller *c){
+    pf_status_poll *p=&c->policy;
+    c->snapshot=(pf_usb_snapshot){0};
+    c->ui=(pf_status_ui){0};
+    if(!p->valid||!pf_status_poll_fresh(p))c->cached=(pf_status_sample){0};
+    if(!c->active)return;
+    c->snapshot.candidate=PF_USB_UNKNOWN;
+    if(!p->eligible){
+        c->ui.phase=PF_STATUS_UI_PAUSED;
+    }else if(p->valid&&!pf_status_poll_fresh(p)){
+        c->ui.phase=PF_STATUS_UI_STALE;
+    }else if(p->pending&&p->accept_result){
+        c->ui.phase=PF_STATUS_UI_REFRESHING;
+    }else if(p->paused){
+        c->ui.phase=PF_STATUS_UI_PAUSED;
+    }else if(pf_status_poll_fresh(p)){
+        c->ui.phase=PF_STATUS_UI_LIVE;
+        c->ui.sample_age_s=(unsigned)((p->now-p->sample_time)/1000u);
+        c->snapshot.net_result=PF_NET_VALID;
+        c->snapshot.net=c->cached.net;
+        c->snapshot.wifi_detail=c->cached.wifi;
+        /* The typed sample does not itself establish USB inventory. */
+    }else c->ui.phase=PF_STATUS_UI_WAITING;
+}
+void pf_status_controller_step(pf_status_controller *c,pf_status_worker *w,
+                               pf_poll_view view,int gate,int awake,int board_present,
+                               int manual,uint64_t now){
+    pf_status_poll *p=&c->policy;
+    if(view<PF_POLL_WIFI||view>PF_POLL_DETAILS)view=PF_POLL_NONE;
+    int ready=w&&w->initialized;
+    c->active=gate&&view!=PF_POLL_NONE;
+    pf_status_poll_context(p,view,gate&&awake,board_present,ready,now);
+    if(ready&&p->pending&&!p->accept_result)pf_status_worker_cancel(w);
+    pf_status_work_result r;
+    if(ready&&pf_status_worker_take(w,&r)){
+        int matching=p->pending&&r.ticket==p->ticket&&r.view==p->view;
+        int ok=matching&&r.outcome==PF_STATUS_WORK_OK;
+        if(p->pending&&pf_status_poll_complete(p,p->ticket,ok,now)&&ok)
+            c->cached=r.sample;
+    }
+    if(ready&&c->active){
+        uint64_t ticket=pf_status_poll_request(p,manual);
+        if(ticket&&!pf_status_worker_submit(w,view,ticket))
+            (void)pf_status_poll_complete(p,ticket,0,now);
+    }
+    project(c);
+}
+int pf_status_controller_apply(const pf_status_controller *c,pf_connected_menu *m){
+    if(!m||!m->usb_discovery_only||m->page<7||m->page>9)return 0;
+    if(!c->active){
+        if(m->status_ui.phase==PF_STATUS_UI_MANUAL)return 0;
+        m->status_ui=(pf_status_ui){0};m->usb=(pf_usb_snapshot){0};
+        return 1;
+    }
+    unsigned page=c->policy.view==PF_POLL_WIFI?7u:
+                  c->policy.view==PF_POLL_TAILNET?8u:
+                  c->policy.view==PF_POLL_DETAILS?9u:0u;
+    if(!page||m->page!=page)return 0;
+    m->status_ui=c->ui;
+    m->usb=c->snapshot;
+    return 1;
+}

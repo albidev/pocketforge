@@ -24,6 +24,8 @@ test-host: fixture
 	./build/test-status-ui
 	$(HOST_CC) $(FLAGS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker
 	./build/test-status-worker
+	$(HOST_CC) $(FLAGS) -pthread status_poll_policy.c status_worker.c status_controller.c test_status_controller.c -o build/test-status-controller
+	./build/test-status-controller
 	$(HOST_CC) $(FLAGS) -pthread test_stock_threads.c -o build/test-stock-threads
 	./build/test-stock-threads
 	$(HOST_CC) $(FLAGS) -pthread -fPIC -shared -fvisibility=hidden status_lifecycle_probe.c status_worker.c status_poll_policy.c -o build/status-probe-host.so
@@ -57,6 +59,8 @@ test-qemu: cross
 	$(QEMU) -L $(SYSROOT) build/test-status-ui-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-worker-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread status_poll_policy.c status_worker.c status_controller.c test_status_controller.c -o build/test-status-controller-mips
+	$(QEMU) -L $(SYSROOT) build/test-status-controller-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread test_stock_threads.c -o build/test-stock-threads-mips
 	$(QEMU) -L $(SYSROOT) build/test-stock-threads-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -fPIC -shared -fvisibility=hidden status_lifecycle_probe.c status_worker.c status_poll_policy.c -o build/status-probe-mips.so
