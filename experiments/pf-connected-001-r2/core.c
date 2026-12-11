@@ -96,7 +96,8 @@ static uint64_t async_ticket;
 static pf_poll_view async_view;
 #ifdef PF_R2_AUTO_STATUS
 static pf_status_controller auto_controller;
-static bool auto_engaged;
+static bool auto_engaged,auto_init_attempted;
+static pf_poll_view auto_init_view;
 #endif
 static pf_poll_view async_page(void){
     if(!launcher.connected_menu||launcher.selected!=PF_MODE_CONNECTED||!launcher.opened)return PF_POLL_NONE;
@@ -112,6 +113,7 @@ static void async_stop(void){
     async_pending=false;async_cancelled=false;async_ticket=0;async_view=PF_POLL_NONE;
 #ifdef PF_R2_AUTO_STATUS
     pf_status_controller_init(&auto_controller);auto_engaged=false;
+    auto_init_attempted=false;auto_init_view=PF_POLL_NONE;
 #endif
 }
 static void async_begin(pf_poll_view view){
@@ -164,10 +166,14 @@ static bool auto_step(void){
         (sig.board_present==0||sig.board_present==1);
     bool managed=gate&&view!=PF_POLL_NONE;
     bool was_pending=auto_controller.policy.pending!=0;
+    if(!managed||auto_init_view!=view){auto_init_attempted=false;auto_init_view=view;}
     if(!managed&&!auto_engaged&&!was_pending)return false;
-    if(managed&&sig.awake&&sig.board_present&&!async_worker.initialized)
-        (void)pf_status_worker_init(&async_worker,pf_status_local_source,0);
     int manual=managed&&connected.usb_refresh_requested;
+    if(managed&&sig.awake&&sig.board_present&&!async_worker.initialized&&
+       (!auto_init_attempted||manual)){
+        auto_init_attempted=true;
+        (void)pf_status_worker_init(&async_worker,pf_status_local_source,0);
+    }
     if(managed||was_pending)connected.usb_refresh_requested=0;
     pf_status_ui previous_ui=connected.status_ui;
     pf_usb_snapshot previous_usb=connected.usb;
