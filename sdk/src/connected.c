@@ -223,8 +223,10 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
         /* Never display old details or a LIVE label after expiry or invalid input. */
         if(phase==PF_STATUS_UI_LIVE&&(!valid||m->status_ui.sample_age_s>=15))
             phase=PF_STATUS_UI_STALE;
-        int automatic=phase!=PF_STATUS_UI_MANUAL;
-        if(automatic&&phase!=PF_STATUS_UI_LIVE)valid=0;
+        int manual_busy=phase==PF_STATUS_UI_MANUAL_READING||phase==PF_STATUS_UI_MANUAL_DRAINING;
+        int manual_failed=phase==PF_STATUS_UI_MANUAL_FAILED;
+        int automatic=phase!=PF_STATUS_UI_MANUAL&&!manual_busy&&!manual_failed;
+        if((automatic&&phase!=PF_STATUS_UI_LIVE)||manual_busy||manual_failed)valid=0;
         const char *names[7],*values[7];unsigned count=0;
         const char *assoc=label(valid?m->usb.net.associated:PF_CONN_UNKNOWN);
         const char *ip=label(valid?m->usb.net.ip:PF_CONN_UNKNOWN);
@@ -249,7 +251,7 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             names[1]="TAILNET IP";values[1]="NOT REPORTED";
             names[2]="WI-FI LINK";values[2]=assoc;
             names[3]="IP ACQUISITION";values[3]=ip;
-            names[4]="USB CANDIDATE";values[4]=usb_label(automatic&&!valid?PF_USB_UNKNOWN:m->usb.candidate);
+            names[4]="USB CANDIDATE";values[4]=usb_label((automatic||manual_busy||manual_failed)&&!valid?PF_USB_UNKNOWN:m->usb.candidate);
             names[5]="GATEWAY RESPONSE";values[5]=gateway;
         }else{
             heading="WI-FI STATUS";count=6;
@@ -268,10 +270,13 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             case PF_STATUS_UI_LIVE:phase_label="LIVE";break;
             case PF_STATUS_UI_STALE:phase_label="STALE";break;
             case PF_STATUS_UI_PAUSED:phase_label="PAUSED";break;
+            case PF_STATUS_UI_MANUAL_READING:phase_label="READING";break;
+            case PF_STATUS_UI_MANUAL_DRAINING:phase_label="DRAINING";break;
+            case PF_STATUS_UI_MANUAL_FAILED:phase_label="READ FAILED";break;
             case PF_STATUS_UI_MANUAL:break;
             default:phase_label="UNKNOWN";break;
         }
-        if(automatic)pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,PF_LIST_TITLE_Y+6,
+        if(automatic||manual_busy||manual_failed)pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,PF_LIST_TITLE_Y+6,
             phase_label,2,phase==PF_STATUS_UI_LIVE?PF_COLOR_GAMING:PF_COLOR_MUTED);
         for(unsigned i=0;i<count;i++){
             int y=pf_list_row(s,i,0);
@@ -307,8 +312,11 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             }
             pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,PF_LIST_HINT_Y,right,1,PF_COLOR_MUTED);
         }
+        if(manual_busy)hint=phase==PF_STATUS_UI_MANUAL_DRAINING?"WAIT FOR READ TO FINISH / DO NOT EXIT":"MANUAL READ / B CANCEL / DO NOT EXIT";
+        if(manual_failed)hint="NO VALID SAMPLE / A TO RETRY";
         pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,hint,1,PF_COLOR_MUTED);
-        pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,m->page==7?"RIGHT DETAILS":m->page==9?"LEFT STATUS":"LOCAL STATUS ONLY");
+        if(manual_busy)pf_footer_actions(s,"REFRESH",0,PF_COLOR_CONNECTED,"CANCEL","READ IN PROGRESS");
+        else pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,m->page==7?"RIGHT DETAILS":m->page==9?"LEFT STATUS":"LOCAL STATUS ONLY");
         return;
     }
     if(m->usb_discovery_only&&m->page==5){
