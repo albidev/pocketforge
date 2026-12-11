@@ -10,7 +10,7 @@ MIPS = -march=mips32 -mabi=32 -EL -mhard-float -mfp32
 SDK_NAMES = graphics text widgets launcher launcher_saved launcher_view play launcher_apps catalog storage_id gaming_state_core emulator registry connected keyboard qr
 SDK = $(addprefix $(SDKROOT)/src/,$(addsuffix .c,$(SDK_NAMES))) $(SDKROOT)/vendor/qrcodegen/qrcodegen.c
 CORE = core.c usb_discovery.c $(R1)/input_ipc.c $(SDK)
-.PHONY: fixture test-host cross test-qemu test-stock-threads
+.PHONY: fixture test-host cross test-qemu test-stock-threads test-stock-shared-worker
 build:
 	mkdir -p build
 fixture: | build
@@ -22,6 +22,9 @@ test-host: fixture
 	./build/test-status-worker
 	$(HOST_CC) $(FLAGS) -pthread test_stock_threads.c -o build/test-stock-threads
 	./build/test-stock-threads
+	$(HOST_CC) $(FLAGS) -pthread -fPIC -shared -fvisibility=hidden status_lifecycle_probe.c status_worker.c status_poll_policy.c -o build/status-probe-host.so
+	$(HOST_CC) $(FLAGS) test_status_lifecycle_probe.c -ldl -o build/test-status-probe
+	./build/test-status-probe ./build/status-probe-host.so
 	sh test_stock_abi.sh
 	$(HOST_CC) $(FLAGS) usb_discovery.c test_discovery.c -o build/test-discovery
 	./build/test-discovery build/fixtures
@@ -47,6 +50,9 @@ test-qemu: cross
 	$(QEMU) -L $(SYSROOT) build/test-status-worker-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread test_stock_threads.c -o build/test-stock-threads-mips
 	$(QEMU) -L $(SYSROOT) build/test-stock-threads-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -fPIC -shared -fvisibility=hidden status_lifecycle_probe.c status_worker.c status_poll_policy.c -o build/status-probe-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) test_status_lifecycle_probe.c -ldl -o build/test-status-probe-mips
+	$(QEMU) -L $(SYSROOT) build/test-status-probe-mips ./build/status-probe-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) usb_discovery.c test_discovery.c -o build/test-discovery-mips
 	$(QEMU) -L $(SYSROOT) build/test-discovery-mips build/fixtures
 	$(CROSS_CC) $(FLAGS) $(MIPS) -DPF_LAUNCHER_TEST -fPIC -shared -fvisibility=hidden $(CORE) -o build/core-test-mips.so
@@ -60,3 +66,6 @@ test-qemu: cross
 # Local-only: /stock must be the verified read-only vendor library directory.
 test-stock-threads: | build
 	sh stock_thread_probe.sh
+
+test-stock-shared-worker: | build
+	sh stock_shared_worker_probe.sh
