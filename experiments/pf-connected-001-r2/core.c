@@ -189,6 +189,9 @@ static bool auto_step(void){
     auto_engaged=managed;
     return managed||was_pending||auto_controller.policy.pending;
 }
+#ifdef PF_LAUNCHER_TEST
+API int pf_test_auto_pending(void){return auto_controller.policy.pending!=0;}
+#endif
 #endif
 #endif
 static void close_session(void){
