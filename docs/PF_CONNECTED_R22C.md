@@ -98,3 +98,12 @@ PR #93 merged as `95a439d`, CI 6/6 PASS. Maintainer supplied Mac cross-build, ch
 ## R2.2c5a: isolated local status source candidate
 
 Add a typed worker callback using the existing fixed local status functions: summary for Wi-Fi/Tailnet, details for Wi-Fi Details. Reject unknown views without I/O; accept only valid reports with verified inventory, candidate, live descriptor and successful close. Existing PF_NET_VALID additionally requires interface release success. Clear output on failure and strip detail fields from summary samples; the worker continues to validate typed sample consistency. Host and MIPS/QEMU routing and negative tests substitute the two existing read functions with deterministic stubs; no actual device access. Candidate is not linked to the distributed core or diagnostic binaries, does not submit work, and changes no transport, firmware, network, power or scheduling policy. CI pending. Actual source/worker composition, bounded teardown, exclusive access, ABI audit and verified lifecycle remain required before any live deployment; automatic polling stays disabled.
+
+
+### R2.2c5a acceptance
+
+PR #94 merged as `9e2154b`; all six CI jobs PASS, including Native Launcher host/MIPS stub source tests. No physical deployment or runtime linkage.
+
+## R2.2c5b: source/worker/controller composition
+
+Test-only executable links the actual local status source callback, worker, polling policy and presentation controller. Both existing local USB read functions are replaced by deterministic gated stubs. Test explicit gate denial, single flight under repeated A, successful details and summary projection, cross-view cancellation of an in-flight result, cleanup failure, inconsistent state, prepared/no sample, invalid detail field, no automatic retry on failure, gate withdrawal and join. Host and MIPS/QEMU targets added; CI pending. No device I/O, distributed core linkage, new commands, firmware, network or power changes. This does not establish a hard teardown deadline for the actual USB functions. Keep the current manual baseline and #79 open; actual stock-linked composition and foreground/awake verification remain separate gates.
