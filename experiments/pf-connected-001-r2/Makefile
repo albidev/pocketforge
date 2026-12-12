@@ -26,6 +26,10 @@ test-host: fixture
 	./build/test-supervisor-fixture-client
 	$(HOST_CC) $(FLAGS) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_client.c monotonic_clock.c supervisor_fixture_client_probe.c -o build/supervisor-fixture-client-probe
 	python3 test_supervisor_client_process.py ./build/supervisor-fixture ./build/supervisor-fixture-client-probe
+	$(HOST_CC) $(FLAGS) -DPF_LAUNCHER_TEST -DPF_R2_SUPERVISOR_FIXTURE -fPIC -shared -fvisibility=hidden core.c $(R1)/input_ipc.c $(SDK) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_client.c status_session.c status_poll_policy.c -o build/core-supervisor-fixture-host.so
+	$(HOST_CC) $(FLAGS) supervisor_fixture_wire.c monotonic_clock.c test_launcher_supervisor_fixture.c -ldl -o build/test-launcher-supervisor-fixture
+	./build/test-launcher-supervisor-fixture ./build/core-supervisor-fixture-host.so
+	python3 test_supervisor_client_process.py ./build/supervisor-fixture ./build/test-launcher-supervisor-fixture ./build/core-supervisor-fixture-host.so
 	$(HOST_CC) $(FLAGS) status_supervisor.c test_status_supervisor.c -o build/test-status-supervisor
 	./build/test-status-supervisor
 	$(HOST_CC) $(FLAGS) status_supervisor.c test_supervisor_process.c -o build/test-supervisor-process
@@ -120,6 +124,9 @@ test-qemu: cross cross-timing cross-sleep-observer
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_main.c -o build/supervisor-fixture-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_client.c test_supervisor_fixture_client.c -o build/test-supervisor-fixture-client-mips
 	$(QEMU) -L $(SYSROOT) build/test-supervisor-fixture-client-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) -DPF_LAUNCHER_TEST -DPF_R2_SUPERVISOR_FIXTURE -fPIC -shared -fvisibility=hidden core.c $(R1)/input_ipc.c $(SDK) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_client.c status_session.c status_poll_policy.c -o build/core-supervisor-fixture-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) supervisor_fixture_wire.c monotonic_clock.c test_launcher_supervisor_fixture.c -ldl -o build/test-launcher-supervisor-fixture-mips
+	$(QEMU) -L $(SYSROOT) build/test-launcher-supervisor-fixture-mips ./build/core-supervisor-fixture-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_supervisor.c test_status_supervisor.c -o build/test-status-supervisor-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-supervisor-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) monotonic_clock.c test_monotonic_clock.c -o build/test-monotonic-clock-mips

@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 def main():
-    assert len(sys.argv) == 3
+    assert len(sys.argv) in (3, 4)
     with tempfile.TemporaryFile() as lease:
         a, sa = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         b, sb = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
@@ -21,7 +21,7 @@ def main():
         try:
             # One completion signal; the synthetic worker consumes it only after BEGIN.
             os.write(release, b"S")
-            client = subprocess.Popen([sys.argv[2], str(a.fileno())], pass_fds=(a.fileno(),))
+            client = subprocess.Popen([sys.argv[2], *sys.argv[3:], str(a.fileno())], pass_fds=(a.fileno(),))
             a.close()
             assert client.wait(timeout=5) == 0
             assert supervisor.wait(timeout=5) == 0
