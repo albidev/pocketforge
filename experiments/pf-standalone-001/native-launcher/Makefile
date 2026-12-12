@@ -257,3 +257,45 @@ test-evdev-qemu: evdev-simulated
 
 test-host: test-evdev-host
 test-qemu: test-evdev-qemu
+
+
+# Current SDK lane: keep the historical R0 snapshot and its reproducible
+# boot artifact checks unchanged. Independent evdev, no stock input IPC.
+CURRENT_SDK = ../../../sdk
+CURRENT_FLAGS = -std=c11 -Wall -Wextra -Werror -Os -I$(CURRENT_SDK)/include -I. -I$(R1) -DPF_NATIVE_CURRENT_SDK
+CURRENT_NAMES = graphics text widgets launcher launcher_saved launcher_view play
+CURRENT_NAMES += launcher_apps catalog storage_id gaming_state_core emulator registry app runtime
+CURRENT_NAMES += connected keyboard qr
+CURRENT_SRC = $(addprefix $(CURRENT_SDK)/src/,$(addsuffix .c,$(CURRENT_NAMES)))
+CURRENT_SRC += $(CURRENT_SDK)/vendor/qrcodegen/qrcodegen.c
+CURRENT_NATIVE_SRC = $(EVDEV_DIR)/evdev_simulated.c $(EVDEV_LINUX) $(EVDEV_DIR)/runtime_input.c
+CURRENT_NATIVE_SRC += native_runtime.c resource_guard.c launcher_app.c fb_blit.c $(CURRENT_SRC)
+
+.PHONY: current-sdk-host current-sdk-mipsel test-current-sdk-host test-current-sdk-qemu
+current-sdk-host: | build
+	$(HOST_CC) $(CURRENT_FLAGS) $(CURRENT_NATIVE_SRC) -o build/native-current-host
+
+current-sdk-mipsel: | build
+	$(CROSS_CC) $(CURRENT_FLAGS) $(MIPS) -static -Wl,-z,noexecstack $(CURRENT_NATIVE_SRC) -o build/native-current-mipsel
+
+test-current-sdk-host: current-sdk-host
+	./build/native-current-host RABLAB
+	./build/native-current-host RDAAAB
+	./build/native-current-host AYAB $(R1)/build/fixture.pfc
+	@set -e; for fault in acquire input present release; do \
+	  PF_SIM_FAULT=$$fault ./build/native-current-host RABLAB >/dev/null; \
+	done
+
+test-current-sdk-qemu: current-sdk-mipsel
+	$(QEMU) -cpu 74Kf build/native-current-mipsel RABLAB
+	$(QEMU) -cpu 74Kf build/native-current-mipsel RDAAAB
+	$(QEMU) -cpu 74Kf build/native-current-mipsel AYAB $(R1)/build/fixture.pfc
+	@set -e; for fault in acquire input present release; do \
+	  PF_SIM_FAULT=$$fault $(QEMU) -cpu 74Kf build/native-current-mipsel RABLAB >/dev/null; \
+	done
+	mipsel-linux-gnu-nm build/native-current-mipsel > build/native-current.symbols
+	! grep -E 'pf_input_attach|pf_input_sample|pf_native_input_poll|pf_usb_net_status|pf_status_local_source' build/native-current.symbols
+	@echo "[PASS] Current SDK native runtime independent of stock input and USB backend"
+
+test-host: test-current-sdk-host
+test-qemu: test-current-sdk-qemu

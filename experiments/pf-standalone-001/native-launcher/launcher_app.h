@@ -13,6 +13,9 @@ typedef struct {
     pf_catalog catalog;
     uint32_t matches[PF_NATIVE_MATCH_CAP];
     int catalog_ready;
+#ifdef PF_NATIVE_CURRENT_SDK
+    pf_connected_menu connected;
+#endif
 } pf_native_launcher;
 
 int pf_native_launcher_open(
