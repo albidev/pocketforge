@@ -331,7 +331,9 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
         if(manual_busy)pf_footer_actions(s,"REFRESH",0,PF_COLOR_CONNECTED,"CANCEL","READ IN PROGRESS");
         else {
             const char *reason=m->page==7?"RIGHT DETAILS":m->page==9?"LEFT STATUS":"LOCAL STATUS ONLY";
-#ifdef PF_R2_WALK_TEST
+#if defined(PF_R2_CONTINUOUS_POLL)
+            if(m->status_session_mode==1)reason=m->page==7?"RIGHT DETAILS / Y START AUTO":m->page==9?"LEFT STATUS / Y START AUTO":"Y START AUTO";
+#elif defined(PF_R2_WALK_TEST)
             if(m->status_session_mode==1)reason=m->page==7?"RIGHT DETAILS / Y AUTO 5 MIN":m->page==9?"LEFT STATUS / Y AUTO 5 MIN":"Y START AUTO (5 MIN)";
 #else
             if(m->status_session_mode==1)reason=m->page==7?"RIGHT DETAILS / Y AUTO 60S":m->page==9?"LEFT STATUS / Y AUTO 60S":"Y START AUTO (60S)";

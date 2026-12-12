@@ -146,6 +146,28 @@ int main(int argc,char **argv){
     assert(pf_test_walk_net_result()==PF_NET_PREP_LIMIT);
     before=pf_test_async_calls();TICK(39000);assert(pf_test_async_calls()==before);
 
+#ifdef PF_R2_CONTINUOUS_POLL
+    /* Reuse the full guarded RSSI regression above, then prove that a
+     * session crosses the old expiry with actual scheduled samples. */
+    TICK(40000);
+    pf_test_async_prepare(0);PRESS(13);ENTERED();DRAIN();
+    pf_test_async_prepare(0);PRESS(15);ENTERED();DRAIN();
+    const uint64_t start=40000;
+    for(uint64_t dt=1000;dt<=PF_WALK_SESSION_LIMIT_MS+60000;dt+=1000){
+        if(dt%5000==0){
+            pf_test_async_prepare(0);TICK(start+dt);ENTERED();DRAIN();
+        }else TICK(start+dt);
+        assert(pf_test_session_active()&&pf_test_status_valid());
+        assert(pf_test_walk_ui()==PF_STATUS_UI_LIVE);
+    }
+    for(uint64_t dt=361000;dt<365000;dt+=1000)TICK(start+dt);
+    pf_test_async_prepare(0);TICK(start+365000);ENTERED();
+    assert(pf_test_auto_pending()&&pf_test_session_active());
+    before=pf_test_async_calls();PRESS(15);DRAIN();
+    assert(!pf_test_session_active()&&!pf_test_status_valid());
+    TICK(start+366000);assert(pf_test_async_calls()==before);
+    puts("PASS continuous variant: six minutes of scheduled RSSI reads and explicit Y stop with pending drain");
+#else
     /* Five-minute supervised session: cross the old one-minute limit with
      * successful samples and no button inputs, then expire cleanly in flight. */
     TICK(40000);
@@ -169,8 +191,11 @@ int main(int argc,char **argv){
     assert(pf_test_walk_ui()==PF_STATUS_UI_SESSION_ENDED&&!pf_test_status_valid());
     TICK(start+PF_WALK_SESSION_LIMIT_MS+1000);
     assert(pf_test_walk_ui()==PF_STATUS_UI_SESSION_ENDED&&pf_test_async_calls()==before);
+#endif
     retro_unload_game();assert(pf_test_guard_flag()==PF_SLEEP_UNKNOWN);
     retro_deinit();assert(!dlclose(h));
+#ifndef PF_R2_CONTINUOUS_POLL
     puts("PASS supervised walk-test: RSSI, cadence, stop, sleep, hard failure, gap, clock, navigation, bounded PREPARED recovery and five-minute expiry");
+#endif
     return 0;
 }
