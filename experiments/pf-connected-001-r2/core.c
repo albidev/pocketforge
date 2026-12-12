@@ -185,7 +185,7 @@ static bool auto_step(int action){
      * the manual refresh action; a denied toggle cannot start any I/O. */
     sig.verified=gate&&attached;
     bool was_active=auto_session.active!=0;
-    bool failed=was_active&&!was_pending&&auto_controller.policy.eligible&&auto_controller.policy.paused;
+    bool failed=was_active&&!was_pending&&(auto_controller.policy.paused||!async_worker.initialized);
     bool managed=pf_status_session_step(&auto_session,view,sig,action==PF_SEARCH,was_pending,failed);
     bool started=managed&&!was_active;
     gate=managed;
@@ -198,7 +198,7 @@ static bool auto_step(int action){
     if(!managed&&!auto_engaged&&!was_pending)return false;
     int manual=managed&&connected.usb_refresh_requested;
 #ifdef PF_R2_AUTO_SESSION
-    manual=manual||started;
+    manual=managed&&!was_pending&&(manual||started);
 #endif
     if(managed&&sig.awake&&sig.board_present&&!async_worker.initialized&&
        (!auto_init_attempted||manual)){
