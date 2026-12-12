@@ -12,6 +12,10 @@ typedef struct {
     pf_status_ui ui;
     pf_usb_snapshot snapshot;
     unsigned active;
+#ifdef PF_R2_WALK_TEST
+    unsigned prepared_retry;
+    pf_net_result error;
+#endif
 } pf_status_controller;
 
 void pf_status_controller_init(pf_status_controller *);

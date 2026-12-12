@@ -183,6 +183,48 @@ static void check_wifi_detail(void){
     assert(!pf_wifi_detail_parse((const unsigned char*)"ERR COMMAND\n",12,&r,&d));
     puts("PASS fixed Wi-Fi detail wire roundtrip and rejection");
 }
+typedef struct {
+    const unsigned char *parts[4];int sizes[4];unsigned calls;
+} status_reply_fixture;
+static int status_reply_read(void *context,unsigned char *out,size_t cap,unsigned timeout){
+    status_reply_fixture *f=context;
+    assert(f->calls<4&&cap==64&&timeout==(f->calls?50u:400u));
+    unsigned i=f->calls++;
+    if(f->sizes[i]>0&&(size_t)f->sizes[i]<=cap)memcpy(out,f->parts[i],(size_t)f->sizes[i]);
+    return f->sizes[i];
+}
+static void check_status_reply_stream(void){
+    char frame[64];
+    pf_net_report n;pf_wifi_detail d;
+    assert(pf_wifi_detail_encode(frame,sizeof frame,1,1,1,77,1,0xc0a80169,0xc0a80101,0xffffff00,0xc0a80101));
+    const unsigned char *p=(const unsigned char *)frame;
+    for(unsigned cut=1;cut<54;cut++){
+        status_reply_fixture f={.parts={p,p+cut},.sizes={(int)cut,54-(int)cut}};
+        assert(pf_status_reply_collect(status_reply_read,&f,1,&n,&d)==PF_NET_VALID);
+        assert(f.calls==2&&d.rssi==77&&n.ip==PF_CONN_UP);
+    }
+    status_reply_fixture four={.parts={p,p+12,p+25,p+39},.sizes={12,13,14,15}};
+    assert(pf_status_reply_collect(status_reply_read,&four,1,&n,&d)==PF_NET_VALID&&four.calls==4);
+    status_reply_fixture zero={.parts={p,0,p+27},.sizes={27,0,27}};
+    assert(pf_status_reply_collect(status_reply_read,&zero,1,&n,&d)==PF_NET_VALID&&zero.calls==3);
+    status_reply_fixture short_read={.parts={p},.sizes={27,-1}};
+    assert(pf_status_reply_collect(status_reply_read,&short_read,1,&n,&d)==PF_NET_INVALID_REPLY&&d.ip==0);
+    status_reply_fixture exhausted={.parts={p,p+1,p+2,p+3},.sizes={1,1,1,1}};
+    assert(pf_status_reply_collect(status_reply_read,&exhausted,1,&n,&d)==PF_NET_INVALID_REPLY&&exhausted.calls==4);
+    status_reply_fixture io={.sizes={-1}};
+    assert(pf_status_reply_collect(status_reply_read,&io,1,&n,&d)==PF_NET_IO_ERROR);
+    frame[54]='X';
+    status_reply_fixture trailing={.parts={p},.sizes={55}};
+    assert(pf_status_reply_collect(status_reply_read,&trailing,1,&n,&d)==PF_NET_INVALID_REPLY&&d.ip==0);
+    frame[18]='z';
+    status_reply_fixture invalid={.parts={p,p+20},.sizes={20,34}};
+    assert(pf_status_reply_collect(status_reply_read,&invalid,1,&n,&d)==PF_NET_INVALID_REPLY&&d.ip==0);
+    status_reply_fixture net={.parts={(const unsigned char*)"NET 1",(const unsigned char*)" 1 1\n"},.sizes={5,5}};
+    assert(pf_status_reply_collect(status_reply_read,&net,0,&n,&d)==PF_NET_VALID&&n.tailnet==PF_CONN_UP);
+    status_reply_fixture unsupported={.parts={(const unsigned char*)"ERR ",(const unsigned char*)"COMMAND\n"},.sizes={4,8}};
+    assert(pf_status_reply_collect(status_reply_read,&unsupported,1,&n,&d)==PF_NET_UNSUPPORTED);
+    puts("PASS fixed status stream: all 53 split points, bounded fragments, strict rejection");
+}
 static void check_net_rejection(const char *root,const char *name){
     char usb[512],dev[512];
     int a=snprintf(usb,sizeof usb,"%s/%s/usb",root,name);
@@ -245,7 +287,7 @@ int main(int argc,char **argv){
     check_probe(argv[1],"usbfs-missing-node",U);
     check_probe(argv[1],"usbfs-ambiguous",U);
     check_probe(argv[1],"usbfs-bad-descriptor",U);
-    check_headers();check_led_ack();check_led_preflight_detail();check_led_zero_policy();check_led_session_policy();check_net_report();check_wifi_detail();
+    check_headers();check_led_ack();check_led_preflight_detail();check_led_zero_policy();check_led_session_policy();check_net_report();check_wifi_detail();check_status_reply_stream();
     check_net_rejection(argv[1],"led-cdc");
     check_net_rejection(argv[1],"led-vendor");
     check_net_rejection(argv[1],"usbfs-ambiguous");

@@ -3,7 +3,12 @@
 #include "status_lifecycle.h"
 #include "status_poll_policy.h"
 
+#define PF_WALK_SESSION_LIMIT_MS UINT64_C(300000)
+#ifdef PF_R2_WALK_TEST
+#define PF_SESSION_LIMIT_MS PF_WALK_SESSION_LIMIT_MS
+#else
 #define PF_SESSION_LIMIT_MS UINT64_C(60000)
+#endif
 #define PF_SESSION_GAP_MS UINT64_C(2000)
 typedef struct {
     int active;

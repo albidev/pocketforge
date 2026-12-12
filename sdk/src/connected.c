@@ -272,7 +272,8 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             case PF_STATUS_UI_PAUSED:phase_label="PAUSED";break;
             case PF_STATUS_UI_MANUAL_READING:phase_label="READING";break;
             case PF_STATUS_UI_MANUAL_DRAINING:phase_label="DRAINING";break;
-            case PF_STATUS_UI_MANUAL_FAILED:phase_label="READ FAILED";break;
+            case PF_STATUS_UI_MANUAL_FAILED:phase_label=m->usb.net_result==PF_NET_PREPARED?"USB READY":"READ FAILED";break;
+            case PF_STATUS_UI_SESSION_ENDED:phase_label="AUTO ENDED";break;
             case PF_STATUS_UI_MANUAL:break;
             default:phase_label="UNKNOWN";break;
         }
@@ -308,17 +309,33 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
                 case PF_STATUS_UI_REFRESHING:hint="READING STATUS";break;
                 case PF_STATUS_UI_STALE:hint="STALE DATA / A TO REFRESH";break;
                 case PF_STATUS_UI_PAUSED:hint="AUTO PAUSED / A TO REFRESH";break;
+                case PF_STATUS_UI_SESSION_ENDED:hint="SESSION ENDED / A THEN Y";break;
                 default:hint="STATUS UNKNOWN / A TO REFRESH";break;
             }
             pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,PF_LIST_HINT_Y,right,1,PF_COLOR_MUTED);
         }
         if(manual_busy)hint=phase==PF_STATUS_UI_MANUAL_DRAINING?"WAIT FOR READ TO FINISH / DO NOT EXIT":"MANUAL READ / B CANCEL / DO NOT EXIT";
-        if(manual_failed)hint="NO VALID SAMPLE / A TO RETRY";
+        if(manual_failed){
+            switch(m->usb.net_result){
+                case PF_NET_PREPARED:hint="BUFFER CLEARED / A TO READ";break;
+                case PF_NET_PREP_LIMIT:hint="USB BUFFER LIMIT / A TO RETRY";break;
+                case PF_NET_IO_ERROR:hint="USB I/O ERROR / A TO RETRY";break;
+                case PF_NET_INVALID_REPLY:hint="INVALID REPLY / A TO RETRY";break;
+                case PF_NET_CLEANUP_UNKNOWN:hint="USB CLEANUP UNKNOWN / STOP";break;
+                case PF_NET_UNAVAILABLE:hint="USB NOT VERIFIED / A TO RETRY";break;
+                case PF_NET_UNSUPPORTED:hint="DETAILS NOT SUPPORTED";break;
+                default:hint="NO VALID SAMPLE / A TO RETRY";break;
+            }
+        }
         pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,hint,1,PF_COLOR_MUTED);
         if(manual_busy)pf_footer_actions(s,"REFRESH",0,PF_COLOR_CONNECTED,"CANCEL","READ IN PROGRESS");
         else {
             const char *reason=m->page==7?"RIGHT DETAILS":m->page==9?"LEFT STATUS":"LOCAL STATUS ONLY";
+#ifdef PF_R2_WALK_TEST
+            if(m->status_session_mode==1)reason=m->page==7?"RIGHT DETAILS / Y AUTO 5 MIN":m->page==9?"LEFT STATUS / Y AUTO 5 MIN":"Y START AUTO (5 MIN)";
+#else
             if(m->status_session_mode==1)reason=m->page==7?"RIGHT DETAILS / Y AUTO 60S":m->page==9?"LEFT STATUS / Y AUTO 60S":"Y START AUTO (60S)";
+#endif
             else if(m->status_session_mode==2)reason=m->page==7?"RIGHT DETAILS / Y STOP AUTO":m->page==9?"LEFT STATUS / Y STOP AUTO":"Y STOP AUTO";
             pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,reason);
         }

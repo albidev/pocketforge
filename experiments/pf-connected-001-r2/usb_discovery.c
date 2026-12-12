@@ -200,6 +200,32 @@ int pf_wifi_detail_parse(const unsigned char *data,size_t n,pf_net_report *net,p
        (r.ip==PF_CONN_UP&&!d.ip))return 0;
     *net=r;*detail=d;return 1;
 }
+/* USB serial is a byte stream, not a record transport. Assemble only one
+ * bounded line after the existing quiet preflight and fixed request. Never
+ * search for a valid substring, accept trailing bytes, or resend a request. */
+pf_net_result pf_status_reply_collect(pf_status_reply_read read_chunk,void *context,
+                                      int wifi_detail,pf_net_report *net,pf_wifi_detail *detail){
+    if(net)*net=(pf_net_report){0};
+    if(detail)*detail=(pf_wifi_detail){0};
+    if(!read_chunk||!net||!detail)return PF_NET_INVALID_REPLY;
+    unsigned char line[64],chunk[64];size_t used=0;
+    for(unsigned attempt=0;attempt<4;attempt++){
+        int n=read_chunk(context,chunk,sizeof chunk,attempt?50u:400u);
+        if(n<0)return used?PF_NET_INVALID_REPLY:PF_NET_IO_ERROR;
+        if((size_t)n>sizeof chunk||(size_t)n>sizeof line-used)return PF_NET_INVALID_REPLY;
+        if(!n)continue;
+        const unsigned char *nl=memchr(chunk,'\n',(size_t)n);
+        if(nl&&nl!=chunk+n-1)return PF_NET_INVALID_REPLY;
+        memcpy(line+used,chunk,(size_t)n);used+=(size_t)n;
+        if(nl){
+            if(wifi_detail&&used==12&&!memcmp(line,"ERR COMMAND\n",12))return PF_NET_UNSUPPORTED;
+            int valid=wifi_detail?pf_wifi_detail_parse(line,used,net,detail):pf_net_report_parse(line,used,net);
+            return valid?PF_NET_VALID:PF_NET_INVALID_REPLY;
+        }
+        if(used>=(wifi_detail?54u:10u))return PF_NET_INVALID_REPLY;
+    }
+    return PF_NET_INVALID_REPLY;
+}
 #if defined(__linux__)
 /* Only the board's CDC data interface is eligible. A different interface
  * (including JTAG) is never selected. Read bounded cached configuration data. */
@@ -294,6 +320,14 @@ static void led_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsign
 }
 /* Separate, fixed read-only board telemetry. No caller-supplied command,
  * automatic retry, network connection or configuration operation. */
+#ifdef PF_R2_WALK_TEST
+typedef struct {int fd;unsigned ep;} status_rx;
+static int status_read_chunk(void *context,unsigned char *data,size_t cap,unsigned timeout){
+    status_rx *r=context;
+    struct usbdevfs_bulktransfer rx={.ep=r->ep,.len=(unsigned)cap,.timeout=timeout,.data=data};
+    return ioctl(r->fd,USBDEVFS_BULK,&rx);
+}
+#endif
 static void net_status_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in,unsigned out,int wifi_detail){
     r->net_result=PF_NET_IO_ERROR;
     if(ioctl(fd,USBDEVFS_CLAIMINTERFACE,&iface)<0)return;
@@ -320,6 +354,10 @@ static void net_status_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in
         struct usbdevfs_bulktransfer tx={.ep=out,.len=len,.timeout=200,
             .data=wifi_detail?(void*)detail_request:(void*)status_request};
         if(ioctl(fd,USBDEVFS_BULK,&tx)==(int)len){
+#ifdef PF_R2_WALK_TEST
+            status_rx stream={fd,in};
+            r->net_result=pf_status_reply_collect(status_read_chunk,&stream,wifi_detail,&r->net,&r->wifi_detail);
+#else
             rx.timeout=400;
             int got=ioctl(fd,USBDEVFS_BULK,&rx);
             if(got>=0){
@@ -331,6 +369,7 @@ static void net_status_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in
                     r->net_result=valid?PF_NET_VALID:PF_NET_INVALID_REPLY;
                 }
             }
+#endif
         }
     }else if(saw_data&&reads==PF_LED_PREFLIGHT_MAX_READS&&
              detail!=PF_LED_DETAIL_PREFLIGHT_ERROR){

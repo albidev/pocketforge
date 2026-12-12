@@ -138,6 +138,10 @@ static bool sleep_veto;
 #ifdef PF_R2_WALK_TEST
 static uint64_t walk_manual_sample_ms;
 static bool walk_manual_sample_valid;
+static unsigned walk_manual_prepared_retries;
+static uint64_t walk_manual_attempt_ms;
+static bool walk_manual_attempt_clock_ok;
+static pf_poll_view walk_expired_view;
 #ifdef PF_LAUNCHER_TEST
 static uint64_t walk_test_now;
 static int walk_test_clock_ok;
@@ -166,7 +170,7 @@ static void async_stop(void){
     pf_status_worker_destroy(&async_worker);
     async_pending=false;async_cancelled=false;async_ticket=0;async_view=PF_POLL_NONE;
 #ifdef PF_R2_WALK_TEST
-    walk_manual_sample_valid=false;
+    walk_manual_sample_valid=false;walk_expired_view=PF_POLL_NONE;
 #endif
 #ifdef PF_R2_AUTO_STATUS
     pf_status_controller_init(&auto_controller);auto_engaged=false;
@@ -182,6 +186,8 @@ static void async_stop(void){
 static void async_begin(pf_poll_view view){
 #ifdef PF_R2_WALK_TEST
     walk_manual_sample_valid=false;
+    walk_manual_prepared_retries=0;
+    walk_manual_attempt_clock_ok=walk_clock(&walk_manual_attempt_ms)!=0;
 #endif
     connected.usb_refresh_requested=0;
     connected.usb=(pf_usb_snapshot){0};
@@ -205,6 +211,25 @@ static void async_take(void){
     pf_status_work_result r;
     if(!async_pending||!pf_status_worker_take(&async_worker,&r))return;
     async_pending=false;
+#ifdef PF_R2_WALK_TEST
+    /* Each retry follows a terminal PREPARED with confirmed release/close.
+     * Keep the same explicit A operation, same view and one worker slot;
+     * never retry an error, a cancelled read, or after loss of eligibility. */
+    if(!async_cancelled&&r.ticket==async_ticket&&r.view==async_view&&
+       async_page()==async_view&&r.outcome==PF_STATUS_WORK_PREPARED&&
+       walk_manual_prepared_retries<PF_WALK_PREPARED_RETRIES&&
+       attached&&!sleep_veto&&sleep_sample.flag==PF_SLEEP_FLAG_CLEAR&&
+       walk_manual_attempt_clock_ok&&async_ticket!=UINT64_MAX){
+        uint64_t now;
+        if(walk_clock(&now)&&now>=walk_manual_attempt_ms&&
+           now-walk_manual_attempt_ms<=PF_SESSION_GAP_MS&&
+           pf_status_worker_submit(&async_worker,async_view,++async_ticket)){
+            ++walk_manual_prepared_retries;
+            walk_manual_attempt_ms=now;async_pending=true;
+            return;
+        }
+    }
+#endif
     if(async_page()==async_view){
         connected.usb=(pf_usb_snapshot){0};
         connected.status_ui=(pf_status_ui){0};
@@ -218,7 +243,15 @@ static void async_take(void){
 #ifdef PF_R2_WALK_TEST
                 walk_manual_sample_valid=walk_clock(&walk_manual_sample_ms)!=0;
 #endif
-            }else connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
+            }else {
+                connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
+#ifdef PF_R2_WALK_TEST
+                if(r.ticket==async_ticket&&r.view==async_view){
+                    if(r.outcome==PF_STATUS_WORK_PREPARED)connected.usb.net_result=PF_NET_PREPARED;
+                    else if(r.outcome==PF_STATUS_WORK_FAILED)connected.usb.net_result=r.error;
+                }
+#endif
+            }
         }
         dirty=true;
     }
@@ -275,6 +308,15 @@ static bool auto_step(int action){
      * Leaving the view, sleep, unknown flag, error or gap disarms the session. */
     bool admitted=gate&&(was_active||
         (connected.status_ui.phase==PF_STATUS_UI_MANUAL&&connected.usb.net_result==PF_NET_VALID));
+    /* A clean session expiry is not a failed transport read. Keep its reason
+     * across any pending drain, without keeping any telemetry alive. */
+    if(walk_expired_view!=view||!awake||action==PF_ACCEPT||action==PF_SEARCH)
+        walk_expired_view=PF_POLL_NONE;
+    if(was_active&&admitted&&!failed&&action!=PF_SEARCH&&action!=PF_ACCEPT&&
+       view==auto_session.view&&sig.now_ms>=auto_session.last_ms&&
+       sig.now_ms-auto_session.last_ms<=PF_SESSION_GAP_MS&&
+       sig.now_ms>=auto_session.started_ms&&sig.now_ms-auto_session.started_ms>=PF_SESSION_LIMIT_MS)
+        walk_expired_view=view;
     bool managed=pf_status_session_step_admitted(&auto_session,view,admitted,sig.now_ms,
                                                   action==PF_SEARCH,was_pending,failed);
     unsigned mode=managed?2u:(!was_pending&&!was_active&&admitted&&view!=PF_POLL_NONE?1u:0u);
@@ -304,6 +346,7 @@ static bool auto_step(int action){
     pf_status_ui previous_ui=connected.status_ui;
     pf_usb_snapshot previous_usb=connected.usb;
 #ifdef PF_R2_WALK_TEST
+    pf_net_result failure_reason=auto_controller.error;
     /* On the initial Y refresh, retain the successful manual sample too,
      * but only with its original timestamp, on the same eligible view. */
     if(started&&async_worker.initialized&&walk_manual_sample_valid&&
@@ -329,8 +372,18 @@ static bool auto_step(int action){
 #ifdef PF_R2_AUTO_SESSION
     if(failed&&!managed&&view!=PF_POLL_NONE){
         connected.usb=(pf_usb_snapshot){0};
+#ifdef PF_R2_WALK_TEST
+        connected.usb.net_result=failure_reason;
+#endif
         connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
     }
+#ifdef PF_R2_WALK_TEST
+    if(!managed&&!auto_controller.policy.pending&&walk_expired_view==view&&view!=PF_POLL_NONE){
+        connected.usb=(pf_usb_snapshot){0};
+        connected.status_ui=(pf_status_ui){PF_STATUS_UI_SESSION_ENDED,0};
+        walk_expired_view=PF_POLL_NONE;
+    }
+#endif
 #endif
     if(memcmp(&previous_ui,&connected.status_ui,sizeof previous_ui)||
        memcmp(&previous_usb,&connected.usb,sizeof previous_usb))dirty=true;
@@ -350,6 +403,7 @@ API int pf_test_status_valid(void){return connected.usb.net_result==PF_NET_VALID
 API unsigned pf_test_walk_rssi(void){return connected.usb.wifi_detail.rssi;}
 API unsigned pf_test_walk_ui(void){return connected.status_ui.phase;}
 API unsigned pf_test_walk_age(void){return connected.status_ui.sample_age_s;}
+API unsigned pf_test_walk_net_result(void){return connected.usb.net_result;}
 #endif
 #endif
 #endif

@@ -41,12 +41,31 @@ void pf_status_controller_step(pf_status_controller *c,pf_status_worker *w,
     c->active=gate&&view!=PF_POLL_NONE;
     pf_status_poll_context(p,view,gate&&awake,board_present,ready,now);
     if(ready&&p->pending&&!p->accept_result)pf_status_worker_cancel(w);
+#ifdef PF_R2_WALK_TEST
+    if(!p->eligible){c->prepared_retry=0;c->error=PF_NET_NOT_TESTED;}
+#endif
     pf_status_work_result r;
     if(ready&&pf_status_worker_take(w,&r)){
         int matching=p->pending&&r.ticket==p->ticket&&r.view==p->view;
         int ok=matching&&r.outcome==PF_STATUS_WORK_OK;
+        #ifdef PF_R2_WALK_TEST
+        int prepared=matching&&r.outcome==PF_STATUS_WORK_PREPARED&&
+            c->prepared_retry<PF_WALK_PREPARED_RETRIES;
+        int fresh=pf_status_poll_fresh(p);
+        if(p->pending&&pf_status_poll_complete(p,p->ticket,ok,now)){
+            if(ok){c->cached=r.sample;c->prepared_retry=0;c->error=PF_NET_NOT_TESTED;}
+            else if(prepared){
+                /* Up to two ordinary-cadence retries after confirmed cleanup; retain
+                 * the original timestamp, never manufacture a fresh sample. */
+                ++c->prepared_retry;p->paused=0;p->valid=fresh;
+            }else if(matching){
+                c->error=r.outcome==PF_STATUS_WORK_PREPARED?PF_NET_PREP_LIMIT:r.error;
+            }
+        }
+        #else
         if(p->pending&&pf_status_poll_complete(p,p->ticket,ok,now)&&ok)
             c->cached=r.sample;
+        #endif
     }
     if(ready&&c->active){
         uint64_t ticket=pf_status_poll_request(p,manual);
