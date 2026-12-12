@@ -18,6 +18,12 @@ build:
 fixture: | build
 	PYTHONPATH=../../src python3 fixtures.py
 test-host: fixture
+	sh -n build_frontend_lifecycle_lab.sh
+	$(HOST_CC) $(FLAGS) lifecycle_trace.c test_lifecycle_trace.c -o build/test-lifecycle-trace
+	./build/test-lifecycle-trace
+	$(HOST_CC) $(FLAGS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_lifecycle_lab.c lifecycle_trace.c sleep_observer.c status_worker.c status_source.c frontend_status_probe_stub.c $(R1)/input_ipc.c $(PROBE_GRAPHICS) -o build/lifecycle-lab-host.so
+	$(HOST_CC) $(FLAGS) test_frontend_lifecycle_lab.c -ldl -o build/test-lifecycle-lab
+	./build/test-lifecycle-lab ./build/lifecycle-lab-host.so
 	$(HOST_CC) $(FLAGS) sleep_observer.c test_sleep_observer.c -o build/test-sleep-observer
 	./build/test-sleep-observer
 	$(HOST_CC) $(FLAGS) -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_sleep_observer.c sleep_observer.c $(PROBE_GRAPHICS) -o build/sleep-observer-host.so
@@ -85,6 +91,11 @@ cross: | build
 	awk -f check_stock_abi.awk build/core.elf.txt
 	sha256sum build/libemu_pocketforge.so > build/SHA256SUMS
 test-qemu: cross cross-timing cross-sleep-observer
+	$(CROSS_CC) $(FLAGS) $(MIPS) lifecycle_trace.c test_lifecycle_trace.c -o build/test-lifecycle-trace-mips
+	$(QEMU) -L $(SYSROOT) build/test-lifecycle-trace-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_lifecycle_lab.c lifecycle_trace.c sleep_observer.c status_worker.c status_source.c frontend_status_probe_stub.c $(R1)/input_ipc.c $(PROBE_GRAPHICS) -o build/lifecycle-lab-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) test_frontend_lifecycle_lab.c -ldl -o build/test-lifecycle-lab-mips
+	$(QEMU) -L $(SYSROOT) build/test-lifecycle-lab-mips ./build/lifecycle-lab-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) sleep_observer.c test_sleep_observer.c -o build/test-sleep-observer-mips
 	$(QEMU) -L $(SYSROOT) build/test-sleep-observer-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_sleep_observer.c sleep_observer.c $(PROBE_GRAPHICS) -o build/sleep-observer-test-mips.so
@@ -187,3 +198,7 @@ cross-sleep-observer: | build
 	$(CROSS_CC) $(FLAGS) $(MIPS) -fPIC -shared -nostdlib -fno-stack-protector -fvisibility=hidden -ffunction-sections -fdata-sections -Wl,--gc-sections,--no-undefined,--exclude-libs,ALL,--version-script=$(R1)/exports.map frontend_sleep_observer.c sleep_observer.c $(PROBE_GRAPHICS) -lc -lgcc -o build/sleep-observer/libpf_sleep_observer.so
 	$(READELF) -h -A -d -V --dyn-syms --wide build/sleep-observer/libpf_sleep_observer.so > build/sleep-observer/probe.elf.txt
 	sha256sum build/sleep-observer/libpf_sleep_observer.so > build/sleep-observer/SHA256SUMS
+
+.PHONY: build-stock-frontend-lifecycle-lab
+build-stock-frontend-lifecycle-lab: | build
+	sh build_frontend_lifecycle_lab.sh
