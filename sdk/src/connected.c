@@ -316,7 +316,12 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
         if(manual_failed)hint="NO VALID SAMPLE / A TO RETRY";
         pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,hint,1,PF_COLOR_MUTED);
         if(manual_busy)pf_footer_actions(s,"REFRESH",0,PF_COLOR_CONNECTED,"CANCEL","READ IN PROGRESS");
-        else pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,m->page==7?"RIGHT DETAILS":m->page==9?"LEFT STATUS":"LOCAL STATUS ONLY");
+        else {
+            const char *reason=m->page==7?"RIGHT DETAILS":m->page==9?"LEFT STATUS":"LOCAL STATUS ONLY";
+            if(m->status_session_mode==1)reason=m->page==7?"RIGHT DETAILS / Y AUTO 60S":m->page==9?"LEFT STATUS / Y AUTO 60S":"Y START AUTO (60S)";
+            else if(m->status_session_mode==2)reason=m->page==7?"RIGHT DETAILS / Y STOP AUTO":m->page==9?"LEFT STATUS / Y STOP AUTO":"Y STOP AUTO";
+            pf_footer(s,"REFRESH",1,PF_COLOR_CONNECTED,reason);
+        }
         return;
     }
     if(m->usb_discovery_only&&m->page==5){
