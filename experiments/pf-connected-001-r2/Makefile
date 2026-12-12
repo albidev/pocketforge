@@ -18,6 +18,10 @@ build:
 fixture: | build
 	PYTHONPATH=../../src python3 fixtures.py
 test-host: fixture
+	$(HOST_CC) $(FLAGS) supervisor_fixture_wire.c test_supervisor_fixture_wire.c -o build/test-supervisor-fixture-wire
+	./build/test-supervisor-fixture-wire
+	$(HOST_CC) $(FLAGS) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_main.c -o build/supervisor-fixture
+	python3 test_supervisor_fixture.py ./build/supervisor-fixture
 	$(HOST_CC) $(FLAGS) status_supervisor.c test_status_supervisor.c -o build/test-status-supervisor
 	./build/test-status-supervisor
 	$(HOST_CC) $(FLAGS) status_supervisor.c test_supervisor_process.c -o build/test-supervisor-process
@@ -107,6 +111,9 @@ cross: | build
 	awk -f check_stock_abi.awk build/core.elf.txt
 	sha256sum build/libemu_pocketforge.so > build/SHA256SUMS
 test-qemu: cross cross-timing cross-sleep-observer
+	$(CROSS_CC) $(FLAGS) $(MIPS) supervisor_fixture_wire.c test_supervisor_fixture_wire.c -o build/test-supervisor-fixture-wire-mips
+	$(QEMU) -L $(SYSROOT) build/test-supervisor-fixture-wire-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_main.c -o build/supervisor-fixture-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_supervisor.c test_status_supervisor.c -o build/test-status-supervisor-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-supervisor-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) monotonic_clock.c test_monotonic_clock.c -o build/test-monotonic-clock-mips
