@@ -47,6 +47,7 @@ int main(int argc,char **argv){
     GET(bool,retro_load_game,(const struct retro_game_info*));GET(void,retro_run,(void));
     GET(void,retro_unload_game,(void));
     GET(void,pf_test_async_prepare,(int));GET(void,pf_test_async_release,(void));
+    GET(void,pf_test_async_prepared_count,(unsigned));
     GET(int,pf_test_async_entered,(void));GET(int,pf_test_async_calls,(void));
     GET(void,pf_test_walk_clock,(int,uint64_t));GET(void,pf_test_async_rssi,(unsigned));GET(unsigned,pf_test_walk_rssi,(void));
     GET(unsigned,pf_test_walk_ui,(void));GET(unsigned,pf_test_walk_age,(void));
@@ -112,11 +113,16 @@ int main(int argc,char **argv){
     pf_test_async_prepare(0);PRESS(13);ENTERED();DRAIN();
     pf_test_async_prepare(0);PRESS(15);ENTERED();
     PRESS(14);DRAIN();assert(!pf_test_session_active()&&!pf_test_status_valid()&&pf_test_async_calls()==13);
-    /* Manual PREPARED is not a valid sample and is distinguishable from failure. */
+    /* A single A handles the observed two PREPARED outcomes; a third
+     * consecutive PREPARED exhausts the budget and remains non-telemetry. */
     PRESS(5);TICK(13000);
+    int manual_before=pf_test_async_calls();
     pf_test_async_prepare(3);PRESS(13);ENTERED();DRAIN();
     assert(!pf_test_status_valid()&&pf_test_walk_net_result()==PF_NET_PREPARED);
-    pf_test_async_rssi(60);pf_test_async_prepare(0);PRESS(13);ENTERED();DRAIN();
+    assert(pf_test_async_calls()==manual_before+3);
+    pf_test_async_rssi(60);pf_test_async_prepare(0);pf_test_async_prepared_count(2);
+    PRESS(13);ENTERED();DRAIN();
+    assert(pf_test_status_valid()&&pf_test_walk_rssi()==60&&pf_test_async_calls()==manual_before+6);
     pf_test_async_prepare(0);PRESS(15);ENTERED();DRAIN();
     assert(pf_test_session_active()&&pf_test_status_valid());
     int before=pf_test_async_calls();
@@ -129,20 +135,21 @@ int main(int argc,char **argv){
     assert(pf_test_async_calls()==before+1);
     pf_test_async_rssi(72);pf_test_async_prepare(0);TICK(23000);ENTERED();DRAIN();
     assert(pf_test_session_active()&&pf_test_status_valid()&&pf_test_walk_rssi()==72&&pf_test_walk_age()==0);
-    /* Two consecutive PREPARED results are not retried indefinitely. */
-    for(uint64_t ms=24000;ms<=33000;ms+=1000){
-        if(ms==28000||ms==33000){pf_test_async_prepare(3);TICK(ms);ENTERED();DRAIN();}
+    /* Three consecutive PREPARED results exhaust the two-retry budget. */
+    for(uint64_t ms=24000;ms<=38000;ms+=1000){
+        if(ms==28000||ms==33000||ms==38000){pf_test_async_prepare(3);TICK(ms);ENTERED();DRAIN();}
         else TICK(ms);
+        if(ms==33000)assert(pf_test_session_active());
     }
     assert(!pf_test_session_active()&&!pf_test_status_valid()&&pf_test_walk_ui()==PF_STATUS_UI_MANUAL_FAILED);
-    before=pf_test_async_calls();TICK(34000);assert(pf_test_async_calls()==before);
+    before=pf_test_async_calls();TICK(39000);assert(pf_test_async_calls()==before);
 
     /* Five-minute supervised session: cross the old one-minute limit with
      * successful samples and no button inputs, then expire cleanly in flight. */
-    TICK(35000);
+    TICK(40000);
     pf_test_async_prepare(0);PRESS(13);ENTERED();DRAIN();
     pf_test_async_prepare(0);PRESS(15);ENTERED();DRAIN();
-    const uint64_t start=35000;
+    const uint64_t start=40000;
     for(uint64_t dt=1000;dt<PF_WALK_SESSION_LIMIT_MS;dt+=1000){
         if(dt%5000==0){
             pf_test_async_prepare(0);TICK(start+dt);ENTERED();

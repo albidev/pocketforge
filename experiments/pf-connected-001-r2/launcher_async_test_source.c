@@ -7,6 +7,10 @@
 /* Test-only source: controllable gate, no USB device access. */
 static atomic_int entered,release_read,mode,calls;
 static atomic_uint test_rssi=60;
+#ifdef PF_R2_WALK_TEST
+static atomic_uint prepared_remaining;
+__attribute__((visibility("default"))) void pf_test_async_prepared_count(unsigned n){atomic_store(&prepared_remaining,n);}
+#endif
 #define TEST_API __attribute__((visibility("default")))
 TEST_API void pf_test_async_prepare(int m){
     atomic_store(&entered,0);atomic_store(&release_read,0);atomic_store(&mode,m);
@@ -29,6 +33,9 @@ int pf_status_local_source(void *context,pf_poll_view view,pf_status_sample *out
     if(atomic_load(&mode)==2)out->net.ip=PF_CONN_DOWN;
 #ifdef PF_R2_WALK_TEST
     if(atomic_load(&mode)==3)return PF_STATUS_SOURCE_PREPARED;
+    if(atomic_load(&prepared_remaining)){
+        atomic_fetch_sub(&prepared_remaining,1);return PF_STATUS_SOURCE_PREPARED;
+    }
 #endif
     return atomic_load(&mode)!=1;
 }

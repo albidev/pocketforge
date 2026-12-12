@@ -138,6 +138,9 @@ static bool sleep_veto;
 #ifdef PF_R2_WALK_TEST
 static uint64_t walk_manual_sample_ms;
 static bool walk_manual_sample_valid;
+static unsigned walk_manual_prepared_retries;
+static uint64_t walk_manual_attempt_ms;
+static bool walk_manual_attempt_clock_ok;
 static pf_poll_view walk_expired_view;
 #ifdef PF_LAUNCHER_TEST
 static uint64_t walk_test_now;
@@ -183,6 +186,8 @@ static void async_stop(void){
 static void async_begin(pf_poll_view view){
 #ifdef PF_R2_WALK_TEST
     walk_manual_sample_valid=false;
+    walk_manual_prepared_retries=0;
+    walk_manual_attempt_clock_ok=walk_clock(&walk_manual_attempt_ms)!=0;
 #endif
     connected.usb_refresh_requested=0;
     connected.usb=(pf_usb_snapshot){0};
@@ -206,6 +211,25 @@ static void async_take(void){
     pf_status_work_result r;
     if(!async_pending||!pf_status_worker_take(&async_worker,&r))return;
     async_pending=false;
+#ifdef PF_R2_WALK_TEST
+    /* Each retry follows a terminal PREPARED with confirmed release/close.
+     * Keep the same explicit A operation, same view and one worker slot;
+     * never retry an error, a cancelled read, or after loss of eligibility. */
+    if(!async_cancelled&&r.ticket==async_ticket&&r.view==async_view&&
+       async_page()==async_view&&r.outcome==PF_STATUS_WORK_PREPARED&&
+       walk_manual_prepared_retries<PF_WALK_PREPARED_RETRIES&&
+       attached&&!sleep_veto&&sleep_sample.flag==PF_SLEEP_FLAG_CLEAR&&
+       walk_manual_attempt_clock_ok&&async_ticket!=UINT64_MAX){
+        uint64_t now;
+        if(walk_clock(&now)&&now>=walk_manual_attempt_ms&&
+           now-walk_manual_attempt_ms<=PF_SESSION_GAP_MS&&
+           pf_status_worker_submit(&async_worker,async_view,++async_ticket)){
+            ++walk_manual_prepared_retries;
+            walk_manual_attempt_ms=now;async_pending=true;
+            return;
+        }
+    }
+#endif
     if(async_page()==async_view){
         connected.usb=(pf_usb_snapshot){0};
         connected.status_ui=(pf_status_ui){0};

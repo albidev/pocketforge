@@ -49,14 +49,15 @@ void pf_status_controller_step(pf_status_controller *c,pf_status_worker *w,
         int matching=p->pending&&r.ticket==p->ticket&&r.view==p->view;
         int ok=matching&&r.outcome==PF_STATUS_WORK_OK;
         #ifdef PF_R2_WALK_TEST
-        int prepared=matching&&r.outcome==PF_STATUS_WORK_PREPARED&&!c->prepared_retry;
+        int prepared=matching&&r.outcome==PF_STATUS_WORK_PREPARED&&
+            c->prepared_retry<PF_WALK_PREPARED_RETRIES;
         int fresh=pf_status_poll_fresh(p);
         if(p->pending&&pf_status_poll_complete(p,p->ticket,ok,now)){
             if(ok){c->cached=r.sample;c->prepared_retry=0;}
             else if(prepared){
-                /* One ordinary-cadence retry after confirmed cleanup; retain
+                /* Up to two ordinary-cadence retries after confirmed cleanup; retain
                  * the original timestamp, never manufacture a fresh sample. */
-                c->prepared_retry=1;p->paused=0;p->valid=fresh;
+                ++c->prepared_retry;p->paused=0;p->valid=fresh;
             }
         }
         #else

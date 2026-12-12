@@ -14,6 +14,7 @@ typedef struct {
 /* 1: sample; 0: failed; 2: confirmed drain/close without a new request
  * (supervised walk-test source only). All other results fail closed. */
 #define PF_STATUS_SOURCE_PREPARED 2
+#define PF_WALK_PREPARED_RETRIES 2u
 typedef int (*pf_status_sample_source)(void *,pf_poll_view,pf_status_sample *);
 typedef enum {
     PF_STATUS_WORK_FAILED, PF_STATUS_WORK_OK, PF_STATUS_WORK_CANCELLED,
