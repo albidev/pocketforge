@@ -39,5 +39,9 @@ typedef enum {
     PF_LED_PREFLIGHT_SEND, PF_LED_PREFLIGHT_PREPARED
 } pf_led_preflight_action;
 pf_led_preflight_action pf_usb_led_preflight_action(pf_led_detail detail,unsigned reads,int saw_data);
+/* Continuous status-only drain budget; LED and bounded builds unchanged.
+ * A quiet preflight after residual bytes still returns PREPARED, never SEND. */
+#define PF_STATUS_CONTINUOUS_DRAIN_READS 12u
+pf_led_preflight_action pf_status_continuous_preflight_action(pf_led_detail,unsigned,int);
 int pf_usb_header_matches(const unsigned char expected[18],const unsigned char *actual,size_t n);
 #endif

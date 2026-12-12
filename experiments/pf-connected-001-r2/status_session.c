@@ -5,7 +5,7 @@ int pf_status_session_step_admitted(pf_status_session *s,pf_poll_view view,int a
     int eligible=admitted==1&&view>=PF_POLL_WIFI&&view<=PF_POLL_DETAILS;
     if(s->active){
         if(toggle||failed||!eligible||view!=s->view||now<s->last_ms||
-           now-s->last_ms>PF_SESSION_GAP_MS||now-s->started_ms>=PF_SESSION_LIMIT_MS){
+           now-s->last_ms>PF_SESSION_GAP_MS||pf_status_session_expired(s->started_ms,now)){
             *s=(pf_status_session){0};return 0;
         }
         s->last_ms=now;return 1;

@@ -34,6 +34,7 @@ int pf_status_local_source(void *context,pf_poll_view view,pf_status_sample *out
 #ifdef PF_R2_WALK_TEST
     if(atomic_load(&mode)==3)return PF_STATUS_SOURCE_PREPARED;
     if(atomic_load(&mode)==4)return -PF_NET_IO_ERROR;
+    if(atomic_load(&mode)==5)return -PF_NET_PREP_LIMIT;
     if(atomic_load(&prepared_remaining)){
         atomic_fetch_sub(&prepared_remaining,1);return PF_STATUS_SOURCE_PREPARED;
     }

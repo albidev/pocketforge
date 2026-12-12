@@ -55,11 +55,15 @@ void pf_status_controller_step(pf_status_controller *c,pf_status_worker *w,
         if(p->pending&&pf_status_poll_complete(p,p->ticket,ok,now)){
             if(ok){c->cached=r.sample;c->prepared_retry=0;c->error=PF_NET_NOT_TESTED;}
             else if(prepared){
-                /* Up to two ordinary-cadence retries after confirmed cleanup; retain
+                /* Up to two retries after confirmed cleanup; retain
                  * the original timestamp, never manufacture a fresh sample. */
                 ++c->prepared_retry;p->paused=0;p->valid=fresh;
             }else if(matching){
+#ifdef PF_R2_CONTINUOUS_POLL
+                c->error=r.outcome==PF_STATUS_WORK_PREPARED?PF_NET_PREP_RETRY_LIMIT:r.error;
+#else
                 c->error=r.outcome==PF_STATUS_WORK_PREPARED?PF_NET_PREP_LIMIT:r.error;
+#endif
             }
         }
         #else
@@ -68,6 +72,14 @@ void pf_status_controller_step(pf_status_controller *c,pf_status_worker *w,
         #endif
     }
     if(ready&&c->active){
+#ifdef PF_R2_CONTINUOUS_POLL
+        /* A separate operation after confirmed drain/release/close, not a
+         * resend on the dirty transaction. Do not wait a full poll period
+         * for a known preparation-only result. Keep the two-retry budget. */
+        if(c->prepared_retry&&!p->paused&&!p->pending&&p->eligible&&
+           p->now>=p->last_completion&&p->now-p->last_completion>=PF_CONTINUOUS_PREP_RECHECK_MS)
+            manual=1;
+#endif
         uint64_t ticket=pf_status_poll_request(p,manual);
         if(ticket&&!pf_status_worker_submit(w,view,ticket))
             (void)pf_status_poll_complete(p,ticket,0,now);

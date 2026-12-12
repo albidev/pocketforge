@@ -19,7 +19,8 @@ typedef enum {
 typedef enum {
     PF_NET_NOT_TESTED, PF_NET_UNAVAILABLE, PF_NET_PREPARED,
     PF_NET_PREP_LIMIT, PF_NET_IO_ERROR, PF_NET_INVALID_REPLY,
-    PF_NET_CLEANUP_UNKNOWN, PF_NET_VALID, PF_NET_UNSUPPORTED
+    PF_NET_CLEANUP_UNKNOWN, PF_NET_VALID, PF_NET_UNSUPPORTED,
+    PF_NET_PREP_RETRY_LIMIT
 } pf_net_result;
 typedef struct { pf_conn_state associated, ip, tailnet; } pf_net_report;
 typedef struct { uint32_t ip, gateway, mask, dns; unsigned rssi,auth; } pf_wifi_detail;

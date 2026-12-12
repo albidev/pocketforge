@@ -315,7 +315,7 @@ static bool auto_step(int action){
     if(was_active&&admitted&&!failed&&action!=PF_SEARCH&&action!=PF_ACCEPT&&
        view==auto_session.view&&sig.now_ms>=auto_session.last_ms&&
        sig.now_ms-auto_session.last_ms<=PF_SESSION_GAP_MS&&
-       sig.now_ms>=auto_session.started_ms&&sig.now_ms-auto_session.started_ms>=PF_SESSION_LIMIT_MS)
+       pf_status_session_expired(auto_session.started_ms,sig.now_ms))
         walk_expired_view=view;
     bool managed=pf_status_session_step_admitted(&auto_session,view,admitted,sig.now_ms,
                                                   action==PF_SEARCH,was_pending,failed);

@@ -149,6 +149,18 @@ pf_led_preflight_action pf_usb_led_preflight_action(pf_led_detail detail,unsigne
     }
     return pf_usb_led_recheck_zero(detail,reads)?PF_LED_PREFLIGHT_READ:PF_LED_PREFLIGHT_STOP;
 }
+pf_led_preflight_action pf_status_continuous_preflight_action(pf_led_detail detail,unsigned reads,int saw_data){
+    if(!reads||reads>PF_STATUS_CONTINUOUS_DRAIN_READS)return PF_LED_PREFLIGHT_STOP;
+    if(detail==PF_LED_DETAIL_PREFLIGHT_EMPTY)
+        return saw_data?PF_LED_PREFLIGHT_PREPARED:PF_LED_PREFLIGHT_SEND;
+    if(saw_data){
+        if(reads<PF_STATUS_CONTINUOUS_DRAIN_READS&&
+           (detail==PF_LED_DETAIL_PREFLIGHT_ZERO||detail==PF_LED_DETAIL_PREFLIGHT_DATA||
+            detail==PF_LED_DETAIL_PREFLIGHT_PRIOR_ACK))return PF_LED_PREFLIGHT_READ;
+        return PF_LED_PREFLIGHT_STOP;
+    }
+    return pf_usb_led_recheck_zero(detail,reads)?PF_LED_PREFLIGHT_READ:PF_LED_PREFLIGHT_STOP;
+}
 /* Accept only the complete firmware status line and consistent flags.
  * No identifiers, addresses, credentials or arbitrary text leave this parser. */
 int pf_net_report_parse(const unsigned char *data,size_t n,pf_net_report *report){
@@ -343,7 +355,11 @@ static void net_status_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in
         detail=pf_usb_led_preflight_detail(got,errno);
         if(got>0)saw_data=1;
         if(got>(int)sizeof reply)detail=PF_LED_DETAIL_PREFLIGHT_ERROR;
+#ifdef PF_R2_CONTINUOUS_POLL
+        action=pf_status_continuous_preflight_action(detail,reads,saw_data);
+#else
         action=pf_usb_led_preflight_action(detail,reads,saw_data);
+#endif
     }while(action==PF_LED_PREFLIGHT_READ);
     if(action==PF_LED_PREFLIGHT_PREPARED){
         r->net_result=PF_NET_PREPARED;
@@ -371,7 +387,12 @@ static void net_status_once(pf_usb_snapshot *r,int fd,unsigned iface,unsigned in
             }
 #endif
         }
-    }else if(saw_data&&reads==PF_LED_PREFLIGHT_MAX_READS&&
+    }else if(saw_data&&
+#ifdef PF_R2_CONTINUOUS_POLL
+             reads==PF_STATUS_CONTINUOUS_DRAIN_READS&&
+#else
+             reads==PF_LED_PREFLIGHT_MAX_READS&&
+#endif
              detail!=PF_LED_DETAIL_PREFLIGHT_ERROR){
         r->net_result=PF_NET_PREP_LIMIT;
     }
