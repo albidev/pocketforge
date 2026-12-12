@@ -14,6 +14,7 @@ typedef struct {
     unsigned active;
 #ifdef PF_R2_WALK_TEST
     unsigned prepared_retry;
+    pf_net_result error;
 #endif
 } pf_status_controller;
 

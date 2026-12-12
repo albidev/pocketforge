@@ -315,7 +315,18 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             pf_text_draw_right(s,PF_SCREEN_W-PF_MARGIN-12,PF_LIST_HINT_Y,right,1,PF_COLOR_MUTED);
         }
         if(manual_busy)hint=phase==PF_STATUS_UI_MANUAL_DRAINING?"WAIT FOR READ TO FINISH / DO NOT EXIT":"MANUAL READ / B CANCEL / DO NOT EXIT";
-        if(manual_failed)hint=m->usb.net_result==PF_NET_PREPARED?"BUFFER CLEARED / A TO READ":"NO VALID SAMPLE / A TO RETRY";
+        if(manual_failed){
+            switch(m->usb.net_result){
+                case PF_NET_PREPARED:hint="BUFFER CLEARED / A TO READ";break;
+                case PF_NET_PREP_LIMIT:hint="USB BUFFER LIMIT / A TO RETRY";break;
+                case PF_NET_IO_ERROR:hint="USB I/O ERROR / A TO RETRY";break;
+                case PF_NET_INVALID_REPLY:hint="INVALID REPLY / A TO RETRY";break;
+                case PF_NET_CLEANUP_UNKNOWN:hint="USB CLEANUP UNKNOWN / STOP";break;
+                case PF_NET_UNAVAILABLE:hint="USB NOT VERIFIED / A TO RETRY";break;
+                case PF_NET_UNSUPPORTED:hint="DETAILS NOT SUPPORTED";break;
+                default:hint="NO VALID SAMPLE / A TO RETRY";break;
+            }
+        }
         pf_text_draw(s,PF_MARGIN,PF_LIST_HINT_Y,hint,1,PF_COLOR_MUTED);
         if(manual_busy)pf_footer_actions(s,"REFRESH",0,PF_COLOR_CONNECTED,"CANCEL","READ IN PROGRESS");
         else {

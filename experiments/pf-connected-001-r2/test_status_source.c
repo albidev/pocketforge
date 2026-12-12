@@ -33,7 +33,13 @@ static void empty(const pf_status_sample *s){
 }
 static void rejected(void){
     pf_status_sample s={.net={PF_CONN_UP,PF_CONN_UP,PF_CONN_UP},.wifi={.ip=1}};
-    assert(!pf_status_local_source(0,PF_POLL_DETAILS,&s));empty(&s);
+    int result=pf_status_local_source(0,PF_POLL_DETAILS,&s);
+#ifdef PF_R2_WALK_TEST
+    assert(result<=0);
+#else
+    assert(!result);
+#endif
+    empty(&s);
 }
 int main(void){
     pf_status_sample s;
@@ -71,6 +77,12 @@ int main(void){
     valid_fixture();fixture.net_result=PF_NET_PREPARED;fixture.usbfs_live_descriptor=PF_USB_UNKNOWN;rejected();
     valid_fixture();fixture.net_result=PF_NET_PREPARED;fixture.candidate=PF_USB_ABSENT;rejected();
     assert(detail_calls==18);
+    valid_fixture();fixture.net_result=PF_NET_IO_ERROR;
+    assert(pf_status_local_source(0,PF_POLL_DETAILS,&s)==-PF_NET_IO_ERROR);empty(&s);
+    valid_fixture();fixture.net_result=PF_NET_CLEANUP_UNKNOWN;
+    assert(pf_status_local_source(0,PF_POLL_DETAILS,&s)==-PF_NET_CLEANUP_UNKNOWN);empty(&s);
+    valid_fixture();fixture.net_result=PF_NET_INVALID_REPLY;
+    assert(pf_status_local_source(0,PF_POLL_DETAILS,&s)==-PF_NET_INVALID_REPLY);empty(&s);
 #endif
     puts("PASS isolated local status source routing and failure projection");
     return 0;

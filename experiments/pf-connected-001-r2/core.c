@@ -246,8 +246,10 @@ static void async_take(void){
             }else {
                 connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
 #ifdef PF_R2_WALK_TEST
-                if(r.ticket==async_ticket&&r.view==async_view&&r.outcome==PF_STATUS_WORK_PREPARED)
-                    connected.usb.net_result=PF_NET_PREPARED;
+                if(r.ticket==async_ticket&&r.view==async_view){
+                    if(r.outcome==PF_STATUS_WORK_PREPARED)connected.usb.net_result=PF_NET_PREPARED;
+                    else if(r.outcome==PF_STATUS_WORK_FAILED)connected.usb.net_result=r.error;
+                }
 #endif
             }
         }
@@ -344,6 +346,7 @@ static bool auto_step(int action){
     pf_status_ui previous_ui=connected.status_ui;
     pf_usb_snapshot previous_usb=connected.usb;
 #ifdef PF_R2_WALK_TEST
+    pf_net_result failure_reason=auto_controller.error;
     /* On the initial Y refresh, retain the successful manual sample too,
      * but only with its original timestamp, on the same eligible view. */
     if(started&&async_worker.initialized&&walk_manual_sample_valid&&
@@ -369,6 +372,9 @@ static bool auto_step(int action){
 #ifdef PF_R2_AUTO_SESSION
     if(failed&&!managed&&view!=PF_POLL_NONE){
         connected.usb=(pf_usb_snapshot){0};
+#ifdef PF_R2_WALK_TEST
+        connected.usb.net_result=failure_reason;
+#endif
         connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
     }
 #ifdef PF_R2_WALK_TEST

@@ -97,8 +97,9 @@ int main(int argc,char **argv){
     DRAIN();assert(!pf_test_session_active()&&!pf_test_status_valid());
     TICK(8000);assert(pf_test_async_calls()==5);
     pf_test_async_prepare(0);PRESS(13);ENTERED();DRAIN();
-    pf_test_async_prepare(1);PRESS(15);ENTERED();DRAIN();
+    pf_test_async_prepare(4);PRESS(15);ENTERED();DRAIN();
     assert(!pf_test_session_active()&&!pf_test_status_valid()&&pf_test_async_calls()==7);
+    assert(pf_test_walk_ui()==PF_STATUS_UI_MANUAL_FAILED&&pf_test_walk_net_result()==PF_NET_IO_ERROR);
     TICK(9000);assert(pf_test_async_calls()==7);
 
     /* A gap, missing clock and leaving the page must stop, not rearm. */
@@ -142,6 +143,7 @@ int main(int argc,char **argv){
         if(ms==33000)assert(pf_test_session_active());
     }
     assert(!pf_test_session_active()&&!pf_test_status_valid()&&pf_test_walk_ui()==PF_STATUS_UI_MANUAL_FAILED);
+    assert(pf_test_walk_net_result()==PF_NET_PREP_LIMIT);
     before=pf_test_async_calls();TICK(39000);assert(pf_test_async_calls()==before);
 
     /* Five-minute supervised session: cross the old one-minute limit with
