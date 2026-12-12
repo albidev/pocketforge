@@ -22,6 +22,10 @@ test-host: fixture
 	./build/test-supervisor-fixture-wire
 	$(HOST_CC) $(FLAGS) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_main.c -o build/supervisor-fixture
 	python3 test_supervisor_fixture.py ./build/supervisor-fixture
+	$(HOST_CC) $(FLAGS) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_client.c test_supervisor_fixture_client.c -o build/test-supervisor-fixture-client
+	./build/test-supervisor-fixture-client
+	$(HOST_CC) $(FLAGS) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_client.c monotonic_clock.c supervisor_fixture_client_probe.c -o build/supervisor-fixture-client-probe
+	python3 test_supervisor_client_process.py ./build/supervisor-fixture ./build/supervisor-fixture-client-probe
 	$(HOST_CC) $(FLAGS) status_supervisor.c test_status_supervisor.c -o build/test-status-supervisor
 	./build/test-status-supervisor
 	$(HOST_CC) $(FLAGS) status_supervisor.c test_supervisor_process.c -o build/test-supervisor-process
@@ -114,6 +118,8 @@ test-qemu: cross cross-timing cross-sleep-observer
 	$(CROSS_CC) $(FLAGS) $(MIPS) supervisor_fixture_wire.c test_supervisor_fixture_wire.c -o build/test-supervisor-fixture-wire-mips
 	$(QEMU) -L $(SYSROOT) build/test-supervisor-fixture-wire-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_main.c -o build/supervisor-fixture-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_client.c test_supervisor_fixture_client.c -o build/test-supervisor-fixture-client-mips
+	$(QEMU) -L $(SYSROOT) build/test-supervisor-fixture-client-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_supervisor.c test_status_supervisor.c -o build/test-status-supervisor-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-supervisor-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) monotonic_clock.c test_monotonic_clock.c -o build/test-monotonic-clock-mips
