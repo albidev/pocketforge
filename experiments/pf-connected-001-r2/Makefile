@@ -18,6 +18,9 @@ build:
 fixture: | build
 	PYTHONPATH=../../src python3 fixtures.py
 test-host: fixture
+	$(HOST_CC) $(FLAGS) sleep_observer.c test_sleep_observer.c -o build/test-sleep-observer
+	./build/test-sleep-observer
+	$(HOST_CC) $(FLAGS) -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_sleep_observer.c sleep_observer.c $(PROBE_GRAPHICS) -o build/sleep-observer-host.so
 	sh -n build_launcher_auto_session.sh
 	$(HOST_CC) $(FLAGS) status_session.c test_status_session.c -o build/test-status-session
 	./build/test-status-session
@@ -81,7 +84,10 @@ cross: | build
 	sh test_stock_abi.sh
 	awk -f check_stock_abi.awk build/core.elf.txt
 	sha256sum build/libemu_pocketforge.so > build/SHA256SUMS
-test-qemu: cross cross-timing
+test-qemu: cross cross-timing cross-sleep-observer
+	$(CROSS_CC) $(FLAGS) $(MIPS) sleep_observer.c test_sleep_observer.c -o build/test-sleep-observer-mips
+	$(QEMU) -L $(SYSROOT) build/test-sleep-observer-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_sleep_observer.c sleep_observer.c $(PROBE_GRAPHICS) -o build/sleep-observer-test-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_session.c test_status_session.c -o build/test-status-session-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-session-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_poll_policy.c test_status_poll_policy.c -o build/test-status-poll-policy-mips
@@ -173,3 +179,11 @@ build-stock-launcher-auto-status: | build
 .PHONY: build-stock-launcher-auto-session
 build-stock-launcher-auto-session: | build
 	sh build_launcher_auto_session.sh
+
+# Separate read-only observer. No USB, power writes or polling controller.
+.PHONY: cross-sleep-observer
+cross-sleep-observer: | build
+	mkdir -p build/sleep-observer
+	$(CROSS_CC) $(FLAGS) $(MIPS) -fPIC -shared -nostdlib -fno-stack-protector -fvisibility=hidden -ffunction-sections -fdata-sections -Wl,--gc-sections,--no-undefined,--exclude-libs,ALL,--version-script=$(R1)/exports.map frontend_sleep_observer.c sleep_observer.c $(PROBE_GRAPHICS) -lc -lgcc -o build/sleep-observer/libpf_sleep_observer.so
+	$(READELF) -h -A -d -V --dyn-syms --wide build/sleep-observer/libpf_sleep_observer.so > build/sleep-observer/probe.elf.txt
+	sha256sum build/sleep-observer/libpf_sleep_observer.so > build/sleep-observer/SHA256SUMS
