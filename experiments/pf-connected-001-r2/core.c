@@ -229,6 +229,10 @@ static bool auto_step(int action){
 }
 #ifdef PF_LAUNCHER_TEST
 API int pf_test_auto_pending(void){return auto_controller.policy.pending!=0;}
+#ifdef PF_R2_AUTO_SESSION
+API int pf_test_session_active(void){return auto_session.active;}
+API int pf_test_manual_pending(void){return async_pending;}
+#endif
 #endif
 #endif
 #endif
