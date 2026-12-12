@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#define _LARGEFILE64_SOURCE 1
 /* Standalone host fixture, NEVER a stock service or live USB backend.
  * Only pre-opened private descriptors from the trusted test harness. */
 #include "supervisor_fixture_wire.h"
@@ -11,6 +12,7 @@
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include "stock_stat.h"
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -130,9 +132,15 @@ int main(int argc,char **argv){
         fd[i]=descriptor(argv[i+1]);if(fd[i]<0)return 2;
         for(unsigned j=0;j<i;j++)if(fd[i]==fd[j])return 2;
     }
+    #if defined(__linux__)
+    struct stat64 gate,lease;
+    if(pf_fstat64(fd[2],&gate)||pf_fstat64(fd[3],&lease))return 2;
+    #else
     struct stat gate,lease;
+    if(fstat(fd[2],&gate)||fstat(fd[3],&lease))return 2;
+    #endif
     if(!private_channel(fd[0])||!private_channel(fd[1])||
-       fstat(fd[2],&gate)||!S_ISFIFO(gate.st_mode)||fstat(fd[3],&lease)||!S_ISREG(lease.st_mode)||
+       !S_ISFIFO(gate.st_mode)||!S_ISREG(lease.st_mode)||
        flock(fd[3],LOCK_EX|LOCK_NB))return 2;
     struct sigaction action={.sa_handler=SIG_IGN};
     sigemptyset(&action.sa_mask);

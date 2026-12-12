@@ -18,6 +18,7 @@ build:
 fixture: | build
 	PYTHONPATH=../../src python3 fixtures.py
 test-host: fixture
+	sh -n stock_supervisor_fixture.sh
 	$(HOST_CC) $(FLAGS) supervisor_fixture_wire.c test_supervisor_fixture_wire.c -o build/test-supervisor-fixture-wire
 	./build/test-supervisor-fixture-wire
 	$(HOST_CC) $(FLAGS) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_main.c -o build/supervisor-fixture
@@ -259,3 +260,7 @@ build-stock-launcher-lifecycle-inputs: | build
 	sh build_launcher_lifecycle_inputs.sh
 test-stock-monotonic-clock: | build
 	sh stock_monotonic_clock.sh
+
+.PHONY: test-stock-supervisor-fixture
+test-stock-supervisor-fixture: | build
+	sh stock_supervisor_fixture.sh
