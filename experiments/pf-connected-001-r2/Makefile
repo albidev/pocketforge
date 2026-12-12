@@ -18,6 +18,10 @@ build:
 fixture: | build
 	PYTHONPATH=../../src python3 fixtures.py
 test-host: fixture
+	sh -n build_launcher_sleep_guard.sh
+	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -DPF_R2_SLEEP_GUARD -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c sleep_guard.c sleep_observer.c launcher_async_test_source.c launcher_auto_test_lifecycle.c -o build/core-sleep-guard-host.so
+	$(HOST_CC) $(FLAGS) test_launcher_sleep_guard.c -ldl -o build/test-launcher-sleep-guard
+	./build/test-launcher-sleep-guard ./build/core-sleep-guard-host.so
 	sh -n build_frontend_lifecycle_lab.sh
 	$(HOST_CC) $(FLAGS) lifecycle_trace.c test_lifecycle_trace.c -o build/test-lifecycle-trace
 	./build/test-lifecycle-trace
@@ -91,6 +95,9 @@ cross: | build
 	awk -f check_stock_abi.awk build/core.elf.txt
 	sha256sum build/libemu_pocketforge.so > build/SHA256SUMS
 test-qemu: cross cross-timing cross-sleep-observer
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -DPF_R2_SLEEP_GUARD -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c sleep_guard.c sleep_observer.c launcher_async_test_source.c launcher_auto_test_lifecycle.c -o build/core-sleep-guard-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) test_launcher_sleep_guard.c -ldl -o build/test-launcher-sleep-guard-mips
+	$(QEMU) -L $(SYSROOT) build/test-launcher-sleep-guard-mips ./build/core-sleep-guard-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) lifecycle_trace.c test_lifecycle_trace.c -o build/test-lifecycle-trace-mips
 	$(QEMU) -L $(SYSROOT) build/test-lifecycle-trace-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_lifecycle_lab.c lifecycle_trace.c sleep_observer.c status_worker.c status_source.c frontend_status_probe_stub.c $(R1)/input_ipc.c $(PROBE_GRAPHICS) -o build/lifecycle-lab-mips.so
@@ -202,3 +209,7 @@ cross-sleep-observer: | build
 .PHONY: build-stock-frontend-lifecycle-lab
 build-stock-frontend-lifecycle-lab: | build
 	sh build_frontend_lifecycle_lab.sh
+
+.PHONY: build-stock-launcher-sleep-guard
+build-stock-launcher-sleep-guard: | build
+	sh build_launcher_sleep_guard.sh

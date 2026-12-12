@@ -10,6 +10,12 @@
 #if defined(PF_R2_AUTO_STATUS) && !defined(PF_R2_MANUAL_ASYNC)
 #error "Automatic candidate requires the manual asynchronous baseline"
 #endif
+#ifdef PF_R2_SLEEP_GUARD
+#ifndef PF_R2_AUTO_SESSION
+#error "Sleep guard requires the bounded auto session candidate"
+#endif
+#include "sleep_guard.h"
+#endif
 #ifdef PF_R2_AUTO_STATUS
 #include "status_controller.h"
 #include "status_lifecycle.h"
@@ -106,6 +112,11 @@ static bool auto_engaged,auto_init_attempted;
 static pf_poll_view auto_init_view;
 #ifdef PF_R2_AUTO_SESSION
 static pf_status_session auto_session;
+#ifdef PF_R2_SLEEP_GUARD
+static pf_sleep_guard sleep_guard;
+static pf_sleep_guard_sample sleep_sample;
+static bool sleep_veto;
+#endif
 #endif
 #endif
 static pf_poll_view async_page(void){
@@ -176,6 +187,10 @@ static bool auto_step(int action){
 #endif
     if(async_pending)return true;
     pf_status_lifecycle sig=pf_status_lifecycle_observe();
+#ifdef PF_R2_SLEEP_GUARD
+    /* Negative veto only: never elevate an unverified stock provider. */
+    if(sleep_veto||sleep_sample.flag!=PF_SLEEP_FLAG_CLEAR)sig.verified=0;
+#endif
     pf_poll_view view=async_page();
     int gate=sig.verified==1&&(sig.awake==0||sig.awake==1)&&
         (sig.board_present==0||sig.board_present==1);
@@ -232,12 +247,20 @@ API int pf_test_auto_pending(void){return auto_controller.policy.pending!=0;}
 #ifdef PF_R2_AUTO_SESSION
 API int pf_test_session_active(void){return auto_session.active;}
 API int pf_test_manual_pending(void){return async_pending;}
+#ifdef PF_R2_SLEEP_GUARD
+API int pf_test_guard_flag(void){return sleep_guard.running?pf_sleep_guard_observe(&sleep_guard,false).flag:PF_SLEEP_UNKNOWN;}
+API int pf_test_guard_latched(void){return sleep_guard.running?pf_sleep_guard_observe(&sleep_guard,false).interrupted:0;}
+API int pf_test_status_valid(void){return connected.usb.net_result==PF_NET_VALID;}
+#endif
 #endif
 #endif
 #endif
 #endif
 static void close_session(void){
     loaded=false; attached=false;
+#ifdef PF_R2_SLEEP_GUARD
+    pf_sleep_guard_stop(&sleep_guard);sleep_sample=(pf_sleep_guard_sample){0};sleep_veto=false;
+#endif
 #ifdef PF_R2_MANUAL_ASYNC
     async_stop();
 #endif
@@ -308,6 +331,13 @@ API bool retro_load_game(const struct retro_game_info *g){
 #endif
     attached=pf_input_attach(&ipc,path);
     open_catalog(g);reset_launcher();
+#ifdef PF_R2_SLEEP_GUARD
+#ifdef PF_LAUNCHER_TEST
+    (void)pf_sleep_guard_start(&sleep_guard,getenv("PF_SLEEP_TEST_PATH"));
+#else
+    (void)pf_sleep_guard_start(&sleep_guard,"/tmp/cubegame_status");
+#endif
+#endif
     loaded=true;return true;
 }
 API bool retro_load_game_special(unsigned t,const struct retro_game_info *g,size_t n){(void)t;(void)g;(void)n;return false;}
@@ -315,6 +345,21 @@ API void retro_unload_game(void){close_session();}
 API void retro_reset(void){reset_launcher();}
 API void retro_run(void){
     if(!loaded||!video)return;
+#ifdef PF_R2_SLEEP_GUARD
+    sleep_sample=pf_sleep_guard_observe(&sleep_guard,true);
+    sleep_veto=sleep_sample.interrupted||sleep_sample.flag==PF_SLEEP_FLAG_SET;
+    if(sleep_veto){
+        /* Consume the sleep latch before accepting a terminal result or input. */
+        async_cancel();
+        if(async_page()!=PF_POLL_NONE&&!async_pending){
+            connected.usb=(pf_usb_snapshot){0};
+            connected.status_ui=(pf_status_ui){0};
+            dirty=true;
+        }
+        connected.usb_refresh_requested=0;
+        nav=(struct pf_nav){0};
+    }
+#endif
     if(poll)poll();
     struct pf_input_sample s={0};
     if(attached&&!pf_input_sample(&ipc,&s)){attached=false;(void)pf_input_detach(&ipc);}
@@ -348,6 +393,9 @@ API void retro_run(void){
 #ifdef PF_R2_MANUAL_ASYNC
     }
     async_take();
+#ifdef PF_R2_SLEEP_GUARD
+    if(sleep_veto){connected.usb_refresh_requested=0;a=PF_NAV_NONE;}
+#endif
 #ifdef PF_R2_AUTO_STATUS
     bool auto_owned=auto_step(a);
     if(!auto_owned)
