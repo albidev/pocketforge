@@ -4,12 +4,18 @@
 #include "pf_launcher.h"
 #include "usb_discovery.h"
 #include <string.h>
+#if defined(PF_R2_AUTO_SESSION) && !defined(PF_R2_AUTO_STATUS)
+#error "Auto session requires automatic controller integration"
+#endif
 #if defined(PF_R2_AUTO_STATUS) && !defined(PF_R2_MANUAL_ASYNC)
 #error "Automatic candidate requires the manual asynchronous baseline"
 #endif
 #ifdef PF_R2_AUTO_STATUS
 #include "status_controller.h"
 #include "status_lifecycle.h"
+#ifdef PF_R2_AUTO_SESSION
+#include "status_session.h"
+#endif
 #endif
 #ifdef PF_R2_MANUAL_ASYNC
 #include "status_source.h"
@@ -98,6 +104,9 @@ static pf_poll_view async_view;
 static pf_status_controller auto_controller;
 static bool auto_engaged,auto_init_attempted;
 static pf_poll_view auto_init_view;
+#ifdef PF_R2_AUTO_SESSION
+static pf_status_session auto_session;
+#endif
 #endif
 static pf_poll_view async_page(void){
     if(!launcher.connected_menu||launcher.selected!=PF_MODE_CONNECTED||!launcher.opened)return PF_POLL_NONE;
@@ -114,6 +123,9 @@ static void async_stop(void){
 #ifdef PF_R2_AUTO_STATUS
     pf_status_controller_init(&auto_controller);auto_engaged=false;
     auto_init_attempted=false;auto_init_view=PF_POLL_NONE;
+#ifdef PF_R2_AUTO_SESSION
+    auto_session=(pf_status_session){0};
+#endif
 #endif
 }
 static void async_begin(pf_poll_view view){
@@ -158,17 +170,36 @@ static void async_take(void){
 #ifdef PF_R2_AUTO_STATUS
 /* The auto controller and existing manual path share exactly one worker.
  * Ownership cannot transfer before the terminal result has been consumed. */
-static bool auto_step(void){
+static bool auto_step(int action){
+#ifndef PF_R2_AUTO_SESSION
+    (void)action;
+#endif
     if(async_pending)return true;
     pf_status_lifecycle sig=pf_status_lifecycle_observe();
     pf_poll_view view=async_page();
     int gate=sig.verified==1&&(sig.awake==0||sig.awake==1)&&
         (sig.board_present==0||sig.board_present==1);
-    bool managed=gate&&view!=PF_POLL_NONE;
     bool was_pending=auto_controller.policy.pending!=0;
+#ifdef PF_R2_AUTO_SESSION
+    /* Y is only available on the verified native input mapping. A remains
+     * the manual refresh action; a denied toggle cannot start any I/O. */
+    sig.verified=gate&&attached;
+    bool was_active=auto_session.active!=0;
+    bool failed=was_active&&!was_pending&&auto_controller.policy.eligible&&auto_controller.policy.paused;
+    bool managed=pf_status_session_step(&auto_session,view,sig,action==PF_SEARCH,was_pending,failed);
+    bool started=managed&&!was_active;
+    gate=managed;
+    unsigned mode=managed?2u:(!was_pending&&sig.verified==1&&sig.awake==1&&sig.board_present==1&&view!=PF_POLL_NONE?1u:0u);
+    if(connected.status_session_mode!=mode){connected.status_session_mode=mode;dirty=true;}
+#else
+    bool managed=gate&&view!=PF_POLL_NONE;
+#endif
     if(!managed||auto_init_view!=view){auto_init_attempted=false;auto_init_view=view;}
     if(!managed&&!auto_engaged&&!was_pending)return false;
     int manual=managed&&connected.usb_refresh_requested;
+#ifdef PF_R2_AUTO_SESSION
+    manual=manual||started;
+#endif
     if(managed&&sig.awake&&sig.board_present&&!async_worker.initialized&&
        (!auto_init_attempted||manual)){
         auto_init_attempted=true;
@@ -184,6 +215,13 @@ static bool auto_step(void){
         connected.usb=(pf_usb_snapshot){0};
         connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_DRAINING,0};
     }
+
+#ifdef PF_R2_AUTO_SESSION
+    if(failed&&!managed&&view!=PF_POLL_NONE){
+        connected.usb=(pf_usb_snapshot){0};
+        connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
+    }
+#endif
     if(memcmp(&previous_ui,&connected.status_ui,sizeof previous_ui)||
        memcmp(&previous_usb,&connected.usb,sizeof previous_usb))dirty=true;
     auto_engaged=managed;
@@ -307,7 +345,7 @@ API void retro_run(void){
     }
     async_take();
 #ifdef PF_R2_AUTO_STATUS
-    bool auto_owned=auto_step();
+    bool auto_owned=auto_step(a);
     if(!auto_owned)
 #endif
     if(!async_pending&&async_page()!=PF_POLL_NONE&&connected.usb_refresh_requested)
