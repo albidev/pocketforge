@@ -91,7 +91,7 @@ int main(int argc,char **argv){
     pf_supervisor_reply result={.token={1,1,1,PF_POLL_WIFI},.outcome=PF_STATUS_WORK_OK,
         .sample={.net={PF_CONN_UP,PF_CONN_UP,PF_CONN_UP}}};
 #define ATTACH(t) do {TICK(t);assert(!socketpair(AF_UNIX,SOCK_SEQPACKET,0,pair));assert(pf_test_fixture_attach(pair[0],1));retro_run();request(pair[1],PF_FIX_ATTACH,PF_POLL_NONE,0);reply(pair[1],PF_FIX_ATTACH,PF_FIX_OK,PF_SUP_IDLE,0);retro_run();assert(pf_test_fixture_ready());} while(0)
-#define ACK(view,t) do {result.token.ticket=ticket;result.token.view=(view);reply(pair[1],PF_FIX_BEGIN,PF_FIX_OK,PF_SUP_BUSY,&result);TICK(t);retro_run();request(pair[1],PF_FIX_POLL,PF_POLL_NONE,ticket);} while(0)
+#define ACK(v,t) do {result.token.ticket=ticket;result.token.view=(v);reply(pair[1],PF_FIX_BEGIN,PF_FIX_OK,PF_SUP_BUSY,&result);TICK(t);retro_run();request(pair[1],PF_FIX_POLL,PF_POLL_NONE,ticket);} while(0)
 #define COMPLETE(t) do {reply(pair[1],PF_FIX_POLL,PF_FIX_RESULT,PF_SUP_IDLE,&result);TICK(t);assert(!pf_test_fixture_pending()&&pf_test_fixture_valid());} while(0)
     PRESS(13);assert(pf_test_fixture_ui()==PF_STATUS_UI_MANUAL_FAILED&&!pf_test_fixture_valid());
     ATTACH(100);assert(!pf_test_fixture_active());no_packet(pair[1]);

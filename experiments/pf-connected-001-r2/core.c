@@ -334,7 +334,9 @@ static void fixture_step(int action){
     bool pending=fixture_pending_view!=PF_POLL_NONE;
     bool ready=fixture_client.phase==PF_FC_READY;
     bool was_active=fixture_session.active!=0;
-    bool active=pf_status_session_step(&fixture_session,view,fixture_sig,
+    pf_status_lifecycle sig=fixture_sig;
+    if(!attached)sig.verified=0;
+    bool active=pf_status_session_step(&fixture_session,view,sig,
         attached&&action==PF_SEARCH,pending||!ready,false);
     if(was_active&&!active){
         fixture_abort(PF_STATUS_UI_MANUAL);return;
