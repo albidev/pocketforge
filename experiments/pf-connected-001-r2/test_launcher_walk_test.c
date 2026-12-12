@@ -151,6 +151,19 @@ int main(int argc,char **argv){
     assert(!pf_test_session_active()&&!pf_test_status_valid()&&pf_test_walk_ui()==PF_STATUS_UI_MANUAL_FAILED);
     assert(pf_test_walk_net_result()==PF_NET_PREP_RETRY_LIMIT);
     before=pf_test_async_calls();TICK(25000);assert(pf_test_async_calls()==before);
+    /* Low-level drain cap is a separate terminal outcome, not retryable. */
+    TICK(26000);
+    pf_test_async_prepare(0);PRESS(13);ENTERED();DRAIN();
+    pf_test_async_prepare(5);PRESS(15);ENTERED();DRAIN();
+    assert(!pf_test_session_active()&&!pf_test_status_valid());
+    assert(pf_test_walk_ui()==PF_STATUS_UI_MANUAL_FAILED&&pf_test_walk_net_result()==PF_NET_PREP_LIMIT);
+    before=pf_test_async_calls();TICK(27000);assert(pf_test_async_calls()==before);
+    /* Y during a recovery delay stops without submitting another request. */
+    pf_test_async_prepare(0);PRESS(13);ENTERED();DRAIN();
+    pf_test_async_prepare(3);PRESS(15);ENTERED();DRAIN();
+    assert(pf_test_session_active());
+    before=pf_test_async_calls();PRESS(15);
+    TICK(27250);assert(!pf_test_session_active()&&pf_test_async_calls()==before);
 #else
     /* A confirmed drain is retried at normal cadence. No freshness reset. */
     for(uint64_t ms=14000;ms<18000;ms+=1000)TICK(ms);
