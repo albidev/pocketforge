@@ -27,18 +27,17 @@ bool pf_supervisor_init(pf_status_supervisor *s,uint64_t epoch,bool lease){
 uint64_t pf_supervisor_attach(pf_status_supervisor *s){
     if(!s||!s->epoch||s->phase==PF_SUP_BLOCKED||s->phase==PF_SUP_QUARANTINED||s->client==UINT64_MAX)return 0;
     if(s->phase==PF_SUP_BUSY)s->phase=PF_SUP_DRAINING;
-    return ++s->client;
+    s->attached=true;return ++s->client;
 }
 void pf_supervisor_disconnect(pf_status_supervisor *s,uint64_t client){
-    if(!s||!client||client!=s->client)return;
+    if(!s||!s->attached||!client||client!=s->client)return;
     if(s->phase==PF_SUP_BUSY)s->phase=PF_SUP_DRAINING;
     /* Revoke the generation without freeing ownership. */
-    if(s->client<UINT64_MAX)++s->client;
-    else s->phase=PF_SUP_QUARANTINED;
+    s->attached=false;
 }
 bool pf_supervisor_begin(pf_status_supervisor *s,uint64_t client,pf_poll_view view,pf_status_token *out){
     if(out)*out=(pf_status_token){0};
-    if(!out||!s||s->phase!=PF_SUP_IDLE||!client||client!=s->client||
+    if(!out||!s||s->phase!=PF_SUP_IDLE||!s->attached||!client||client!=s->client||
        !view_valid(view)||s->sequence==UINT64_MAX)return false;
     s->current=(pf_status_token){s->epoch,client,++s->sequence,view};
     s->phase=PF_SUP_BUSY;*out=s->current;return true;
@@ -55,7 +54,7 @@ bool pf_supervisor_finish(pf_status_supervisor *s,pf_status_token token,pf_clean
     if(out)*out=(pf_supervisor_reply){0};
     if(!s||!same(s->current,token)||(s->phase!=PF_SUP_BUSY&&s->phase!=PF_SUP_DRAINING))return false;
     if(cleanup!=PF_CLEANUP_CONFIRMED){s->phase=PF_SUP_QUARANTINED;return false;}
-    bool deliver=s->phase==PF_SUP_BUSY&&token.client==s->client&&out;
+    bool deliver=s->phase==PF_SUP_BUSY&&s->attached&&token.client==s->client&&out;
     s->current=(pf_status_token){0};s->phase=PF_SUP_IDLE;
     if(!deliver)return false;
     out->token=token;
@@ -81,9 +80,9 @@ bool pf_status_client_tick(pf_status_client *c,bool eligible,bool clock_ok,uint6
     if(!eligible||!clock_ok||now<c->last_ms||now>=c->deadline_ms){pf_status_client_cancel(c);return false;}
     c->last_ms=now;return true;
 }
-bool pf_status_client_take(pf_status_client *c,const pf_supervisor_reply *r,bool clock_ok,uint64_t now,pf_supervisor_reply *out){
+bool pf_status_client_take(pf_status_client *c,const pf_supervisor_reply *r,bool eligible,bool clock_ok,uint64_t now,pf_supervisor_reply *out){
     if(out)*out=(pf_supervisor_reply){0};
-    if(!pf_status_client_tick(c,true,clock_ok,now)||!r||!out||!same(c->token,r->token))return false;
+    if(!pf_status_client_tick(c,eligible,clock_ok,now)||!r||!out||!same(c->token,r->token))return false;
     /* Reject malformed or cancelled success; a failure carries no telemetry. */
     bool valid=r->outcome==PF_STATUS_WORK_OK&&valid_sample(r->token.view,&r->sample);
     out->token=r->token;out->outcome=valid?PF_STATUS_WORK_OK:PF_STATUS_WORK_FAILED;

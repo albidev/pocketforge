@@ -57,7 +57,23 @@ int main(void){
     if(!done){(void)kill(pid,SIGKILL);assert(!"synthetic child did not exit");}
     assert(done==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0);
     lease=open(path,O_RDWR);assert(lease>=0&&!flock(lease,LOCK_EX|LOCK_NB));
+    /* Crash of another synthetic worker is also observable as a terminal
+     * wait status; the parent keeps the lease until it has reaped the child. */
+    pid=fork();assert(pid>=0);
+    if(!pid){for(;;)pause();}
+    assert(!kill(pid,SIGKILL));
+    denied(path);
+    done=0;
+    for(unsigned i=0;i<500&&done==0;i++){
+        done=waitpid(pid,&status,WNOHANG);
+        if(done<0&&errno==EINTR)done=0;
+        if(!done)nanosleep(&delay,0);
+    }
+    assert(done==pid&&WIFSIGNALED(status)&&WTERMSIG(status)==SIGKILL);
+    denied(path);
+    assert(!close(lease));
+    lease=open(path,O_RDWR);assert(lease>=0&&!flock(lease,LOCK_EX|LOCK_NB));
     assert(!close(lease)&&!unlink(path));
-    puts("PASS host synthetic process: stalled child, client timeout/reload, inherited lease until child exit");
+    puts("PASS host synthetic process: stalled child, client timeout/reload, inherited lease until child exit, crash and reap");
     return 0;
 }

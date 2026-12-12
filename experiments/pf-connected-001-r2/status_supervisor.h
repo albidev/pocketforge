@@ -15,6 +15,7 @@ typedef enum { PF_SUP_BLOCKED, PF_SUP_IDLE, PF_SUP_BUSY, PF_SUP_DRAINING, PF_SUP
 typedef struct {
     pf_sup_phase phase;
     uint64_t epoch,client,sequence;
+    bool attached;
     pf_status_token current;
 } pf_status_supervisor;
 typedef struct {
@@ -44,7 +45,7 @@ bool pf_status_client_bind(pf_status_client *,uint64_t epoch,uint64_t client);
 bool pf_status_client_arm(pf_status_client *,pf_status_token,bool clock_ok,uint64_t now);
 bool pf_status_client_tick(pf_status_client *,bool eligible,bool clock_ok,uint64_t now);
 void pf_status_client_cancel(pf_status_client *);
-/* Caller drives eligibility/clock before consuming. No wait or reap in client. */
-bool pf_status_client_take(pf_status_client *,const pf_supervisor_reply *,bool clock_ok,
+/* Eligibility and clock must hold at consumption. No wait or reap in client. */
+bool pf_status_client_take(pf_status_client *,const pf_supervisor_reply *,bool eligible,bool clock_ok,
                             uint64_t now,pf_supervisor_reply *);
 #endif
