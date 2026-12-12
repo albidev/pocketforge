@@ -18,6 +18,13 @@ build:
 fixture: | build
 	PYTHONPATH=../../src python3 fixtures.py
 test-host: fixture
+	sh -n build_launcher_lifecycle_inputs.sh
+	sh -n stock_monotonic_clock.sh
+	$(HOST_CC) $(FLAGS) monotonic_clock.c test_monotonic_clock.c -o build/test-monotonic-clock
+	./build/test-monotonic-clock
+	$(HOST_CC) $(FLAGS) monotonic_clock.c status_inputs.c usb_discovery.c test_status_inputs.c -o build/test-status-inputs
+	./build/test-status-inputs build/fixtures
+	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -DPF_R2_SLEEP_GUARD -DPF_R2_LIFECYCLE_INPUTS -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c sleep_guard.c sleep_observer.c monotonic_clock.c status_inputs.c launcher_async_test_source.c status_lifecycle.c -o build/core-lifecycle-inputs-host.so
 	sh -n build_launcher_sleep_guard.sh
 	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -DPF_R2_SLEEP_GUARD -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c sleep_guard.c sleep_observer.c launcher_async_test_source.c launcher_auto_test_lifecycle.c -o build/core-sleep-guard-host.so
 	$(HOST_CC) $(FLAGS) test_launcher_sleep_guard.c -ldl -o build/test-launcher-sleep-guard
@@ -76,6 +83,7 @@ test-host: fixture
 	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c launcher_async_test_source.c -o build/core-async-host.so
 	$(HOST_CC) $(FLAGS) test_launcher_async_status.c $(SDK) -ldl -o build/test-launcher-async-status
 	./build/test-launcher-async-status ./build/core-async-host.so build/fixtures/match
+	./build/test-launcher-async-status ./build/core-lifecycle-inputs-host.so build/fixtures/match
 	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c launcher_async_test_source.c status_lifecycle.c -o build/core-auto-locked-host.so
 	./build/test-launcher-async-status ./build/core-auto-locked-host.so build/fixtures/match
 	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c launcher_async_test_source.c launcher_auto_test_lifecycle.c -o build/core-auto-host.so
@@ -95,6 +103,11 @@ cross: | build
 	awk -f check_stock_abi.awk build/core.elf.txt
 	sha256sum build/libemu_pocketforge.so > build/SHA256SUMS
 test-qemu: cross cross-timing cross-sleep-observer
+	$(CROSS_CC) $(FLAGS) $(MIPS) monotonic_clock.c test_monotonic_clock.c -o build/test-monotonic-clock-mips
+	$(QEMU) -L $(SYSROOT) build/test-monotonic-clock-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) monotonic_clock.c status_inputs.c usb_discovery.c test_status_inputs.c -o build/test-status-inputs-mips
+	$(QEMU) -L $(SYSROOT) build/test-status-inputs-mips build/fixtures
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -DPF_R2_SLEEP_GUARD -DPF_R2_LIFECYCLE_INPUTS -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c sleep_guard.c sleep_observer.c monotonic_clock.c status_inputs.c launcher_async_test_source.c status_lifecycle.c -o build/core-lifecycle-inputs-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -DPF_R2_SLEEP_GUARD -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c sleep_guard.c sleep_observer.c launcher_async_test_source.c launcher_auto_test_lifecycle.c -o build/core-sleep-guard-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) test_launcher_sleep_guard.c -ldl -o build/test-launcher-sleep-guard-mips
 	$(QEMU) -L $(SYSROOT) build/test-launcher-sleep-guard-mips ./build/core-sleep-guard-mips.so
@@ -145,6 +158,7 @@ test-qemu: cross cross-timing cross-sleep-observer
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c launcher_async_test_source.c -o build/core-async-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) test_launcher_async_status.c $(SDK) -ldl -o build/test-launcher-async-status-mips
 	$(QEMU) -L $(SYSROOT) build/test-launcher-async-status-mips ./build/core-async-mips.so build/fixtures/match
+	$(QEMU) -L $(SYSROOT) build/test-launcher-async-status-mips ./build/core-lifecycle-inputs-mips.so build/fixtures/match
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c launcher_async_test_source.c status_lifecycle.c -o build/core-auto-locked-mips.so
 	$(QEMU) -L $(SYSROOT) build/test-launcher-async-status-mips ./build/core-auto-locked-mips.so build/fixtures/match
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c launcher_async_test_source.c launcher_auto_test_lifecycle.c -o build/core-auto-mips.so
@@ -213,3 +227,9 @@ build-stock-frontend-lifecycle-lab: | build
 .PHONY: build-stock-launcher-sleep-guard
 build-stock-launcher-sleep-guard: | build
 	sh build_launcher_sleep_guard.sh
+
+.PHONY: build-stock-launcher-lifecycle-inputs test-stock-monotonic-clock
+build-stock-launcher-lifecycle-inputs: | build
+	sh build_launcher_lifecycle_inputs.sh
+test-stock-monotonic-clock: | build
+	sh stock_monotonic_clock.sh
