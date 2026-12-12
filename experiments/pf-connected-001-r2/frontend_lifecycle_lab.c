@@ -107,7 +107,7 @@ static void close_session(void){
 static void check_presence(void){
     /* Metadata only. A matching USB candidate is not unique chip identity. */
 #ifdef PF_DIAG_TEST
-    pf_usb_snapshot s=pf_usb_discover(NULL,NULL,NULL,NULL);
+    pf_usb_snapshot s={.inventory=PF_USB_UNAVAILABLE,.candidate=PF_USB_UNKNOWN};
 #else
     pf_usb_snapshot s=pf_usb_discover("/sys/bus/usb/devices","/dev","/sys/bus/usb/drivers","/sys/module");
 #endif

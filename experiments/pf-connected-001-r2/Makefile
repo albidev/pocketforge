@@ -21,7 +21,7 @@ test-host: fixture
 	sh -n build_frontend_lifecycle_lab.sh
 	$(HOST_CC) $(FLAGS) lifecycle_trace.c test_lifecycle_trace.c -o build/test-lifecycle-trace
 	./build/test-lifecycle-trace
-	$(HOST_CC) $(FLAGS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_lifecycle_lab.c lifecycle_trace.c sleep_observer.c status_worker.c frontend_status_probe_stub.c usb_discovery.c $(R1)/input_ipc.c $(PROBE_GRAPHICS) -o build/lifecycle-lab-host.so
+	$(HOST_CC) $(FLAGS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_lifecycle_lab.c lifecycle_trace.c sleep_observer.c status_worker.c status_source.c frontend_status_probe_stub.c $(R1)/input_ipc.c $(PROBE_GRAPHICS) -o build/lifecycle-lab-host.so
 	$(HOST_CC) $(FLAGS) test_frontend_lifecycle_lab.c -ldl -o build/test-lifecycle-lab
 	./build/test-lifecycle-lab ./build/lifecycle-lab-host.so
 	$(HOST_CC) $(FLAGS) sleep_observer.c test_sleep_observer.c -o build/test-sleep-observer
@@ -93,7 +93,7 @@ cross: | build
 test-qemu: cross cross-timing cross-sleep-observer
 	$(CROSS_CC) $(FLAGS) $(MIPS) lifecycle_trace.c test_lifecycle_trace.c -o build/test-lifecycle-trace-mips
 	$(QEMU) -L $(SYSROOT) build/test-lifecycle-trace-mips
-	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_lifecycle_lab.c lifecycle_trace.c sleep_observer.c status_worker.c frontend_status_probe_stub.c usb_discovery.c $(R1)/input_ipc.c $(PROBE_GRAPHICS) -o build/lifecycle-lab-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_DIAG_TEST -fPIC -shared -fvisibility=hidden frontend_lifecycle_lab.c lifecycle_trace.c sleep_observer.c status_worker.c status_source.c frontend_status_probe_stub.c $(R1)/input_ipc.c $(PROBE_GRAPHICS) -o build/lifecycle-lab-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) test_frontend_lifecycle_lab.c -ldl -o build/test-lifecycle-lab-mips
 	$(QEMU) -L $(SYSROOT) build/test-lifecycle-lab-mips ./build/lifecycle-lab-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) sleep_observer.c test_sleep_observer.c -o build/test-sleep-observer-mips
