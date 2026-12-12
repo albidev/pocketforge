@@ -115,6 +115,7 @@ static void check_presence(void){
         s.inventory==PF_USB_PRESENT&&s.candidate==PF_USB_PRESENT&&s.usbfs_descriptor==PF_USB_PRESENT&&
         s.usbfs_address==PF_USB_PRESENT&&s.usbfs_path==PF_USB_PRESENT?"CANDIDATE PRESENT":"UNKNOWN";
 }
+static unsigned display_ms(uint64_t ms){return ms>999999u?999999u:(unsigned)ms;}
 static void draw(void){
     pf_lifecycle_trace t=snapshot();
     char line[80];
@@ -125,15 +126,15 @@ static void draw(void){
     pf_text_draw(&surface,24,124,line,2,PF_COLOR_TEXT);
     snprintf(line,sizeof line,"SLEEP %s / WAKE %s",t.sleep_seen?"YES":"NO",t.wake_seen?"YES":"NO");
     pf_text_draw(&surface,24,150,line,2,PF_COLOR_TEXT);
-    snprintf(line,sizeof line,"OWNER GAP %llu / THREAD GAP %llu MS",(unsigned long long)t.owner.max_gap_ms,(unsigned long long)t.worker.max_gap_ms);
+    snprintf(line,sizeof line,"FRAME %u / THREAD %u MS",display_ms(t.owner.max_gap_ms),display_ms(t.worker.max_gap_ms));
     pf_text_draw(&surface,24,176,line,2,PF_COLOR_TEXT);
-    snprintf(line,sizeof line,"THREAD TICKS WITHOUT FRAME: %u",t.max_samples_without_owner);
+    snprintf(line,sizeof line,"TICKS WITHOUT FRAME: %u",t.max_samples_without_owner>999999u?999999u:t.max_samples_without_owner);
     pf_text_draw(&surface,24,202,line,2,PF_COLOR_TEXT);
     snprintf(line,sizeof line,"USB: %s",presence);
     pf_text_draw(&surface,24,242,line,2,PF_COLOR_CONNECTED);
     snprintf(line,sizeof line,"%s / PASS COUNT %u",state,completed);
     pf_text_draw(&surface,24,268,line,2,PF_COLOR_TEXT);
-    snprintf(line,sizeof line,"READ MAX %llu / JOIN MAX %llu MS",(unsigned long long)read_max,(unsigned long long)join_max);
+    snprintf(line,sizeof line,"READ %u / JOIN %u MS MAX",display_ms(read_max),display_ms(join_max));
     pf_text_draw(&surface,24,294,line,2,PF_COLOR_TEXT);
     snprintf(line,sizeof line,"CANCEL: %s",drain);
     pf_text_draw(&surface,24,320,line,2,PF_COLOR_TEXT);
@@ -141,7 +142,7 @@ static void draw(void){
     pf_text_draw(&surface,24,375,pending?"WAIT UNTIL READ OR CANCEL FINISHES":"POWER TEST ONLY WHILE IDLE",2,PF_COLOR_MUTED);
     pf_text_draw(&surface,24,400,"SELECT + START: STOCK MENU",1,PF_COLOR_MUTED);
     pf_rect(&surface,24,430,592,1,PF_COLOR_BORDER);
-    pf_text_draw(&surface,24,445,"A READ   B CANCEL   Y USB METADATA",2,PF_COLOR_TEXT);
+    pf_text_draw(&surface,24,445,attached?"A READ   B CANCEL   Y USB":"A READ   B CANCEL   NATIVE Y N/A",2,PF_COLOR_TEXT);
     for(size_t i=0;i<W*H;i++){
         uint32_t c=pixels[i];
         unsigned r=(c>>19)&31u,g=(c>>10)&63u,b=(c>>3)&31u;
@@ -194,7 +195,7 @@ API void retro_run(void){
         else {pending=true;state="READ RUNNING";read_start=pf_trace_now();}
         dirty=true;
     }
-    else if(a==6&&!pending){check_presence();dirty=true;}
+    else if(a==6&&!pending&&attached){check_presence();dirty=true;}
     pf_status_work_result result;
     if(pending&&pf_status_worker_take(&worker,&result)){
         pending=false;observe_duration(read_start,&read_max);
