@@ -15,7 +15,11 @@ static void project(pf_status_controller *c){
         c->ui.phase=PF_STATUS_UI_PAUSED;
     }else if(p->valid&&!pf_status_poll_fresh(p)){
         c->ui.phase=PF_STATUS_UI_STALE;
-    }else if(p->pending&&p->accept_result){
+    }else if(p->pending&&p->accept_result
+#ifdef PF_R2_WALK_TEST
+             &&!pf_status_poll_fresh(p)
+#endif
+    ){
         c->ui.phase=PF_STATUS_UI_REFRESHING;
     }else if(p->paused){
         c->ui.phase=PF_STATUS_UI_PAUSED;

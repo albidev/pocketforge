@@ -15,4 +15,8 @@ typedef struct {
  * not a substitute for verified awake/foreground semantics. */
 int pf_status_session_step(pf_status_session *,pf_poll_view,pf_status_lifecycle,
                            int toggle,int busy,int failed);
+/* Explicit admission for the separately compiled, supervised walk-test
+ * candidate. Does not confer verified stock lifecycle semantics. */
+int pf_status_session_step_admitted(pf_status_session *,pf_poll_view,int admitted,uint64_t now,
+                                    int toggle,int busy,int failed);
 #endif

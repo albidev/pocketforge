@@ -17,6 +17,12 @@
 #if defined(PF_R2_AUTO_STATUS) && !defined(PF_R2_MANUAL_ASYNC)
 #error "Automatic candidate requires the manual asynchronous baseline"
 #endif
+#ifdef PF_R2_WALK_TEST
+#if !defined(PF_R2_SLEEP_GUARD) || !defined(PF_R2_AUTO_SESSION) || defined(PF_R2_LIFECYCLE_INPUTS)
+#error "Walk-test candidate requires the guarded manual worker and explicit session"
+#endif
+#include "monotonic_clock.h"
+#endif
 #ifdef PF_R2_LIFECYCLE_INPUTS
 #ifndef PF_R2_SLEEP_GUARD
 #error "Lifecycle inputs require the sleep guard candidate"
@@ -129,6 +135,18 @@ static pf_status_session auto_session;
 static pf_sleep_guard sleep_guard;
 static pf_sleep_guard_sample sleep_sample;
 static bool sleep_veto;
+#ifdef PF_R2_WALK_TEST
+static uint64_t walk_manual_sample_ms;
+static bool walk_manual_sample_valid;
+#ifdef PF_LAUNCHER_TEST
+static uint64_t walk_test_now;
+static int walk_test_clock_ok;
+API void pf_test_walk_clock(int ok,uint64_t now){walk_test_now=now;walk_test_clock_ok=ok;}
+static int walk_clock(uint64_t *now){*now=walk_test_now;return walk_test_clock_ok;}
+#else
+static int walk_clock(uint64_t *now){return pf_monotonic_ms(now);}
+#endif
+#endif
 #ifdef PF_R2_LIFECYCLE_INPUTS
 static pf_status_inputs lifecycle_inputs;
 #endif
@@ -147,6 +165,9 @@ static pf_poll_view async_page(void){
 static void async_stop(void){
     pf_status_worker_destroy(&async_worker);
     async_pending=false;async_cancelled=false;async_ticket=0;async_view=PF_POLL_NONE;
+#ifdef PF_R2_WALK_TEST
+    walk_manual_sample_valid=false;
+#endif
 #ifdef PF_R2_AUTO_STATUS
     pf_status_controller_init(&auto_controller);auto_engaged=false;
     auto_init_attempted=false;auto_init_view=PF_POLL_NONE;
@@ -159,6 +180,9 @@ static void async_stop(void){
 #endif
 }
 static void async_begin(pf_poll_view view){
+#ifdef PF_R2_WALK_TEST
+    walk_manual_sample_valid=false;
+#endif
     connected.usb_refresh_requested=0;
     connected.usb=(pf_usb_snapshot){0};
     connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
@@ -191,6 +215,9 @@ static void async_take(void){
                 connected.usb.wifi_detail=r.sample.wifi;
                 /* No inventory fields in the typed worker result. */
                 connected.usb.candidate=PF_USB_UNKNOWN;
+#ifdef PF_R2_WALK_TEST
+                walk_manual_sample_valid=walk_clock(&walk_manual_sample_ms)!=0;
+#endif
             }else connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
         }
         dirty=true;
@@ -206,6 +233,18 @@ static bool auto_step(int action){
 #endif
     if(async_pending)return true;
     pf_poll_view view=async_page();
+#ifdef PF_R2_WALK_TEST
+    /* Scoped physical lab admission, NOT the verified production provider.
+     * Each actual read still goes through the unchanged typed USB source,
+     * including unique metadata, live descriptor and successful cleanup checks. */
+    pf_status_lifecycle sig={0};
+    int clock_ok=walk_clock(&sig.now_ms);
+    int awake=clock_ok&&attached&&!sleep_veto&&sleep_sample.flag==PF_SLEEP_FLAG_CLEAR;
+    /* This argument is permission to attempt a fixed lab read, not independent
+     * board identity/presence evidence. The worker validates each operation. */
+    int board_present=1;
+    int gate=awake;
+#else
 #ifdef PF_R2_LIFECYCLE_INPUTS
 #ifdef PF_LAUNCHER_TEST
     pf_status_metadata_source metadata=0; /* Never inspect real host USB in tests. */
@@ -223,17 +262,29 @@ static bool auto_step(int action){
 #endif
     int gate=sig.verified==1&&(sig.awake==0||sig.awake==1)&&
         (sig.board_present==0||sig.board_present==1);
+    int awake=sig.awake,board_present=sig.board_present;
+#endif
     bool was_pending=auto_controller.policy.pending!=0;
 #ifdef PF_R2_AUTO_SESSION
     /* Y is only available on the verified native input mapping. A remains
      * the manual refresh action; a denied toggle cannot start any I/O. */
-    sig.verified=gate&&attached;
     bool was_active=auto_session.active!=0;
     bool failed=was_active&&!was_pending&&(auto_controller.policy.paused||!async_worker.initialized);
+#ifdef PF_R2_WALK_TEST
+    /* Y is opt-in only after a successful manual A sample on this view.
+     * Leaving the view, sleep, unknown flag, error or gap disarms the session. */
+    bool admitted=gate&&(was_active||
+        (connected.status_ui.phase==PF_STATUS_UI_MANUAL&&connected.usb.net_result==PF_NET_VALID));
+    bool managed=pf_status_session_step_admitted(&auto_session,view,admitted,sig.now_ms,
+                                                  action==PF_SEARCH,was_pending,failed);
+    unsigned mode=managed?2u:(!was_pending&&!was_active&&admitted&&view!=PF_POLL_NONE?1u:0u);
+#else
+    sig.verified=gate&&attached;
     bool managed=pf_status_session_step(&auto_session,view,sig,action==PF_SEARCH,was_pending,failed);
+    unsigned mode=managed?2u:(!was_pending&&sig.verified==1&&sig.awake==1&&sig.board_present==1&&view!=PF_POLL_NONE?1u:0u);
+#endif
     bool started=managed&&!was_active;
     gate=managed;
-    unsigned mode=managed?2u:(!was_pending&&sig.verified==1&&sig.awake==1&&sig.board_present==1&&view!=PF_POLL_NONE?1u:0u);
     if(connected.status_session_mode!=mode){connected.status_session_mode=mode;dirty=true;}
 #else
     bool managed=gate&&view!=PF_POLL_NONE;
@@ -244,7 +295,7 @@ static bool auto_step(int action){
 #ifdef PF_R2_AUTO_SESSION
     manual=managed&&!was_pending&&(manual||started);
 #endif
-    if(managed&&sig.awake&&sig.board_present&&!async_worker.initialized&&
+    if(managed&&awake&&board_present&&!async_worker.initialized&&
        (!auto_init_attempted||manual)){
         auto_init_attempted=true;
         (void)pf_status_worker_init(&async_worker,pf_status_local_source,0);
@@ -252,8 +303,23 @@ static bool auto_step(int action){
     if(managed||was_pending)connected.usb_refresh_requested=0;
     pf_status_ui previous_ui=connected.status_ui;
     pf_usb_snapshot previous_usb=connected.usb;
+#ifdef PF_R2_WALK_TEST
+    /* On the initial Y refresh, retain the successful manual sample too,
+     * but only with its original timestamp, on the same eligible view. */
+    if(started&&async_worker.initialized&&walk_manual_sample_valid&&
+       previous_usb.net_result==PF_NET_VALID&&sig.now_ms>=walk_manual_sample_ms&&
+       sig.now_ms-walk_manual_sample_ms<PF_POLL_STALE_MS){
+        pf_status_poll *p=&auto_controller.policy;
+        pf_status_poll_context(p,view,awake,board_present,1,sig.now_ms);
+        if(p->eligible&&!p->pending){
+            auto_controller.cached=(pf_status_sample){previous_usb.net,previous_usb.wifi_detail};
+            p->sample_time=walk_manual_sample_ms;p->valid=1;p->paused=0;
+        }
+    }
+    if(started)walk_manual_sample_valid=false;
+#endif
     pf_status_controller_step(&auto_controller,&async_worker,view,gate,
-                              sig.awake,sig.board_present,manual,sig.now_ms);
+                              awake,board_present,manual,sig.now_ms);
     (void)pf_status_controller_apply(&auto_controller,&connected);
     if(!managed&&auto_controller.policy.pending&&view!=PF_POLL_NONE){
         connected.usb=(pf_usb_snapshot){0};
@@ -280,6 +346,11 @@ API int pf_test_manual_pending(void){return async_pending;}
 API int pf_test_guard_flag(void){return sleep_guard.running?pf_sleep_guard_observe(&sleep_guard,false).flag:PF_SLEEP_UNKNOWN;}
 API int pf_test_guard_latched(void){return sleep_guard.running?pf_sleep_guard_observe(&sleep_guard,false).interrupted:0;}
 API int pf_test_status_valid(void){return connected.usb.net_result==PF_NET_VALID;}
+#ifdef PF_R2_WALK_TEST
+API unsigned pf_test_walk_rssi(void){return connected.usb.wifi_detail.rssi;}
+API unsigned pf_test_walk_ui(void){return connected.status_ui.phase;}
+API unsigned pf_test_walk_age(void){return connected.status_ui.sample_age_s;}
+#endif
 #endif
 #endif
 #endif

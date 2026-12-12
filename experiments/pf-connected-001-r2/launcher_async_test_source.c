@@ -6,6 +6,7 @@
 
 /* Test-only source: controllable gate, no USB device access. */
 static atomic_int entered,release_read,mode,calls;
+static atomic_uint test_rssi=60;
 #define TEST_API __attribute__((visibility("default")))
 TEST_API void pf_test_async_prepare(int m){
     atomic_store(&entered,0);atomic_store(&release_read,0);atomic_store(&mode,m);
@@ -13,6 +14,7 @@ TEST_API void pf_test_async_prepare(int m){
 TEST_API void pf_test_async_release(void){atomic_store(&release_read,1);}
 TEST_API int pf_test_async_entered(void){return atomic_load(&entered);}
 TEST_API int pf_test_async_calls(void){return atomic_load(&calls);}
+TEST_API void pf_test_async_rssi(unsigned value){atomic_store(&test_rssi,value);}
 int pf_status_local_source(void *context,pf_poll_view view,pf_status_sample *out){
     (void)context;
     assert(view>=PF_POLL_WIFI&&view<=PF_POLL_DETAILS);
@@ -23,7 +25,7 @@ int pf_status_local_source(void *context,pf_poll_view view,pf_status_sample *out
     *out=(pf_status_sample){.net={PF_CONN_UP,PF_CONN_UP,PF_CONN_UP}};
     if(view==PF_POLL_DETAILS)out->wifi=(pf_wifi_detail){
         .ip=0xc0000202u,.gateway=0xc0000201u,.mask=0xffffff00u,
-        .dns=0xc0000201u,.rssi=60,.auth=1};
+        .dns=0xc0000201u,.rssi=atomic_load(&test_rssi),.auth=1};
     if(atomic_load(&mode)==2)out->net.ip=PF_CONN_DOWN;
     return atomic_load(&mode)!=1;
 }
