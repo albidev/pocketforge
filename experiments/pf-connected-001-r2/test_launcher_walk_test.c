@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "retro.h"
 #include "sleep_observer.h"
+#include "pf_connected.h"
 #include <assert.h>
 #include <dlfcn.h>
 #include <stdio.h>
@@ -47,6 +48,7 @@ int main(int argc,char **argv){
     GET(void,pf_test_async_prepare,(int));GET(void,pf_test_async_release,(void));
     GET(int,pf_test_async_entered,(void));GET(int,pf_test_async_calls,(void));
     GET(void,pf_test_walk_clock,(int,uint64_t));GET(void,pf_test_async_rssi,(unsigned));GET(unsigned,pf_test_walk_rssi,(void));
+    GET(unsigned,pf_test_walk_ui,(void));GET(unsigned,pf_test_walk_age,(void));
     GET(int,pf_test_auto_pending,(void));GET(int,pf_test_session_active,(void));GET(int,pf_test_manual_pending,(void));
     GET(int,pf_test_guard_flag,(void));GET(int,pf_test_guard_latched,(void));GET(int,pf_test_status_valid,(void));
     const struct timespec delay={0,1000000};
@@ -68,11 +70,15 @@ int main(int argc,char **argv){
     assert(pf_test_status_valid()&&pf_test_walk_rssi()==45&&pf_test_async_calls()==1);
 
     /* A real lab admission does not inject a verified lifecycle provider. */
-    pf_test_async_rssi(50);pf_test_async_prepare(0);PRESS(15);ENTERED();DRAIN();
+    pf_test_async_rssi(50);pf_test_async_prepare(0);PRESS(15);ENTERED();
+    assert(pf_test_auto_pending()&&pf_test_status_valid()&&pf_test_walk_rssi()==45);
+    assert(pf_test_walk_ui()==PF_STATUS_UI_LIVE&&pf_test_walk_age()==0);DRAIN();
     assert(pf_test_session_active()&&pf_test_status_valid()&&pf_test_walk_rssi()==50&&pf_test_async_calls()==2);
     for(uint64_t ms=2000;ms<=5000;ms+=1000){TICK(ms);assert(pf_test_async_calls()==2);}
     TICK(5999);assert(pf_test_async_calls()==2);
-    pf_test_async_rssi(78);pf_test_async_prepare(0);TICK(6000);ENTERED();DRAIN();
+    pf_test_async_rssi(78);pf_test_async_prepare(0);TICK(6000);ENTERED();
+    assert(pf_test_auto_pending()&&pf_test_status_valid()&&pf_test_walk_rssi()==50);
+    assert(pf_test_walk_ui()==PF_STATUS_UI_LIVE&&pf_test_walk_age()==5);DRAIN();
     assert(pf_test_session_active()&&pf_test_status_valid()&&pf_test_walk_rssi()==78&&pf_test_async_calls()==3);
     /* Native Y stops; no further samples without a new successful A. */
     PRESS(15);assert(!pf_test_session_active());TICK(7000);

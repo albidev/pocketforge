@@ -136,6 +136,8 @@ static pf_sleep_guard sleep_guard;
 static pf_sleep_guard_sample sleep_sample;
 static bool sleep_veto;
 #ifdef PF_R2_WALK_TEST
+static uint64_t walk_manual_sample_ms;
+static bool walk_manual_sample_valid;
 #ifdef PF_LAUNCHER_TEST
 static uint64_t walk_test_now;
 static int walk_test_clock_ok;
@@ -163,6 +165,9 @@ static pf_poll_view async_page(void){
 static void async_stop(void){
     pf_status_worker_destroy(&async_worker);
     async_pending=false;async_cancelled=false;async_ticket=0;async_view=PF_POLL_NONE;
+#ifdef PF_R2_WALK_TEST
+    walk_manual_sample_valid=false;
+#endif
 #ifdef PF_R2_AUTO_STATUS
     pf_status_controller_init(&auto_controller);auto_engaged=false;
     auto_init_attempted=false;auto_init_view=PF_POLL_NONE;
@@ -175,6 +180,9 @@ static void async_stop(void){
 #endif
 }
 static void async_begin(pf_poll_view view){
+#ifdef PF_R2_WALK_TEST
+    walk_manual_sample_valid=false;
+#endif
     connected.usb_refresh_requested=0;
     connected.usb=(pf_usb_snapshot){0};
     connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
@@ -207,6 +215,9 @@ static void async_take(void){
                 connected.usb.wifi_detail=r.sample.wifi;
                 /* No inventory fields in the typed worker result. */
                 connected.usb.candidate=PF_USB_UNKNOWN;
+#ifdef PF_R2_WALK_TEST
+                walk_manual_sample_valid=walk_clock(&walk_manual_sample_ms)!=0;
+#endif
             }else connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
         }
         dirty=true;
@@ -292,6 +303,21 @@ static bool auto_step(int action){
     if(managed||was_pending)connected.usb_refresh_requested=0;
     pf_status_ui previous_ui=connected.status_ui;
     pf_usb_snapshot previous_usb=connected.usb;
+#ifdef PF_R2_WALK_TEST
+    /* On the initial Y refresh, retain the successful manual sample too,
+     * but only with its original timestamp, on the same eligible view. */
+    if(started&&async_worker.initialized&&walk_manual_sample_valid&&
+       previous_usb.net_result==PF_NET_VALID&&sig.now_ms>=walk_manual_sample_ms&&
+       sig.now_ms-walk_manual_sample_ms<PF_POLL_STALE_MS){
+        pf_status_poll *p=&auto_controller.policy;
+        pf_status_poll_context(p,view,awake,board_present,1,sig.now_ms);
+        if(p->eligible&&!p->pending){
+            auto_controller.cached=(pf_status_sample){previous_usb.net,previous_usb.wifi_detail};
+            p->sample_time=walk_manual_sample_ms;p->valid=1;p->paused=0;
+        }
+    }
+    if(started)walk_manual_sample_valid=false;
+#endif
     pf_status_controller_step(&auto_controller,&async_worker,view,gate,
                               awake,board_present,manual,sig.now_ms);
     (void)pf_status_controller_apply(&auto_controller,&connected);
@@ -322,6 +348,8 @@ API int pf_test_guard_latched(void){return sleep_guard.running?pf_sleep_guard_ob
 API int pf_test_status_valid(void){return connected.usb.net_result==PF_NET_VALID;}
 #ifdef PF_R2_WALK_TEST
 API unsigned pf_test_walk_rssi(void){return connected.usb.wifi_detail.rssi;}
+API unsigned pf_test_walk_ui(void){return connected.status_ui.phase;}
+API unsigned pf_test_walk_age(void){return connected.status_ui.sample_age_s;}
 #endif
 #endif
 #endif
