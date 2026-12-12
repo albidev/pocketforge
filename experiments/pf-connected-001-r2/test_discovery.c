@@ -193,6 +193,20 @@ static int status_reply_read(void *context,unsigned char *out,size_t cap,unsigne
     if(f->sizes[i]>0&&(size_t)f->sizes[i]<=cap)memcpy(out,f->parts[i],(size_t)f->sizes[i]);
     return f->sizes[i];
 }
+static void check_continuous_drain(void){
+    assert(pf_status_continuous_preflight_action(PF_LED_DETAIL_PREFLIGHT_EMPTY,1,0)==PF_LED_PREFLIGHT_SEND);
+    assert(pf_status_continuous_preflight_action(PF_LED_DETAIL_PREFLIGHT_ZERO,1,0)==PF_LED_PREFLIGHT_READ);
+    assert(pf_status_continuous_preflight_action(PF_LED_DETAIL_PREFLIGHT_ZERO,2,0)==PF_LED_PREFLIGHT_STOP);
+    for(unsigned i=1;i<PF_STATUS_CONTINUOUS_DRAIN_READS;i++){
+        assert(pf_status_continuous_preflight_action(PF_LED_DETAIL_PREFLIGHT_DATA,i,1)==PF_LED_PREFLIGHT_READ);
+        assert(pf_status_continuous_preflight_action(PF_LED_DETAIL_PREFLIGHT_ERROR,i,1)==PF_LED_PREFLIGHT_STOP);
+    }
+    assert(pf_status_continuous_preflight_action(PF_LED_DETAIL_PREFLIGHT_EMPTY,12,1)==PF_LED_PREFLIGHT_PREPARED);
+    assert(pf_status_continuous_preflight_action(PF_LED_DETAIL_PREFLIGHT_DATA,12,1)==PF_LED_PREFLIGHT_STOP);
+    assert(pf_status_continuous_preflight_action(PF_LED_DETAIL_PREFLIGHT_EMPTY,13,1)==PF_LED_PREFLIGHT_STOP);
+    assert(pf_usb_led_preflight_action(PF_LED_DETAIL_PREFLIGHT_DATA,5,1)==PF_LED_PREFLIGHT_STOP);
+    puts("PASS continuous status drain budget: bounded quiet, dirty and error paths");
+}
 static void check_status_reply_stream(void){
     char frame[64];
     pf_net_report n;pf_wifi_detail d;
@@ -287,7 +301,7 @@ int main(int argc,char **argv){
     check_probe(argv[1],"usbfs-missing-node",U);
     check_probe(argv[1],"usbfs-ambiguous",U);
     check_probe(argv[1],"usbfs-bad-descriptor",U);
-    check_headers();check_led_ack();check_led_preflight_detail();check_led_zero_policy();check_led_session_policy();check_net_report();check_wifi_detail();check_status_reply_stream();
+    check_headers();check_led_ack();check_led_preflight_detail();check_led_zero_policy();check_led_session_policy();check_net_report();check_wifi_detail();check_status_reply_stream();check_continuous_drain();
     check_net_rejection(argv[1],"led-cdc");
     check_net_rejection(argv[1],"led-vendor");
     check_net_rejection(argv[1],"usbfs-ambiguous");

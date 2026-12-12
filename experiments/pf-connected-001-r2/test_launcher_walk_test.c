@@ -127,6 +127,31 @@ int main(int argc,char **argv){
     pf_test_async_prepare(0);PRESS(15);ENTERED();DRAIN();
     assert(pf_test_session_active()&&pf_test_status_valid());
     int before=pf_test_async_calls();
+#ifdef PF_R2_CONTINUOUS_POLL
+    /* Confirmed preparation is followed by a separate short recheck, never
+     * an extra send within the dirty operation. Normal samples remain 5 s. */
+    for(uint64_t ms=14000;ms<18000;ms+=1000)TICK(ms);
+    pf_test_async_prepare(3);TICK(18000);ENTERED();DRAIN();
+    assert(pf_test_session_active()&&pf_test_status_valid()&&pf_test_walk_age()==5);
+    assert(pf_test_async_calls()==before+1);
+    TICK(18249);assert(pf_test_async_calls()==before+1);
+    pf_test_async_prepare(3);TICK(18250);ENTERED();DRAIN();
+    assert(pf_test_session_active()&&pf_test_status_valid());
+    TICK(18499);assert(pf_test_async_calls()==before+2);
+    pf_test_async_rssi(72);pf_test_async_prepare(0);TICK(18500);ENTERED();DRAIN();
+    assert(pf_test_session_active()&&pf_test_status_valid()&&pf_test_walk_rssi()==72&&pf_test_walk_age()==0);
+    for(uint64_t ms=19500;ms<23500;ms+=1000)TICK(ms);
+    TICK(23499);assert(pf_test_async_calls()==before+3);
+    /* A success reset the two-retry budget; a third PREPARED stops. */
+    pf_test_async_prepare(3);TICK(23500);ENTERED();DRAIN();
+    assert(pf_test_session_active());
+    pf_test_async_prepare(3);TICK(23750);ENTERED();DRAIN();
+    assert(pf_test_session_active());
+    pf_test_async_prepare(3);TICK(24000);ENTERED();DRAIN();
+    assert(!pf_test_session_active()&&!pf_test_status_valid()&&pf_test_walk_ui()==PF_STATUS_UI_MANUAL_FAILED);
+    assert(pf_test_walk_net_result()==PF_NET_PREP_RETRY_LIMIT);
+    before=pf_test_async_calls();TICK(25000);assert(pf_test_async_calls()==before);
+#else
     /* A confirmed drain is retried at normal cadence. No freshness reset. */
     for(uint64_t ms=14000;ms<18000;ms+=1000)TICK(ms);
     pf_test_async_prepare(3);TICK(18000);ENTERED();DRAIN();
@@ -145,6 +170,7 @@ int main(int argc,char **argv){
     assert(!pf_test_session_active()&&!pf_test_status_valid()&&pf_test_walk_ui()==PF_STATUS_UI_MANUAL_FAILED);
     assert(pf_test_walk_net_result()==PF_NET_PREP_LIMIT);
     before=pf_test_async_calls();TICK(39000);assert(pf_test_async_calls()==before);
+#endif
 
 #ifdef PF_R2_CONTINUOUS_POLL
     /* Reuse the full guarded RSSI regression above, then prove that a

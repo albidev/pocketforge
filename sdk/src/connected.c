@@ -319,6 +319,7 @@ void pf_connected_menu_draw(pf_surface *s,const pf_connected_menu *m,const pf_co
             switch(m->usb.net_result){
                 case PF_NET_PREPARED:hint="BUFFER CLEARED / A TO READ";break;
                 case PF_NET_PREP_LIMIT:hint="USB BUFFER LIMIT / A TO RETRY";break;
+                case PF_NET_PREP_RETRY_LIMIT:hint="USB PREP RETRY LIMIT / A TO RETRY";break;
                 case PF_NET_IO_ERROR:hint="USB I/O ERROR / A TO RETRY";break;
                 case PF_NET_INVALID_REPLY:hint="INVALID REPLY / A TO RETRY";break;
                 case PF_NET_CLEANUP_UNKNOWN:hint="USB CLEANUP UNKNOWN / STOP";break;

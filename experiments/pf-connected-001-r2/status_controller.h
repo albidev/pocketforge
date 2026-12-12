@@ -1,6 +1,7 @@
 #ifndef PF_STATUS_CONTROLLER_H
 #define PF_STATUS_CONTROLLER_H
 #include "status_worker.h"
+#define PF_CONTINUOUS_PREP_RECHECK_MS UINT64_C(250)
 
 /* Foreground presentation coordinator, tested with a synthetic source only.
  * Owner thread exclusively owns the worker and calls step/apply. The owner
