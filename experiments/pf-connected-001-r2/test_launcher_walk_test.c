@@ -2,6 +2,7 @@
 #include "retro.h"
 #include "sleep_observer.h"
 #include "pf_connected.h"
+#include "status_session.h"
 #include <assert.h>
 #include <dlfcn.h>
 #include <stdio.h>
@@ -49,6 +50,7 @@ int main(int argc,char **argv){
     GET(int,pf_test_async_entered,(void));GET(int,pf_test_async_calls,(void));
     GET(void,pf_test_walk_clock,(int,uint64_t));GET(void,pf_test_async_rssi,(unsigned));GET(unsigned,pf_test_walk_rssi,(void));
     GET(unsigned,pf_test_walk_ui,(void));GET(unsigned,pf_test_walk_age,(void));
+    GET(unsigned,pf_test_walk_net_result,(void));
     GET(int,pf_test_auto_pending,(void));GET(int,pf_test_session_active,(void));GET(int,pf_test_manual_pending,(void));
     GET(int,pf_test_guard_flag,(void));GET(int,pf_test_guard_latched,(void));GET(int,pf_test_status_valid,(void));
     const struct timespec delay={0,1000000};
@@ -110,8 +112,56 @@ int main(int argc,char **argv){
     pf_test_async_prepare(0);PRESS(13);ENTERED();DRAIN();
     pf_test_async_prepare(0);PRESS(15);ENTERED();
     PRESS(14);DRAIN();assert(!pf_test_session_active()&&!pf_test_status_valid()&&pf_test_async_calls()==13);
+    /* Manual PREPARED is not a valid sample and is distinguishable from failure. */
+    PRESS(5);TICK(13000);
+    pf_test_async_prepare(3);PRESS(13);ENTERED();DRAIN();
+    assert(!pf_test_status_valid()&&pf_test_walk_net_result()==PF_NET_PREPARED);
+    pf_test_async_rssi(60);pf_test_async_prepare(0);PRESS(13);ENTERED();DRAIN();
+    pf_test_async_prepare(0);PRESS(15);ENTERED();DRAIN();
+    assert(pf_test_session_active()&&pf_test_status_valid());
+    int before=pf_test_async_calls();
+    /* A confirmed drain is retried at normal cadence. No freshness reset. */
+    for(uint64_t ms=14000;ms<18000;ms+=1000)TICK(ms);
+    pf_test_async_prepare(3);TICK(18000);ENTERED();DRAIN();
+    assert(pf_test_session_active()&&pf_test_status_valid()&&pf_test_walk_age()==5);
+    assert(pf_test_async_calls()==before+1);
+    for(uint64_t ms=19000;ms<23000;ms+=1000)TICK(ms);
+    assert(pf_test_async_calls()==before+1);
+    pf_test_async_rssi(72);pf_test_async_prepare(0);TICK(23000);ENTERED();DRAIN();
+    assert(pf_test_session_active()&&pf_test_status_valid()&&pf_test_walk_rssi()==72&&pf_test_walk_age()==0);
+    /* Two consecutive PREPARED results are not retried indefinitely. */
+    for(uint64_t ms=24000;ms<=33000;ms+=1000){
+        if(ms==28000||ms==33000){pf_test_async_prepare(3);TICK(ms);ENTERED();DRAIN();}
+        else TICK(ms);
+    }
+    assert(!pf_test_session_active()&&!pf_test_status_valid()&&pf_test_walk_ui()==PF_STATUS_UI_MANUAL_FAILED);
+    before=pf_test_async_calls();TICK(34000);assert(pf_test_async_calls()==before);
+
+    /* Five-minute supervised session: cross the old one-minute limit with
+     * successful samples and no button inputs, then expire cleanly in flight. */
+    TICK(35000);
+    pf_test_async_prepare(0);PRESS(13);ENTERED();DRAIN();
+    pf_test_async_prepare(0);PRESS(15);ENTERED();DRAIN();
+    const uint64_t start=35000;
+    for(uint64_t dt=1000;dt<PF_WALK_SESSION_LIMIT_MS;dt+=1000){
+        if(dt%5000==0){
+            pf_test_async_prepare(0);TICK(start+dt);ENTERED();
+            if(dt!=PF_WALK_SESSION_LIMIT_MS-5000)DRAIN();
+        }else TICK(start+dt);
+        assert(pf_test_session_active());
+        if(dt==60000)assert(pf_test_status_valid()&&pf_test_walk_ui()==PF_STATUS_UI_LIVE);
+    }
+    before=pf_test_async_calls();
+    assert(pf_test_auto_pending());
+    TICK(start+PF_WALK_SESSION_LIMIT_MS);
+    assert(!pf_test_session_active()&&!pf_test_status_valid());
+    assert(pf_test_walk_ui()==PF_STATUS_UI_MANUAL_DRAINING);
+    DRAIN();
+    assert(pf_test_walk_ui()==PF_STATUS_UI_SESSION_ENDED&&!pf_test_status_valid());
+    TICK(start+PF_WALK_SESSION_LIMIT_MS+1000);
+    assert(pf_test_walk_ui()==PF_STATUS_UI_SESSION_ENDED&&pf_test_async_calls()==before);
     retro_unload_game();assert(pf_test_guard_flag()==PF_SLEEP_UNKNOWN);
     retro_deinit();assert(!dlclose(h));
-    puts("PASS physical walk-test policy: explicit A/Y, RSSI 50 to 78, cadence, stop, sleep, failure, gap, clock and navigation");
+    puts("PASS supervised walk-test: RSSI, cadence, stop, sleep, hard failure, gap, clock, navigation, bounded PREPARED recovery and five-minute expiry");
     return 0;
 }

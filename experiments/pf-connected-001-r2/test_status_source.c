@@ -50,7 +50,14 @@ int main(void){
     assert(summary_calls==2&&detail_calls==1&&s.wifi.ip==1&&s.wifi.auth==3);
     for(int r=PF_NET_NOT_TESTED;r<=PF_NET_UNSUPPORTED;r++){
         if(r==PF_NET_VALID)continue;
-        valid_fixture();fixture.net_result=(pf_net_result)r;rejected();
+        valid_fixture();fixture.net_result=(pf_net_result)r;
+#ifdef PF_R2_WALK_TEST
+        if(r==PF_NET_PREPARED){
+            assert(pf_status_local_source(0,PF_POLL_DETAILS,&s)==PF_STATUS_SOURCE_PREPARED);
+            empty(&s);continue;
+        }
+#endif
+        rejected();
     }
     valid_fixture();fixture.usbfs_closed=PF_USB_UNKNOWN;rejected();
     valid_fixture();fixture.usbfs_closed=PF_USB_UNTESTED;rejected();
@@ -58,6 +65,13 @@ int main(void){
     valid_fixture();fixture.inventory=PF_USB_UNKNOWN;rejected();
     valid_fixture();fixture.usbfs_live_descriptor=PF_USB_UNKNOWN;rejected();
     assert(summary_calls==2&&detail_calls==14);
+#ifdef PF_R2_WALK_TEST
+    valid_fixture();fixture.net_result=PF_NET_PREPARED;fixture.usbfs_closed=PF_USB_UNKNOWN;rejected();
+    valid_fixture();fixture.net_result=PF_NET_PREPARED;fixture.inventory=PF_USB_UNKNOWN;rejected();
+    valid_fixture();fixture.net_result=PF_NET_PREPARED;fixture.usbfs_live_descriptor=PF_USB_UNKNOWN;rejected();
+    valid_fixture();fixture.net_result=PF_NET_PREPARED;fixture.candidate=PF_USB_ABSENT;rejected();
+    assert(detail_calls==18);
+#endif
     puts("PASS isolated local status source routing and failure projection");
     return 0;
 }

@@ -373,6 +373,7 @@ API int pf_test_status_valid(void){return connected.usb.net_result==PF_NET_VALID
 API unsigned pf_test_walk_rssi(void){return connected.usb.wifi_detail.rssi;}
 API unsigned pf_test_walk_ui(void){return connected.status_ui.phase;}
 API unsigned pf_test_walk_age(void){return connected.status_ui.sample_age_s;}
+API unsigned pf_test_walk_net_result(void){return connected.usb.net_result;}
 #endif
 #endif
 #endif
