@@ -18,6 +18,9 @@ build:
 fixture: | build
 	PYTHONPATH=../../src python3 fixtures.py
 test-host: fixture
+	sh -n build_launcher_auto_session.sh
+	$(HOST_CC) $(FLAGS) status_session.c test_status_session.c -o build/test-status-session
+	./build/test-status-session
 	sh -n build_launcher_auto_status.sh
 	sh -n build_launcher_async_status.sh
 	sh -n build_frontend_status_probe.sh
@@ -65,6 +68,11 @@ test-host: fixture
 	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c launcher_async_test_source.c launcher_auto_test_lifecycle.c -o build/core-auto-host.so
 	$(HOST_CC) $(FLAGS) test_launcher_auto_status.c $(SDK) -ldl -o build/test-launcher-auto-status
 	./build/test-launcher-auto-status ./build/core-auto-host.so build/fixtures/match
+	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c launcher_async_test_source.c status_lifecycle.c -o build/core-session-locked-host.so
+	./build/test-launcher-async-status ./build/core-session-locked-host.so build/fixtures/match
+	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c launcher_async_test_source.c launcher_auto_test_lifecycle.c -o build/core-session-host.so
+	$(HOST_CC) $(FLAGS) test_launcher_auto_session.c -ldl -o build/test-launcher-auto-session
+	./build/test-launcher-auto-session ./build/core-session-host.so
 cross: | build
 	rm -f build/SHA256SUMS
 	$(CROSS_CC) $(FLAGS) $(MIPS) -fPIC -shared -nostdlib -fno-stack-protector -fvisibility=hidden -ffunction-sections -fdata-sections -Wl,--gc-sections,--no-undefined,--exclude-libs,ALL,--version-script=$(R1)/exports.map $(CORE) -lc -lgcc -o build/libemu_pocketforge.so
@@ -74,6 +82,8 @@ cross: | build
 	awk -f check_stock_abi.awk build/core.elf.txt
 	sha256sum build/libemu_pocketforge.so > build/SHA256SUMS
 test-qemu: cross cross-timing
+	$(CROSS_CC) $(FLAGS) $(MIPS) status_session.c test_status_session.c -o build/test-status-session-mips
+	$(QEMU) -L $(SYSROOT) build/test-status-session-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_poll_policy.c test_status_poll_policy.c -o build/test-status-poll-policy-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-poll-policy-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) test_status_ui.c $(SDK) -o build/test-status-ui-mips
@@ -116,6 +126,11 @@ test-qemu: cross cross-timing
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c launcher_async_test_source.c launcher_auto_test_lifecycle.c -o build/core-auto-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) test_launcher_auto_status.c $(SDK) -ldl -o build/test-launcher-auto-status-mips
 	$(QEMU) -L $(SYSROOT) build/test-launcher-auto-status-mips ./build/core-auto-mips.so build/fixtures/match
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c launcher_async_test_source.c status_lifecycle.c -o build/core-session-locked-mips.so
+	$(QEMU) -L $(SYSROOT) build/test-launcher-async-status-mips ./build/core-session-locked-mips.so build/fixtures/match
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c launcher_async_test_source.c launcher_auto_test_lifecycle.c -o build/core-session-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) test_launcher_auto_session.c -ldl -o build/test-launcher-auto-session-mips
+	$(QEMU) -L $(SYSROOT) build/test-launcher-auto-session-mips ./build/core-session-mips.so
 
 # Local-only: /stock must be the verified read-only vendor library directory.
 test-stock-threads: | build
@@ -154,3 +169,7 @@ build-stock-launcher-async-status: | build
 # Local-only candidate; the stock lifecycle provider intentionally denies auto activation.
 build-stock-launcher-auto-status: | build
 	sh build_launcher_auto_status.sh
+
+.PHONY: build-stock-launcher-auto-session
+build-stock-launcher-auto-session: | build
+	sh build_launcher_auto_session.sh
