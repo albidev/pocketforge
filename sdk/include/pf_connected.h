@@ -75,6 +75,7 @@ typedef struct {
     unsigned usb_detail_page;
     pf_usb_snapshot usb;
     pf_status_ui status_ui;
+    unsigned status_session_mode; /* 0 disabled, 1 can start, 2 active */
 } pf_connected_menu;
 void pf_connected_menu_input(pf_connected_menu *menu, pf_action action);
 void pf_connected_menu_draw(pf_surface *surface, const pf_connected_menu *menu, const pf_connected *state);
