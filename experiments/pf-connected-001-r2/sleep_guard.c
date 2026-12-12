@@ -47,7 +47,7 @@ void pf_sleep_guard_stop(pf_sleep_guard *s){
 pf_sleep_guard_sample pf_sleep_guard_observe(pf_sleep_guard *s,bool consume){
     if(!s||!s->running)return (pf_sleep_guard_sample){0};
     pthread_mutex_lock(&s->lock);
-    capture(s);
+    if(consume)capture(s);
     pf_sleep_guard_sample result=s->sample;
     if(consume)s->sample.interrupted=false;
     pthread_mutex_unlock(&s->lock);
