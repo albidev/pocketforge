@@ -36,11 +36,18 @@ static void *run(void *arg){
         pthread_mutex_unlock(&w->lock);
 
         pf_status_sample sample={0};
-        int ok=w->source(w->context,view,&sample)==1&&sample_valid(view,&sample);
+        int result=w->source(w->context,view,&sample);
+        int ok=result==1&&sample_valid(view,&sample);
 
         pthread_mutex_lock(&w->lock);
         if(w->cancelled||w->stopping)finish(w,PF_STATUS_WORK_CANCELLED,0);
-        else finish(w,ok?PF_STATUS_WORK_OK:PF_STATUS_WORK_FAILED,&sample);
+        else {
+#ifdef PF_R2_WALK_TEST
+            if(result==PF_STATUS_SOURCE_PREPARED)finish(w,PF_STATUS_WORK_PREPARED,0);
+            else
+#endif
+            finish(w,ok?PF_STATUS_WORK_OK:PF_STATUS_WORK_FAILED,&sample);
+        }
     }
     pthread_mutex_unlock(&w->lock);
     return 0;

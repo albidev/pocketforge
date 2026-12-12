@@ -138,6 +138,7 @@ static bool sleep_veto;
 #ifdef PF_R2_WALK_TEST
 static uint64_t walk_manual_sample_ms;
 static bool walk_manual_sample_valid;
+static pf_poll_view walk_expired_view;
 #ifdef PF_LAUNCHER_TEST
 static uint64_t walk_test_now;
 static int walk_test_clock_ok;
@@ -166,7 +167,7 @@ static void async_stop(void){
     pf_status_worker_destroy(&async_worker);
     async_pending=false;async_cancelled=false;async_ticket=0;async_view=PF_POLL_NONE;
 #ifdef PF_R2_WALK_TEST
-    walk_manual_sample_valid=false;
+    walk_manual_sample_valid=false;walk_expired_view=PF_POLL_NONE;
 #endif
 #ifdef PF_R2_AUTO_STATUS
     pf_status_controller_init(&auto_controller);auto_engaged=false;
@@ -218,7 +219,13 @@ static void async_take(void){
 #ifdef PF_R2_WALK_TEST
                 walk_manual_sample_valid=walk_clock(&walk_manual_sample_ms)!=0;
 #endif
-            }else connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
+            }else {
+                connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
+#ifdef PF_R2_WALK_TEST
+                if(r.ticket==async_ticket&&r.view==async_view&&r.outcome==PF_STATUS_WORK_PREPARED)
+                    connected.usb.net_result=PF_NET_PREPARED;
+#endif
+            }
         }
         dirty=true;
     }
@@ -275,6 +282,15 @@ static bool auto_step(int action){
      * Leaving the view, sleep, unknown flag, error or gap disarms the session. */
     bool admitted=gate&&(was_active||
         (connected.status_ui.phase==PF_STATUS_UI_MANUAL&&connected.usb.net_result==PF_NET_VALID));
+    /* A clean session expiry is not a failed transport read. Keep its reason
+     * across any pending drain, without keeping any telemetry alive. */
+    if(walk_expired_view!=view||!awake||action==PF_ACCEPT||action==PF_SEARCH)
+        walk_expired_view=PF_POLL_NONE;
+    if(was_active&&admitted&&!failed&&action!=PF_SEARCH&&action!=PF_ACCEPT&&
+       view==auto_session.view&&sig.now_ms>=auto_session.last_ms&&
+       sig.now_ms-auto_session.last_ms<=PF_SESSION_GAP_MS&&
+       sig.now_ms>=auto_session.started_ms&&sig.now_ms-auto_session.started_ms>=PF_SESSION_LIMIT_MS)
+        walk_expired_view=view;
     bool managed=pf_status_session_step_admitted(&auto_session,view,admitted,sig.now_ms,
                                                   action==PF_SEARCH,was_pending,failed);
     unsigned mode=managed?2u:(!was_pending&&!was_active&&admitted&&view!=PF_POLL_NONE?1u:0u);
@@ -331,6 +347,13 @@ static bool auto_step(int action){
         connected.usb=(pf_usb_snapshot){0};
         connected.status_ui=(pf_status_ui){PF_STATUS_UI_MANUAL_FAILED,0};
     }
+#ifdef PF_R2_WALK_TEST
+    if(!managed&&!auto_controller.policy.pending&&walk_expired_view==view&&view!=PF_POLL_NONE){
+        connected.usb=(pf_usb_snapshot){0};
+        connected.status_ui=(pf_status_ui){PF_STATUS_UI_SESSION_ENDED,0};
+        walk_expired_view=PF_POLL_NONE;
+    }
+#endif
 #endif
     if(memcmp(&previous_ui,&connected.status_ui,sizeof previous_ui)||
        memcmp(&previous_usb,&connected.usb,sizeof previous_usb))dirty=true;

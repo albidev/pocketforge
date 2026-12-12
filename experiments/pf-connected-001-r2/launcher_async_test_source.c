@@ -27,5 +27,6 @@ int pf_status_local_source(void *context,pf_poll_view view,pf_status_sample *out
         .ip=0xc0000202u,.gateway=0xc0000201u,.mask=0xffffff00u,
         .dns=0xc0000201u,.rssi=atomic_load(&test_rssi),.auth=1};
     if(atomic_load(&mode)==2)out->net.ip=PF_CONN_DOWN;
+    if(atomic_load(&mode)==3)return PF_STATUS_SOURCE_PREPARED;
     return atomic_load(&mode)!=1;
 }
