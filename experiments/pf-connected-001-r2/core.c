@@ -10,6 +10,12 @@
 #if defined(PF_R2_AUTO_STATUS) && !defined(PF_R2_MANUAL_ASYNC)
 #error "Automatic candidate requires the manual asynchronous baseline"
 #endif
+#ifdef PF_R2_LIFECYCLE_INPUTS
+#ifndef PF_R2_SLEEP_GUARD
+#error "Lifecycle inputs require the sleep guard candidate"
+#endif
+#include "status_inputs.h"
+#endif
 #ifdef PF_R2_SLEEP_GUARD
 #ifndef PF_R2_AUTO_SESSION
 #error "Sleep guard requires the bounded auto session candidate"
@@ -116,6 +122,9 @@ static pf_status_session auto_session;
 static pf_sleep_guard sleep_guard;
 static pf_sleep_guard_sample sleep_sample;
 static bool sleep_veto;
+#ifdef PF_R2_LIFECYCLE_INPUTS
+static pf_status_inputs lifecycle_inputs;
+#endif
 #endif
 #endif
 #endif
@@ -136,6 +145,9 @@ static void async_stop(void){
     auto_init_attempted=false;auto_init_view=PF_POLL_NONE;
 #ifdef PF_R2_AUTO_SESSION
     auto_session=(pf_status_session){0};
+#ifdef PF_R2_LIFECYCLE_INPUTS
+    lifecycle_inputs=(pf_status_inputs){0};
+#endif
 #endif
 #endif
 }
@@ -186,12 +198,22 @@ static bool auto_step(int action){
     (void)action;
 #endif
     if(async_pending)return true;
+    pf_poll_view view=async_page();
+#ifdef PF_R2_LIFECYCLE_INPUTS
+#ifdef PF_LAUNCHER_TEST
+    pf_status_metadata_source metadata=0; /* Never inspect real host USB in tests. */
+#else
+    pf_status_metadata_source metadata=pf_status_metadata_stock;
+#endif
+    pf_status_lifecycle sig=pf_status_inputs_observe(&lifecycle_inputs,
+        view!=PF_POLL_NONE&&!sleep_veto,action==PF_SEARCH&&attached,auto_session.active,metadata,0);
+#else
     pf_status_lifecycle sig=pf_status_lifecycle_observe();
+#endif
 #ifdef PF_R2_SLEEP_GUARD
     /* Negative veto only: never elevate an unverified stock provider. */
     if(sleep_veto||sleep_sample.flag!=PF_SLEEP_FLAG_CLEAR)sig.verified=0;
 #endif
-    pf_poll_view view=async_page();
     int gate=sig.verified==1&&(sig.awake==0||sig.awake==1)&&
         (sig.board_present==0||sig.board_present==1);
     bool was_pending=auto_controller.policy.pending!=0;
