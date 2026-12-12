@@ -101,3 +101,11 @@ Logical launcher restoration is not proof of physical
 resource restoration.
 
 Remote CI and physical acceptance remain separate gates.
+
+
+## Current SDK lane — standalone continuation
+
+The historical R0 pinned SDK and boot reproducibility artifacts remain unchanged.
+The new targets `make test-current-sdk-host` and `make test-current-sdk-qemu` build the existing coordinated native runtime and independent evdev backend directly against the current repository SDK, without stock input IPC. They use the existing simulated framebuffer/input backend; current Connected status screens have no hardware backend and explicit refresh fails unavailable. No auto polling or stock supervisor startup is enabled. CI pending. Physical execution remains gated on a supported boot path, display/input ownership and target compatibility.
+
+The stock polling work is frozen at R2.2c15 (#110, 502c4a8): existing manual R2.2b remains the hardware baseline; supervisor/client architecture has passed synthetic stock-loader QEMU acceptance. The independent runtime is the continuation target, not a reason to repeat the stock synthetic gates. Actual native service lifetime, USB identity/ownership and physical acceptance remain open.

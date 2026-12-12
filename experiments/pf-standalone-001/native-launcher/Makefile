@@ -280,7 +280,7 @@ current-sdk-mipsel: | build
 
 test-current-sdk-host: current-sdk-host
 	./build/native-current-host RABLAB
-	./build/native-current-host RDAAB
+	./build/native-current-host RDAAAB
 	./build/native-current-host AYAB $(R1)/build/fixture.pfc
 	@set -e; for fault in acquire input present release; do \
 	  PF_SIM_FAULT=$$fault ./build/native-current-host RABLAB >/dev/null; \
@@ -288,7 +288,7 @@ test-current-sdk-host: current-sdk-host
 
 test-current-sdk-qemu: current-sdk-mipsel
 	$(QEMU) -cpu 74Kf build/native-current-mipsel RABLAB
-	$(QEMU) -cpu 74Kf build/native-current-mipsel RDAAB
+	$(QEMU) -cpu 74Kf build/native-current-mipsel RDAAAB
 	$(QEMU) -cpu 74Kf build/native-current-mipsel AYAB $(R1)/build/fixture.pfc
 	@set -e; for fault in acquire input present release; do \
 	  PF_SIM_FAULT=$$fault $(QEMU) -cpu 74Kf build/native-current-mipsel RABLAB >/dev/null; \
