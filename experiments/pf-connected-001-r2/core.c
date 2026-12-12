@@ -4,6 +4,13 @@
 #include "pf_launcher.h"
 #include "usb_discovery.h"
 #include <string.h>
+#ifdef PF_R2_SUPERVISOR_FIXTURE
+#if !defined(PF_LAUNCHER_TEST) || defined(PF_R2_MANUAL_ASYNC) || defined(PF_R2_TIMING_DIAG)
+#error "Supervisor fixture is test-only and cannot share a hardware backend"
+#endif
+#include "supervisor_fixture_client.h"
+#include "status_session.h"
+#endif
 #if defined(PF_R2_AUTO_SESSION) && !defined(PF_R2_AUTO_STATUS)
 #error "Auto session requires automatic controller integration"
 #endif
@@ -278,8 +285,138 @@ API int pf_test_status_valid(void){return connected.usb.net_result==PF_NET_VALID
 #endif
 #endif
 #endif
+#ifdef PF_R2_SUPERVISOR_FIXTURE
+/* Test-only composition: no real USB backend is linked. The harness owns
+ * the trusted synthetic lifecycle and supplies an already-connected fd. */
+static pf_fixture_client fixture_client;
+static pf_status_session fixture_session;
+static pf_status_poll fixture_policy;
+static pf_status_lifecycle fixture_sig;
+static pf_status_sample fixture_cached;
+static bool fixture_clock_ok,fixture_pending_auto;
+static pf_poll_view fixture_view,fixture_pending_view;
+static pf_poll_view fixture_page(void){
+    if(launcher.connected_menu!=&connected||launcher.selected!=PF_MODE_CONNECTED||!launcher.opened)return PF_POLL_NONE;
+    return connected.page==7?PF_POLL_WIFI:connected.page==8?PF_POLL_TAILNET:connected.page==9?PF_POLL_DETAILS:PF_POLL_NONE;
+}
+static bool fixture_eligible(void){
+    return fixture_clock_ok&&fixture_sig.verified==1&&fixture_sig.awake==1&&fixture_sig.board_present==1;
+}
+static void fixture_clear(pf_status_ui_phase phase){
+    connected.usb=(pf_usb_snapshot){0};connected.status_ui=(pf_status_ui){phase,0};
+    connected.status_session_mode=0;dirty=true;
+}
+static void fixture_close(void){
+    pf_fixture_client_close(&fixture_client);
+    fixture_session=(pf_status_session){0};pf_status_poll_init(&fixture_policy);
+    fixture_cached=(pf_status_sample){0};fixture_view=fixture_pending_view=PF_POLL_NONE;
+    fixture_pending_auto=false;
+}
+static void fixture_abort(pf_status_ui_phase phase){
+    fixture_close();fixture_clear(phase);
+}
+static void fixture_publish(pf_status_sample s){
+    connected.usb=(pf_usb_snapshot){.net_result=PF_NET_VALID,.candidate=PF_USB_UNKNOWN,.net=s.net,.wifi_detail=s.wifi};
+    dirty=true;
+}
+static void fixture_step(int action){
+    pf_poll_view view=fixture_page();
+    bool requested=connected.usb_refresh_requested!=0;
+    connected.usb_refresh_requested=0;
+    if(fixture_client.phase==PF_FC_CLOSED){
+        if(requested&&view!=PF_POLL_NONE)fixture_clear(PF_STATUS_UI_MANUAL_FAILED);
+        return;
+    }
+    if(!fixture_eligible()||view!=fixture_view){
+        fixture_abort(PF_STATUS_UI_MANUAL);return;
+    }
+    uint64_t now=fixture_sig.now_ms;
+    bool pending=fixture_pending_view!=PF_POLL_NONE;
+    bool ready=fixture_client.phase==PF_FC_READY;
+    bool was_active=fixture_session.active!=0;
+    bool active=pf_status_session_step(&fixture_session,view,fixture_sig,
+        attached&&action==PF_SEARCH,pending||!ready,false);
+    if(was_active&&!active){
+        fixture_abort(PF_STATUS_UI_MANUAL);return;
+    }
+    pf_status_poll_context(&fixture_policy,view,active,1,1,now);
+    bool start=false;
+    if(!pending&&ready){
+        if(active)start=pf_status_poll_request(&fixture_policy,!was_active||requested)!=0;
+        else start=requested;
+    }
+    if(start){
+        if(!pf_fixture_client_begin(&fixture_client,view,now)){
+            fixture_abort(PF_STATUS_UI_MANUAL_FAILED);return;
+        }
+        fixture_pending_view=view;fixture_pending_auto=active;
+        fixture_clear(active?PF_STATUS_UI_REFRESHING:PF_STATUS_UI_MANUAL_READING);
+        pending=true;
+    }else if(requested&&!pending&&!ready){
+        /* An attach handshake does not queue a read. */
+        fixture_clear(PF_STATUS_UI_MANUAL_FAILED);
+    }
+    pf_supervisor_reply result;
+    pf_fixture_client_event e=pf_fixture_client_step(&fixture_client,true,fixture_clock_ok,now,&result);
+    if(e==PF_FC_DISCONNECTED){
+        fixture_abort(PF_STATUS_UI_MANUAL_FAILED);return;
+    }
+    if(e==PF_FC_RESULT||e==PF_FC_DENIED){
+        if(!pending||fixture_pending_view!=view){
+            fixture_abort(PF_STATUS_UI_MANUAL_FAILED);return;
+        }
+        bool success=e==PF_FC_RESULT&&result.outcome==PF_STATUS_WORK_OK;
+        if(fixture_pending_auto){
+            if(!pf_status_poll_complete(&fixture_policy,fixture_policy.ticket,success,now)||!success){
+                fixture_abort(PF_STATUS_UI_MANUAL_FAILED);return;
+            }
+            fixture_cached=result.sample;
+        }else{
+            fixture_clear(success?PF_STATUS_UI_MANUAL:PF_STATUS_UI_MANUAL_FAILED);
+            if(success)fixture_publish(result.sample);
+        }
+        fixture_pending_view=PF_POLL_NONE;fixture_pending_auto=false;
+    }
+    unsigned mode=active?2u:attached&&fixture_client.phase==PF_FC_READY?1u:0u;
+    if(connected.status_session_mode!=mode){connected.status_session_mode=mode;dirty=true;}
+    if(active){
+        pf_status_ui ui={PF_STATUS_UI_WAITING,0};
+        if(fixture_policy.pending)ui.phase=PF_STATUS_UI_REFRESHING;
+        else if(pf_status_poll_fresh(&fixture_policy)){
+            ui.phase=PF_STATUS_UI_LIVE;
+            ui.sample_age_s=(unsigned)((now-fixture_policy.sample_time)/1000u);
+        }else if(fixture_policy.valid)ui.phase=PF_STATUS_UI_STALE;
+        if(ui.phase!=connected.status_ui.phase||ui.sample_age_s!=connected.status_ui.sample_age_s){
+            connected.status_ui=ui;
+            if(ui.phase==PF_STATUS_UI_LIVE)fixture_publish(fixture_cached);
+            else connected.usb=(pf_usb_snapshot){0};
+            dirty=true;
+        }
+    }
+}
+API void pf_test_fixture_lifecycle(int verified,int awake,int present,int clock_ok,uint64_t now){
+    fixture_sig=(pf_status_lifecycle){verified,awake,present,now};fixture_clock_ok=clock_ok!=0;
+}
+API int pf_test_fixture_attach(int fd,uint64_t epoch){
+    pf_poll_view view=fixture_page();
+    if(!loaded||view==PF_POLL_NONE||!fixture_eligible()||
+       !pf_fixture_client_open(&fixture_client,fd,epoch,fixture_sig.now_ms))return 0;
+    fixture_view=view;fixture_clear(PF_STATUS_UI_MANUAL);return 1;
+}
+API int pf_test_fixture_ready(void){return fixture_client.phase==PF_FC_READY;}
+API int pf_test_fixture_pending(void){return fixture_pending_view!=PF_POLL_NONE;}
+API int pf_test_fixture_active(void){return fixture_session.active;}
+API int pf_test_fixture_closed(void){return fixture_client.phase==PF_FC_CLOSED;}
+API int pf_test_fixture_valid(void){return connected.usb.net_result==PF_NET_VALID;}
+API unsigned pf_test_fixture_page(void){return connected.page;}
+API unsigned pf_test_fixture_ui(void){return (unsigned)connected.status_ui.phase;}
+API uint32_t pf_test_fixture_ip(void){return connected.usb.wifi_detail.ip;}
+#endif
 static void close_session(void){
     loaded=false; attached=false;
+#ifdef PF_R2_SUPERVISOR_FIXTURE
+    fixture_close();fixture_sig=(pf_status_lifecycle){0};fixture_clock_ok=false;
+#endif
 #ifdef PF_R2_SLEEP_GUARD
     pf_sleep_guard_stop(&sleep_guard);sleep_sample=(pf_sleep_guard_sample){0};sleep_veto=false;
 #endif
@@ -296,6 +433,9 @@ static void close_session(void){
     (void)pf_input_detach(&ipc);
 }
 static void reset_launcher(void){
+#ifdef PF_R2_SUPERVISOR_FIXTURE
+    fixture_close();fixture_sig=(pf_status_lifecycle){0};fixture_clock_ok=false;
+#endif
 #ifdef PF_R2_MANUAL_ASYNC
     async_stop();
 #endif
@@ -388,6 +528,9 @@ API void retro_run(void){
     unsigned lr=0;
     if(!attached&&input)for(unsigned i=0;i<16;i++)if(input(0,1,0,i))lr|=1u<<i;
     int a=pf_nav_step(&nav,attached,s.word0,lr);
+#ifdef PF_R2_SUPERVISOR_FIXTURE
+    if(fixture_pending_view!=PF_POLL_NONE&&a==PF_ACCEPT)a=PF_NAV_NONE;
+#endif
     if(a!=PF_NAV_NONE){
 #ifdef PF_R2_AUTO_STATUS
         /* Leaving a status page is safe: invalidate its in-flight result.
@@ -425,6 +568,9 @@ API void retro_run(void){
     if(!async_pending&&async_page()!=PF_POLL_NONE&&connected.usb_refresh_requested)
         async_begin(async_page());
 #endif
+#ifdef PF_R2_SUPERVISOR_FIXTURE
+    fixture_step(a);
+#else
     if(launcher.connected_menu&&launcher.selected==PF_MODE_CONNECTED&&launcher.opened&&
 #ifdef PF_R2_MANUAL_ASYNC
        !async_pending&&
@@ -456,6 +602,7 @@ API void retro_run(void){
 #endif
         connected.usb_refresh_requested=0;dirty=true;
     }
+#endif
     if(dirty)draw();
     video(frame,W,H,W*sizeof(uint16_t));
     if(audio)(void)audio(silence,800);
