@@ -140,6 +140,8 @@ pf_fixture_client_event pf_fixture_client_step(pf_fixture_client *c,bool eligibl
     }
     if(code!=PF_FIX_RESULT||phase!=PF_SUP_IDLE||
        !pf_status_client_take(&c->request,&r,true,true,now,out)||
-       (r.outcome==PF_STATUS_WORK_OK&&out->outcome!=PF_STATUS_WORK_OK))return fail(c);
+       (r.outcome==PF_STATUS_WORK_OK&&out->outcome!=PF_STATUS_WORK_OK)){
+        *out=(pf_supervisor_reply){0};return fail(c);
+    }
     c->phase=PF_FC_READY;return PF_FC_RESULT;
 }
