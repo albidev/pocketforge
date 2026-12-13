@@ -325,3 +325,16 @@ test-current-linux-qemu: | build
 	! grep -E 'pf_input_attach|pf_input_sample|pf_native_input_poll|pf_usb_net_status|pf_status_local_source' build/test-current-linux.symbols
 
 test-qemu: test-current-linux-qemu
+
+# S04: transactional resource ownership, independent of physical provider.
+.PHONY: test-current-owner-host test-current-owner-qemu
+test-current-owner-host: | build
+	$(HOST_CC) $(CURRENT_FLAGS) -fsanitize=address,undefined current_owner.c test_current_owner.c -o build/test-current-owner-host
+	./build/test-current-owner-host
+
+test-current-owner-qemu: | build
+	$(CROSS_CC) $(CURRENT_FLAGS) $(MIPS) -static -Wl,-z,noexecstack current_owner.c test_current_owner.c -o build/test-current-owner-mipsel
+	$(QEMU) -cpu 74Kf build/test-current-owner-mipsel
+
+test-host: test-current-owner-host
+test-qemu: test-current-owner-qemu
