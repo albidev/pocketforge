@@ -4,6 +4,7 @@
 #include "pf_catalog.h"
 #include "pf_input.h"
 #include "pf_emulator.h"
+#include "pf_gaming_registry.h"
 #include "pf_runtime.h"
 #include "pf_registry.h"
 #include "pf_theme.h"
@@ -108,6 +109,9 @@ typedef struct {
     uint32_t details_favorites;
     int details_favorite;
     const pf_emulator_map *emulators; /* Borrowed parsed map and immutable backing bytes. */
+    /* Optional Q31 discovery result (borrowed). When set, Details Play explains why no
+     * emulator can start the game; the caller keeps it current. NULL keeps Q24 reasons. */
+    const pf_emu_registry *emulator_registry;
     int play_requested; /* Remains set until pf_launcher_play_finished. */
     uint32_t play_record;
     uint32_t play_system;

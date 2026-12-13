@@ -21,6 +21,10 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
 
 const pf_emulator_map *pf_desktop_load_emulators(pf_desktop_emulators *storage,
                                                  const char *file, FILE *err);
+/* Q31: when Details is open and no launch is pending, rediscover the emulators under
+ * emulator_root and point state->emulator_registry at the result so Details Play shows why a
+ * game cannot start. Otherwise, or when discovery fails, the pointer is NULL (Q24 reasons). */
+void pf_desktop_refresh_emulators(pf_launcher *state, const char *emulator_root);
 /* save_root NULL launches without a save directory (no PF_SAVE_DIR). */
 void pf_desktop_play(pf_launcher *state, const char *emulator_root, const char *rom_root,
                      const char *save_root, FILE *trace, const pf_desktop_play_loop *loop);

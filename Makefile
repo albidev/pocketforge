@@ -34,7 +34,7 @@ LAUNCHER_CORE += sdk/src/launcher_apps.c
 QR_SRC = sdk/src/qr.c sdk/vendor/qrcodegen/qrcodegen.c
 CONNECTED_SRC = sdk/src/connected.c sdk/src/keyboard.c $(QR_SRC)
 LAUNCHER_SRC = $(UI_SRC) $(LAUNCHER_CORE) $(CONNECTED_SRC) sdk/src/catalog.c $(GS_CORE_SRC)
-LAUNCHER_SRC += sdk/src/emulator.c sdk/src/registry.c
+LAUNCHER_SRC += sdk/src/emulator.c sdk/src/registry.c sdk/src/gaming_registry.c
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
 # Q30 Gaming Runtime: portable registry/save path/session, then the host POSIX backend.
 GAMING_RUNTIME_SRC = sdk/src/gaming_registry.c sdk/src/save_path.c sdk/src/game_session.c
@@ -57,7 +57,9 @@ FILE_CALLS := $(FILE_CALLS)|opendir|readdir|closedir
 FILE_SYMBOLS = '(^|[ _])($(FILE_CALLS))(@|$$)'
 CATALOG_READ_SYMBOLS = '(^|[ _])(fopen|fread|fseek|ftell|fgetc|fclose)(@|$$)'
 PLAY_SRC = $(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c
-PLAY_SRC += $(GAMING_RUNTIME_SRC) $(GAMING_POSIX_SRC)
+# GRAPHICS_SRC already links gaming_registry.c through LAUNCHER_SRC (Q31 Play reasons).
+GAMING_SESSION_SRC = $(filter-out sdk/src/gaming_registry.c,$(GAMING_RUNTIME_SRC))
+PLAY_SRC += $(GAMING_SESSION_SRC) $(GAMING_POSIX_SRC)
 PLAY_SRC += apps/graphics-demo/desktop_play.c tests/play_test.c
 .PHONY: test-play
 PLAY_DRIVER = $(PYTHON) tests/tools/play_fixture.py
@@ -99,7 +101,7 @@ test-launcher-portable:
 	@echo "launcher-portable: ok"
 DESKTOP_APPS = apps/graphics-demo/desktop_apps.c
 DESKTOP_SRC = $(DESKTOP_APPS) apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c
-DESKTOP_SRC += sdk/src/runtime.c sdk/src/process_posix.c $(GAMING_RUNTIME_SRC) $(GAMING_POSIX_SRC)
+DESKTOP_SRC += sdk/src/runtime.c sdk/src/process_posix.c $(GAMING_SESSION_SRC) $(GAMING_POSIX_SRC)
 .PHONY: desktop test-graphics
 ifeq ($(PF_SECURE_CLIENT),1)
 GATEWAY_SRC += $(GATEWAY_DIR)/secure_provision.c
@@ -148,7 +150,7 @@ test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD) $(GAMING_CHIL
 		-c sdk/src/game_session.c -o build/$@-session.o
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GATEWAY_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) -pthread \
 		$(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c build/$@.o \
-		build/$@-play.o build/$@-session.o sdk/src/gaming_registry.c sdk/src/save_path.c \
+		build/$@-play.o build/$@-session.o sdk/src/save_path.c \
 		$(GAMING_POSIX_SRC) $(DESKTOP_APPS) $(DESKTOP_GATEWAY) tests/desktop_play_trace.c \
 		-o build/$@ $$(pkg-config --libs sdl2) $(GATEWAY_CRYPTO_LIBS)
 	PYTHONPATH=src $(PLAY_DRIVER) build/$@ $(PLAY_CHILD) $(GAMING_CHILD)

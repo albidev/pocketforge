@@ -31,6 +31,9 @@ static uint64_t start_sample;
 static uint64_t second_sample;
 static const long deadline_ms = 21600000;
 static const char *save_line; /* Q30: expected action=play-saves line, or NULL */
+/* Q31: Details hashes (entry, Play focused) when the registry blocks Play, or NULL. */
+static const char *blocked_entry;
+static const char *blocked_focus;
 static char *save_root;
 
 static unsigned payloads_released;
@@ -269,9 +272,12 @@ static void check_trace(enum input events, const char *expected)
     if (events != MAIN_CLOSE) {
         expect_frame(trace, 1, "accept", "platforms", 0, has_history ? "0481ab79" : "c76bcaa1");
         expect_frame(trace, 2, "accept", "games", 1, "bbb5c574");
-        expect_frame(trace, 3, "accept", "details", 1, expected ? "589f0b07" : "b5f45c78");
-        expect_frame(trace, 4, "down", "details", 1, expected ? "86eba771" : "d72efcf7");
-        const char *result_hash = "d72efcf7";
+        CHECK(!blocked_entry || !expected);
+        expect_frame(trace, 3, "accept", "details", 1,
+                     blocked_entry ? blocked_entry : expected ? "589f0b07" : "b5f45c78");
+        expect_frame(trace, 4, "down", "details", 1,
+                     blocked_focus ? blocked_focus : expected ? "86eba771" : "d72efcf7");
+        const char *result_hash = blocked_focus ? blocked_focus : "d72efcf7";
         if (expected) {
             expect_line(trace, expected);
             if (save_line) {
@@ -382,16 +388,23 @@ static unsigned test_save_slice(void)
 
 int pf_test_desktop_main(int argc, char **argv);
 
+/* Q30 rejected these before launch as ARGUMENT/NONE. Q31 rediscovers on Details, so Play is
+ * disabled with the reason, A launches nothing and the play history is unchanged. */
 static void test_discovery_rejections(void)
 {
-    const char *rejected = "action=play status=ARGUMENT result=NONE\n";
     struct stat info;
     CHECK(stat("emu/fake", &info) == 0);
     CHECK(chmod("emu/fake", 0644) == 0);
-    run("valid.pfem", -1, NORMAL, rejected, 1);
+    blocked_entry = "82e2ce5f";
+    blocked_focus = "b32c272d";
+    run("valid.pfem", -1, NORMAL, NULL, 1);
     CHECK(chmod("emu/fake", 0755) == 0);
     CHECK(rename("emu/fake", "emu/fake-missing") == 0);
-    run("valid.pfem", -1, NORMAL, rejected, 1);
+    blocked_entry = "9aeaafbc";
+    blocked_focus = "5efcec0f";
+    run("valid.pfem", -1, NORMAL, NULL, 1);
+    blocked_entry = NULL;
+    blocked_focus = NULL;
     CHECK(rename("emu/fake-missing", "emu/fake") == 0);
 }
 
@@ -518,9 +531,20 @@ int main(int argc, char **argv)
     run("valid.pfem", -1, CLOCK_POLL, timeout, 5);
     run("valid.pfem", -1, NORMAL, success, 6);
     unsigned save_runs = test_save_slice();
+    /* Q31: an absent executable or core is reported on Details; A launches nothing and the
+     * play history is unchanged. The frames differ from the Q24 enabled and no-map ones. */
+    unsigned plays = save_runs ? 8u : 6u;
+    blocked_entry = "9aeaafbc";
+    blocked_focus = "5efcec0f";
+    run("absent-exe.pfem", -1, NORMAL, NULL, plays);
+    blocked_entry = "540155a4";
+    blocked_focus = "9c80e4cf";
+    run("absent-core.pfem", -1, NORMAL, NULL, plays);
+    blocked_entry = NULL;
+    blocked_focus = NULL;
     printf("desktop-play-trace: %u SDL dummy runs, %u successes, 3 cancels, 4 timeouts, "
-           "1 failed exit, 3 rejected maps, 1 main close, %u save-root runs, "
-           "2 discovery rejections\n", 20u + save_runs,
+           "1 failed exit, 3 rejected maps, 1 main close, %u save-root runs, 4 blocked\n",
+           22u + save_runs,
            6u + (save_runs ? save_runs - 1u : 0u), save_runs);
     return 0;
 }

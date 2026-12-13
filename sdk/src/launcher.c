@@ -113,7 +113,48 @@ static int show_stale_play(const pf_launcher *s){
     return s->emulators && s->details_focus == 1 && s->catalog && !s->selected;
 }
 
-static const char *play_reason(const pf_launcher *s, int bound, uint32_t system, char text[48]){
+/* Q31: why the preferred format-compatible emulator cannot start. Short, uppercase, at most
+ * 32 cells like the Q24 reasons; the Details reason column and the footer both show it. */
+static const char *blocked_reason(pf_emu_state state){
+    switch (state) {
+    case PF_EMU_STATE_UNPROBED:
+        return "EMULATOR NOT CHECKED";
+    case PF_EMU_STATE_ABI_UNKNOWN:
+        return "EMULATOR ABI UNKNOWN";
+    case PF_EMU_STATE_ABI_MISMATCH:
+        return "EMULATOR ABI MISMATCH";
+    case PF_EMU_STATE_UNVERIFIED_STOCK:
+        return "STOCK EMULATOR NOT VERIFIED";
+    case PF_EMU_STATE_RESOURCES_UNAVAILABLE:
+        return "DEVICE RESOURCE UNAVAILABLE";
+    case PF_EMU_STATE_MISSING_EXECUTABLE:
+        return "EMULATOR NOT INSTALLED";
+    case PF_EMU_STATE_EXECUTABLE_NOT_REGULAR:
+        return "EMULATOR FILE INVALID";
+    case PF_EMU_STATE_EXECUTABLE_NOT_PERMITTED:
+        return "EMULATOR NOT EXECUTABLE";
+    case PF_EMU_STATE_MISSING_CORE:
+        return "CORE NOT INSTALLED";
+    case PF_EMU_STATE_CORE_NOT_REGULAR:
+        return "CORE FILE INVALID";
+    default:
+        return "EMULATOR CHECK FAILED";
+    }
+}
+
+static int registry_serves(const pf_emu_registry *registry, uint32_t system){
+    size_t count = registry->count < PF_EMU_MAX_EMULATORS ? registry->count : PF_EMU_MAX_EMULATORS;
+    for (size_t i = 0; i < count; i++) {
+        if (registry->records[i].system == system) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* path is the bound game's relative ROM path; it is read only when bound is nonzero. */
+static const char *play_reason(const pf_launcher *s, int bound, uint32_t system,
+                               const char *path, char text[48]){
     const pf_emulator_entry *entry;
     if (!bound) {
         return "GAME ENTRY CHANGED";
@@ -123,6 +164,31 @@ static const char *play_reason(const pf_launcher *s, int bound, uint32_t system,
     }
     if (!s->emulators) {
         return "NO EMULATOR MAP";
+    }
+    const pf_emu_registry *registry = s->emulator_registry;
+    if (registry) {
+        /* Same precedence as Q24: a system nobody serves wins over an unstable ID. */
+        if (!registry_serves(registry, system)) {
+            snprintf(text, 48, "NO EMULATOR FOR %s", systems[system]);
+            return text;
+        }
+        if (!s->details_id_ok) {
+            return "NO STABLE GAME ID";
+        }
+        pf_emu_selection selection;
+        pf_emu_status status = pf_emu_select(registry, system,
+                                             (pf_emulator_span){path, strlen(path)}, NULL,
+                                             &selection);
+        if (status == PF_EMU_OK) {
+            return NULL;
+        }
+        if (status == PF_EMU_UNSUPPORTED_FORMAT) {
+            return "FORMAT NOT SUPPORTED";
+        }
+        if (status == PF_EMU_NONE_AVAILABLE && selection.blocker) {
+            return blocked_reason(selection.blocker->state);
+        }
+        return "EMULATOR CHECK FAILED";
     }
     if (pf_emulator_lookup(s->emulators, system, &entry) != PF_EMULATOR_OK) {
         snprintf(text, 48, "NO EMULATOR FOR %s", systems[system]);
@@ -136,7 +202,7 @@ static void request_play(pf_launcher *s){
     char path[PF_CATALOG_MAX_STRING + 1u];
     char text[48];
     int bound = details_game(s, &game, path);
-    const char *reason = play_reason(s, bound, game.system, text);
+    const char *reason = play_reason(s, bound, game.system, path, text);
     if (reason) {
         strcpy(s->play_reason, reason);
         return;
@@ -1451,6 +1517,9 @@ static void draw_details(pf_surface *s,const pf_launcher *st){
         snprintf(title,sizeof title,"UNREADABLE ENTRY");
         snprintf(path,sizeof path,"UNKNOWN");
     }
+    /* Evaluate Play before the CORE row reuses path for the core name. */
+    char text[48];
+    const char *disabled = play_reason(st, readable, game.system, path, text);
     base=strrchr(path,'/');
     base=base?base+1:path;
     pf_text_draw_fit(s,PF_MARGIN,PF_LIST_TITLE_Y,title,3,PF_COLOR_GAMING,32);
@@ -1493,8 +1562,6 @@ static void draw_details(pf_surface *s,const pf_launcher *st){
         pf_text_draw_right(s,604,favorite_y+14,favorite_reason,1,PF_COLOR_MUTED);
     }
     pf_list_row(s,6,st->details_focus==1);
-    char text[48];
-    const char *disabled = play_reason(st, readable, game.system, text);
     pf_text_draw(s,65,378,"PLAY",2,disabled ? PF_COLOR_MUTED : PF_COLOR_TEXT);
     if (disabled) {
         pf_text_draw_right(s,604,389,disabled,1,PF_COLOR_MUTED);

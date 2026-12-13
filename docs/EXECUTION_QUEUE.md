@@ -49,6 +49,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q28 | D01 | READY (host only) | none | Malformed-image fixtures for `pf inspect` (#2) |
 | Q29 | W05 | READY (host only) | Q10,Q27 | Audio API, SDL backend; device needs Q12 (#6) |
 | Q30 | G07/G08 | REVIEW (host+QEMU) | Q07,Q10,Q20,Q21,Q24 | Gaming Runtime; physical in Q14 |
+| Q31a | G07/A01 | REVIEW (host+QEMU) | Q30 | Details Play names the emulator block (#48) |
 | PF-INTEGRATION-001 | C01–C09/W08 | BLOCKED for merge | Q17 + owner-approved physical evidence | [ESP32 integration candidate](ESP32_INTEGRATION.md) |
 
 ## Physical lab reconciliation (2026-12-08)
@@ -2752,3 +2753,20 @@ standalone, framebuffer, input or Connected file changes.
   Checklist: [GAMING_RUNTIME_ACCEPTANCE.md](GAMING_RUNTIME_ACCEPTANCE.md).
 - Open: Q14 physical launch/return/save regression; stock emulator independent-load
   verification; device `pf_game_host` (standalone integration); HC1600 save root.
+
+## Q31a — Details Play registry reasons
+
+Branch `feat/pf-gaming-q31-play-blockers`, stacked on Q30. Refs #48.
+
+- The launcher reads an optional discovered registry (`emulator_registry`) and explains a
+  blocked Play: absent executable or core, wrong ABI, unverified stock emulator, missing device
+  resource, unsupported ROM format, not yet checked. Q24 precedence and strings are kept.
+- The desktop rediscovers while Details is open and no launch is pending, so A on a game whose
+  emulator is absent launches nothing and records nothing.
+- Evidence: `play-test` pixel-checks all 13 new reasons in the row and footer (33/33 disabled
+  routes); `desktop-play-trace` adds absent executable and absent core runs whose Details
+  hashes match an independent harness; the Q30 0644 and missing executable runs now end on a
+  disabled Details Play with no launch (hashes `82e2ce5f`/`b32c272d` and `9aeaafbc`/`5efcec0f`,
+  reproduced by the same harness); all other runs keep their Q24 hashes (25 runs, 4 blocked);
+  six mutations of the reason mapping and refresh rules are all detected.
+- Open: physical Details on HC1600 (#48 polish), registry metadata from a file (Q31b).

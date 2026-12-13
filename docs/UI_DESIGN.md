@@ -109,7 +109,9 @@ LF are valid Q07 identities that the Q09a store cannot hold: `ID NOT SUPPORTED`.
 PLAY is enabled when the same readable record has a Q07 ID, its system has an entry in the
 attached emulator map and no launch is pending. The row and focused footer explain disabled
 states with `NO EMULATOR MAP`, `NO EMULATOR FOR <SYSTEM>`, `NO STABLE GAME ID` or
-`LAUNCH IN PROGRESS`. With a map attached and Play focused, a changed record shows
+`LAUNCH IN PROGRESS`. With a discovered emulator registry (Q31) a blocked game names the cause,
+for example `EMULATOR NOT INSTALLED`, `CORE NOT INSTALLED` or `FORMAT NOT SUPPORTED`; the full
+list is in the Play contract. With a map attached and Play focused, a changed record shows
 `GAME ENTRY CHANGED` while the catalog is present. A latches the reason. Navigation recovers
 the parent. The last completed request shows `LAST PLAY SUCCESS`, `LAST PLAY FAILED` or
 `LAST PLAY CANCELLED` only on the matching game's Details. Save failures remain visible as

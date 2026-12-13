@@ -37,6 +37,9 @@ def generate(root, child, saver=None):
         shutil.copy2(saver, emu / "saver")
         (root / "saves").mkdir()
         (root / "saving.pfem").write_text("PFEM 1\narcade\tsaver\t\tsave\t{rom}\n")
+    # Q31: rows whose executable or core is absent; Details Play explains the block.
+    (root / "absent-exe.pfem").write_text("PFEM 1\narcade\tabsent\t\trecord\t{rom}\n")
+    (root / "absent-core.pfem").write_text("PFEM 1\narcade\tfake\tabsent.core\t{core}\t{rom}\n")
     (root / "failing.pfem").write_text("PFEM 1\narcade\tfake\t\t1\t{rom}\n")
     (root / "waiting.pfem").write_text("PFEM 1\narcade\tfake\t\tsleep\t{rom}\n")
     (root / "invalid.pfem").write_text("PFEM 1\nnes\tfake\t\t{rom}\nbroken\n")

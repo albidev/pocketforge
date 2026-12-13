@@ -44,7 +44,8 @@ acceptance.
       `--portable` subset passes 646 checks with no host process cases
 - [x] Desktop trace pins pre-launch discovery rejection (`ARGUMENT/NONE`) for a 0644 and missing
       executable, keeps actual failed-game outcomes as `FAILED`, preserves gaming history and
-      existing Details frame hashes
+      existing Details frame hashes (on the Q31a branch Details Play is disabled first, so A
+      launches nothing; see GAMING_RUNTIME.md Q31)
 - [x] Desktop slice: SDL dummy Gaming → Platforms → Games → Details → Play → emulator →
       Details with `--save-root`, twice, plus a refused save root
 

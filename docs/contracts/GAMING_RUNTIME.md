@@ -270,6 +270,16 @@ existing gaming-history row unchanged, and the Details frame hashes are
 unchanged. The desktop trace pins this behavior for both a 0644 executable and
 a missing executable.
 
+Q31: while Details is open and no launch is pending, the desktop rediscovers the same
+registry after every input and attaches it to the launcher. Details Play then names why a
+game cannot start (`EMULATOR NOT INSTALLED`, `CORE NOT INSTALLED`, `FORMAT NOT SUPPORTED`,
+...) instead of failing at launch. The reason table is in [PLAY.md](PLAY.md#registry-reasons-q31).
+With every emulator available the frames and trace lines are those of Q24. This supersedes
+the Q30 discovery rejection above on the desktop: a 0644 or missing executable now disables
+Details Play (`EMULATOR NOT EXECUTABLE`, `EMULATOR NOT INSTALLED`), A launches nothing, no
+`action=play` line is traced and the gaming history is unchanged. `ARGUMENT/NONE` remains the
+session result for callers that start a launch without the Details registry.
+
 ## Native standalone integration path
 
 The standalone runtime (PF-STANDALONE-001, PR #111) owns framebuffer, input,

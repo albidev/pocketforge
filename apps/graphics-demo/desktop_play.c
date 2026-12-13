@@ -140,6 +140,33 @@ static void trace_saves(FILE *trace, const pf_game_report *report)
             after, (unsigned)report->inventory_after.files, report->save_shrunk);
 }
 
+/* Imports the loaded PFEM map with HOST ABI and every resource, then probes it under
+ * emulator_root. Returns 0 when the registry cannot be built or discovered. */
+static int discover(const pf_emulator_map *map, const char *emulator_root)
+{
+    pf_emu_probe probe = {pf_game_posix_probe, NULL};
+    return map && emulator_root &&
+           pf_emu_registry_init(&play_registry, PF_EMU_ABI_HOST, PF_RUNTIME_RES_ALL) == PF_EMU_OK &&
+           pf_emu_registry_add_pfem(&play_registry, map, PF_EMU_ABI_HOST, PF_RUNTIME_RES_ALL)
+               == PF_EMU_OK &&
+           pf_emu_registry_discover(&play_registry, span(emulator_root), &probe) == PF_EMU_OK;
+}
+
+void pf_desktop_refresh_emulators(pf_launcher *state, const char *emulator_root)
+{
+    if (!state) {
+        return;
+    }
+    state->emulator_registry = NULL;
+    /* While a launch is pending the session borrows the registry; leave it alone. */
+    if (state->play_requested || pf_launcher_screen(state) != PF_SCREEN_DETAILS) {
+        return;
+    }
+    if (discover(state->emulators, emulator_root)) {
+        state->emulator_registry = &play_registry;
+    }
+}
+
 void pf_desktop_play(pf_launcher *state, const char *emulator_root, const char *rom_root,
                      const char *save_root, FILE *trace, const pf_desktop_play_loop *loop)
 {
@@ -158,7 +185,6 @@ void pf_desktop_play(pf_launcher *state, const char *emulator_root, const char *
     pf_game_session_init(&play_session, &play_registry, &host, play_now, &clock);
     pf_runtime_status status = PF_RUNTIME_ERR_ARGUMENT;
     pf_runtime_result result = PF_RUNTIME_RESULT_NONE;
-    pf_emu_probe probe = {pf_game_posix_probe, NULL};
     pf_game_request request = {0};
     request.game_id = state->play_id;
     request.rom_root_id = state->rom_root_id;
@@ -169,10 +195,7 @@ void pf_desktop_play(pf_launcher *state, const char *emulator_root, const char *
     request.save_root = span(save_root);
     request.timeout_ms = PF_GAME_DEFAULT_TIMEOUT_MS;
     pf_game_status game = PF_GAME_INVALID_REQUEST;
-    if (pf_emu_registry_init(&play_registry, PF_EMU_ABI_HOST, PF_RUNTIME_RES_ALL) == PF_EMU_OK &&
-        pf_emu_registry_add_pfem(&play_registry, state->emulators, PF_EMU_ABI_HOST,
-                                 PF_RUNTIME_RES_ALL) == PF_EMU_OK &&
-        pf_emu_registry_discover(&play_registry, span(emulator_root), &probe) == PF_EMU_OK) {
+    if (discover(state->emulators, emulator_root)) {
         game = pf_game_prepare(&play_session, &request);
     }
     if (game == PF_GAME_OK) {
