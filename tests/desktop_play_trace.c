@@ -519,7 +519,8 @@ int main(int argc, char **argv)
     run("valid.pfem", -1, NORMAL, success, 6);
     unsigned save_runs = test_save_slice();
     printf("desktop-play-trace: %u SDL dummy runs, %u successes, 3 cancels, 4 timeouts, "
-           "1 failed exit, 3 rejected maps, 1 main close, %u save-root runs\n", 18u + save_runs,
+           "1 failed exit, 3 rejected maps, 1 main close, %u save-root runs, "
+           "2 discovery rejections\n", 20u + save_runs,
            6u + (save_runs ? save_runs - 1u : 0u), save_runs);
     return 0;
 }
