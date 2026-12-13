@@ -299,3 +299,17 @@ test-current-sdk-qemu: current-sdk-mipsel
 
 test-host: test-current-sdk-host
 test-qemu: test-current-sdk-qemu
+
+# S02-R2: distinct read-only hardware capability preflight. Preserve B07.
+.PHONY: current-sdk-preflight-mipsel test-current-sdk-preflight-qemu
+current-sdk-preflight-mipsel: | build
+	$(CROSS_CC) $(CURRENT_FLAGS) $(MIPS) -static -Wl,-z,noexecstack -I$(EVDEV_DIR) current_preflight.c $(EVDEV_LINUX) -o build/native-current-preflight-mipsel
+
+test-current-sdk-preflight-qemu: current-sdk-preflight-mipsel
+	$(QEMU) -cpu 74Kf build/native-current-preflight-mipsel --check
+	@$(QEMU) -cpu 74Kf build/native-current-preflight-mipsel --probe /dev/null /dev/null; rc=$$?; test $$rc -eq 1
+	@$(QEMU) -cpu 74Kf build/native-current-preflight-mipsel --probe; rc=$$?; test $$rc -eq 2
+	$(READELF) -W -l build/native-current-preflight-mipsel > build/native-current-preflight.elf.txt
+	awk '/GNU_STACK/ { found=1; if ($$7 != "RW") exit 1 } END { if (!found) exit 1 }' build/native-current-preflight.elf.txt
+
+test-qemu: test-current-sdk-preflight-qemu
