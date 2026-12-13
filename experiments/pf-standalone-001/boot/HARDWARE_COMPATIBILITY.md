@@ -38,7 +38,7 @@ evidence/BOARD_SHA256SUMS.
 
 ## P0 gates
 
-- Stable replacement SD baseline.
+- Stable replacement SD baseline (B09-M scoped PASS; see acceptance below).
 - Verified UART electrical characteristics and pinout.
 - Passive boot log acquisition.
 - Bootloader identity and supported boot policy.
@@ -77,3 +77,7 @@ B09 gate: confirm the physical PCB revision and markings from existing or new ph
 ### B09-M media-first disposition
 
 Maintainer reports a separate SanDisk 32 GB microSD available and UART hardware unavailable (2026-12-13). Prioritize read-only identification and a separately authorized, unchanged stock replacement-media baseline on the SanDisk. Preserve the original SD and retained Bliksem R2.2c18 candidate. Card availability is not proof of capacity, identity, integrity or boot stability. UART capture deferred; bootloader policy, AVP ownership and native startup remain unresolved. See RUNBOOK.md, B09-M.
+
+### B09-M scoped physical acceptance
+
+2026-12-13: maintainer-reported factory image source checksum and image-sized readback PASS on separate SanDisk 32 GB (31,914,983,424 bytes reported by host). Physical checklist 8/8 PASS: five cold boots, menu navigation, stock game launch and return. Replacement-media baseline gate satisfied for these trials; not a claim of long-term reliability or custom boot compatibility. UART, supported native startup and RAM/AVP ownership remain unresolved. No new image or physical deployment approved.

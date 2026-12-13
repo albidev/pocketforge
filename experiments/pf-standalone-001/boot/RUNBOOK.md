@@ -76,4 +76,12 @@ Second gate (plan only, separate explicit authorization): select an existing ver
 
 Third gate: with the unchanged stock baseline on the SanDisk, record repeated cold boots, menu navigation, representative stock game launch and return, and any splash freeze. Stop on first unexpected failure. Media acceptance does not establish independent native execution, AVP ownership, or a supported custom boot path.
 
-Current disposition: READY for read-only identification only; media writes and physical boot trials remain separately gated. No SD or NOR operation performed by this documentation change.
+Initial disposition: READY for read-only identification only; subsequent authorized acceptance recorded below.
+
+### B09-M acceptance — 2026-12-13
+
+Maintainer reports SanDisk identified as the sole external physical removable whole disk (disk8 at inspection, USB reader generic Micro SD/M2, 31,914,983,424 bytes, 512-byte sectors, initial MBR/FAT32). Factory source original.img: 15,728,640,000 bytes; recorded checksum verification reported OK. Maintainer explicitly authorized overwrite of the SanDisk. Controlled image write and image-sized SHA-256 readback script reported SANDISK FACTORY BASELINE READY, including successful eject. Exact digest and full write transcript not supplied; no claim about unused card capacity or pre-existing data backup.
+
+Physical acceptance reported by maintainer: 8/8 PASS — five consecutive cold boots, stock menu navigation, representative stock game launch and return to menu. No splash freeze reported in these trials. This closes B09-M within the stock replacement-media baseline scope only. Long-term media stability, saves/performance regression, independent ELF startup, physical ownership, actual RAM/AVP ownership and bootloader policy remain open. UART unavailable/deferred. Preserve original XB-6 and retained Connected Bliksem unchanged.
+
+Next gate: B09 hardware identity and supported execution route evidence. Reuse existing board photographs/documentation first; do not install a reference port or change the stock image merely to obtain a boot log. A further physical candidate requires its own reviewed scope, target verification, explicit approval and rollback. No new SD operation performed by this documentation commit.
