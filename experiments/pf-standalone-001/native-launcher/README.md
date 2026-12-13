@@ -112,8 +112,14 @@ Stock polling work is now frozen after opt-in R2.2c18 (#115, 5d6a520), CI 15/15 
 
 ### S02-R2 — read-only capability preflight
 
-`make test-current-sdk-preflight-qemu` builds the new static MIPS candidate and checks synthetic framebuffer geometry, candidate key map validity, invalid device rejection, CLI rejection and non-executable stack. It does not modify the historical B07 artifact manifest. CI pending.
+`make test-current-sdk-preflight-qemu` builds the new static MIPS candidate and checks synthetic framebuffer geometry, candidate key map validity, invalid device rejection, CLI rejection and non-executable stack. It does not modify the historical B07 artifact manifest. CI and Native Launcher workflows PASS on `b8d0e1a`.
 
 `native-current-preflight-mipsel --check` uses synthetic data only. The optional `--probe FB_PATH EVENT_PATH` requires explicitly identified absolute paths and queries framebuffer metadata and the existing evdev candidate key capabilities read-only. No mmap, frame presentation, input event polling, exclusive grab, USB or stock IPC. Return 0 means both compatibility checks passed, 1 means a capability query/check failed, 2 means invalid arguments. A successful probe is NOT proof of physical mapping, exclusive resource ownership, independent startup, or interactive execution.
 
 REA-055 observed no /dev/input in the stock runtime. Do not assume evdev exists on the target. An independently supported execution route and explicit approval are required before running the probe on hardware. No boot changes, physical deployment or SD writes are authorized by this slice.
+
+### S03 — Linux interactive adapter composition
+
+The current SDK runtime can now call the existing Linux evdev and fbdev presentation adapters through `pf_current_linux_ops`. A separate platform owner must provide acquire/release callbacks and validated device objects; a missing owner denies resource acquisition. Both resources must be held before polling or rendering. Release failure latches uncertainty and forbids reacquisition. The provider owns physical opening, exclusive ownership evidence, restoration and cleanup; this slice deliberately does not implement a physical provider or expose a hardware-run flag.
+
+`make test-current-linux-qemu` links the actual runtime and Linux adapter functions and exercises synthetic pipe input and an in-memory framebuffer through seven lifecycle scenarios: normal exit, missing owner, partial acquisition denial, invalid framebuffer, malformed input, uncertain release and cancellation. The historical R0/B07 lane remains unchanged. CI pending. No SD writes, physical execution, real foreground transfer or boot changes.

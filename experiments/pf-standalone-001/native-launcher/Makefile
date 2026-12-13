@@ -313,3 +313,15 @@ test-current-sdk-preflight-qemu: current-sdk-preflight-mipsel
 	awk '/GNU_STACK/ { found=1; if ($$7 != "RW") exit 1 } END { if (!found) exit 1 }' build/native-current-preflight.elf.txt
 
 test-qemu: test-current-sdk-preflight-qemu
+
+# S03: Linux adapter composition with injected owner and synthetic devices.
+CURRENT_LINUX_SRC = current_linux.c test_current_linux.c backend_fbdev.c
+CURRENT_LINUX_SRC += $(filter-out $(EVDEV_DIR)/evdev_simulated.c,$(CURRENT_NATIVE_SRC))
+.PHONY: test-current-linux-qemu
+test-current-linux-qemu: | build
+	$(CROSS_CC) $(CURRENT_FLAGS) $(MIPS) -static -Wl,-z,noexecstack -I$(EVDEV_DIR) $(CURRENT_LINUX_SRC) -o build/test-current-linux-mipsel
+	$(QEMU) -cpu 74Kf build/test-current-linux-mipsel
+	mipsel-linux-gnu-nm build/test-current-linux-mipsel > build/test-current-linux.symbols
+	! grep -E 'pf_input_attach|pf_input_sample|pf_native_input_poll|pf_usb_net_status|pf_status_local_source' build/test-current-linux.symbols
+
+test-qemu: test-current-linux-qemu
