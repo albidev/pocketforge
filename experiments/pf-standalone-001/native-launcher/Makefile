@@ -315,7 +315,7 @@ test-current-sdk-preflight-qemu: current-sdk-preflight-mipsel
 test-qemu: test-current-sdk-preflight-qemu
 
 # S03: Linux adapter composition with injected owner and synthetic devices.
-CURRENT_LINUX_SRC = current_linux.c test_current_linux.c backend_fbdev.c
+CURRENT_LINUX_SRC = current_linux.c current_owner.c test_current_linux.c backend_fbdev.c
 CURRENT_LINUX_SRC += $(filter-out $(EVDEV_DIR)/evdev_simulated.c,$(CURRENT_NATIVE_SRC))
 .PHONY: test-current-linux-qemu
 test-current-linux-qemu: | build
@@ -338,3 +338,17 @@ test-current-owner-qemu: | build
 
 test-host: test-current-owner-host
 test-qemu: test-current-owner-qemu
+
+# S05: separate local, non-deployable candidate manifest; do not alter B07.
+CURRENT_CANDIDATE = build/native-current-mipsel build/native-current-preflight-mipsel
+CURRENT_CANDIDATE += build/test-current-linux-mipsel
+.PHONY: current-candidate-manifest
+current-candidate-manifest: test-current-sdk-qemu test-current-sdk-preflight-qemu test-current-linux-qemu test-current-owner-qemu
+	@set -e; for f in $(CURRENT_CANDIDATE); do \
+	  $(READELF) -W -l "$$f" > "$$f.candidate.elf.txt"; \
+	  awk '/GNU_STACK/ { found=1; if ($$7 != "RW") exit 1 } /INTERP/ { exit 1 } END { if (!found) exit 1 }' "$$f.candidate.elf.txt"; \
+	done
+	sha256sum $(CURRENT_CANDIDATE) > build/CURRENT_CANDIDATE_SHA256SUMS
+	sha256sum -c build/CURRENT_CANDIDATE_SHA256SUMS
+
+test-qemu: current-candidate-manifest
