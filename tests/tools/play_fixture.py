@@ -11,7 +11,7 @@ from pocketforge.catalog import compile_catalog
 from pocketforge.emulator import EmulatorError, read_map
 
 
-def generate(root, child):
+def generate(root, child, saver=None):
     emu = root / "emu"
     roms = root / "roms"
     emu.mkdir()
@@ -32,6 +32,11 @@ def generate(root, child):
     (root / "games.pfc").write_bytes(compile_catalog(games))
     (root / "replaced.pfc").write_bytes(compile_catalog(games[1:]))
     (root / "valid.pfem").write_text("PFEM 1\narcade\tfake\t\trecord\t{rom}\n")
+    if saver:
+        # Q30 desktop slice: a synthetic emulator that writes into PF_SAVE_DIR.
+        shutil.copy2(saver, emu / "saver")
+        (root / "saves").mkdir()
+        (root / "saving.pfem").write_text("PFEM 1\narcade\tsaver\t\tsave\t{rom}\n")
     (root / "failing.pfem").write_text("PFEM 1\narcade\tfake\t\t1\t{rom}\n")
     (root / "waiting.pfem").write_text("PFEM 1\narcade\tfake\t\tsleep\t{rom}\n")
     (root / "invalid.pfem").write_text("PFEM 1\nnes\tfake\t\t{rom}\nbroken\n")
@@ -81,9 +86,10 @@ def generate(root, child):
 
 def main():
     binary, child = map(Path, sys.argv[1:3])
+    saver = Path(sys.argv[3]) if len(sys.argv) > 3 else None
     with tempfile.TemporaryDirectory(dir="build") as tmp:
         root = Path(tmp).resolve()
-        generate(root, child)
+        generate(root, child, saver)
         env = dict(os.environ, SDL_VIDEODRIVER="dummy", PF_DESKTOP_TRACE=str(root / "trace"))
         subprocess.run([binary.resolve(), root], env=env, check=True)
 

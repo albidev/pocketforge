@@ -36,6 +36,10 @@ CONNECTED_SRC = sdk/src/connected.c sdk/src/keyboard.c $(QR_SRC)
 LAUNCHER_SRC = $(UI_SRC) $(LAUNCHER_CORE) $(CONNECTED_SRC) sdk/src/catalog.c $(GS_CORE_SRC)
 LAUNCHER_SRC += sdk/src/emulator.c sdk/src/registry.c
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
+# Q30 Gaming Runtime: portable registry/save path/session, then the host POSIX backend.
+GAMING_RUNTIME_SRC = sdk/src/gaming_registry.c sdk/src/save_path.c sdk/src/game_session.c
+GAMING_POSIX_SRC = sdk/src/save_posix.c sdk/src/game_posix.c
+GAMING_CHILD = build/gaming/fake-game-emulator
 GATEWAY_DIR = firmware/esp32/gateway
 GATEWAY_SRC = $(addprefix $(GATEWAY_DIR)/,native_client.c serial_transport.c wifi_scan.c \
 	provision.c wifi_adapter.c io_worker.c network_status.c profile_client.c pairing.c \
@@ -53,6 +57,7 @@ FILE_CALLS := $(FILE_CALLS)|opendir|readdir|closedir
 FILE_SYMBOLS = '(^|[ _])($(FILE_CALLS))(@|$$)'
 CATALOG_READ_SYMBOLS = '(^|[ _])(fopen|fread|fseek|ftell|fgetc|fclose)(@|$$)'
 PLAY_SRC = $(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c
+PLAY_SRC += $(GAMING_RUNTIME_SRC) $(GAMING_POSIX_SRC)
 PLAY_SRC += apps/graphics-demo/desktop_play.c tests/play_test.c
 .PHONY: test-play
 PLAY_DRIVER = $(PYTHON) tests/tools/play_fixture.py
@@ -94,7 +99,7 @@ test-launcher-portable:
 	@echo "launcher-portable: ok"
 DESKTOP_APPS = apps/graphics-demo/desktop_apps.c
 DESKTOP_SRC = $(DESKTOP_APPS) apps/graphics-demo/desktop.c apps/graphics-demo/desktop_play.c
-DESKTOP_SRC += sdk/src/runtime.c sdk/src/process_posix.c
+DESKTOP_SRC += sdk/src/runtime.c sdk/src/process_posix.c $(GAMING_RUNTIME_SRC) $(GAMING_POSIX_SRC)
 .PHONY: desktop test-graphics
 ifeq ($(PF_SECURE_CLIENT),1)
 GATEWAY_SRC += $(GATEWAY_DIR)/secure_provision.c
@@ -128,7 +133,7 @@ desktop:
 
 .PHONY: test-desktop-play-trace test-desktop-play-trace-san
 test-desktop-play-trace-san: TRACE_FLAGS = $(SANITIZE_FLAGS)
-test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD)
+test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD) $(GAMING_CHILD)
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) \
 		-Dmain=pf_test_desktop_main -DSDL_Init=pf_test_sdl_init \
@@ -139,11 +144,14 @@ test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD)
 		-Dpf_launcher_play_finished=pf_test_play_finished \
 		-Dclock_gettime=pf_test_clock_gettime \
 		-c apps/graphics-demo/desktop_play.c -o build/$@-play.o
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(TRACE_FLAGS) -Dpf_runtime_step=pf_test_step \
+		-c sdk/src/game_session.c -o build/$@-session.o
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GATEWAY_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) -pthread \
 		$(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c build/$@.o \
-		build/$@-play.o $(DESKTOP_APPS) $(DESKTOP_GATEWAY) tests/desktop_play_trace.c \
+		build/$@-play.o build/$@-session.o sdk/src/gaming_registry.c sdk/src/save_path.c \
+		$(GAMING_POSIX_SRC) $(DESKTOP_APPS) $(DESKTOP_GATEWAY) tests/desktop_play_trace.c \
 		-o build/$@ $$(pkg-config --libs sdl2) $(GATEWAY_CRYPTO_LIBS)
-	PYTHONPATH=src $(PLAY_DRIVER) build/$@ $(PLAY_CHILD)
+	PYTHONPATH=src $(PLAY_DRIVER) build/$@ $(PLAY_CHILD) $(GAMING_CHILD)
 
 test-graphics:
 	mkdir -p build
@@ -468,6 +476,67 @@ test-metadata-mipsel:
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(METADATA_SRC) -o build/metadata-test-mipsel
 	$(QEMU) build/metadata-test-mipsel $(METADATA_FIX)
 
+# Q30 Gaming Runtime: emulator registry, save directories, game session lifecycle.
+# Contract: docs/contracts/GAMING_RUNTIME.md. The portable test needs no file or process
+# calls; the host test drives the POSIX save backend and the Q21 process adapter with a
+# synthetic emulator in private temporary directories.
+GAMING_CORE_SRC = $(GAMING_RUNTIME_SRC) sdk/src/emulator.c sdk/src/catalog.c \
+	sdk/src/storage_id.c sdk/src/runtime.c
+GAMING_HOST_SRC = $(GAMING_CORE_SRC) $(GAMING_POSIX_SRC) sdk/src/storage.c \
+	sdk/src/process_posix.c tests/gaming_host_test.c
+GAMING_PROCESS_CALLS = '(^|[ _])(fork|vfork|execve|execv|execvp|posix_spawn|posix_spawnp|system|popen|access|chdir|mkdirat|fstatat|fdopendir)(@|$$)'
+
+.PHONY: test-gaming-runtime test-gaming-runtime-san test-gaming-runtime-mipsel
+.PHONY: test-gaming-runtime-frames test-gaming-runtime-frames-mipsel test-gaming-runtime-portable
+$(GAMING_CHILD): tests/tools/fake_game_emulator.c
+	mkdir -p build/gaming
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror tests/tools/fake_game_emulator.c -o $@
+test-gaming-runtime-frames: FRAME_CC = $(HOST_CC)
+test-gaming-runtime-frames-mipsel: FRAME_CC = $(CROSS_CC) $(CROSS_FLAGS)
+test-gaming-runtime-frames test-gaming-runtime-frames-mipsel:
+	mkdir -p build/gaming
+	@for src in $(GAMING_RUNTIME_SRC) $(GAMING_POSIX_SRC); do \
+		for opt in -O0 -O2 -Os; do \
+			$(FRAME_CC) $(GRAPHICS_FLAGS) $$opt -Wframe-larger-than=4096 \
+				-c $$src -o build/gaming/frame.o || exit 1; \
+		done; \
+	done
+# The portable units must not reference file, directory or process calls.
+test-gaming-runtime-portable:
+	mkdir -p build/gaming
+	@for src in $(GAMING_RUNTIME_SRC); do \
+		$(HOST_CC) $(GRAPHICS_FLAGS) -c $$src -o build/gaming/portable.o || exit 1; \
+		if nm -u build/gaming/portable.o | grep -E $(FILE_SYMBOLS); then \
+			echo "$$src: file call in a portable Gaming Runtime unit"; exit 1; fi; \
+		if nm -u build/gaming/portable.o | grep -E $(GAMING_PROCESS_CALLS); then \
+			echo "$$src: process call in a portable Gaming Runtime unit"; exit 1; fi; \
+	done
+	@echo "gaming-runtime-portable: no file or process imports"
+test-gaming-runtime: test-gaming-runtime-frames test-gaming-runtime-portable $(GAMING_CHILD)
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(GAMING_CORE_SRC) tests/gaming_runtime_test.c \
+		-o build/gaming/runtime-test
+	./build/gaming/runtime-test
+	$(HOST_CC) $(GRAPHICS_FLAGS) -pthread $(GAMING_HOST_SRC) -o build/gaming/host-test
+	./build/gaming/host-test $(CURDIR)/$(GAMING_CHILD)
+test-sanitize: test-gaming-runtime-san
+test-gaming-runtime-san: $(GAMING_CHILD)
+	mkdir -p build/gaming
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GAMING_CORE_SRC) tests/gaming_runtime_test.c \
+		-o build/gaming/runtime-test-san
+	./build/gaming/runtime-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) -pthread $(GAMING_HOST_SRC) \
+		-o build/gaming/host-test-san
+	./build/gaming/host-test-san $(CURDIR)/$(GAMING_CHILD)
+test-sdk-mipsel: test-gaming-runtime-mipsel
+test-gaming-runtime-mipsel: test-gaming-runtime-frames-mipsel
+	mkdir -p build/gaming
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GAMING_CORE_SRC) tests/gaming_runtime_test.c \
+		-o build/gaming/runtime-test-mipsel
+	$(QEMU) build/gaming/runtime-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) -pthread $(GAMING_HOST_SRC) \
+		-o build/gaming/host-test-mipsel
+	$(QEMU) build/gaming/host-test-mipsel --save-only
+
 # Required host checks (CI job "c-host"); see docs/CI.md.
 .PHONY: check
 CHECK_TARGETS = test-graphics test-launcher test-catalog test-storage test-gaming-state
@@ -475,7 +544,7 @@ CHECK_TARGETS += test-saved-lists test-play
 CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
 CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator test-process
 CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
-CHECK_TARGETS += test-metadata-host-cc
+CHECK_TARGETS += test-metadata-host-cc test-gaming-runtime
 .PHONY: test-packages
 test-packages:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p test_packages.py -v

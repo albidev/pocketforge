@@ -170,7 +170,8 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
             if(action>=0){
                 int private_view=pf_desktop_gateway_active(gateway,&state);
                 pf_desktop_gateway_input(gateway,&state,(pf_action)action);
-                pf_desktop_play(&state, options.emulator_root, options.rom_root, trace_file, &loop);
+                pf_desktop_play(&state, options.emulator_root, options.rom_root,
+                                options.save_root, trace_file, &loop);
                 pf_desktop_save_gaming_if_dirty(&state,options.gaming_root);
                 if (!desktop.running) {
                     break;

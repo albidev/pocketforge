@@ -57,4 +57,11 @@ pf_emulator_status pf_emulator_build(const pf_emulator_map *map, uint32_t system
                                      pf_emulator_span emulator_root, pf_emulator_span rom_root,
                                      pf_emulator_span relative, pf_emulator_plan *plan);
 
+/* Same expansion for an entry returned by pf_emulator_lookup on a parsed map. The row is not
+ * re-validated. NULL entry is INVALID, an empty entry NO_ADAPTER. Error clears plan. */
+pf_emulator_status pf_emulator_build_entry(const pf_emulator_entry *entry,
+                                           pf_emulator_span emulator_root,
+                                           pf_emulator_span rom_root, pf_emulator_span relative,
+                                           pf_emulator_plan *plan);
+
 #endif

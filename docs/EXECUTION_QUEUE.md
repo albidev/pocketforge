@@ -48,6 +48,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q27 | A02/D03 | DONE (PR #39 `40005db`) | Q05,Q11 | One sample for SDL and QEMU mipsel |
 | Q28 | D01 | READY (host only) | none | Malformed-image fixtures for `pf inspect` (#2) |
 | Q29 | W05 | READY (host only) | Q10,Q27 | Audio API, SDL backend; device needs Q12 (#6) |
+| Q30 | G07/G08/W04 | REVIEW (host + QEMU; physical in Q14) | Q07,Q10,Q20,Q21,Q24 | [Gaming Runtime](contracts/GAMING_RUNTIME.md): emulator registry, per-game saves, session lifecycle, desktop slice |
 | PF-INTEGRATION-001 | C01–C09/W08 | BLOCKED for merge | Q17 + owner-approved physical evidence | [ESP32 integration candidate](ESP32_INTEGRATION.md) |
 
 ## Physical lab reconciliation (2026-12-08)
@@ -2722,3 +2723,20 @@ All 28 mutants were killed (mutant, site: killing test):
 | Q22 | C01/D01 | BLOCKED | Q12 or Q21 + approval | Physical USB keyboard enumeration, key events, hotplug and power stability |
 
 See [findings and acceptance gates](HC1600_FIRMWARE_FINDINGS.md). These slices do not supersede existing tasks or authorize physical writes.
+
+## Q30 — Gaming Runtime foundation
+
+Branch `feat/pf-gaming-runtime-foundation`. Independent of PF-STANDALONE-001 (#111): no
+standalone, framebuffer, input or Connected file changes.
+
+- Q30a registry: PFEM rows plus ID, ABI, source, stock verification, resources, priority
+  and extensions; discovery through a caller probe; deterministic selection with explicit
+  unavailable and unsupported states.
+- Q30b saves: deterministic collision-free per-game directories, non-creating assessment,
+  symlink-refusing preparation; no save file is ever written, renamed or deleted.
+- Q30c session: Q07 ID check, launch validation order, `PF_SAVE_DIR`, Q10 coordinator via
+  an injected host, post-run save reassessment; desktop Details Play runs through it.
+- Evidence: `make check`, `make test-sanitize` and `test-gaming-runtime-mipsel` pass locally;
+  CI pending until the PR runs. Checklist: [GAMING_RUNTIME_ACCEPTANCE.md](GAMING_RUNTIME_ACCEPTANCE.md).
+- Open: Q14 physical launch/return/save regression; stock emulator independent-load
+  verification; device `pf_game_host` (standalone integration); HC1600 save root.

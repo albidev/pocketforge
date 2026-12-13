@@ -21,7 +21,8 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
 
 const pf_emulator_map *pf_desktop_load_emulators(pf_desktop_emulators *storage,
                                                  const char *file, FILE *err);
+/* save_root NULL launches without a save directory (no PF_SAVE_DIR). */
 void pf_desktop_play(pf_launcher *state, const char *emulator_root, const char *rom_root,
-                     FILE *trace, const pf_desktop_play_loop *loop);
+                     const char *save_root, FILE *trace, const pf_desktop_play_loop *loop);
 
 #endif

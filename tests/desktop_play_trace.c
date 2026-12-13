@@ -29,6 +29,8 @@ static unsigned samples;
 static uint64_t start_sample;
 static uint64_t second_sample;
 static const long deadline_ms = 21600000;
+static const char *save_line; /* Q30: expected action=play-saves line, or NULL */
+static char *save_root;
 
 static unsigned payloads_released;
 static unsigned payloads_queued;
@@ -271,6 +273,9 @@ static void check_trace(enum input events, const char *expected)
         const char *result_hash = "d72efcf7";
         if (expected) {
             expect_line(trace, expected);
+            if (save_line) {
+                expect_line(trace, save_line);
+            }
             if (!strcmp(expected, success)) {
                 has_history = 1;
                 result_hash = "4cb5c8da";
@@ -292,13 +297,13 @@ static void run(char *map, long elapsed, enum input events, const char *expected
     char *roms = realpath("roms", NULL);
     CHECK(emu && roms);
     char *args[] = {"desktop", "games.pfc", "--gaming-root", "store", "--emulators", map,
-                    "--emulator-root", emu, "--rom-root", roms, NULL};
+                    "--emulator-root", emu, "--rom-root", roms, "--save-root", save_root, NULL};
     input = events;
     samples = 0;
     payloads_released = 0;
     payloads_queued = 0;
     elapsed_ms = elapsed;
-    CHECK(pf_desktop_run(10, args, trace_clock, trace_delay) == 0);
+    CHECK(pf_desktop_run(save_root ? 12 : 10, args, trace_clock, trace_delay) == 0);
     CHECK(payloads_released == payloads_queued);
     free(roms);
     free(emu);
@@ -314,6 +319,64 @@ static void run(char *map, long elapsed, enum input events, const char *expected
     CHECK(pf_gs_load(&store, "store") == PF_GS_OK);
     CHECK(store.history_count == 1 && store.history[0].play_count == count);
     CHECK(!strcmp(store.history[0].game_id, "game:v1:main:0:- '\";$ test.zip"));
+}
+
+/* Q30 desktop vertical slice: Gaming -> Platform -> Games -> Details -> Play -> emulator
+ * running with PF_SAVE_DIR -> exit -> Details, twice. The second launch must find the first
+ * save and extend it; nothing is deleted or rewritten by PocketForge. */
+static size_t read_slot(const char *path, char *out, size_t size)
+{
+    FILE *slot = fopen(path, "rb");
+    if (!slot) {
+        return 0;
+    }
+    size_t n = fread(out, 1, size - 1u, slot);
+    out[n] = '\0';
+    CHECK(fclose(slot) == 0);
+    return n;
+}
+
+static unsigned test_save_slice(void)
+{
+    if (access("saving.pfem", F_OK) != 0) {
+        return 0; /* driver run without the Q30 saver fixture */
+    }
+    save_root = realpath("saves", NULL);
+    CHECK(save_root);
+    char slot[4096];
+    CHECK(snprintf(slot, sizeof slot,
+                   "%s/main/arcade/-%%20%%27%%22%%3B%%24%%20test.zip%%save/slot.sav",
+                   save_root) < (int)sizeof slot);
+    char *rom = realpath("roms/- '\";$ test.zip", NULL);
+    CHECK(rom);
+    char expected_once[4096];
+    CHECK(snprintf(expected_once, sizeof expected_once, "%s\n", rom) <
+          (int)sizeof expected_once);
+    char bytes[8192];
+    CHECK(read_slot(slot, bytes, sizeof bytes) == 0);
+    save_line = "action=play-saves game=EXITED emulator=arcade before=ABSENT after=PRESENT "
+                "files=1 shrunk=0\n";
+    run("saving.pfem", -1, NORMAL, success, 7);
+    CHECK(read_slot(slot, bytes, sizeof bytes) == strlen(expected_once));
+    CHECK(!strcmp(bytes, expected_once));
+    save_line = "action=play-saves game=EXITED emulator=arcade before=PRESENT after=PRESENT "
+                "files=1 shrunk=0\n";
+    run("saving.pfem", -1, EXIT_BACK, success, 8);
+    CHECK(read_slot(slot, bytes, sizeof bytes) == 2u * strlen(expected_once));
+    CHECK(!strncmp(bytes, expected_once, strlen(expected_once)));
+    /* A save root that is not a directory fails before launch; the save is untouched. */
+    free(save_root);
+    save_root = realpath("games.pfc", NULL);
+    CHECK(save_root);
+    save_line = "action=play-saves game=SAVE emulator=arcade before=ROOT_MISSING after=NONE "
+                "files=0 shrunk=0\n";
+    run("saving.pfem", -1, NORMAL, "action=play status=ARGUMENT result=NONE\n", 8);
+    CHECK(read_slot(slot, bytes, sizeof bytes) == 2u * strlen(expected_once));
+    save_line = NULL;
+    free(save_root);
+    save_root = NULL;
+    free(rom);
+    return 3;
 }
 
 int pf_test_desktop_main(int argc, char **argv);
@@ -439,7 +502,9 @@ int main(int argc, char **argv)
     run("valid.pfem", -1, CLOCK_START, timeout, 5);
     run("valid.pfem", -1, CLOCK_POLL, timeout, 5);
     run("valid.pfem", -1, NORMAL, success, 6);
-    puts("desktop-play-trace: 18 SDL dummy runs, 6 successes, 3 cancels, 4 timeouts, "
-         "1 failed exit, 3 rejected maps, 1 main close");
+    unsigned save_runs = test_save_slice();
+    printf("desktop-play-trace: %u SDL dummy runs, %u successes, 3 cancels, 4 timeouts, "
+           "1 failed exit, 3 rejected maps, 1 main close, %u save-root runs\n", 18u + save_runs,
+           6u + (save_runs ? save_runs - 1u : 0u), save_runs);
     return 0;
 }

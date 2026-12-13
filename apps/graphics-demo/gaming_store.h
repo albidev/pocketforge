@@ -14,6 +14,7 @@ typedef struct {
     const char *emulator_file;
     const char *emulator_root;
     const char *rom_root;
+    const char *save_root;    /* Q30: per-game save directories; requires the emulator trio. */
 } pf_desktop_options;
 
 /* Matches "--name VALUE" or "--name=VALUE". A separate VALUE must not start with '-'
@@ -51,7 +52,8 @@ static int pf_desktop_parse_args(int argc,char **argv,pf_desktop_options *option
         {"--rom-root-id", &options->rom_root_id},
         {"--emulators", &options->emulator_file},
         {"--emulator-root", &options->emulator_root},
-        {"--rom-root", &options->rom_root}
+        {"--rom-root", &options->rom_root},
+        {"--save-root", &options->save_root}
     };
     for(int i=1;i<argc;i++){
         int matched = 0;
@@ -87,6 +89,12 @@ static int pf_desktop_parse_args(int argc,char **argv,pf_desktop_options *option
         if (err) {
             fputs("Supply --emulators FILE, --emulator-root DIR and --rom-root DIR together.\n",
                   err);
+        }
+        return 2;
+    }
+    if (options->save_root && !supplied) {
+        if (err) {
+            fputs("--save-root DIR requires --emulators, --emulator-root and --rom-root.\n", err);
         }
         return 2;
     }

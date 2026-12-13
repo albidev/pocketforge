@@ -183,6 +183,24 @@ pf_emulator_status pf_emulator_build(const pf_emulator_map *map, uint32_t system
     if (status != PF_EMULATOR_OK) {
         return status;
     }
+    return pf_emulator_build_entry(entry, emulator_root, rom_root, relative, plan);
+}
+
+pf_emulator_status pf_emulator_build_entry(const pf_emulator_entry *entry,
+                                           pf_emulator_span emulator_root,
+                                           pf_emulator_span rom_root, pf_emulator_span relative,
+                                           pf_emulator_plan *plan)
+{
+    if (!plan) {
+        return PF_EMULATOR_INVALID;
+    }
+    memset(plan, 0, sizeof(*plan));
+    if (!entry) {
+        return PF_EMULATOR_INVALID;
+    }
+    if (!entry->count) {
+        return PF_EMULATOR_NO_ADAPTER;
+    }
     if (!valid_root(emulator_root) || !valid_root(rom_root) ||
         !pf_storage_valid_relative(relative.data, relative.length)) {
         return PF_EMULATOR_INVALID;

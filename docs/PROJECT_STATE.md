@@ -358,6 +358,7 @@ Snapshot: 2026-12-06. Reconcile with current git and test evidence at session st
 | tests/tools/launcher_snap.c, tests/e2e/launcher_cua.py | Launcher state renderer (PPM, e2e oracle) and cua-driver desktop e2e (local, macOS) |
 | docs/contracts/PFC1.md | Normative catalog wire contract and validation status |
 | docs/contracts/STORAGE.md, sdk/include/pf_storage.h, sdk/src/storage_id.c, sdk/src/storage.c, src/pocketforge/storage.py | Q07 storage contract: pure C11 ID derivation (`storage_id.c`), POSIX file primitives (`storage.c`), host mirror |
+| docs/contracts/GAMING_RUNTIME.md, sdk/include/pf_gaming_registry.h, pf_save.h, pf_game_session.h, pf_game_posix.h | Q30 Gaming Runtime: emulator registry (`gaming_registry.c`), save paths (`save_path.c`) and POSIX backend (`save_posix.c`), game session (`game_session.c`), host backend (`game_posix.c`) |
 | boards/ | Board evidence and profiles |
 
 ## Known gaps
@@ -375,6 +376,10 @@ pushes and nightly, so a macOS-only regression surfaces after merge. Toolchain p
 digest and Debian snapshot with a verified lock and byte-repeatable cross builds (Q11,
 docs/TOOLCHAIN.md); QEMU emulates a 74Kf, while device FPU presence (74Kc) is unverified. No
 physical deployment approval implied.
+Q30 Gaming Runtime is host- and QEMU-tested only: process launches are host-only (no
+nested `execve` under qemu-user), no stock emulator is verified loadable by an independent
+process, and the HC1600 save root is unconfirmed. Physical launch/return/save regression
+stays in Q14 ([checklist](GAMING_RUNTIME_ACCEPTANCE.md)).
 Package store placement is a hypothesis until device logs exist: packages and rollback need a
 filesystem with atomic rename (ext4); FAT/exFAT is treated as an import inbox only (Q15c).
 
