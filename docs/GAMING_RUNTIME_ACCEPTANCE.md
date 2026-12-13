@@ -20,8 +20,13 @@ acceptance.
 - [x] Save path encoding: case, `%`, leading and trailing dots, non-ASCII bytes, component
       255/256, whole path, buffer N/N-1, root 1023/1024
 - [x] `PF_SAVE_DIR` string exactly at the 1023-byte Q21 bound and one byte past it
-- [x] Save root is never created; symlinked components and files in the way are refused; read-only
-      parents report `READ_ONLY` (`gaming_host_test`)
+- [x] Save root is never created; a symlinked root resolves to its target; symlinks at every
+      level below it are refused; read-only parents report `READ_ONLY` (`gaming_host_test`)
+- [x] Save backend rejects component 256 as `LIMIT`, never truncates; accepts the longest
+      `pf_save_path` suffix; invalid grammar and path limits agree in prepare and assess
+- [x] `pf_game_prepare` checks Q21 argv/cwd/`PF_SAVE_DIR` string and vector bounds before ROM
+      probing or save callbacks; 1023 bytes fit and 1024 returns `PLAN` without creation
+
 - [x] Existing save keeps inode, size, mtime and bytes across repeated prepare
 - [x] Assessment never creates; symlink targets are not counted; entry bound 4096/4097 and depth
       bound 8 set `truncated`
@@ -35,7 +40,11 @@ acceptance.
 - [x] Truncating emulator is flagged `save_shrunk`, never repaired
 - [x] Portable units import no file or process call; frames ≤ 4096 bytes at `-O0/-O2/-Os`
 - [x] ASan/UBSan (`test-gaming-runtime-san`)
-- [x] Q24 regression: `test-play` 1090 checks and `test-desktop-play-trace` unchanged outcomes
+- [x] Q24 regression: `test-play` passes 1,090 host checks including process cases; the QEMU
+      `--portable` subset passes 646 checks with no host process cases
+- [x] Desktop trace pins pre-launch discovery rejection (`ARGUMENT/NONE`) for a 0644 and missing
+      executable, keeps actual failed-game outcomes as `FAILED`, preserves gaming history and
+      existing Details frame hashes
 - [x] Desktop slice: SDL dummy Gaming → Platforms → Games → Details → Play → emulator →
       Details with `--save-root`, twice, plus a refused save root
 

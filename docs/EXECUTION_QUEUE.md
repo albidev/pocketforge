@@ -2733,11 +2733,21 @@ standalone, framebuffer, input or Connected file changes.
   and extensions; discovery through a caller probe; deterministic selection with explicit
   unavailable and unsupported states.
 - Q30b saves: deterministic collision-free per-game directories, non-creating assessment,
-  symlink-refusing preparation; no save file is ever written, renamed or deleted.
-- Q30c session: Q07 ID check, launch validation order, `PF_SAVE_DIR`, Q10 coordinator via
-  an injected host, post-run save reassessment; desktop Details Play runs through it.
-- Evidence: `make check`, `make test-sanitize` and `test-sdk-mipsel` (pinned image) pass
-  locally; CI all green on PR #116 head `0cfa3da` (run 49090984086).
+  canonicalized existing save root (including configured symlink roots), and no symlink below
+  that root; validates suffix grammar and component/path bounds without truncation.
+- Q30c session: Q07 ID check, launch validation order, Q21 argv/cwd/environment bounds before
+  ROM probing or save callbacks, `PF_SAVE_DIR`, Q10 coordinator via an injected host, post-run
+  save reassessment; desktop Details Play runs through it.
+- Q24 discovery compatibility: executable/core discovery failures reject before launch with
+  `ARGUMENT/NONE` rather than adapter-time `ADAPTER/FAILED`; real failed-game outcomes remain
+  `FAILED`, while the discovery rejection leaves history and Details frame hashes unchanged;
+  the SDL trace pins 0644 and missing executables.
+- Q24 evidence scopes: host `test-play` covers 1,090 checks including process cases; QEMU's
+  `--portable` subset covers 646 checks and zero host process cases.
+- Evidence: local `make check`, `make test-sanitize`, desktop build/frame/trace targets and
+  pinned `pocketforge-mips:ci make test-sdk-mipsel` pass. Full Python discovery passes 426 tests
+  with two Linux-only skips. Q24 process lifecycle is host-only; QEMU runs the 646-check
+  `--portable` subset with zero host process cases.
   Contract: [GAMING_RUNTIME.md](contracts/GAMING_RUNTIME.md).
   Checklist: [GAMING_RUNTIME_ACCEPTANCE.md](GAMING_RUNTIME_ACCEPTANCE.md).
 - Open: Q14 physical launch/return/save regression; stock emulator independent-load

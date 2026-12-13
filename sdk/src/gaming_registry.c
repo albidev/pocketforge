@@ -269,8 +269,8 @@ pf_emu_status pf_emu_registry_discover(pf_emu_registry *registry,
     if (!usable(registry) || !valid_root(emulator_root) || !probe || !probe->file) {
         return PF_EMU_INVALID;
     }
-    memset(registry->emulator_root, 0, sizeof registry->emulator_root);
-    memcpy(registry->emulator_root, emulator_root.data, emulator_root.length);
+    memmove(registry->emulator_root, emulator_root.data, emulator_root.length);
+    registry->emulator_root[emulator_root.length] = '\0';
     registry->discovering = 1;
     for (size_t i = 0; i < registry->count; i++) {
         registry->records[i].state = PF_EMU_STATE_UNPROBED;
@@ -286,6 +286,9 @@ pf_emu_status pf_emu_registry_discover(pf_emu_registry *registry,
  * starts the component or ends the path. Otherwise the ROM has no extension. */
 static pf_emulator_span rom_extension(pf_emulator_span relative)
 {
+    if (!relative.data || !relative.length) {
+        return (pf_emulator_span){NULL, 0};
+    }
     size_t start = 0;
     size_t dot = 0;
     int found = 0;

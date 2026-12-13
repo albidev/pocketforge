@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <inttypes.h>
 #include <time.h>
@@ -381,6 +382,19 @@ static unsigned test_save_slice(void)
 
 int pf_test_desktop_main(int argc, char **argv);
 
+static void test_discovery_rejections(void)
+{
+    const char *rejected = "action=play status=ARGUMENT result=NONE\n";
+    struct stat info;
+    CHECK(stat("emu/fake", &info) == 0);
+    CHECK(chmod("emu/fake", 0644) == 0);
+    run("valid.pfem", -1, NORMAL, rejected, 1);
+    CHECK(chmod("emu/fake", 0755) == 0);
+    CHECK(rename("emu/fake", "emu/fake-missing") == 0);
+    run("valid.pfem", -1, NORMAL, rejected, 1);
+    CHECK(rename("emu/fake-missing", "emu/fake") == 0);
+}
+
 static void run_apps_trace(int argc, char **argv, const char *screen, const char *hash)
 {
     CHECK(pf_test_desktop_main(argc, argv) == 0);
@@ -483,6 +497,7 @@ int main(int argc, char **argv)
     const char *timeout = "action=play status=TIMEOUT result=TIMEOUT\n";
     const char *cancel = "action=play status=CANCELLED result=CANCELLED\n";
     run("valid.pfem", -1, NORMAL, success, 1);
+    test_discovery_rejections();
     run("failing.pfem", -1, NORMAL, failed, 1);
     run("invalid.pfem", -1, NORMAL, NULL, 1);
     alarm(3);

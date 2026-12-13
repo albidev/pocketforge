@@ -514,6 +514,12 @@ test-gaming-runtime-portable:
 			echo "$$src: process call in a portable Gaming Runtime unit"; exit 1; fi; \
 	done
 	@echo "gaming-runtime-portable: no file or process imports"
+	@grep -Eq '^#define DIR_FLAGS .*O_CLOEXEC' sdk/src/save_posix.c || \
+		{ echo "save_posix.c: directory open flags need O_CLOEXEC"; exit 1; }
+	@for src in sdk/src/save_posix.c sdk/src/game_posix.c; do \
+		if grep -E 'open(at)?\(' $$src | grep -Ev 'O_CLOEXEC|DIR_FLAGS'; then \
+			echo "$$src: open call without O_CLOEXEC"; exit 1; fi; \
+	done
 test-gaming-runtime: test-gaming-runtime-frames test-gaming-runtime-portable $(GAMING_CHILD)
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GAMING_CORE_SRC) tests/gaming_runtime_test.c \
 		-o build/gaming/runtime-test

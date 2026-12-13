@@ -130,7 +130,7 @@ component gets the `%save` suffix. Consequences:
 | save root | absolute, ≤ 1023 bytes (`PF_SAVE_MAX_ROOT`) | `INVALID` |
 | encoded component | ≤ 255 bytes (`PF_SAVE_MAX_COMPONENT`) | `LIMIT` |
 | whole path + NUL | ≤ 4096 bytes (`PF_SAVE_PATH_CAPACITY`) or the caller's buffer | `LIMIT` |
-| `PF_SAVE_DIR=` + path | ≤ 1023 bytes (Q21 string bound) | session reports `SAVE` / `LIMIT` |
+| `PF_SAVE_DIR=` + path | ≤ 1023 bytes (Q21 string bound) | `PLAN` / `PF_EMULATOR_LIMIT` |
 
 On every error the output is `""` and the offset is 0.
 
@@ -138,12 +138,19 @@ On every error the output is `""` and the offset is 0.
 
 `pf_save_prepare(root, relative, &created)`:
 
-- Never creates the save root. Missing or not a directory → `ROOT_MISSING`.
-- Walks components with `O_DIRECTORY | O_NOFOLLOW` relative to the previous
-  directory. A symlink or non-directory in the way → `UNSAFE`; nothing is
-  created through it.
-- Creates missing components with mode `0700` and counts them in `created`,
-  including partial progress on error.
+- The caller's complete relative suffix is checked before filesystem access: no empty, `.` or
+  `..` component; every encoded component is 1–255 bytes; no component is truncated. Length
+  violations return `LIMIT`, while grammar violations return `INVALID` from both APIs.
+- The root must already be a directory; missing or non-directory roots return `ROOT_MISSING`.
+  The root is canonicalized once with `realpath`, so an explicitly configured symlinked root is
+  accepted and resolved. No symlink is allowed below that canonical root: each component is
+  opened with `O_DIRECTORY | O_NOFOLLOW` relative to the previous descriptor. A symlink or
+  non-directory below the root is `UNSAFE`.
+- The canonical root and complete suffix together must fit `PF_SAVE_PATH_CAPACITY`; the backend
+  accepts the longest suffix that `pf_save_path` can produce without imposing Q07's raw-ROM
+  1023-byte limit on its encoded output.
+- Creates missing components with mode `0700` and counts them in `created`, including partial
+  progress on error.
 - `EROFS`, `EACCES`, `EPERM` → `READ_ONLY`; other errors → `IO`.
 
 `pf_save_assess(root, relative, &presence, &inventory)` never creates
@@ -191,14 +198,18 @@ first failure finishes the session without starting anything:
 | 2 | Q07 ID equality | `ID_MISMATCH` | — |
 | 3 | emulator selection | `NO_EMULATOR`¹ | `selection`, `emulator_id`, `emulator_state` |
 | 4 | PFEM expansion against the discovered emulator root | `PLAN` | `plan` |
-| 5 | ROM probe through the host | `ROM_MISSING` | `rom` |
-| 6 | save path, assessment, preparation | `SAVE` | `save`, `save_before`, `inventory_before`² |
+| 5 | Q21 launch vector strings, argc/cwd and `PF_SAVE_DIR` length | `PLAN` | `plan` |
+| 6 | ROM probe through the host | `ROM_MISSING` | `rom` |
+| 7 | save path, assessment, preparation | `SAVE` | `save`, `save_before`, `inventory_before`² |
 
 ¹ `INVALID_REQUEST` for a malformed `emulator_id`.
 ² Also `save_directories_created`.
 
-Checks 1–4 touch nothing. Check 5 only probes. Check 6 assesses before it
-creates, so `save_before` describes the state the player left.
+Checks 1–5 touch nothing. Check 6 only probes. Check 7 assesses before it
+creates, so `save_before` describes the state the player left. Check 5 applies
+Q21's string bound (`PF_PROCESS_STRING_MAX`) to every argv string, `cwd`, and
+`PF_SAVE_DIR=...`, and enforces the process-vector argc limit. A failure reports
+`PF_GAME_PLAN` / `PF_EMULATOR_LIMIT` before the ROM callback or save callbacks.
 
 The launch vector is the PFEM plan: `argv[0]` is the absolute executable,
 `cwd` is the emulator root, and the environment is exactly `LANG=C` plus
@@ -237,9 +248,12 @@ is how repeated launches work.
 
 `pf_desktop_play()` now runs Details Play through the session: it imports the
 loaded PFEM map into a registry with `HOST` ABI and all resources, discovers
-under `--emulator-root`, and passes `--save-root` when given. The Q24 trace line
-and outcome mapping are unchanged: any failure before launch is still
-`status=ARGUMENT result=NONE`. With `--save-root` the trace adds:
+under `--emulator-root`, and passes `--save-root` when given. For requests
+that pass registry discovery but fail before launch, Q24 reports
+`status=ARGUMENT result=NONE`. Discovery now also rejects unavailable executables
+or cores before launch as `ARGUMENT/NONE`, instead of the Q24 adapter-time
+`ADAPTER/FAILED`; this is the intentional trace change pinned below. With
+`--save-root` the trace adds:
 
 ```text
 action=play-saves game=<game status> emulator=<id|-> before=<presence|save status>
@@ -248,7 +262,13 @@ action=play-saves game=<game status> emulator=<id|-> before=<presence|save statu
 
 `--save-root` requires the `--emulators`/`--emulator-root`/`--rom-root` trio.
 Without it the environment remains exactly `LANG=C`, which existing PFEM
-emulators and the Q21 fixture rely on.
+emulators and the Q21 fixture rely on. An executable or core rejected during
+registry discovery is rejected before launch as `status=ARGUMENT result=NONE`
+instead of the Q24 adapter-time `status=ADAPTER result=FAILED`. A game that
+starts and then fails still records `FAILED`; a discovery rejection leaves the
+existing gaming-history row unchanged, and the Details frame hashes are
+unchanged. The desktop trace pins this behavior for both a 0644 executable and
+a missing executable.
 
 ## Native standalone integration path
 
@@ -283,7 +303,8 @@ No step above requires changing a Q30 header.
 | `test-gaming-runtime-frames[-mipsel]` | no frame above 4096 bytes at `-O0/-O2/-Os` | host, cross |
 | `test-gaming-runtime-mipsel` | portable suite and POSIX saves, `qemu-mipsel -cpu 74Kf` | QEMU |
 | `test-desktop-play-trace` | SDL dummy Details Play with `--save-root` | host |
-| `test-play` | Q24 Play regression through the session (1090 checks) | host, QEMU |
+| `test-play` | Q24 Play regression through the session (1,090 checks, host process cases) | host |
+| `test-play-mipsel` | Portable Q24: 646 checks, no host process cases | QEMU |
 
 The real-child lifecycle uses `tests/tools/fake_game_emulator.c`. The desktop trace runs the
 save slice twice plus one refused save root.

@@ -1,5 +1,6 @@
 /* Q30b host POSIX save backend: create missing directories and inventory existing saves.
  * Never deletes, renames, truncates or opens a save file (docs/contracts/GAMING_RUNTIME.md). */
+#define _XOPEN_SOURCE 700
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE
 #define _FILE_OFFSET_BITS 64
@@ -8,6 +9,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -31,29 +33,71 @@ static void close_keep_errno(int fd)
     errno = saved;
 }
 
-/* The save root itself may be an operator-chosen symlink; it is never created. */
-static pf_save_status open_root(const char *save_root, int *fd)
+static int valid_root(const char *save_root, size_t length)
 {
-    size_t length = save_root ? strlen(save_root) : 0;
-    if (!length || length > PF_SAVE_MAX_ROOT || save_root[0] != '/' ||
-        (length > 1 && !pf_storage_valid_relative(save_root + 1, length - 1))) {
-        return PF_SAVE_INVALID;
+    return length && length <= PF_SAVE_MAX_ROOT && save_root[0] == '/' &&
+           (length == 1 || pf_storage_valid_relative(save_root + 1, length - 1));
+}
+
+static pf_save_status resolve_root(const char *save_root, char **canonical)
+{
+    *canonical = realpath(save_root, NULL);
+    if (*canonical) {
+        return PF_SAVE_OK;
     }
-    *fd = open(save_root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    return errno == ENOENT || errno == ENOTDIR ? PF_SAVE_ROOT_MISSING : errno_status(errno);
+}
+
+static pf_save_status open_root(const char *canonical, int *fd)
+{
+    *fd = open(canonical, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (*fd >= 0) {
         return PF_SAVE_OK;
     }
-    if (errno == ENOENT || errno == ENOTDIR) {
-        return PF_SAVE_ROOT_MISSING;
-    }
-    return errno_status(errno);
+    return errno == ENOENT || errno == ENOTDIR ? PF_SAVE_ROOT_MISSING : errno_status(errno);
 }
 
-static int valid_relative(const char *relative)
+static pf_save_status validate_relative(const char *relative)
 {
-    size_t length = relative ? strlen(relative) : 0;
-    return length && length < PF_SAVE_PATH_CAPACITY &&
-           pf_storage_valid_relative(relative, length);
+    if (!relative) {
+        return PF_SAVE_INVALID;
+    }
+    size_t length = strnlen(relative, PF_SAVE_PATH_CAPACITY);
+    if (!length) {
+        return PF_SAVE_INVALID;
+    }
+    if (length == PF_SAVE_PATH_CAPACITY) {
+        return PF_SAVE_LIMIT;
+    }
+    if (relative[0] == '/' || relative[length - 1u] == '/') {
+        return PF_SAVE_INVALID;
+    }
+    size_t start = 0;
+    for (size_t i = 0; i <= length; i++) {
+        if (i < length && (relative[i] == '\\' || relative[i] == ':' ||
+                           (unsigned char)relative[i] < 0x20u)) {
+            return PF_SAVE_INVALID;
+        }
+        if (i < length && relative[i] != '/' &&
+            !((relative[i] >= 'a' && relative[i] <= 'z') ||
+              (relative[i] >= 'A' && relative[i] <= 'Z') ||
+              (relative[i] >= '0' && relative[i] <= '9') || relative[i] == '_' ||
+              relative[i] == '-' || relative[i] == '.' || relative[i] == '%')) {
+            return PF_SAVE_INVALID;
+        }
+        if (i == length || relative[i] == '/') {
+            size_t component = i - start;
+            if (!component || component > PF_SAVE_MAX_COMPONENT) {
+                return component ? PF_SAVE_LIMIT : PF_SAVE_INVALID;
+            }
+            if ((component == 1u && relative[start] == '.') ||
+                (component == 2u && relative[start] == '.' && relative[start + 1u] == '.')) {
+                return PF_SAVE_INVALID;
+            }
+            start = i + 1u;
+        }
+    }
+    return PF_SAVE_OK;
 }
 
 /* Copies the next component of relative starting at *cursor into name. */
@@ -68,9 +112,6 @@ static int next_component(const char *relative, size_t *cursor, char *name)
         end++;
     }
     size_t length = end - start;
-    if (length > PF_SAVE_MAX_COMPONENT) {
-        length = PF_SAVE_MAX_COMPONENT; /* unreachable for pf_save_path output */
-    }
     memcpy(name, relative + start, length);
     name[length] = '\0';
     *cursor = relative[end] == '/' ? end + 1u : end;
@@ -95,11 +136,32 @@ pf_save_status pf_save_prepare(const char *save_root, const char *relative, unsi
     if (created) {
         *created = 0;
     }
-    if (!valid_relative(relative)) {
+    pf_save_status status = validate_relative(relative);
+    if (status != PF_SAVE_OK) {
+        return status;
+    }
+    size_t root_input_length = save_root ? strlen(save_root) : 0;
+    if (!valid_root(save_root, root_input_length)) {
         return PF_SAVE_INVALID;
     }
+    size_t relative_length = strlen(relative);
+    if (root_input_length + (root_input_length > 1u) + relative_length >=
+        PF_SAVE_PATH_CAPACITY) {
+        return PF_SAVE_LIMIT;
+    }
+    char *canonical = NULL;
+    status = resolve_root(save_root, &canonical);
+    if (status != PF_SAVE_OK) {
+        return status;
+    }
+    size_t root_length = strlen(canonical);
+    if (root_length + (root_length > 1u) + relative_length >= PF_SAVE_PATH_CAPACITY) {
+        free(canonical);
+        return PF_SAVE_LIMIT;
+    }
     int fd = -1;
-    pf_save_status status = open_root(save_root, &fd);
+    status = open_root(canonical, &fd);
+    free(canonical);
     if (status != PF_SAVE_OK) {
         return status;
     }
@@ -209,11 +271,35 @@ pf_save_status pf_save_assess(const char *save_root, const char *relative,
     if (inventory) {
         memset(inventory, 0, sizeof *inventory);
     }
-    if (!presence || !inventory || !valid_relative(relative)) {
+    if (!presence || !inventory) {
         return PF_SAVE_INVALID;
     }
+    pf_save_status status = validate_relative(relative);
+    if (status != PF_SAVE_OK) {
+        return status;
+    }
+    size_t root_input_length = save_root ? strlen(save_root) : 0;
+    if (!valid_root(save_root, root_input_length)) {
+        return PF_SAVE_INVALID;
+    }
+    size_t relative_length = strlen(relative);
+    if (root_input_length + (root_input_length > 1u) + relative_length >=
+        PF_SAVE_PATH_CAPACITY) {
+        return PF_SAVE_LIMIT;
+    }
+    char *canonical = NULL;
+    status = resolve_root(save_root, &canonical);
+    if (status != PF_SAVE_OK) {
+        return status;
+    }
+    size_t root_length = strlen(canonical);
+    if (root_length + (root_length > 1u) + relative_length >= PF_SAVE_PATH_CAPACITY) {
+        free(canonical);
+        return PF_SAVE_LIMIT;
+    }
     int fd = -1;
-    pf_save_status status = open_root(save_root, &fd);
+    status = open_root(canonical, &fd);
+    free(canonical);
     if (status != PF_SAVE_OK) {
         return status;
     }

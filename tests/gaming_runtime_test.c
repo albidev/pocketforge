@@ -4,6 +4,7 @@
 #include "pf_game_session.h"
 #include "pf_gaming_registry.h"
 #include "pf_save.h"
+#include "pf_process.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -226,10 +227,12 @@ static void test_registry_discover(void)
                                                          PF_RUNTIME_RES_BIT(1)) == PF_EMU_OK);
     pf_emu_descriptor d = descriptor("unknown", GB);
     d.abi = PF_EMU_ABI_UNKNOWN;
+    d.source = PF_EMU_SOURCE_STOCK;
     d.resources = 1u;
     CHECK(pf_emu_registry_add(&registry, &d) == PF_EMU_OK);
     d = descriptor("mips", GB);
     d.abi = PF_EMU_ABI_MIPSEL_O32_HF;
+    d.source = PF_EMU_SOURCE_STOCK;
     d.resources = 1u;
     CHECK(pf_emu_registry_add(&registry, &d) == PF_EMU_OK);
     d = descriptor("stock", GB);
@@ -313,6 +316,12 @@ static void test_registry_discover(void)
     CHECK(p.reentry[0] == PF_EMU_REENTRANT && p.reentry[1] == PF_EMU_REENTRANT &&
           p.reentry[2] == PF_EMU_REENTRANT);
     CHECK(!registry.discovering && strcmp(registry.emulator_root, "/emu") == 0);
+    p = (probe_script){PF_EMU_PROBE_REGULAR, PF_EMU_PROBE_REGULAR, 0, 0, NULL, {0}, {0}};
+    CHECK(pf_emu_registry_discover(&registry,
+          (pf_emulator_span){registry.emulator_root, strlen(registry.emulator_root)},
+          &probe) == PF_EMU_OK);
+    CHECK(strcmp(registry.emulator_root, "/emu") == 0);
+    CHECK(registry.records[4].state == PF_EMU_STATE_AVAILABLE);
 }
 
 static void discover_all(pf_emu_registry *r, pf_emu_probe_result result)
@@ -340,8 +349,11 @@ static void test_accepts(void)
     CHECK(!pf_emu_accepts(&record, span("game.")));
     CHECK(!pf_emu_accepts(&record, span("game.nesx")));
     CHECK(!pf_emu_accepts(&record, span("game.ne")));
-    CHECK(!pf_emu_accepts(&record, span("game")));
+    CHECK(pf_emu_accepts(&record, span("game")) == 0);
     CHECK(!pf_emu_accepts(&record, (pf_emulator_span){NULL, 3}));
+    CHECK(!pf_emu_accepts(&record, (pf_emulator_span){NULL, 0}));
+    record.extension_count = 0;
+    CHECK(pf_emu_accepts(&record, (pf_emulator_span){NULL, 0}));
 }
 
 static void test_select(void)
@@ -580,6 +592,7 @@ typedef struct {
     uint64_t bound_timeout;
     pf_game_session *reenter;
     pf_game_status reentry[4];
+    pf_game_status callback_reentry[4][4];
     char last_save_relative[PF_SAVE_PATH_CAPACITY];
     char last_save_root[PF_SAVE_MAX_ROOT + 1u];
     char last_rom_root[PF_EMULATOR_MAX_ROOT + 1u];
@@ -631,11 +644,22 @@ static const pf_runtime_adapter mock_adapter = {m_prepare, m_start, m_poll, m_ca
 
 static uint64_t m_clock(void *c) { return ((mock *)c)->now; }
 
+static void m_reenter_all(mock *m, size_t callback)
+{
+    if (m->reenter) {
+        m->callback_reentry[callback][0] = pf_game_prepare(m->reenter, NULL);
+        m->callback_reentry[callback][1] = pf_game_start(m->reenter);
+        m->callback_reentry[callback][2] = pf_game_step(m->reenter);
+        m->callback_reentry[callback][3] = pf_game_cancel(m->reenter);
+    }
+}
+
 static pf_emu_probe_result h_rom(void *c, const char *root, pf_emulator_span relative)
 {
     mock *m = c;
     CHECK(relative.length);
     snprintf(m->last_rom_root, sizeof m->last_rom_root, "%s", root);
+    m_reenter_all(m, 0);
     m->rom_calls++;
     return m->rom;
 }
@@ -645,9 +669,7 @@ static pf_save_status h_assess(void *c, const char *root, const char *relative,
     mock *m = c;
     snprintf(m->last_save_root, sizeof m->last_save_root, "%s", root);
     snprintf(m->last_save_relative, sizeof m->last_save_relative, "%s", relative);
-    if (m->reenter) {
-        m->reentry[0] = pf_game_prepare(m->reenter, NULL);
-    }
+    m_reenter_all(m, 1);
     m->assess_calls++;
     int after = m->assess_calls > 1;
     *presence = after ? m->presence_after : m->presence_before;
@@ -658,8 +680,12 @@ static pf_save_status h_prepare(void *c, const char *root, const char *relative,
                                 unsigned *created)
 {
     mock *m = c;
-    CHECK(strcmp(root, m->last_save_root) == 0 && strcmp(relative, m->last_save_relative) == 0);
     m->prepare_calls++;
+    if (!m->reenter) {
+        CHECK(strcmp(root, m->last_save_root) == 0 &&
+              strcmp(relative, m->last_save_relative) == 0);
+    }
+    m_reenter_all(m, 2);
     *created = m->created;
     return m->prepare_saves;
 }
@@ -668,6 +694,7 @@ static void h_bind(void *c, pf_runtime *runtime, const pf_process_request *reque
 {
     mock *m = c;
     m->binds++;
+    m_reenter_all(m, 3);
     m->bound = request;
     m->bound_timeout = timeout_ms;
     pf_runtime_init(runtime, &mock_adapter, m, clock, clock_context, timeout_ms);
@@ -931,6 +958,33 @@ static void test_session_validation(void)
     CHECK(session.report.save == PF_SAVE_READ_ONLY && session.request.envp[1] == NULL);
 }
 
+static void test_session_process_string_bound(void)
+{
+    session_registry_setup();
+    char root[PF_EMULATOR_MAX_ROOT + 1u];
+    memset(root, 'r', PF_EMULATOR_MAX_ROOT);
+    root[0] = '/';
+    for (size_t i = 250; i < PF_EMULATOR_MAX_ROOT; i += 250) {
+        root[i] = '/';
+    }
+    pf_game_request r = nes_request();
+    r.relative = span("a.nes");
+    r.game_id = "game:v1:main:7:a.nes";
+    r.rom_root = (pf_emulator_span){root, PF_PROCESS_STRING_MAX - 6u};
+    mock m = fresh_mock();
+    start_session(&m);
+    CHECK(pf_game_prepare(&session, &r) == PF_GAME_OK);
+    CHECK(strlen(session.request.argv[3]) == PF_PROCESS_STRING_MAX);
+    root[PF_PROCESS_STRING_MAX - 6u] = 'r';
+    root[PF_PROCESS_STRING_MAX - 5u] = '\0';
+    r.rom_root = (pf_emulator_span){root, PF_PROCESS_STRING_MAX - 5u};
+    m = fresh_mock();
+    start_session(&m);
+    CHECK(pf_game_prepare(&session, &r) == PF_GAME_PLAN);
+    CHECK(session.report.plan == PF_EMULATOR_LIMIT);
+    CHECK(m.rom_calls == 0 && m.assess_calls == 0 && m.prepare_calls == 0);
+}
+
 static void test_session_save_env_bound(void)
 {
     /* PF_SAVE_DIR=<path> must fit PF_GAME_ENV_STRING_MAX (the Q21 string bound). */
@@ -955,8 +1009,8 @@ static void test_session_save_env_bound(void)
     save_root[root_length] = 's';
     save_root[root_length + 1u] = '\0';
     r.save_root = (pf_emulator_span){save_root, root_length + 1u};
-    CHECK(pf_game_prepare(&session, &r) == PF_GAME_SAVE);
-    CHECK(session.report.save == PF_SAVE_LIMIT && m.assess_calls == 0);
+    CHECK(pf_game_prepare(&session, &r) == PF_GAME_PLAN);
+    CHECK(session.report.plan == PF_EMULATOR_LIMIT && m.assess_calls == 0);
 }
 
 static void run_outcome(mock m, pf_game_status expected, pf_runtime_status runtime_status,
@@ -1030,7 +1084,23 @@ static void test_session_cancel_and_reentry(void)
     mock m = fresh_mock();
     pf_game_request r = nes_request();
     start_session(&m);
-    CHECK(pf_game_cancel(&session) == PF_GAME_BUSY); /* IDLE */
+    m.reenter = &session;
+    CHECK(pf_game_prepare(&session, &r) == PF_GAME_OK);
+    for (size_t callback = 0; callback < 3; callback++) {
+        for (size_t operation = 0; operation < 4; operation++) {
+            CHECK(m.callback_reentry[callback][operation] == PF_GAME_REENTRANT);
+        }
+    }
+    CHECK(pf_game_start(&session) == PF_GAME_OK);
+    for (size_t operation = 0; operation < 4; operation++) {
+        CHECK(m.callback_reentry[3][operation] == PF_GAME_REENTRANT);
+    }
+    m.reenter = NULL;
+    CHECK(pf_game_cancel(&session) == PF_GAME_CANCELLED);
+    /* Cancel while READY and RUNNING must not start another process. */
+    m = fresh_mock();
+    r = nes_request();
+    start_session(&m);
     CHECK(pf_game_step(&session) == PF_GAME_BUSY);
     CHECK(pf_game_start(&session) == PF_GAME_BUSY);
     /* Cancel while READY: nothing was bound or started. */
@@ -1077,6 +1147,13 @@ static void test_session_cancel_and_reentry(void)
     run_outcome(m, PF_GAME_EXITED, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
     CHECK(session.report.save_shrunk == 1);
     m.after.bytes = 100;
+    m.before.files = 2;
+    m.before.bytes = 100;
+    m.after.files = 1;
+    m.assess_after = PF_SAVE_OK;
+    run_outcome(m, PF_GAME_EXITED, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
+    CHECK(session.report.save_shrunk == 1);
+    m.after.files = 2;
     m.assess_after = PF_SAVE_IO;
     run_outcome(m, PF_GAME_EXITED, PF_RUNTIME_OK, PF_RUNTIME_RESULT_EXITED);
     CHECK(session.report.save_shrunk == 1 && session.report.save_after_status == PF_SAVE_IO);
@@ -1106,6 +1183,7 @@ int main(void)
     test_save_path();
     test_session_success();
     test_session_validation();
+    test_session_process_string_bound();
     test_session_save_env_bound();
     test_session_outcomes();
     test_session_cancel_and_reentry();

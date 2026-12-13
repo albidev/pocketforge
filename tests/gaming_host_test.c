@@ -67,30 +67,51 @@ static int exists(const char *relative)
     return lstat(path, &info) == 0;
 }
 
+static void remove_entry(int parent, const char *name)
+{
+    struct stat info;
+    if (fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) != 0) {
+        return;
+    }
+    if (S_ISDIR(info.st_mode)) {
+        int fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        CHECK(fd >= 0);
+        DIR *dir = fdopendir(fd);
+        CHECK(dir);
+        struct dirent *entry;
+        while ((entry = readdir(dir))) {
+            if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) {
+                remove_entry(dirfd(dir), entry->d_name);
+            }
+        }
+        CHECK(closedir(dir) == 0);
+        CHECK(unlinkat(parent, name, AT_REMOVEDIR) == 0);
+    } else {
+        CHECK(unlinkat(parent, name, 0) == 0);
+    }
+}
+
 static void remove_tree(const char *path)
 {
     struct stat info;
     if (lstat(path, &info) != 0) {
         return;
     }
-    if (S_ISDIR(info.st_mode)) {
-        chmod(path, 0700);
-        DIR *dir = opendir(path);
-        CHECK(dir);
-        struct dirent *entry;
-        while ((entry = readdir(dir))) {
-            if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) {
-                char child[2048];
-                CHECK(snprintf(child, sizeof child, "%s/%s", path, entry->d_name) <
-                      (int)sizeof child);
-                remove_tree(child);
-            }
-        }
-        closedir(dir);
-        CHECK(rmdir(path) == 0);
-    } else {
+    if (!S_ISDIR(info.st_mode)) {
         CHECK(unlink(path) == 0);
+        return;
     }
+    CHECK(chmod(path, 0700) == 0);
+    DIR *dir = opendir(path);
+    CHECK(dir);
+    struct dirent *entry;
+    while ((entry = readdir(dir))) {
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) {
+            remove_entry(dirfd(dir), entry->d_name);
+        }
+    }
+    CHECK(closedir(dir) == 0);
+    CHECK(rmdir(path) == 0);
 }
 
 static void fresh_base(void)
@@ -157,6 +178,15 @@ static void test_save_prepare(void)
     CHECK(info.st_mtime == original.st_mtime);
     /* NULL created is allowed. */
     CHECK(pf_save_prepare(saves, "main/nes/b%save", NULL) == PF_SAVE_OK);
+    /* A symlinked root resolves to its canonical target. */
+    make_dir("root-target");
+    link_or_move("root-target", "root-link", 1);
+    path_of(saves, sizeof saves, "root-link");
+    CHECK(pf_save_prepare(saves, "main/nes/root%save", &created) == PF_SAVE_OK);
+    CHECK(created == 3 && exists("root-target/main/nes/root%save"));
+    CHECK(pf_save_assess(saves, "main/nes/root%save", &(pf_save_presence){0},
+                         &(pf_save_inventory){0}) == PF_SAVE_OK);
+    path_of(saves, sizeof saves, "saves");
     /* A symlinked component is never followed or written through. */
     make_dir("elsewhere");
     link_or_move("elsewhere", "saves/card", 1);
@@ -164,6 +194,11 @@ static void test_save_prepare(void)
     CHECK(created == 0 && !exists("elsewhere/nes"));
     link_or_move("elsewhere", "saves/main/nes/c%save", 1);
     CHECK(pf_save_prepare(saves, "main/nes/c%save", &created) == PF_SAVE_UNSAFE);
+    link_or_move("elsewhere", "saves/main/link", 1);
+    CHECK(pf_save_prepare(saves, "main/link/deeper/save", &created) == PF_SAVE_UNSAFE);
+    CHECK(!exists("elsewhere/deeper"));
+    CHECK(symlink("missing-target", abs_path("dangling-root")) == 0);
+    CHECK(pf_save_prepare(abs_path("dangling-root"), "a", &created) == PF_SAVE_ROOT_MISSING);
     /* A regular file in the way is UNSAFE and left untouched. */
     write_text("saves/main/gb", "not a directory");
     CHECK(pf_save_prepare(saves, "main/gb/a%save", &created) == PF_SAVE_UNSAFE);
@@ -171,6 +206,15 @@ static void test_save_prepare(void)
     /* Partial creation is counted on error. */
     write_text("saves/main/snes-file", "x");
     CHECK(pf_save_prepare(saves, "new/snes/a%save", &created) == PF_SAVE_OK && created == 3);
+    if (geteuid() != 0) {
+        mode_t old_mask = umask(0300 | 0077);
+        CHECK(pf_save_prepare(saves, "partial/child/save", &created) == PF_SAVE_READ_ONLY);
+        umask(old_mask);
+        CHECK(created == 1 && exists("saves/partial"));
+        CHECK(!exists("saves/partial/child"));
+    } else {
+        puts("partial-creation permission test skipped: running as root");
+    }
     /* Read-only parent. Root bypasses permission bits, so the check needs a regular user. */
     if (geteuid() != 0) {
         make_dir("ro");
@@ -187,7 +231,46 @@ static void test_save_prepare(void)
     CHECK(pf_save_prepare(saves, "", &created) == PF_SAVE_INVALID);
     CHECK(pf_save_prepare(saves, "../escape", &created) == PF_SAVE_INVALID);
     CHECK(pf_save_prepare(saves, "a/../b", &created) == PF_SAVE_INVALID);
+    const char invalid_utf8[] = {(char)0xff, '\0'};
+    CHECK(pf_save_prepare(saves, invalid_utf8, &created) == PF_SAVE_INVALID);
+    char component[PF_SAVE_MAX_COMPONENT + 2u];
+    memset(component, 'c', PF_SAVE_MAX_COMPONENT + 1u);
+    component[PF_SAVE_MAX_COMPONENT] = '\0';
+    CHECK(pf_save_prepare(saves, component, &created) == PF_SAVE_OK);
+    char component_path[1024];
+    CHECK(snprintf(component_path, sizeof component_path, "%s/%s", saves, component) <
+          (int)sizeof component_path);
+    CHECK(created == 1 && lstat(component_path, &info) == 0 && S_ISDIR(info.st_mode));
+    component[PF_SAVE_MAX_COMPONENT] = 'c';
+    component[PF_SAVE_MAX_COMPONENT + 1u] = '\0';
+    CHECK(pf_save_prepare(saves, component, &created) == PF_SAVE_LIMIT);
+    CHECK(created == 0);
+    char overlong[PF_SAVE_MAX_COMPONENT + 2u];
+    memset(overlong, 'x', sizeof overlong - 1u);
+    overlong[sizeof overlong - 1u] = '\0';
+    CHECK(pf_save_prepare(saves, overlong, &created) == PF_SAVE_LIMIT);
+    CHECK(created == 0);
+    pf_save_presence presence;
+    pf_save_inventory inventory;
+    CHECK(pf_save_assess(saves, overlong, &presence, &inventory) == PF_SAVE_LIMIT);
+    CHECK(presence == PF_SAVE_ABSENT && inventory.files == 0);
     CHECK(!exists("escape"));
+}
+
+static void make_save_suffix(char *out, size_t length)
+{
+    size_t used = 0;
+    while (length - used > PF_SAVE_MAX_COMPONENT) {
+        size_t component = PF_SAVE_MAX_COMPONENT;
+        if (length - used - component == 1u) {
+            component--;
+        }
+        memset(out + used, 'x', component);
+        used += component;
+        out[used++] = '/';
+    }
+    memset(out + used, 'x', length - used);
+    out[length] = '\0';
 }
 
 static void test_save_assess(void)
@@ -199,9 +282,59 @@ static void test_save_assess(void)
     pf_save_presence presence = PF_SAVE_PRESENT;
     pf_save_inventory inventory;
     memset(&inventory, 0xff, sizeof inventory);
+    char max_path[PF_SAVE_PATH_CAPACITY];
+    char over_path[PF_SAVE_PATH_CAPACITY];
+    size_t max_suffix_length = PF_SAVE_PATH_CAPACITY - 2u - strlen(saves);
+    make_save_suffix(max_path, max_suffix_length);
+    CHECK(pf_save_assess(saves, max_path, &presence, &inventory) == PF_SAVE_OK);
+    CHECK(presence == PF_SAVE_ABSENT && !exists("saves/x"));
+    unsigned created = 0;
+    CHECK(pf_save_prepare(saves, max_path, &created) == PF_SAVE_OK && created > 0);
+    make_save_suffix(over_path, max_suffix_length + 1u);
+    CHECK(pf_save_assess(saves, over_path, &presence, &inventory) == PF_SAVE_LIMIT);
+    CHECK(presence == PF_SAVE_ABSENT && inventory.files == 0);
+    CHECK(pf_save_prepare(saves, over_path, &created) == PF_SAVE_LIMIT);
+    CHECK(created == 0);
     CHECK(pf_save_assess(saves, "main/nes/a%save", &presence, &inventory) == PF_SAVE_OK);
-    CHECK(presence == PF_SAVE_ABSENT && inventory.files == 0 && inventory.bytes == 0);
-    CHECK(!exists("saves/main")); /* assessment never creates */
+    char encoded_input[401];
+    memset(encoded_input, 'Z', 80);
+    for (size_t i = 80; i < 400; i += 80) {
+        encoded_input[i] = '/';
+        memset(encoded_input + i + 1u, 'Z', 79);
+    }
+    encoded_input[400] = '\0';
+    char derived[PF_SAVE_PATH_CAPACITY];
+    size_t offset;
+    CHECK(pf_save_path(saves, strlen(saves), "main", 7, encoded_input, 400, derived,
+                       sizeof derived, &offset) == PF_SAVE_OK);
+    const char *suffix = derived + offset;
+    CHECK(strlen(suffix) > 1023u);
+    CHECK(pf_save_assess(saves, suffix, &presence, &inventory) == PF_SAVE_OK);
+    CHECK(presence == PF_SAVE_ABSENT && !exists("saves/main"));
+    CHECK(pf_save_prepare(saves, suffix, NULL) == PF_SAVE_OK);
+    CHECK(pf_save_assess(saves, suffix, &presence, &inventory) == PF_SAVE_OK);
+    CHECK(presence == PF_SAVE_EMPTY);
+    char max_rom[PF_STORAGE_MAX_RELATIVE + 1u];
+    size_t max_used = 0;
+    for (unsigned part = 0; part < 11u; part++) {
+        size_t component_size = part == 10u ? 79u : 85u;
+        memset(max_rom + max_used, 'Q', component_size);
+        max_used += component_size;
+        max_rom[max_used++] = '/';
+    }
+    memset(max_rom + max_used, 'Q', 83u);
+    max_used += 83u;
+    CHECK(max_used == PF_STORAGE_MAX_RELATIVE);
+    max_rom[max_used] = '\0';
+    CHECK(pf_save_path("/", 1, "abcdefghijklmnopqrstuvwxyz012345", 13, max_rom,
+                       max_used, derived, sizeof derived, &offset) == PF_SAVE_OK);
+    const char *max_suffix = derived + offset;
+    CHECK(strlen(max_suffix) == 3096u);
+    CHECK(pf_save_assess(saves, max_suffix, &presence, &inventory) == PF_SAVE_OK);
+    CHECK(presence == PF_SAVE_ABSENT);
+    CHECK(pf_save_prepare(saves, max_suffix, NULL) == PF_SAVE_OK);
+    CHECK(pf_save_assess(saves, max_suffix, &presence, &inventory) == PF_SAVE_OK);
+    CHECK(presence == PF_SAVE_EMPTY);
     CHECK(pf_save_prepare(saves, "main/nes/a%save", NULL) == PF_SAVE_OK);
     CHECK(pf_save_assess(saves, "main/nes/a%save", &presence, &inventory) == PF_SAVE_OK);
     CHECK(presence == PF_SAVE_EMPTY && !inventory.truncated);
@@ -223,9 +356,14 @@ static void test_save_assess(void)
     CHECK(pf_save_assess(saves, "main/gb/a%save", &presence, &inventory) == PF_SAVE_UNSAFE);
     CHECK(pf_save_assess(abs_path("missing"), "a", &presence, &inventory) ==
           PF_SAVE_ROOT_MISSING);
+    CHECK(symlink("missing-target", abs_path("dangling-root")) == 0);
+    CHECK(pf_save_assess(abs_path("dangling-root"), "a", &presence, &inventory) ==
+          PF_SAVE_ROOT_MISSING);
     CHECK(pf_save_assess(saves, "a", NULL, &inventory) == PF_SAVE_INVALID);
     CHECK(pf_save_assess(saves, "a", &presence, NULL) == PF_SAVE_INVALID);
     CHECK(pf_save_assess(saves, "/a", &presence, &inventory) == PF_SAVE_INVALID);
+    const char invalid_utf8[] = {(char)0xff, '\0'};
+    CHECK(pf_save_assess(saves, invalid_utf8, &presence, &inventory) == PF_SAVE_INVALID);
     /* Depth bound: a directory at depth PF_SAVE_MAX_DEPTH is counted, not descended. */
     char deep[256] = "d";
     CHECK(pf_save_prepare(saves, deep, NULL) == PF_SAVE_OK);
@@ -402,6 +540,58 @@ static unsigned call_count(void)
     return lines;
 }
 
+static void check_quest_save(const char *expected)
+{
+    char actual[8192];
+    CHECK(read_text("saves/main/nes/games/%51uest.nes%save/slot.sav", actual,
+                    sizeof actual));
+    CHECK(strcmp(actual, expected) == 0);
+}
+
+static void prepare_long_rom_root(char *root, size_t target)
+{
+    size_t used = strlen(base);
+    CHECK(used < target);
+    memcpy(root, base, used);
+    while (used < target) {
+        root[used++] = '/';
+        size_t part = target - used;
+        if (part > 200u) {
+            part = 200u;
+        }
+        memset(root + used, 'r', part);
+        used += part;
+        root[used] = '\0';
+        if (mkdir(root, 0700) != 0) {
+            struct stat info;
+            CHECK(errno == EEXIST && stat(root, &info) == 0 && S_ISDIR(info.st_mode));
+        }
+    }
+}
+
+static void test_process_string_limit(const char *fake)
+{
+    lifecycle_setup(fake);
+    char root[PF_EMULATOR_MAX_ROOT + 1u];
+    prepare_long_rom_root(root, PF_PROCESS_STRING_MAX - 6u);
+    char rom[PF_STORAGE_MAX_PATH];
+    CHECK(snprintf(rom, sizeof rom, "%s/a.nes", root) < (int)sizeof rom);
+    write_text("roms/unused", "unused");
+    FILE *file = fopen(rom, "wb");
+    CHECK(file && fputs("synthetic ROM", file) >= 0 && fclose(file) == 0);
+    pf_game_request request = request_for(NES, "a.nes");
+    request.rom_root = span(root);
+    CHECK(pf_game_prepare(&session, &request) == PF_GAME_OK);
+    CHECK(strlen(session.request.argv[2]) == PF_PROCESS_STRING_MAX);
+    CHECK(session.report.save_directories_created == 3);
+    CHECK(pf_game_cancel(&session) == PF_GAME_CANCELLED);
+    prepare_long_rom_root(root, PF_PROCESS_STRING_MAX - 5u);
+    request.rom_root = span(root);
+    CHECK(pf_game_prepare(&session, &request) == PF_GAME_PLAN);
+    CHECK(session.report.plan == PF_EMULATOR_LIMIT);
+    CHECK(session.report.save_directories_created == 0);
+}
+
 static void test_lifecycle(const char *fake)
 {
     lifecycle_setup(fake);
@@ -430,11 +620,16 @@ static void test_lifecycle(const char *fake)
     size_t line = strlen(rom_root) + strlen("/games/Quest.nes\n");
     CHECK(session.report.inventory_before.bytes == line);
     CHECK(session.report.inventory_after.bytes == 2u * line);
+    char quest_snapshot[8192];
+    CHECK(read_text("saves/main/nes/games/%51uest.nes%save/slot.sav", quest_snapshot,
+                    sizeof quest_snapshot));
     CHECK(!session.report.save_shrunk && call_count() == 2);
     /* Nonzero exit and crash are reported; the launcher is restored each time. */
     CHECK(play(request_for(GB, "Tetrominoes.gb")) == PF_GAME_FAILED);
+    check_quest_save(quest_snapshot);
     CHECK(session.report.runtime_result == PF_RUNTIME_RESULT_FAILED);
     CHECK(play(request_for(GBA, "Crash.gba")) == PF_GAME_CRASHED);
+    check_quest_save(quest_snapshot);
     CHECK(session.report.runtime_result == PF_RUNTIME_RESULT_CRASHED);
     CHECK(call_count() == 4);
     /* SAVE_NONE exports no PF_SAVE_DIR (the fake exits 96 otherwise). */
@@ -460,6 +655,7 @@ static void test_lifecycle(const char *fake)
     /* Executable removed after discovery: the adapter reports a launch failure. */
     link_or_move("emu/bin/fake-game", "emu/bin/moved", 0);
     CHECK(play(request_for(NES, "games/Quest.nes")) == PF_GAME_LAUNCH);
+    check_quest_save(quest_snapshot);
     CHECK(session.report.runtime_result == PF_RUNTIME_RESULT_FAILED);
     link_or_move("emu/bin/moved", "emu/bin/fake-game", 0);
     /* Cancellation of a running game. */
@@ -474,9 +670,11 @@ static void test_lifecycle(const char *fake)
     CHECK(pf_game_cancel(&session) == PF_GAME_CANCELLED);
     CHECK(session.runtime.launcher_restored && posix.process.pid == 0);
     CHECK(session.report.runtime_result == PF_RUNTIME_RESULT_CANCELLED);
+    check_quest_save(quest_snapshot);
     /* Timeout. */
     sleeper.timeout_ms = 100;
     CHECK(play(sleeper) == PF_GAME_TIMEOUT);
+    check_quest_save(quest_snapshot);
     /* The original save survived every failure path above. */
     CHECK(read_text("saves/main/nes/games/%51uest.nes%save/slot.sav", text, sizeof text));
     CHECK(strlen(text) == 2u * (strlen(rom_root) + strlen("/games/Quest.nes\n")));
@@ -494,6 +692,7 @@ int main(int argc, char **argv)
     test_save_assess();
     test_save_entry_bound();
     if (!save_only) {
+        test_process_string_limit(argv[1]);
         test_lifecycle(argv[1]);
     }
     remove_tree(base);

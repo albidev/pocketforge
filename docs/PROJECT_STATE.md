@@ -380,6 +380,13 @@ Q30 Gaming Runtime is host- and QEMU-tested only: process launches are host-only
 nested `execve` under qemu-user), no stock emulator is verified loadable by an independent
 process, and the HC1600 save root is unconfirmed. Physical launch/return/save regression
 stays in Q14 ([checklist](GAMING_RUNTIME_ACCEPTANCE.md)).
+
+- Q30 review round 1: save-root canonicalization/no-follow traversal, full suffix bounds,
+  preflight Q21 vector validation, registry alias-safe rediscovery, NULL-span handling, desktop
+  discovery trace coverage and save lifecycle/re-entry/shrink regressions are host-tested.
+  Local `make check`, sanitizers, desktop trace and pinned MIPS/QEMU gates pass. Q24's 1,090
+  process-case checks are host-only; its QEMU `--portable` subset is 646 checks with no host
+  process cases. Physical validation and stock loading remain open.
 Package store placement is a hypothesis until device logs exist: packages and rollback need a
 filesystem with atomic rename (ext4); FAT/exFAT is treated as an import inbox only (Q15c).
 

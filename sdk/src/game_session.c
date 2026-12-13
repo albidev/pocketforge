@@ -2,6 +2,7 @@
  * Portable C11; all I/O goes through pf_game_host (docs/contracts/GAMING_RUNTIME.md). */
 #include "pf_game_session.h"
 #include "pf_storage.h"
+#include "pf_process.h"
 #include "storage_internal.h"
 #include <string.h>
 
@@ -115,19 +116,48 @@ static pf_game_status select_and_plan(pf_game_session *s, const pf_game_request 
     return PF_GAME_OK;
 }
 
+static pf_game_status validate_plan(pf_game_session *s, const pf_game_request *r)
+{
+    size_t argc = 0;
+    while (argc < PF_PROCESS_VECTOR_MAX && s->plan.argv[argc]) {
+        if (strlen(s->plan.argv[argc]) > PF_PROCESS_STRING_MAX) {
+            s->report.plan = PF_EMULATOR_LIMIT;
+            return PF_GAME_PLAN;
+        }
+        argc++;
+    }
+    if (argc != s->plan.argc || argc > PF_EMULATOR_MAX_ARGC ||
+        argc > PF_PROCESS_VECTOR_MAX) {
+        s->report.plan = PF_EMULATOR_LIMIT;
+        return PF_GAME_PLAN;
+    }
+    if (strlen(s->plan.cwd) > PF_PROCESS_STRING_MAX || strlen("LANG=C") > PF_PROCESS_STRING_MAX) {
+        s->report.plan = PF_EMULATOR_LIMIT;
+        return PF_GAME_PLAN;
+    }
+    if (r->save_mode == PF_GAME_SAVE_REQUIRED) {
+        s->report.save = pf_save_path(r->save_root.data, r->save_root.length, r->rom_root_id,
+                                      r->system, r->relative.data, r->relative.length,
+                                      s->save_path, sizeof s->save_path, &s->save_relative);
+        if (s->report.save != PF_SAVE_OK) {
+            return PF_GAME_OK;
+        }
+        size_t save_env_length = sizeof PF_GAME_SAVE_ENV - 1u + strlen(s->save_path);
+        if (save_env_length > PF_PROCESS_STRING_MAX) {
+            s->report.plan = PF_EMULATOR_LIMIT;
+            return PF_GAME_PLAN;
+        }
+    }
+    s->report.plan = PF_EMULATOR_OK;
+    return PF_GAME_OK;
+}
+
 static pf_game_status prepare_saves(pf_game_session *s, const pf_game_request *r)
 {
     memcpy(s->lang_env, "LANG=C", sizeof "LANG=C");
     s->envp[0] = s->lang_env;
     if (r->save_mode == PF_GAME_SAVE_NONE) {
         return PF_GAME_OK;
-    }
-    s->report.save = pf_save_path(r->save_root.data, r->save_root.length, r->rom_root_id,
-                                  r->system, r->relative.data, r->relative.length,
-                                  s->save_path, sizeof s->save_path, &s->save_relative);
-    size_t prefix = sizeof PF_GAME_SAVE_ENV - 1u;
-    if (s->report.save == PF_SAVE_OK && prefix + strlen(s->save_path) > PF_GAME_ENV_STRING_MAX) {
-        s->report.save = PF_SAVE_LIMIT;
     }
     if (s->report.save != PF_SAVE_OK) {
         return PF_GAME_SAVE;
@@ -146,6 +176,7 @@ static pf_game_status prepare_saves(pf_game_session *s, const pf_game_request *r
     if (s->report.save != PF_SAVE_OK) {
         return PF_GAME_SAVE;
     }
+    size_t prefix = sizeof PF_GAME_SAVE_ENV - 1u;
     memcpy(s->save_env, PF_GAME_SAVE_ENV, prefix);
     memcpy(s->save_env + prefix, s->save_path, strlen(s->save_path) + 1u);
     s->envp[1] = s->save_env;
@@ -171,6 +202,9 @@ pf_game_status pf_game_prepare(pf_game_session *s, const pf_game_request *r)
     pf_game_status status = check_request(s, r);
     if (status == PF_GAME_OK) {
         status = select_and_plan(s, r);
+    }
+    if (status == PF_GAME_OK) {
+        status = validate_plan(s, r);
     }
     if (status == PF_GAME_OK) {
         s->in_host = 1;
