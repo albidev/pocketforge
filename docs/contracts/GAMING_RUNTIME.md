@@ -9,17 +9,17 @@ any of them:
 
 | Existing contract | Q30 relies on it for |
 |---|---|
-| [EMULATOR.md](EMULATOR.md) (Q20 PFEM v1) | Launch vectors: executable, optional core, literal args, `{rom}`/`{core}`, no shell |
-| [PLAY.md](PLAY.md) (Q24) | Details Play request, `play_id`, outcome strings and history recording |
-| [RUNTIME.md](RUNTIME.md) (Q10) | One foreground owner, resource leases, restoration and result mapping |
-| [PROCESS.md](PROCESS.md) (Q21) | Host POSIX adapter: fork/execve, TERM/KILL, `LANG=C` environment, 1023-byte strings |
-| [STORAGE.md](STORAGE.md) (Q07) | Game ID `game:v1:<root>:<system>:<path>`, relative path rules, symlink-free joins |
+| [EMULATOR.md](EMULATOR.md) (Q20) | Launch vectors: exe, optional core, args, no shell |
+| [PLAY.md](PLAY.md) (Q24) | Details Play request, `play_id`, outcomes, history |
+| [RUNTIME.md](RUNTIME.md) (Q10) | One foreground owner, leases, restoration, results |
+| [PROCESS.md](PROCESS.md) (Q21) | fork/execve, TERM/KILL, `LANG=C`, 1023-byte strings |
+| [STORAGE.md](STORAGE.md) (Q07) | Game ID, relative path rules, symlink-free joins |
 | [GAMING_STATE.md](GAMING_STATE.md) | History keyed on the same Q07 game ID |
 
 | Q30 part | Header | Source | I/O |
 |---|---|---|---|
 | Q30a emulator registry | `pf_gaming_registry.h` | `gaming_registry.c` | none (caller probe) |
-| Q30b save directories | `pf_save.h` | `save_path.c` / `save_posix.c` | path: none; POSIX backend: host only |
+| Q30b save directories | `pf_save.h` | `save_path.c`, `save_posix.c` | path: none; POSIX: host |
 | Q30c game session | `pf_game_session.h` | `game_session.c` | none (injected `pf_game_host`) |
 | host backend | `pf_game_posix.h` | `game_posix.c` | host only |
 
@@ -41,10 +41,11 @@ a PFEM row plus metadata that the PFEM v1 file cannot express:
 | Field | Rule |
 |---|---|
 | `id` | 1–32 bytes, `[a-z0-9][a-z0-9._-]*`, unique (`DUPLICATE`) |
-| `map`, `system` | parsed PFEM map that outlives the registry; system `< PF_CATALOG_SYSTEM_COUNT`; a system without a row is `NO_ADAPTER` |
+| `map` | parsed PFEM map that outlives the registry |
+| `system` | `< PF_CATALOG_SYSTEM_COUNT`; a system without a PFEM row is `NO_ADAPTER` |
 | `abi` | `UNKNOWN`, `HOST`, `MIPSEL_O32_HF` |
 | `source` | `CONFIGURED` (PocketForge emulator root) or `STOCK` (stock firmware binary or core) |
-| `stock_load_verified` | nonzero only after an independent-process load test exists; stored as 0/1 |
+| `stock_load_verified` | nonzero only after an independent-process load test; stored 0/1 |
 | `resources` | nonzero subset of `PF_RUNTIME_RES_ALL` (display, input, audio) |
 | `priority` | 0–255, lower preferred; PFEM import uses 128 |
 | `extensions` | 0–8 entries, 1–15 bytes `[a-z0-9]+`, unique; zero entries accept every ROM |
@@ -67,8 +68,13 @@ fails a static check:
 | 2 | record ABI differs from the registry host ABI | `ABI_MISMATCH` |
 | 3 | `STOCK` source without `stock_load_verified` | `UNVERIFIED_STOCK` |
 | 4 | declared resources not all available on the host | `RESOURCES_UNAVAILABLE` |
-| 5 | executable probe: missing / not regular / not executable / error | `MISSING_EXECUTABLE` / `EXECUTABLE_NOT_REGULAR` / `EXECUTABLE_NOT_PERMITTED` / `PROBE_ERROR` |
-| 6 | core probe (rows with a core only): missing / not regular / other | `MISSING_CORE` / `CORE_NOT_REGULAR` / `PROBE_ERROR` |
+| 5a | executable probe: missing | `MISSING_EXECUTABLE` |
+| 5b | executable probe: not a regular file | `EXECUTABLE_NOT_REGULAR` |
+| 5c | executable probe: not executable | `EXECUTABLE_NOT_PERMITTED` |
+| 5d | executable probe: error or unknown result | `PROBE_ERROR` |
+| 6a | core probe (rows with a core only): missing | `MISSING_CORE` |
+| 6b | core probe: not a regular file | `CORE_NOT_REGULAR` |
+| 6c | core probe: any other result | `PROBE_ERROR` |
 | — | all passed | `AVAILABLE` |
 
 Check 3 is the guard for this rule: a stock frontend's emulator or core is
@@ -156,12 +162,12 @@ an existing root.
 
 | Field | Rule |
 |---|---|
-| `game_id` | must equal `pf_storage_game_id(rom_root_id, system, relative)`; otherwise `ID_MISMATCH` |
+| `game_id` | equals `pf_storage_game_id(rom_root_id, system, relative)`, else `ID_MISMATCH` |
 | `rom_root_id` | Q07 root ID; NULL means `main` |
 | `system` | PFC1 system ID |
 | `rom_root`, `relative` | absolute root ≤ 1023 bytes; Q07 relative path |
 | `emulator_id` | NULL for automatic selection |
-| `save_mode` | `REQUIRED` (`save_root` absolute, must exist) or `NONE` (no save directory, no `PF_SAVE_DIR`) |
+| `save_mode` | `REQUIRED` (absolute, existing `save_root`) or `NONE` (no `PF_SAVE_DIR`) |
 | `timeout_ms` | 0 means 6 hours, the Q24 desktop deadline |
 
 Requiring the Q07 ID means saves and history are keyed on the identity the
@@ -183,10 +189,13 @@ first failure finishes the session without starting anything:
 |---|---|---|---|
 | 1 | host callbacks, registry, clock, request fields | `INVALID_REQUEST` | — |
 | 2 | Q07 ID equality | `ID_MISMATCH` | — |
-| 3 | emulator selection | `NO_EMULATOR` (`INVALID_REQUEST` for a malformed ID) | `selection`, `emulator_id`, `emulator_state` |
+| 3 | emulator selection | `NO_EMULATOR`¹ | `selection`, `emulator_id`, `emulator_state` |
 | 4 | PFEM expansion against the discovered emulator root | `PLAN` | `plan` |
 | 5 | ROM probe through the host | `ROM_MISSING` | `rom` |
-| 6 | save path, assessment, then preparation | `SAVE` | `save`, `save_before`, `inventory_before`, `save_directories_created` |
+| 6 | save path, assessment, preparation | `SAVE` | `save`, `save_before`, `inventory_before`² |
+
+¹ `INVALID_REQUEST` for a malformed `emulator_id`.
+² Also `save_directories_created`.
 
 Checks 1–4 touch nothing. Check 5 only probes. Check 6 assesses before it
 creates, so `save_before` describes the state the player left.
@@ -233,7 +242,8 @@ and outcome mapping are unchanged: any failure before launch is still
 `status=ARGUMENT result=NONE`. With `--save-root` the trace adds:
 
 ```text
-action=play-saves game=<game status> emulator=<id|-> before=<presence|save status> after=<presence|save status|NONE> files=<n> shrunk=<0|1>
+action=play-saves game=<game status> emulator=<id|-> before=<presence|save status>
+  after=<presence|save status|NONE> files=<n> shrunk=<0|1>
 ```
 
 `--save-root` requires the `--emulators`/`--emulator-root`/`--rom-root` trio.
@@ -265,15 +275,18 @@ No step above requires changing a Q30 header.
 
 ## Validation
 
-| Target | Scope | Where verified |
+| Target | Scope | Verified on |
 |---|---|---|
-| `test-gaming-runtime` | portable registry/save-path/session tests with scripted adapter; POSIX save backend; full lifecycle with the Q21 adapter and `tests/tools/fake_game_emulator.c` | host |
+| `test-gaming-runtime` | portable suite, POSIX saves, real-child lifecycle | host |
 | `test-gaming-runtime-san` | the same under ASan/UBSan | host |
 | `test-gaming-runtime-portable` | no file/process imports in portable units | host |
-| `test-gaming-runtime-frames[-mipsel]` | no frame above 4096 bytes at `-O0/-O2/-Os` | host, mipsel cross |
-| `test-gaming-runtime-mipsel` | portable suite and POSIX save backend under `qemu-mipsel -cpu 74Kf` | QEMU |
-| `test-desktop-play-trace` | SDL dummy desktop: Gaming → Platforms → Games → Details → Play → emulator → Details with `--save-root`, twice, plus a refused root | host |
-| `test-play` | Q24 Play regression through the session (1090 checks) | host, QEMU (portable part) |
+| `test-gaming-runtime-frames[-mipsel]` | no frame above 4096 bytes at `-O0/-O2/-Os` | host, cross |
+| `test-gaming-runtime-mipsel` | portable suite and POSIX saves, `qemu-mipsel -cpu 74Kf` | QEMU |
+| `test-desktop-play-trace` | SDL dummy Details Play with `--save-root` | host |
+| `test-play` | Q24 Play regression through the session (1090 checks) | host, QEMU |
+
+The real-child lifecycle uses `tests/tools/fake_game_emulator.c`. The desktop trace runs the
+save slice twice plus one refused save root.
 
 Process launches are host-only. Under qemu-user, `execve` of a target binary
 is not translated without binfmt, so the QEMU host test runs with

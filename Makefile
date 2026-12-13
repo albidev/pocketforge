@@ -484,7 +484,9 @@ GAMING_CORE_SRC = $(GAMING_RUNTIME_SRC) sdk/src/emulator.c sdk/src/catalog.c \
 	sdk/src/storage_id.c sdk/src/runtime.c
 GAMING_HOST_SRC = $(GAMING_CORE_SRC) $(GAMING_POSIX_SRC) sdk/src/storage.c \
 	sdk/src/process_posix.c tests/gaming_host_test.c
-GAMING_PROCESS_CALLS = '(^|[ _])(fork|vfork|execve|execv|execvp|posix_spawn|posix_spawnp|system|popen|access|chdir|mkdirat|fstatat|fdopendir)(@|$$)'
+GAMING_PROCESS_NAMES = fork|vfork|execve|execv|execvp|posix_spawn|posix_spawnp|system|popen
+GAMING_PROCESS_NAMES := $(GAMING_PROCESS_NAMES)|access|chdir|mkdirat|fstatat|fdopendir
+GAMING_PROCESS_CALLS = '(^|[ _])($(GAMING_PROCESS_NAMES))(@|$$)'
 
 .PHONY: test-gaming-runtime test-gaming-runtime-san test-gaming-runtime-mipsel
 .PHONY: test-gaming-runtime-frames test-gaming-runtime-frames-mipsel test-gaming-runtime-portable

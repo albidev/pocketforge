@@ -455,7 +455,8 @@ static void test_save_path(void)
     CHECK(pf_save_path("/saves", 6, NULL, NES, "Mario Bros (USA).nes", 20, out, sizeof out,
                        &offset) == PF_SAVE_OK);
     CHECK(strcmp(out, "/saves/main/nes/%4Dario%20%42ros%20%28%55%53%41%29.nes%save") == 0);
-    CHECK(offset == 7 && strcmp(out + offset, "main/nes/%4Dario%20%42ros%20%28%55%53%41%29.nes%save") == 0);
+    CHECK(offset == 7);
+    CHECK(strcmp(out + offset, "main/nes/%4Dario%20%42ros%20%28%55%53%41%29.nes%save") == 0);
     CHECK(pf_save_path("/", 1, "card-2", GB, "a/b.c/.hidden", 13, out, sizeof out, &offset) ==
           PF_SAVE_OK);
     CHECK(strcmp(out, "/card-2/gb/a/b.c/%2Ehidden%save") == 0 && offset == 1);

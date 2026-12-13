@@ -9,39 +9,58 @@ acceptance.
 
 ## Host (automated)
 
-- [x] Registry bounds, N and N+1: 32 records, 32-byte ID, 8 extensions, 15-byte extension, priority 255, resource mask (`gaming_runtime_test`)
+- [x] Registry bounds, N and N+1: 32 records, 32-byte ID, 8 extensions, 15-byte extension,
+      priority 255, resource mask (`gaming_runtime_test`)
 - [x] PFEM import is all-or-nothing on duplicate or full registry
-- [x] Discovery: static ABI/stock/resource checks skip probes; every probe result maps to one state; probes cannot reenter
+- [x] Discovery: static ABI/stock/resource checks skip probes; every probe result maps to one
+      state; probes cannot reenter
 - [x] Stock emulators stay `UNVERIFIED_STOCK` without an independent load test
-- [x] Selection is independent of insertion order; explicit IDs never fall back; unavailable candidates are reported as blockers
-- [x] Save path encoding: case, `%`, leading and trailing dots, non-ASCII bytes, component 255/256, whole path, buffer N/N-1, root 1023/1024
+- [x] Selection is independent of insertion order; explicit IDs never fall back; unavailable
+      candidates are reported as blockers
+- [x] Save path encoding: case, `%`, leading and trailing dots, non-ASCII bytes, component
+      255/256, whole path, buffer N/N-1, root 1023/1024
 - [x] `PF_SAVE_DIR` string exactly at the 1023-byte Q21 bound and one byte past it
-- [x] Save root is never created; symlinked components and files in the way are refused; read-only parents report `READ_ONLY` (`gaming_host_test`)
+- [x] Save root is never created; symlinked components and files in the way are refused; read-only
+      parents report `READ_ONLY` (`gaming_host_test`)
 - [x] Existing save keeps inode, size, mtime and bytes across repeated prepare
-- [x] Assessment never creates; symlink targets are not counted; entry bound 4096/4097 and depth bound 8 set `truncated`
+- [x] Assessment never creates; symlink targets are not counted; entry bound 4096/4097 and depth
+      bound 8 set `truncated`
 - [x] Session validation order, Q07 ID mismatch, emulator/plan/ROM/save failures start nothing
-- [x] Lifecycle outcomes: exit 0, nonzero exit, crash, start failure, prepare failure, lease failure, cleanup and release failure, timeout, cancel while ready and running, repeated launch, reentry from adapter and host callbacks
-- [x] Real child process (Q21 adapter + synthetic emulator): save written under `PF_SAVE_DIR`, kept and extended on relaunch; failure, crash, missing executable after discovery, cancel and timeout leave it intact
+- [x] Lifecycle outcomes: exit 0, nonzero exit, crash, start failure, prepare failure, lease
+      failure, cleanup and release failure, timeout, cancel while ready and running, repeated
+      launch, reentry from adapter and host callbacks
+- [x] Real child process (Q21 adapter + synthetic emulator): save written under `PF_SAVE_DIR`,
+      kept and extended on relaunch; failure, crash, missing executable after discovery, cancel
+      and timeout leave it intact
 - [x] Truncating emulator is flagged `save_shrunk`, never repaired
 - [x] Portable units import no file or process call; frames ≤ 4096 bytes at `-O0/-O2/-Os`
 - [x] ASan/UBSan (`test-gaming-runtime-san`)
 - [x] Q24 regression: `test-play` 1090 checks and `test-desktop-play-trace` unchanged outcomes
-- [x] Desktop slice: SDL dummy Gaming → Platforms → Games → Details → Play → emulator → Details with `--save-root`, twice, plus a refused save root
+- [x] Desktop slice: SDL dummy Gaming → Platforms → Games → Details → Play → emulator →
+      Details with `--save-root`, twice, plus a refused save root
 
 ## QEMU (automated, `qemu-mipsel -cpu 74Kf`)
 
 - [x] Portable registry, save path and session suite (`test-gaming-runtime-mipsel`)
 - [x] POSIX save backend (`gaming-host-test --save-only`)
 - [x] mipsel frame-size gate
-- [ ] Process lifecycle: not run. qemu-user does not translate a nested `execve` of a target binary without binfmt; this is the same limit as Q21.
+- [ ] Process lifecycle: not run. qemu-user does not translate a nested `execve` of a target
+      binary without binfmt; this is the same limit as Q21.
 
 ## Physical (open: Q14, requires approval, replacement SD only)
 
-- [ ] Inventory of stock save and state locations, read-only, with `pf_save_assess` output and file listing logs
-- [ ] Independent-process load test of one stock emulator or core; until then every stock record stays `UNVERIFIED_STOCK`
-- [ ] Device `pf_game_host`: framebuffer and input released to the emulator and restored afterwards (standalone runtime integration)
-- [ ] Launch and return on representative systems (NES, SNES, GB/GBC, GBA, Mega Drive, arcade) with timing logs
-- [ ] Existing stock save loads in the launched emulator, survives play, and is byte-identical when untouched
+- [ ] Inventory of stock save and state locations, read-only, with `pf_save_assess` output and
+      file listing logs
+- [ ] Independent-process load test of one stock emulator or core; until then every stock record
+      stays `UNVERIFIED_STOCK`
+- [ ] Device `pf_game_host`: framebuffer and input released to the emulator and restored
+      afterwards (standalone runtime integration)
+- [ ] Launch and return on representative systems (NES, SNES, GB/GBC, GBA, Mega Drive, arcade)
+      with timing logs
+- [ ] Existing stock save loads in the launched emulator, survives play, and is byte-identical
+      when untouched
 - [ ] Crash and forced-exit return to the launcher on device, with leases restored
-- [ ] Gaming regression baseline (G09): boot, launch, frame pacing, audio, input latency, memory and exit against stock
-- [ ] Rollback exercised after the session; original SD and internal NOR untouched (no writes performed)
+- [ ] Gaming regression baseline (G09): boot, launch, frame pacing, audio, input latency, memory
+      and exit against stock
+- [ ] Rollback exercised after the session; original SD and internal NOR untouched (no writes
+      performed)

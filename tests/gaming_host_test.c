@@ -410,7 +410,8 @@ static void test_lifecycle(const char *fake)
     CHECK(play(quest) == PF_GAME_EXITED);
     CHECK(session.report.save_before == PF_SAVE_ABSENT);
     CHECK(session.report.save_directories_created == 4);
-    CHECK(session.report.save_after == PF_SAVE_PRESENT && session.report.inventory_after.files == 1);
+    CHECK(session.report.save_after == PF_SAVE_PRESENT);
+    CHECK(session.report.inventory_after.files == 1);
     CHECK(!session.report.save_shrunk && strcmp(session.report.emulator_id, "nes") == 0);
     char text[8192];
     CHECK(read_text("saves/main/nes/games/%51uest.nes%save/slot.sav", text, sizeof text));
@@ -418,8 +419,9 @@ static void test_lifecycle(const char *fake)
     snprintf(expected, sizeof expected, "%s/games/Quest.nes\n", rom_root);
     CHECK(strcmp(text, expected) == 0);
     CHECK(read_text("emu/calls", text, sizeof text));
-    snprintf(expected, sizeof expected, "%s/emu\tsave\t%s/games/Quest.nes\t%s/main/nes/games/%%51uest.nes%%save\n",
-             base, rom_root, save_root);
+    snprintf(expected, sizeof expected,
+             "%s/emu\tsave\t%s/games/Quest.nes\t%s/main/nes/games/%%51uest.nes%%save\n", base,
+             rom_root, save_root);
     CHECK(strcmp(text, expected) == 0);
     /* Repeated launch: the save is preserved and extended, nothing is recreated. */
     CHECK(play(quest) == PF_GAME_EXITED);
@@ -452,7 +454,8 @@ static void test_lifecycle(const char *fake)
     CHECK(session.report.selection == PF_EMU_NONE_AVAILABLE);
     CHECK(session.report.emulator_state == PF_EMU_STATE_MISSING_EXECUTABLE);
     CHECK(play(request_for(NES, "games/Absent.nes")) == PF_GAME_ROM_MISSING);
-    CHECK(session.report.rom == PF_EMU_PROBE_MISSING && !exists("saves/main/nes/games/%41bsent.nes%save"));
+    CHECK(session.report.rom == PF_EMU_PROBE_MISSING);
+    CHECK(!exists("saves/main/nes/games/%41bsent.nes%save"));
     CHECK(call_count() == before);
     /* Executable removed after discovery: the adapter reports a launch failure. */
     link_or_move("emu/bin/fake-game", "emu/bin/moved", 0);
