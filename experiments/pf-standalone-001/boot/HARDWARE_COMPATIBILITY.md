@@ -65,3 +65,11 @@ No integrity bypass.
 No automatic physical deployment.
 
 The reference kernel is not an approved R36S image.
+
+## B09 — independent execution readiness (2026-12-13)
+
+S05 current SDK software candidate on #111 (head `f6530d7`) passed CI #1013 and Native Launcher #147. No physical native launcher, ownership provider or target boot image is validated.
+
+External reference review: [NZEUS Deck](https://github.com/nzeuslab/nzeus-deck) documents independent Linux on the V2.7 HC16E3100V20 clone; its stated target does not establish V3.0 compatibility. [r36sx-hclinux](https://github.com/ozkaoz/r36sx-hclinux/blob/main/docs/ARCHITECTURE.md) documents a V2.6 E3100 board with separate Linux/AVP memory ownership and panel-specific hardware. Both are comparative references only. The stock DTB board name alone is not sufficient to select an image. No external installer, boot packaging or firmware modification is approved.
+
+B09 gate: confirm the physical PCB revision and markings from existing or new photographs; verify an actual replacement-media baseline independently of the Connected acceptance; if safe UART access is available, collect passive boot logs after verified pinout and electrical levels. Record only observed hardware identifiers and boot milestones. Keep the two static RAM profiles distinct from measured RAM. Do not infer a supported boot path from a reference port. See RUNBOOK.md.

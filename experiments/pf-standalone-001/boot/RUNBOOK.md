@@ -55,3 +55,13 @@ Reconstructing the Docker images from scratch remains open.
 Physical deployment is not supported by this pipeline.
 
 See HARDWARE_COMPATIBILITY.md for target bring-up gates.
+
+## B09 physical evidence handoff (read-only)
+
+1. Identify PCB revision from photographs of the actual unit, using existing photos where available. Record board label, SoC marking if visible, and panel marking if available without further disassembly. Do not infer these from the shell or stock DTB.
+2. Record the experimental card identity, currently retained R2.2c18 candidate, and recent successful cold boots. Do not remove or overwrite the known-good operational candidate. If the media baseline is uncertain, stop before additional boot trials or any writes.
+3. If UART access is available, establish ground, TX pad identity and signal level from board-specific evidence before attaching a compatible receive-only adapter. Do not connect its power or transmit pins. If pinout or voltage is unknown, stop; use photographs and documentation first. Do not send bootloader commands.
+4. Capture an ordinary boot log on the host. Retain the raw transcript locally; record a SHA-256 and sanitized observed boot stages, actual memory reports, and any device discovery lines. Unknown or absent evidence remains unknown. No firmware, secrets or private logs committed.
+5. Review the observed boot route and resource ownership before proposing any native ELF physical test. If no supported route exists, record BLOCKED. No boot image, integrity bypass, NOR writes or original SD writes.
+
+B09 is evidence collection, not deployment. No serial connection or cold boot is required merely to record existing evidence. The software candidate manifest remains separately available in native-launcher.

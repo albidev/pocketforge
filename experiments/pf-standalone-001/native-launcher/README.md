@@ -134,6 +134,8 @@ This is a software ownership transaction, not a physical provider. No stock proc
 
 The Linux composition test now uses the S04 transactional owner instead of a separate boolean fake. Eight synthetic cases exercise the combined current SDK, coordinator, resource guard, transaction, evdev and fbdev presentation path. In particular, uncertain attachment must neither present frames nor restore the uncertain resource, and must deny reacquisition even when the coordinator has logically returned to idle. The platform callbacks remain synthetic.
 
-Run `make current-candidate-manifest` in the existing MIPS toolchain after bootstrap. It runs the existing current SDK, preflight, Linux composition and ownership QEMU tests, checks static ELF program headers/non-executable stack, then creates and verifies `build/CURRENT_CANDIDATE_SHA256SUMS` for the three separate binaries. No changes to historical B07 artifact names or manifest. CI pending.
+Run `make current-candidate-manifest` in the existing MIPS toolchain after bootstrap. It runs the existing current SDK, preflight, Linux composition and ownership QEMU tests, checks static ELF program headers/non-executable stack, then creates and verifies `build/CURRENT_CANDIDATE_SHA256SUMS` for the three separate binaries. No changes to historical B07 artifact names or manifest. CI #1013 and Native Launcher #147 PASS on `f6530d7`.
 
 This is a non-deployable software candidate: the launcher uses scripted synthetic input, the preflight is read-only, and the Linux composition is a test executable. No physical owner, launch route, boot image or SD operation is provided. A supported HC1600 execution environment is the next physical gate; see ../boot/HARDWARE_COMPATIBILITY.md. Do not equate synthetic lifecycle success with a physical launcher.
+
+Next: PF-BOOT B09 read-only hardware evidence, not further synthetic adapter slices. See ../boot/RUNBOOK.md.
