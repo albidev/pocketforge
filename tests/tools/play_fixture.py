@@ -33,9 +33,16 @@ def generate(root, child, saver=None):
     (root / "replaced.pfc").write_bytes(compile_catalog(games[1:]))
     (root / "valid.pfem").write_text("PFEM 1\narcade\tfake\t\trecord\t{rom}\n")
     (root / "valid.pfer").write_text(
-        "PFER 1\narcade\tarcade-host\thost\tconfigured\t0\tdisplay\t0\t*\n"
+        "PFER 1" + chr(10) + "arcade" + chr(9) + "arcade" + chr(9) + "host" + chr(9)
+        + "configured" + chr(9) + "0" + chr(9) + "display,input,audio" + chr(9) + "128"
+        + chr(9) + "*" + chr(10)
     )
     (root / "invalid.pfer").write_text("PFER 1\nbroken\n")
+    (root / "stock.pfer").write_text(
+        "PFER 1" + chr(10) + "arcade" + chr(9) + "arcade-stock" + chr(9) + "host" + chr(9)
+        + "stock" + chr(9) + "0" + chr(9) + "display" + chr(9) + "0" + chr(9) + "*" + chr(10)
+    )
+    (root / "missing.pfer").write_text("PFER 1" + chr(10))
     if saver:
         # Q30 desktop slice: a synthetic emulator that writes into PF_SAVE_DIR.
         shutil.copy2(saver, emu / "saver")
@@ -98,7 +105,12 @@ def main():
         root = Path(tmp).resolve()
         generate(root, child, saver)
         env = dict(os.environ, SDL_VIDEODRIVER="dummy", PF_DESKTOP_TRACE=str(root / "trace"))
-        subprocess.run([binary.resolve(), root], env=env, check=True)
+        result = subprocess.run([binary.resolve(), root], env=env, check=True, text=True,
+                                capture_output=True)
+        if "desktop-play-trace" in binary.name:
+            assert "Emulator metadata CORRUPT (invalid.pfer)" + chr(10) in result.stderr
+            assert "Emulator metadata MISSING_METADATA (missing.pfer)" + chr(10) in result.stderr
+        print(result.stdout, end="")
 
 
 if __name__ == "__main__":

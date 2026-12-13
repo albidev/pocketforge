@@ -85,8 +85,12 @@ The cross-check reports `NO_ADAPTER` or `MISSING_METADATA` as applicable.
 ## Evidence and open decisions
 
 Synthetic C/Python vectors are shared and reproducible with
-`tests/tools/generate_pfer_vectors.py`. Host, sanitizer and QEMU checks exercise
-the parser; no ROM, BIOS, firmware or real emulator binary is used.
+`tests/tools/generate_pfer_vectors.py`; the 45-vector floor and committed-output equality
+are gated by `make test-emulator-meta-vectors`. The size-bound vectors reach exactly 4096
+and 4097 bytes; 4096 advances to row validation (CORRUPT for the deliberately padded body),
+while 4097 is LIMIT. A valid 4096-byte file cannot be constructed under the other v1 bounds:
+14 maximal rows plus the header are at most 3129 bytes. Host, sanitizer and QEMU checks
+exercise the parser; no ROM, BIOS, firmware or real emulator binary is used.
 The HC1600 stock `config.xml` to PFER mapping is **not done and unverified**.
 No device metadata has been inferred from that file.
 

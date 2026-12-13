@@ -75,6 +75,15 @@ test-play: $(PLAY_CHILD)
 	PYTHONPATH=src $(PLAY_DRIVER) build/play-test $(PLAY_CHILD)
 	PYTHONPATH=src $(PYTHON) -m unittest tests.test_emulator_meta
 
+.PHONY: test-emulator-meta-vectors
+test-emulator-meta-vectors:
+	mkdir -p build
+	$(PYTHON) tests/tools/generate_pfer_vectors.py --check
+	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/emulator_meta.c sdk/src/catalog.c \
+		tests/emulator_meta_test.c -o build/emulator-meta-vectors
+	./build/emulator-meta-vectors tests/fixtures/emulator/pfer_vectors.txt
+	PYTHONPATH=src $(PYTHON) -m unittest tests.test_emulator_meta
+
 .PHONY: test-saved-lists
 test-saved-lists:
 	mkdir -p build
@@ -565,7 +574,7 @@ CHECK_TARGETS += test-saved-lists test-play
 CHECK_TARGETS += test-runtime test-transport test-desktop-gaming test-launcher-portable
 CHECK_TARGETS += test-e2e-oracle test-ui-tokens test-emulator test-process
 CHECK_TARGETS += test-manifest test-deploy test-metadata test-registry
-CHECK_TARGETS += test-metadata-host-cc test-gaming-runtime
+CHECK_TARGETS += test-metadata-host-cc test-gaming-runtime test-emulator-meta-vectors
 .PHONY: test-packages
 test-packages:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p test_packages.py -v

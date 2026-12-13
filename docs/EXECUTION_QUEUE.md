@@ -2774,8 +2774,19 @@ Branch `feat/pf-gaming-q31-play-blockers`, stacked on Q30. Refs #48.
 
 ## Q31b — PFER v1 emulator metadata sidecar
 
-- PFER v1 annotates PFEM v1 rows without changing the frozen PFEM contract. The portable
-  parser copies bounded metadata; registry import requires exact PFEM/PFER coverage.
-- Desktop `--emulator-meta` fails closed; Python `emulator-meta-check` and shared C/Python
-  vectors validate the sidecar. Host/QEMU evidence and remaining open items follow after gates.
-- HC1600 stock `config.xml` mapping is not done and unverified; no physical validation is claimed.
+- The shared suite has 45 vectors, covers every row/field bound and the 0/leading-zero cases, and
+  regenerates deterministically under `make test-emulator-meta-vectors`. The file-bound vectors
+  are symbolic recipes so fixture lines stay bounded. Exact 4096 bytes reaches row parsing and
+  returns CORRUPT for its padded malformed body; 4097 returns LIMIT. Under the remaining limits,
+  a valid file is at most 3129 bytes, so a valid 4096-byte `OK` vector is impossible.
+- Desktop traces cover valid metadata with unchanged success frames/history, unverified stock
+  refusal, invalid metadata and missing-row fail-closed paths. The stock reason hashes are
+  `0ab7e964` / `1b28d61f`; a throwaway C renderer independently reproduced both, and PNG review
+  confirmed `STOCK EMULATOR NOT VERIFIED`. On top of Q31a the trace counts its own runs and
+  blocked frames: 29 SDL dummy runs, 9 successes, 5 blocked.
+- Host `make check`, `make test-sanitize`, the desktop/sanitizer trace gates, all Python tests
+  and the pinned MIPS/QEMU `make test-sdk-mipsel` pass. Mutations dropping the file limit and
+  row limit die in the C vector gate; ignoring desktop metadata loading dies in the desktop
+  trace. No physical validation is claimed.
+- Open: request inconsistency for a valid 4096-byte `OK` vector; the other v1 bounds make this
+  unconstructable. HC1600 stock `config.xml` mapping is not done and unverified.
