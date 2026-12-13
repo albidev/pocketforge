@@ -65,3 +65,15 @@ See HARDWARE_COMPATIBILITY.md for target bring-up gates.
 5. Review the observed boot route and resource ownership before proposing any native ELF physical test. If no supported route exists, record BLOCKED. No boot image, integrity bypass, NOR writes or original SD writes.
 
 B09 is evidence collection, not deployment. No serial connection or cold boot is required merely to record existing evidence. The software candidate manifest remains separately available in native-launcher.
+
+## B09-M — SanDisk 32 GB replacement-media baseline (2026-12-13)
+
+Maintainer reports a separate SanDisk 32 GB microSD available; UART adapter is not yet available. Neither the new card identity nor its contents, capacity, integrity or boot stability have been verified. UART evidence is deferred, not waived. Preserve the existing Bliksem R2.2c18 operational candidate and original XB-6 card unchanged.
+
+First gate (read-only host inspection): disconnect other removable cards, insert only the SanDisk in the Mac reader, run `diskutil list external physical`, then `diskutil info /dev/diskN` using the newly observed whole-disk identifier. Record reported capacity, external/removable status, device name and existing partition layout. Disk numbers are not persistent; never reuse disk12 by assumption. If the device is ambiguous, stop. Do not initialize, erase or repair the card.
+
+Second gate (plan only, separate explicit authorization): select an existing verified factory backup, verify its recorded SHA-256 and exact byte length, confirm target capacity and current target identity, and obtain owner approval to overwrite only the SanDisk. Use a reviewed reversible media procedure and verify the image-sized readback before any boot trial. Preserve any pre-existing SanDisk data before writing. No partition expansion, kernel replacement or upstream port at this stage.
+
+Third gate: with the unchanged stock baseline on the SanDisk, record repeated cold boots, menu navigation, representative stock game launch and return, and any splash freeze. Stop on first unexpected failure. Media acceptance does not establish independent native execution, AVP ownership, or a supported custom boot path.
+
+Current disposition: READY for read-only identification only; media writes and physical boot trials remain separately gated. No SD or NOR operation performed by this documentation change.
