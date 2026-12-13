@@ -486,6 +486,18 @@ static void test_maps(void)
         }
         CHECK(fclose(log) == 0);
     }
+    FILE *meta_log = tmpfile();
+    CHECK(meta_log != NULL);
+    const pf_emulator_map *loaded = pf_desktop_load_emulators(&emulators, "valid.pfem", meta_log);
+    CHECK(loaded != NULL);
+    CHECK(pf_desktop_load_metadata(&emulators, loaded, "valid.pfer", meta_log) == loaded);
+    CHECK(fgetc(meta_log) == EOF);
+    CHECK(pf_desktop_load_metadata(&emulators, loaded, "invalid.pfer", meta_log) == NULL);
+    rewind(meta_log);
+    char failure[128];
+    CHECK(fgets(failure, sizeof failure, meta_log));
+    CHECK(strstr(failure, "Emulator metadata CORRUPT (invalid.pfer)") != NULL);
+    CHECK(fclose(meta_log) == 0);
     CHECK(feof(vectors) && !ferror(vectors) && cases == 15);
     CHECK(fclose(vectors) == 0);
     printf("desktop PFEM: %u file status vectors agree with Python\n", cases);

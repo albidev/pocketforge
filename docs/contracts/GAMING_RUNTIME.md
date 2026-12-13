@@ -1,5 +1,7 @@
 # Gaming Runtime — Q30 contract
 
+Q31b sidecar parsing and PFEM cross-checks are specified in [EMULATOR_META.md](EMULATOR_META.md).
+
 Status: Q30 review draft. **Host-tested and QEMU-tested only.** Nothing here has
 run on an HC1600 or R36S. Physical emulator launch, return and save regression
 remain Q14 and are not claimed.

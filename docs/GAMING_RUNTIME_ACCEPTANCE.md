@@ -49,6 +49,10 @@ acceptance.
 - [x] Desktop slice: SDL dummy Gaming → Platforms → Games → Details → Play → emulator →
       Details with `--save-root`, twice, plus a refused save root
 
+- [x] PFEM/PFER exact coverage, copied metadata, shared C/Python parser vectors
+- [x] PFER stock records remain `UNVERIFIED_STOCK` until load verification
+- [x] PFER desktop option fails closed when unreadable or invalid
+
 ## QEMU (automated, `qemu-mipsel -cpu 74Kf`)
 
 - [x] Portable registry, save path and session suite (`test-gaming-runtime-mipsel`)

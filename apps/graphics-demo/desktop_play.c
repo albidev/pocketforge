@@ -11,6 +11,8 @@
 #include <time.h>
 #include <unistd.h>
 
+static const pf_emu_meta *loaded_meta;
+
 static pf_emulator_status read_map(pf_desktop_emulators *storage, FILE *input)
 {
     char *bytes = storage->bytes;
@@ -66,6 +68,7 @@ const pf_emulator_map *pf_desktop_load_emulators(pf_desktop_emulators *storage,
         "OK", "CORRUPT", "UNSUPPORTED", "NO_ADAPTER", "INVALID", "LIMIT",
         "UNKNOWN_SYSTEM", "DUPLICATE"
     };
+    loaded_meta = NULL;
     if (!file) {
         return NULL;
     }
@@ -82,6 +85,40 @@ const pf_emulator_map *pf_desktop_load_emulators(pf_desktop_emulators *storage,
         }
     }
     fprintf(err, "Emulator map %s (%s)\n", failure, file);
+    return NULL;
+}
+
+const pf_emulator_map *pf_desktop_load_metadata(pf_desktop_emulators *storage,
+                                                const pf_emulator_map *map,
+                                                const char *file, FILE *err)
+{
+    static const char *const names[] = {"OK", "CORRUPT", "UNSUPPORTED", "NO_ADAPTER",
+        "INVALID", "LIMIT", "UNKNOWN_SYSTEM", "DUPLICATE", "IO"};
+    loaded_meta = NULL;
+    if (!file) return map;
+    const char *failure = "IO";
+    FILE *input = open_regular_map(file);
+    if (input) {
+        size_t size = fread(storage->meta_bytes, 1, PF_EMU_META_MAX_FILE + 1u, input);
+        int failed = ferror(input);
+        if (!fclose(input) && !failed) {
+            pf_emulator_status status = size > PF_EMU_META_MAX_FILE ? PF_EMULATOR_LIMIT
+                : pf_emu_meta_parse(&storage->meta, storage->meta_bytes, size);
+            if (status == PF_EMULATOR_OK) {
+                static pf_emu_registry scratch;
+                if (pf_emu_registry_init(&scratch, PF_EMU_ABI_HOST, PF_RUNTIME_RES_ALL) ==
+                    PF_EMU_OK) {
+                    pf_emu_status cross = pf_emu_registry_add_meta(&scratch, map, &storage->meta);
+                    if (cross == PF_EMU_OK) {
+                        loaded_meta = &storage->meta;
+                        return map;
+                    }
+                    failure = pf_emu_status_name(cross);
+                }
+            } else failure = names[status];
+        }
+    }
+    fprintf(err, "Emulator metadata %s (%s)\n", failure, file);
     return NULL;
 }
 
@@ -147,8 +184,10 @@ static int discover(const pf_emulator_map *map, const char *emulator_root)
     pf_emu_probe probe = {pf_game_posix_probe, NULL};
     return map && emulator_root &&
            pf_emu_registry_init(&play_registry, PF_EMU_ABI_HOST, PF_RUNTIME_RES_ALL) == PF_EMU_OK &&
-           pf_emu_registry_add_pfem(&play_registry, map, PF_EMU_ABI_HOST, PF_RUNTIME_RES_ALL)
-               == PF_EMU_OK &&
+           (loaded_meta
+                ? pf_emu_registry_add_meta(&play_registry, map, loaded_meta) == PF_EMU_OK
+                : pf_emu_registry_add_pfem(&play_registry, map, PF_EMU_ABI_HOST,
+                                           PF_RUNTIME_RES_ALL) == PF_EMU_OK) &&
            pf_emu_registry_discover(&play_registry, span(emulator_root), &probe) == PF_EMU_OK;
 }
 

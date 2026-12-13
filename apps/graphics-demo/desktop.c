@@ -124,6 +124,9 @@ int pf_desktop_run(int argc, char **argv, pf_runtime_clock clock, void (*delay)(
     pf_desktop_attach_apps(&state, options.apps_index, apps_bytes);
     static pf_desktop_emulators emulators;
     state.emulators = pf_desktop_load_emulators(&emulators,options.emulator_file,stderr);
+    if (state.emulators && options.emulator_meta_file)
+        state.emulators = pf_desktop_load_metadata(&emulators, state.emulators,
+                                                    options.emulator_meta_file, stderr);
     gaming=pf_desktop_open_gaming(&state,&options,stderr);
     gateway=pf_desktop_gateway_open(&state,getenv("PF_GATEWAY_DEVICE"),
                                     getenv("PF_GATEWAY_PROTECTED"));

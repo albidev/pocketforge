@@ -50,6 +50,7 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q29 | W05 | READY (host only) | Q10,Q27 | Audio API, SDL backend; device needs Q12 (#6) |
 | Q30 | G07/G08 | REVIEW (host+QEMU) | Q07,Q10,Q20,Q21,Q24 | Gaming Runtime; physical in Q14 |
 | Q31a | G07/A01 | REVIEW (host+QEMU) | Q30 | Details Play names the emulator block (#48) |
+| Q31b | G07/A01 | IN PROGRESS | Q31a | Strict PFER v1 metadata sidecar for Q30 registry |
 | PF-INTEGRATION-001 | C01–C09/W08 | BLOCKED for merge | Q17 + owner-approved physical evidence | [ESP32 integration candidate](ESP32_INTEGRATION.md) |
 
 ## Physical lab reconciliation (2026-12-08)
@@ -2770,3 +2771,11 @@ Branch `feat/pf-gaming-q31-play-blockers`, stacked on Q30. Refs #48.
   reproduced by the same harness); all other runs keep their Q24 hashes (25 runs, 4 blocked);
   six mutations of the reason mapping and refresh rules are all detected.
 - Open: physical Details on HC1600 (#48 polish), registry metadata from a file (Q31b).
+
+## Q31b — PFER v1 emulator metadata sidecar
+
+- PFER v1 annotates PFEM v1 rows without changing the frozen PFEM contract. The portable
+  parser copies bounded metadata; registry import requires exact PFEM/PFER coverage.
+- Desktop `--emulator-meta` fails closed; Python `emulator-meta-check` and shared C/Python
+  vectors validate the sidecar. Host/QEMU evidence and remaining open items follow after gates.
+- HC1600 stock `config.xml` mapping is not done and unverified; no physical validation is claimed.

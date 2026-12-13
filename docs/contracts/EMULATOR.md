@@ -1,5 +1,7 @@
 # PFEM v1 emulator launch map
 
+PFER metadata is defined separately in [EMULATOR_META.md](EMULATOR_META.md); PFEM v1 remains frozen.
+
 PFEM describes how to build a launch request for a catalog game. The map producer supplies the
 frontend and any core. The caller selects the emulator root and the read-only ROM root.
 A successful request consists of an absolute executable, a working directory and an argument vector.

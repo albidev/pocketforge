@@ -3,6 +3,7 @@
  * sanitizers and cross-built under qemu-mipsel. */
 #include "pf_game_session.h"
 #include "pf_gaming_registry.h"
+#include "pf_emulator_meta.h"
 #include "pf_save.h"
 #include "pf_process.h"
 #include <stdio.h>
@@ -1171,8 +1172,58 @@ static void test_session_cancel_and_reentry(void)
     CHECK(m.assess_calls == 0 && m.prepare_calls == 0 && session.report.save_after_status == -1);
 }
 
+static pf_emu_meta meta_storage;
+static pf_emu_registry meta_registry;
+
+static void test_meta_import(void)
+{
+    load_map();
+    static const char text[] = "PFER 1\n"
+        "gb\tgameboy\thost\tconfigured\t0\tdisplay,input\t10\tgb,gbc\n"
+        "nes\tnes-stock\tmipsel-o32-hf\tstock\t0\tdisplay,input,audio\t1\t*\n"
+        "snes\tsnes-config\thost\tconfigured\t0\tdisplay\t20\tsfc\n";
+    CHECK(pf_emu_meta_parse(&meta_storage, text, sizeof text - 1u) == PF_EMULATOR_OK);
+    CHECK(meta_storage.count == 3);
+    CHECK(pf_emu_registry_init(&meta_registry, PF_EMU_ABI_HOST, PF_RUNTIME_RES_ALL) == PF_EMU_OK);
+    CHECK(pf_emu_registry_add_meta(&meta_registry, &pfem, &meta_storage) == PF_EMU_OK);
+    CHECK(meta_registry.count == 3 && meta_registry.records[0].system == GB);
+    CHECK(meta_registry.records[0].priority == 10 && meta_registry.records[0].extension_count == 2);
+    CHECK(meta_registry.records[1].source == PF_EMU_SOURCE_STOCK);
+    probe_script script = {.executable = PF_EMU_PROBE_REGULAR, .core = PF_EMU_PROBE_REGULAR};
+    pf_emu_probe probe = {probe_file, &script};
+    CHECK(pf_emu_registry_discover(&meta_registry, span("/emu"), &probe) == PF_EMU_OK);
+    CHECK(meta_registry.records[1].state == PF_EMU_STATE_ABI_MISMATCH);
+    pf_emu_descriptor preferred = descriptor("gb-preferred", GB);
+    preferred.priority = 5;
+    const char *formats[] = {"gb"};
+    preferred.extensions = formats; preferred.extension_count = 1;
+    CHECK(pf_emu_registry_add(&meta_registry, &preferred) == PF_EMU_OK);
+    CHECK(pf_emu_registry_discover(&meta_registry, span("/emu"), &probe) == PF_EMU_OK);
+    pf_emu_selection selected;
+    CHECK(pf_emu_select(&meta_registry, GB, span("game.gb"), NULL, &selected) == PF_EMU_OK);
+    CHECK(strcmp(selected.record->id, "gb-preferred") == 0);
+    CHECK(pf_emu_select(&meta_registry, GB, span("game.nes"), NULL, &selected) ==
+          PF_EMU_UNSUPPORTED_FORMAT);
+    meta_storage.rows[1].abi = PF_EMU_ABI_HOST;
+    CHECK(pf_emu_registry_init(&meta_registry, PF_EMU_ABI_HOST, PF_RUNTIME_RES_ALL) == PF_EMU_OK);
+    CHECK(pf_emu_registry_add_meta(&meta_registry, &pfem, &meta_storage) == PF_EMU_OK);
+    CHECK(pf_emu_registry_discover(&meta_registry, span("/emu"), &probe) == PF_EMU_OK);
+    CHECK(meta_registry.records[1].state == PF_EMU_STATE_UNVERIFIED_STOCK);
+    pf_emu_meta missing = meta_storage; missing.count--;
+    CHECK(pf_emu_registry_init(&meta_registry, PF_EMU_ABI_HOST, PF_RUNTIME_RES_ALL) == PF_EMU_OK);
+    CHECK(pf_emu_registry_add_meta(&meta_registry, &pfem, &missing) == PF_EMU_MISSING_METADATA);
+    CHECK(meta_registry.count == 0);
+    pf_emu_meta no_adapter = meta_storage; no_adapter.rows[0].system = ARCADE;
+    CHECK(pf_emu_registry_add_meta(&meta_registry, &pfem, &no_adapter) == PF_EMU_NO_ADAPTER);
+    CHECK(meta_registry.count == 0);
+    static const char bad[] = "PFER 1\ngb\tx\thost\tconfigured\t1\tdisplay\t0\t*\n";
+    CHECK(pf_emu_meta_parse(&meta_storage, bad, sizeof bad - 1u) == PF_EMULATOR_CORRUPT);
+    CHECK(meta_storage.count == 0);
+}
+
 int main(void)
 {
+    test_meta_import();
     test_registry_init();
     test_registry_add();
     test_registry_add_pfem();

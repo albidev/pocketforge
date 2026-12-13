@@ -32,6 +32,10 @@ def generate(root, child, saver=None):
     (root / "games.pfc").write_bytes(compile_catalog(games))
     (root / "replaced.pfc").write_bytes(compile_catalog(games[1:]))
     (root / "valid.pfem").write_text("PFEM 1\narcade\tfake\t\trecord\t{rom}\n")
+    (root / "valid.pfer").write_text(
+        "PFER 1\narcade\tarcade-host\thost\tconfigured\t0\tdisplay\t0\t*\n"
+    )
+    (root / "invalid.pfer").write_text("PFER 1\nbroken\n")
     if saver:
         # Q30 desktop slice: a synthetic emulator that writes into PF_SAVE_DIR.
         shutil.copy2(saver, emu / "saver")

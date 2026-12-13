@@ -30,7 +30,8 @@ typedef enum {
     PF_EMU_NONE_AVAILABLE = 9,     /* format-compatible candidates exist, none AVAILABLE */
     PF_EMU_NO_EMULATOR = 10,       /* no record serves the system */
     PF_EMU_REENTRANT = 11,         /* called from a probe callback during discovery */
-    PF_EMU_STATUS_COUNT = 12
+    PF_EMU_MISSING_METADATA = 12,  /* PFEM row has no PFER metadata */
+    PF_EMU_STATUS_COUNT = 13
 } pf_emu_status;
 
 /* Declared binary interface of the executable and its optional core. The registry compares
@@ -146,6 +147,11 @@ pf_emu_status pf_emu_registry_add(pf_emu_registry *registry, const pf_emu_descri
  * format filter. All-or-nothing: an error leaves the registry unchanged. */
 pf_emu_status pf_emu_registry_add_pfem(pf_emu_registry *registry, const pf_emulator_map *map,
                                        pf_emu_abi abi, unsigned resources);
+/* One record per PFEM row in PFC1 ID order using strict PFER metadata. Both directions must
+ * match exactly; an error leaves the registry unchanged. */
+struct pf_emu_meta;
+pf_emu_status pf_emu_registry_add_meta(pf_emu_registry *registry, const pf_emulator_map *map,
+                                       const struct pf_emu_meta *meta);
 /* Recomputes every record's state under emulator_root (absolute, PFEM root rules). Static
  * checks never call the probe. Argument errors change nothing. */
 pf_emu_status pf_emu_registry_discover(pf_emu_registry *registry,

@@ -37,7 +37,8 @@ LAUNCHER_SRC = $(UI_SRC) $(LAUNCHER_CORE) $(CONNECTED_SRC) sdk/src/catalog.c $(G
 LAUNCHER_SRC += sdk/src/emulator.c sdk/src/registry.c sdk/src/gaming_registry.c
 GRAPHICS_SRC = $(LAUNCHER_SRC) $(GS_FS_SRC)
 # Q30 Gaming Runtime: portable registry/save path/session, then the host POSIX backend.
-GAMING_RUNTIME_SRC = sdk/src/gaming_registry.c sdk/src/save_path.c sdk/src/game_session.c
+GAMING_RUNTIME_SRC = sdk/src/gaming_registry.c sdk/src/emulator_meta.c \
+	sdk/src/save_path.c sdk/src/game_session.c
 GAMING_POSIX_SRC = sdk/src/save_posix.c sdk/src/game_posix.c
 GAMING_CHILD = build/gaming/fake-game-emulator
 GATEWAY_DIR = firmware/esp32/gateway
@@ -72,6 +73,7 @@ test-play: $(PLAY_CHILD)
 	mkdir -p build
 	$(HOST_CC) $(GRAPHICS_FLAGS) -pthread $(PLAY_SRC) -o build/play-test
 	PYTHONPATH=src $(PLAY_DRIVER) build/play-test $(PLAY_CHILD)
+	PYTHONPATH=src $(PYTHON) -m unittest tests.test_emulator_meta
 
 .PHONY: test-saved-lists
 test-saved-lists:
@@ -150,7 +152,7 @@ test-desktop-play-trace test-desktop-play-trace-san: $(PLAY_CHILD) $(GAMING_CHIL
 		-c sdk/src/game_session.c -o build/$@-session.o
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GATEWAY_FLAGS) $(TRACE_FLAGS) $$(pkg-config --cflags sdl2) -pthread \
 		$(GRAPHICS_SRC) sdk/src/runtime.c sdk/src/process_posix.c build/$@.o \
-		build/$@-play.o build/$@-session.o sdk/src/save_path.c \
+		build/$@-play.o build/$@-session.o sdk/src/emulator_meta.c sdk/src/save_path.c \
 		$(GAMING_POSIX_SRC) $(DESKTOP_APPS) $(DESKTOP_GATEWAY) tests/desktop_play_trace.c \
 		-o build/$@ $$(pkg-config --libs sdl2) $(GATEWAY_CRYPTO_LIBS)
 	PYTHONPATH=src $(PLAY_DRIVER) build/$@ $(PLAY_CHILD) $(GAMING_CHILD)
@@ -526,6 +528,9 @@ test-gaming-runtime: test-gaming-runtime-frames test-gaming-runtime-portable $(G
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(GAMING_CORE_SRC) tests/gaming_runtime_test.c \
 		-o build/gaming/runtime-test
 	./build/gaming/runtime-test
+	$(HOST_CC) $(GRAPHICS_FLAGS) sdk/src/emulator_meta.c sdk/src/catalog.c \
+		tests/emulator_meta_test.c -o build/gaming/meta-test
+	./build/gaming/meta-test tests/fixtures/emulator/pfer_vectors.txt
 	$(HOST_CC) $(GRAPHICS_FLAGS) -pthread $(GAMING_HOST_SRC) -o build/gaming/host-test
 	./build/gaming/host-test $(CURDIR)/$(GAMING_CHILD)
 test-sanitize: test-gaming-runtime-san
@@ -534,6 +539,9 @@ test-gaming-runtime-san: $(GAMING_CHILD)
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) $(GAMING_CORE_SRC) tests/gaming_runtime_test.c \
 		-o build/gaming/runtime-test-san
 	./build/gaming/runtime-test-san
+	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) sdk/src/emulator_meta.c sdk/src/catalog.c \
+		tests/emulator_meta_test.c -o build/gaming/meta-test-san
+	./build/gaming/meta-test-san tests/fixtures/emulator/pfer_vectors.txt
 	$(HOST_CC) $(GRAPHICS_FLAGS) $(SANITIZE_FLAGS) -pthread $(GAMING_HOST_SRC) \
 		-o build/gaming/host-test-san
 	./build/gaming/host-test-san $(CURDIR)/$(GAMING_CHILD)
@@ -543,6 +551,9 @@ test-gaming-runtime-mipsel: test-gaming-runtime-frames-mipsel
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) $(GAMING_CORE_SRC) tests/gaming_runtime_test.c \
 		-o build/gaming/runtime-test-mipsel
 	$(QEMU) build/gaming/runtime-test-mipsel
+	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) sdk/src/emulator_meta.c sdk/src/catalog.c \
+		tests/emulator_meta_test.c -o build/gaming/meta-test-mipsel
+	$(QEMU) build/gaming/meta-test-mipsel tests/fixtures/emulator/pfer_vectors.txt
 	$(CROSS_CC) $(CROSS_FLAGS) $(GRAPHICS_FLAGS) -pthread $(GAMING_HOST_SRC) \
 		-o build/gaming/host-test-mipsel
 	$(QEMU) build/gaming/host-test-mipsel --save-only

@@ -1,5 +1,6 @@
 /* Q30a emulator registry. Portable C11: no file calls (docs/contracts/GAMING_RUNTIME.md). */
 #include "pf_gaming_registry.h"
+#include "pf_emulator_meta.h"
 #include "storage_internal.h"
 #include <string.h>
 
@@ -256,6 +257,56 @@ static pf_emu_state record_state(const pf_emu_registry *registry, const pf_emu_r
     return probe_state(probe, PF_EMU_ROLE_CORE, root, record->entry->core);
 }
 
+pf_emu_status pf_emu_registry_add_meta(pf_emu_registry *registry, const pf_emulator_map *map,
+                                       const pf_emu_meta *meta)
+{
+    if (!registry || !map || !meta) return PF_EMU_INVALID;
+    if (registry->discovering) return PF_EMU_REENTRANT;
+    if (!usable(registry) || meta->count > PF_EMU_META_MAX_ROWS) return PF_EMU_INVALID;
+    size_t map_count = 0;
+    for (uint32_t s = 0; s < PF_CATALOG_SYSTEM_COUNT; s++)
+        if (map->entries[s].count) map_count++;
+    for (size_t i = 0; i < meta->count; i++)
+        if (meta->rows[i].system >= PF_CATALOG_SYSTEM_COUNT ||
+            !map->entries[meta->rows[i].system].count) return PF_EMU_NO_ADAPTER;
+    if (meta->count != map_count) return PF_EMU_MISSING_METADATA;
+    if (meta->count > PF_EMU_MAX_EMULATORS - registry->count) return PF_EMU_FULL;
+    for (size_t i = 0; i < meta->count; i++) {
+        const pf_emu_meta_row *r = &meta->rows[i];
+        for (size_t j = 0; j < i; j++)
+            if (r->system == meta->rows[j].system || strcmp(r->id, meta->rows[j].id) == 0)
+                return PF_EMU_DUPLICATE;
+        if (find_id(registry, r->id)) return PF_EMU_DUPLICATE;
+        if (r->stock_load_verified != 0 && r->stock_load_verified != 1)
+            return PF_EMU_INVALID;
+        if (r->source != PF_EMU_SOURCE_STOCK && r->stock_load_verified)
+            return PF_EMU_INVALID;
+        pf_emu_descriptor d = {0};
+        d.id = r->id; d.map = map; d.system = r->system; d.abi = r->abi;
+        d.source = r->source; d.stock_load_verified = r->stock_load_verified;
+        d.resources = r->resources; d.priority = r->priority;
+        const char *extensions[PF_EMU_MAX_EXTENSIONS];
+        for (size_t j = 0; j < r->extension_count; j++) extensions[j] = r->extensions[j];
+        d.extensions = extensions; d.extension_count = r->extension_count;
+        pf_emu_status status = check_descriptor(&d);
+        if (status != PF_EMU_OK) return status;
+    }
+    for (uint32_t s = 0; s < PF_CATALOG_SYSTEM_COUNT; s++)
+        for (size_t i = 0; i < meta->count; i++) {
+            const pf_emu_meta_row *r = &meta->rows[i];
+            if (r->system != s) continue;
+            pf_emu_descriptor d = {0};
+            d.id = r->id; d.map = map; d.system = s; d.abi = r->abi;
+            d.source = r->source; d.stock_load_verified = r->stock_load_verified;
+            d.resources = r->resources; d.priority = r->priority;
+            const char *extensions[PF_EMU_MAX_EXTENSIONS];
+            for (size_t j = 0; j < r->extension_count; j++) extensions[j] = r->extensions[j];
+            d.extensions = extensions; d.extension_count = r->extension_count;
+            store(registry, &d);
+        }
+    return PF_EMU_OK;
+}
+
 pf_emu_status pf_emu_registry_discover(pf_emu_registry *registry,
                                        pf_emulator_span emulator_root,
                                        const pf_emu_probe *probe)
@@ -437,7 +488,8 @@ const char *pf_emu_status_name(pf_emu_status status)
 {
     static const char *const names[PF_EMU_STATUS_COUNT] = {
         "OK", "INVALID", "DUPLICATE", "FULL", "NO_ADAPTER", "NOT_FOUND", "WRONG_SYSTEM",
-        "UNAVAILABLE", "UNSUPPORTED_FORMAT", "NONE_AVAILABLE", "NO_EMULATOR", "REENTRANT"
+        "UNAVAILABLE", "UNSUPPORTED_FORMAT", "NONE_AVAILABLE", "NO_EMULATOR", "REENTRANT",
+        "MISSING_METADATA"
     };
     return (unsigned)status < PF_EMU_STATUS_COUNT ? names[status] : "INVALID";
 }
