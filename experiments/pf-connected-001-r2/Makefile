@@ -18,6 +18,13 @@ build:
 fixture: | build
 	PYTHONPATH=../../src python3 fixtures.py
 test-host: fixture
+	sh -n build_launcher_walk_test.sh
+	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -DPF_R2_SLEEP_GUARD -DPF_R2_WALK_TEST -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c sleep_guard.c sleep_observer.c launcher_async_test_source.c -o build/core-walk-test-host.so
+	$(HOST_CC) $(FLAGS) test_launcher_walk_test.c -ldl -o build/test-launcher-walk-test
+	./build/test-launcher-walk-test ./build/core-walk-test-host.so
+	$(HOST_CC) $(FLAGS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -DPF_R2_SLEEP_GUARD -DPF_R2_WALK_TEST -DPF_R2_CONTINUOUS_POLL -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c sleep_guard.c sleep_observer.c launcher_async_test_source.c -o build/core-continuous-poll-host.so
+	$(HOST_CC) $(FLAGS) -DPF_R2_WALK_TEST -DPF_R2_CONTINUOUS_POLL test_launcher_walk_test.c -ldl -o build/test-launcher-continuous-poll
+	./build/test-launcher-continuous-poll ./build/core-continuous-poll-host.so
 	sh -n stock_supervisor_fixture.sh
 	$(HOST_CC) $(FLAGS) supervisor_fixture_wire.c test_supervisor_fixture_wire.c -o build/test-supervisor-fixture-wire
 	./build/test-supervisor-fixture-wire
@@ -70,6 +77,8 @@ test-host: fixture
 	./build/test-status-timing
 	$(HOST_CC) $(FLAGS) status_source.c test_status_source.c -o build/test-status-source
 	./build/test-status-source
+	$(HOST_CC) $(FLAGS) -DPF_R2_WALK_TEST status_source.c test_status_source.c -o build/test-status-source-walk
+	./build/test-status-source-walk
 	$(HOST_CC) $(FLAGS) -pthread status_source.c status_worker.c status_poll_policy.c status_controller.c test_status_source_composition.c -o build/test-status-source-composition
 	./build/test-status-source-composition
 	$(HOST_CC) $(FLAGS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker
@@ -120,6 +129,12 @@ cross: | build
 	awk -f check_stock_abi.awk build/core.elf.txt
 	sha256sum build/libemu_pocketforge.so > build/SHA256SUMS
 test-qemu: cross cross-timing cross-sleep-observer
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -DPF_R2_SLEEP_GUARD -DPF_R2_WALK_TEST -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c sleep_guard.c sleep_observer.c launcher_async_test_source.c -o build/core-walk-test-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) test_launcher_walk_test.c -ldl -o build/test-launcher-walk-test-mips
+	$(QEMU) -L $(SYSROOT) build/test-launcher-walk-test-mips ./build/core-walk-test-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread -DPF_LAUNCHER_TEST -DPF_R2_MANUAL_ASYNC -DPF_R2_AUTO_STATUS -DPF_R2_AUTO_SESSION -DPF_R2_SLEEP_GUARD -DPF_R2_WALK_TEST -DPF_R2_CONTINUOUS_POLL -fPIC -shared -fvisibility=hidden $(CORE) status_worker.c status_poll_policy.c status_controller.c status_session.c sleep_guard.c sleep_observer.c launcher_async_test_source.c -o build/core-continuous-poll-mips.so
+	$(CROSS_CC) $(FLAGS) $(MIPS) -DPF_R2_WALK_TEST -DPF_R2_CONTINUOUS_POLL test_launcher_walk_test.c -ldl -o build/test-launcher-continuous-poll-mips
+	$(QEMU) -L $(SYSROOT) build/test-launcher-continuous-poll-mips ./build/core-continuous-poll-mips.so
 	$(CROSS_CC) $(FLAGS) $(MIPS) supervisor_fixture_wire.c test_supervisor_fixture_wire.c -o build/test-supervisor-fixture-wire-mips
 	$(QEMU) -L $(SYSROOT) build/test-supervisor-fixture-wire-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_supervisor.c supervisor_fixture_wire.c supervisor_fixture_main.c -o build/supervisor-fixture-mips
@@ -156,6 +171,8 @@ test-qemu: cross cross-timing cross-sleep-observer
 	$(QEMU) -L $(SYSROOT) build/test-status-timing-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) status_source.c test_status_source.c -o build/test-status-source-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-source-mips
+	$(CROSS_CC) $(FLAGS) $(MIPS) -DPF_R2_WALK_TEST status_source.c test_status_source.c -o build/test-status-source-walk-mips
+	$(QEMU) -L $(SYSROOT) build/test-status-source-walk-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread status_source.c status_worker.c status_poll_policy.c status_controller.c test_status_source_composition.c -o build/test-status-source-composition-mips
 	$(QEMU) -L $(SYSROOT) build/test-status-source-composition-mips
 	$(CROSS_CC) $(FLAGS) $(MIPS) -pthread status_poll_policy.c status_worker.c test_status_worker.c -o build/test-status-worker-mips
@@ -264,3 +281,11 @@ test-stock-monotonic-clock: | build
 .PHONY: test-stock-supervisor-fixture
 test-stock-supervisor-fixture: | build
 	sh stock_supervisor_fixture.sh
+
+.PHONY: build-stock-launcher-walk-test
+build-stock-launcher-walk-test: | build
+	sh build_launcher_walk_test.sh
+
+.PHONY: build-stock-launcher-continuous-poll
+build-stock-launcher-continuous-poll: | build
+	sh build_launcher_walk_test.sh continuous

@@ -1,6 +1,7 @@
 #ifndef PF_STATUS_CONTROLLER_H
 #define PF_STATUS_CONTROLLER_H
 #include "status_worker.h"
+#define PF_CONTINUOUS_PREP_RECHECK_MS UINT64_C(250)
 
 /* Foreground presentation coordinator, tested with a synthetic source only.
  * Owner thread exclusively owns the worker and calls step/apply. The owner
@@ -12,6 +13,10 @@ typedef struct {
     pf_status_ui ui;
     pf_usb_snapshot snapshot;
     unsigned active;
+#ifdef PF_R2_WALK_TEST
+    unsigned prepared_retry;
+    pf_net_result error;
+#endif
 } pf_status_controller;
 
 void pf_status_controller_init(pf_status_controller *);

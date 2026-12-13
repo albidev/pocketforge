@@ -21,6 +21,9 @@ static int sample_valid(pf_poll_view view,pf_status_sample *s){
 static void finish(pf_status_worker *w,pf_status_work_outcome outcome,
                    const pf_status_sample *sample){
     w->slot.outcome=outcome;
+#ifdef PF_R2_WALK_TEST
+    w->slot.error=PF_NET_NOT_TESTED;
+#endif
     w->slot.sample=outcome==PF_STATUS_WORK_OK&&sample?*sample:(pf_status_sample){0};
     w->state=SLOT_DONE;
 }
@@ -36,11 +39,29 @@ static void *run(void *arg){
         pthread_mutex_unlock(&w->lock);
 
         pf_status_sample sample={0};
-        int ok=w->source(w->context,view,&sample)==1&&sample_valid(view,&sample);
+        int result=w->source(w->context,view,&sample);
+        int ok=result==1&&sample_valid(view,&sample);
 
         pthread_mutex_lock(&w->lock);
         if(w->cancelled||w->stopping)finish(w,PF_STATUS_WORK_CANCELLED,0);
-        else finish(w,ok?PF_STATUS_WORK_OK:PF_STATUS_WORK_FAILED,&sample);
+        else {
+#ifdef PF_R2_WALK_TEST
+            if(result==PF_STATUS_SOURCE_PREPARED)finish(w,PF_STATUS_WORK_PREPARED,0);
+            else
+#endif
+            finish(w,ok?PF_STATUS_WORK_OK:PF_STATUS_WORK_FAILED,&sample);
+#ifdef PF_R2_WALK_TEST
+            if(w->slot.outcome==PF_STATUS_WORK_FAILED){
+                switch(result){
+                    case -PF_NET_UNAVAILABLE:case -PF_NET_PREP_LIMIT:case -PF_NET_IO_ERROR:
+                    case -PF_NET_INVALID_REPLY:case -PF_NET_CLEANUP_UNKNOWN:case -PF_NET_UNSUPPORTED:
+                        w->slot.error=(pf_net_result)(-result);break;
+                    case 1:w->slot.error=PF_NET_INVALID_REPLY;break;
+                    default:break;
+                }
+            }
+#endif
+        }
     }
     pthread_mutex_unlock(&w->lock);
     return 0;
