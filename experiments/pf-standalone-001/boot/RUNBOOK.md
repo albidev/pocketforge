@@ -119,6 +119,9 @@ menu after B09 Quit. Keep B10 R1 blocked.
 ### B10 R2 — 2026-12-17
 
 [No-child Quit control](b10r2/README.md) shares the R1 input and teardown
-path. Verify the isolated candidate against stock libc, then rehearse on
-a fresh read-only capture. No R2 card writes or physical results yet.
+path. At dda22b1 the maintainer confirmed the fresh B09 capture,
+protected files, helper absence and exact local undo (28 sectors, five
+ranges). [Guarded R2 trial](b10r2/README.md#controlled-trial--physical-acceptance-pending)
+requires explicit approval and live checks. Test Quit without X first.
+Stop on any failure. Physical R2 acceptance is pending.
 Autonomous boot remains blocked.

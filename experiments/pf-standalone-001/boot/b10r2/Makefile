@@ -13,6 +13,7 @@ SO = build/libemu_pocketforge.so
 .PHONY: test test-qemu
 test:
 	python3 -B test_plan.py
+	python3 -B test_run_r2.py
 	mkdir -p build
 	$(HOST_CC) $(FLAGS) -DB10_HOST_FRAMES $(COMMON) test.c -o build/test
 	./build/test

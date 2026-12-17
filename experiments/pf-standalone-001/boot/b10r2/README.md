@@ -52,11 +52,33 @@ the core on a second private clone. Check permitted FAT changes, protected
 files, unrelated directory entries, full partition diff and exact local undo.
 Keep the capture and reports private. Stop on any mismatch.
 
-## Hardware gate — pending
+## Controlled trial — physical acceptance pending
 
-No R2 installer or write permission is included. Preserve B09, the earlier
-backups, original SD, Connected Bliksem and NOR. Require a reviewed fresh
-plan, rollback, live verification and explicit approval before a physical trial.
+At dda22b1 the maintainer reported the fresh B09 readback, protected
+file checks, helper absence and exact local undo passed. The rehearsal
+covered 28 sectors across five ranges (14,336 bytes). Use only the
+reviewed B10 R2 core from Native Launcher #171, SHA-256
+`6473d0183ceb138b721186768547ad8f51171c1da44e8168debece285fe4b812`.
+
+Keep the SanDisk connected and preserve the private plan and backups.
+Supply both SHA-256 values independently from the rehearsal output.
+From this directory the default checks local files only.
+
+    python3 -B run_r2.py diskN b10r2-plan.NAME PARTITION_SHA256 TRIAL_SHA256
+
+For the selected experimental SanDisk only, append `--apply` to request
+a physical trial. The command reconstructs the exact local delta from
+before.fat and candidate.bin and verifies the whole live partition before
+prompting. Check the target, plan, 28 sectors, five ranges and a single
+core replacement. The typed authorization is `APPLY B10 R2 diskN`.
+Keep the card connected throughout the journaled writes, file checks,
+full partition readback and automatic eject. Power loss may damage FAT32.
+
+A separately authorized rollback uses the same inputs with `--restore`.
+It rejects changes outside the plan and unknown bytes in the selected
+sectors. Boot or saves may invalidate this rollback. Never force it.
+On a failure stop, preserve the card, plan and journal and do not boot
+or retry. Keep original SD, Connected Bliksem and NOR untouched.
 
 If separately approved, stop immediately on the first failure.
 

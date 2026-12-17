@@ -205,8 +205,8 @@ os.execv(exe, [exe, "-B", script, disk, plan, *pins, mode, "--fd", str(fd)])
 """
 
 
-def verify_recovered(dev, expected):
-    print("Reading back the complete recovered partition...", flush=True)
+def verify_recovered(dev, expected, *, result="RECOVERED"):
+    print("Reading back the complete partition...", flush=True)
     digest = hashlib.sha256()
     dev.seek(v.START * v.SECTOR)
     for offset in range(0, v.LENGTH, v.MIB):
@@ -214,11 +214,12 @@ def verify_recovered(dev, expected):
         block = dev.read(n)
         check(len(block) == n, "short partition readback")
         digest.update(block)
-    check(digest.hexdigest() == expected, "recovered partition SHA256 mismatch")
-    print("[PASS] RECOVERED SHA256", expected, flush=True)
+    check(digest.hexdigest() == expected, "partition SHA256 mismatch")
+    print("[PASS]", result, "SHA256", expected, flush=True)
 
 
-def device_session(dev, disk, run, report, delta, restore, *, scope=None, label="B09", recovery=False):
+def device_session(dev, disk, run, report, delta, restore, *, scope=None, label="B09", recovery=False,
+                   full_readback=False, absent=()):
     check(not (recovery and restore), "recovery cannot reinstall the failed trial")
     pre, post, protected = (v.PRE, v.POST, v.PROTECTED) if scope is None else scope
     who = p.identify(disk)
@@ -237,7 +238,7 @@ def device_session(dev, disk, run, report, delta, restore, *, scope=None, label=
     edits = verify_live(dev, delta, report, restore)
     guard()
     action = "recover" if recovery else ("restore" if restore else "apply")
-    name = run.name if recovery else run.parent.name
+    name = run.name if recovery or full_readback else run.parent.name
     print("[PASS] verified target", who, "plan", name, flush=True)
     print("Sectors to write", sum(len(e[2])//512 for e in edits), "ranges", len(edits))
     backup = run / ("current.fat" if recovery else "before.fat")
@@ -259,12 +260,13 @@ def device_session(dev, disk, run, report, delta, restore, *, scope=None, label=
             fs = p.Fat(p.local_reader(dev), v.START, v.COUNT)
             for path, digest in {**protected, **expected}.items():
                 check(sha(fs.file(path)) == digest, "live verification failed " + path)
-            for path in source.keys() - expected.keys():
+            for path in (source.keys() - expected.keys()) | set(absent):
                 fs.file(path, absent=True)
-            if recovery:
-                check(fs.fat == fs.other, "FAT mirrors differ after recovery")
-                verify_recovered(dev, report["trial_sha256"])
-                journal.write("PARTITION OK " + report["trial_sha256"] + "\n")
+            if recovery or full_readback:
+                check(fs.fat == fs.other, "FAT mirrors differ after write")
+                final_digest = report["partition_sha256" if restore else "trial_sha256"]
+                verify_recovered(dev, final_digest, result="RECOVERED" if recovery else "PARTITION")
+                journal.write("PARTITION OK " + final_digest + "\n")
                 journal.flush()
                 os.fsync(journal.fileno())
             guard()
@@ -273,14 +275,16 @@ def device_session(dev, disk, run, report, delta, restore, *, scope=None, label=
             raise
 
 
-def main(*, loader=locate, scope=None, label="B09", script=__file__, allow_apply=True, recovery=False):
+def main(*, loader=locate, scope=None, label="B09", script=__file__, allow_apply=True, recovery=False,
+         full_readback=False, absent=()):
     parser = argparse.ArgumentParser(description=label + " SanDisk trial. Default is local verification only.")
     parser.add_argument("disk")
     parser.add_argument("plan")
     if scope is not None:
         parser.add_argument("pins", nargs=2, metavar="SHA256", help="backup and trial digests from rehearsal")
-    if recovery:
+    if recovery or full_readback:
         parser.allow_abbrev = False
+    if recovery:
         parser.set_defaults(restore=False)
         parser.add_argument("--recover", dest="apply", action="store_true")
     else:
@@ -315,7 +319,7 @@ def main(*, loader=locate, scope=None, label="B09", script=__file__, allow_apply
     check(args.fd is not None and args.fd >= 3, "missing device descriptor")
     with os.fdopen(args.fd, "r+b", buffering=0) as dev:
         device_session(dev, disk, run, report, delta, args.restore, scope=scope, label=label,
-                       recovery=recovery)
+                       recovery=recovery, full_readback=full_readback, absent=absent)
     p.identify(disk)
     subprocess.run(["/usr/sbin/diskutil", "eject", "/dev/"+disk], check=True)
     result = "RECOVERED" if recovery else ("RESTORED" if args.restore else "APPLIED")

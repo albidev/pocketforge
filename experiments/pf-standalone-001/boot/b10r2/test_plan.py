@@ -1,3 +1,4 @@
+import io
 import os
 from pathlib import Path
 import shutil
@@ -61,6 +62,22 @@ class Plan(unittest.TestCase):
                 result = plan.rehearse(root, core, digest, base)
                 self.assertEqual(p.sha(original.read_bytes()), base)
                 self.assertGreater(result["changed_sectors"], 0)
+                result.update(start_lba=v.START, sector_count=v.COUNT)
+                scope = (r.PRE, {p.CORE:digest}, r.PROTECTED)
+                with patch.object(subprocess, "run", side_effect=lambda argv, **kw: shutil.copyfile(*argv[-2:])):
+                    delta = plan.deploy.verified_delta(root, result, scope)
+                prefix = bytes(v.START * v.SECTOR)
+                dev = io.BytesIO(prefix + original.read_bytes())
+                with tempfile.TemporaryFile(mode="w+") as log:
+                    for restore, expected in ((False, result["trial_sha256"]), (True, base)):
+                        edits = plan.deploy.verify_live(dev, delta, result, restore)
+                        plan.deploy.transact(dev, edits, log, lambda: None, lambda device: None)
+                        plan.deploy.verify_recovered(dev, expected, result="PARTITION")
+                        dev.seek(len(prefix))
+                        image = p.Fat(p.local_reader(io.BytesIO(dev.read())), 0, v.COUNT)
+                        self.assertEqual(image.file("FC/Test.sav"), b"keep")
+                        self.assertEqual(image.file(p.CORE), old[p.CORE] if restore else core.read_bytes())
+                        image.file(r.HELPER, absent=True)
                 with original.open("rb") as stream:
                     fs = p.Fat(p.local_reader(stream), 0, v.COUNT)
                     self.assertEqual(fs.file("FC/Test.sav"), b"keep")
