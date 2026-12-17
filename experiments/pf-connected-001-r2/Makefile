@@ -7,7 +7,9 @@ R1 = ../pf-launcher-001-r1
 SDKROOT = ../../sdk
 FLAGS = -std=c11 -Wall -Wextra -Werror -Os -I$(SDKROOT)/include -I$(R1)
 MIPS = -march=mips32 -mabi=32 -EL -mhard-float -mfp32
-SDK_NAMES = graphics text widgets launcher launcher_saved launcher_view play launcher_apps catalog storage_id gaming_state_core emulator registry connected keyboard qr
+SDK_NAMES = graphics text widgets launcher launcher_saved launcher_view play launcher_apps
+SDK_NAMES += catalog storage_id gaming_state_core emulator registry gaming_registry
+SDK_NAMES += connected keyboard qr
 SDK = $(addprefix $(SDKROOT)/src/,$(addsuffix .c,$(SDK_NAMES))) $(SDKROOT)/vendor/qrcodegen/qrcodegen.c
 CORE = core.c usb_discovery.c $(R1)/input_ipc.c $(SDK)
 PROBE_GRAPHICS = $(SDKROOT)/src/graphics.c $(SDKROOT)/src/text.c

@@ -20,6 +20,41 @@ A focused Play row uses the following checks, in order. The row and footer show 
 | Details has no Q07 ID | NO STABLE GAME ID |
 | All checks pass | Enabled PLAY |
 
+### Registry reasons (Q31)
+
+When the caller also attaches a discovered Q30 registry as `emulator_registry`, the rows after
+`NO EMULATOR MAP` become the following. The registry is borrowed. The caller keeps it current,
+and the launcher only reads it while drawing and on A.
+
+| Condition | Display |
+|---|---|
+| No registry record serves the bound system | NO EMULATOR FOR followed by the platform name |
+| Details has no Q07 ID | NO STABLE GAME ID |
+| No record for the system accepts the ROM extension | FORMAT NOT SUPPORTED |
+| Format matches exist but none is available | Reason for the preferred blocked record (below) |
+| Selection fails for another reason | EMULATOR CHECK FAILED |
+| An available format-compatible record exists | Enabled PLAY |
+
+| Preferred blocked record state | Display |
+|---|---|
+| UNPROBED | EMULATOR NOT CHECKED |
+| ABI_UNKNOWN | EMULATOR ABI UNKNOWN |
+| ABI_MISMATCH | EMULATOR ABI MISMATCH |
+| UNVERIFIED_STOCK | STOCK EMULATOR NOT VERIFIED |
+| RESOURCES_UNAVAILABLE | DEVICE RESOURCE UNAVAILABLE |
+| MISSING_EXECUTABLE | EMULATOR NOT INSTALLED |
+| EXECUTABLE_NOT_REGULAR | EMULATOR FILE INVALID |
+| EXECUTABLE_NOT_PERMITTED | EMULATOR NOT EXECUTABLE |
+| MISSING_CORE | CORE NOT INSTALLED |
+| CORE_NOT_REGULAR | CORE FILE INVALID |
+| PROBE_ERROR or any other state | EMULATOR CHECK FAILED |
+
+The preferred blocked record is the format-compatible one with the lowest priority, then the
+smallest ID ([selection](GAMING_RUNTIME.md#selection)). Without a registry the Q24 table above
+applies unchanged. The desktop refreshes the registry after every input while Details is open
+and no launch is pending, so the reason follows files added or removed in the emulator root.
+Discovery that cannot run (no `--emulator-root`, a relative root) detaches the registry.
+
 With an attached map, a focused Play row can explain a stale record while the catalog is present.
 A latches the reason in `play_reason` and leaves the request alone. Another navigation action
 recovers the parent. Other stale Details visits use the existing automatic fallback.

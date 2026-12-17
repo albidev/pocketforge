@@ -48,6 +48,9 @@ This is the operational queue, not a replacement for the five roadmaps. Parent t
 | Q27 | A02/D03 | DONE (PR #39 `40005db`) | Q05,Q11 | One sample for SDL and QEMU mipsel |
 | Q28 | D01 | READY (host only) | none | Malformed-image fixtures for `pf inspect` (#2) |
 | Q29 | W05 | READY (host only) | Q10,Q27 | Audio API, SDL backend; device needs Q12 (#6) |
+| Q30 | G07/G08 | REVIEW (host+QEMU) | Q07,Q10,Q20,Q21,Q24 | Gaming Runtime; physical in Q14 |
+| Q31a | G07/A01 | REVIEW (host+QEMU) | Q30 | Details Play names the emulator block (#48) |
+| Q31b | G07/A01 | IN PROGRESS | Q31a | Strict PFER v1 metadata sidecar for Q30 registry |
 | PF-INTEGRATION-001 | C01–C09/W08 | BLOCKED for merge | Q17 + owner-approved physical evidence | [ESP32 integration candidate](ESP32_INTEGRATION.md) |
 
 ## Physical lab reconciliation (2026-12-08)
@@ -2722,3 +2725,68 @@ All 28 mutants were killed (mutant, site: killing test):
 | Q22 | C01/D01 | BLOCKED | Q12 or Q21 + approval | Physical USB keyboard enumeration, key events, hotplug and power stability |
 
 See [findings and acceptance gates](HC1600_FIRMWARE_FINDINGS.md). These slices do not supersede existing tasks or authorize physical writes.
+
+## Q30 — Gaming Runtime foundation
+
+Branch `feat/pf-gaming-runtime-foundation`. Independent of PF-STANDALONE-001 (#111): no
+standalone, framebuffer, input or Connected file changes.
+
+- Q30a registry: PFEM rows plus ID, ABI, source, stock verification, resources, priority
+  and extensions; discovery through a caller probe; deterministic selection with explicit
+  unavailable and unsupported states.
+- Q30b saves: deterministic collision-free per-game directories, non-creating assessment,
+  canonicalized existing save root (including configured symlink roots), and no symlink below
+  that root; validates suffix grammar and component/path bounds without truncation.
+- Q30c session: Q07 ID check, launch validation order, Q21 argv/cwd/environment bounds before
+  ROM probing or save callbacks, `PF_SAVE_DIR`, Q10 coordinator via an injected host, post-run
+  save reassessment; desktop Details Play runs through it.
+- Q24 discovery compatibility: executable/core discovery failures reject before launch with
+  `ARGUMENT/NONE` rather than adapter-time `ADAPTER/FAILED`; real failed-game outcomes remain
+  `FAILED`, while the discovery rejection leaves history and Details frame hashes unchanged;
+  the SDL trace pins 0644 and missing executables.
+- Q24 evidence scopes: host `test-play` covers 1,090 checks including process cases; QEMU's
+  `--portable` subset covers 646 checks and zero host process cases.
+- Evidence: local `make check`, `make test-sanitize`, desktop build/frame/trace targets and
+  pinned `pocketforge-mips:ci make test-sdk-mipsel` pass. Full Python discovery passes 426 tests
+  with two Linux-only skips. Q24 process lifecycle is host-only; QEMU runs the 646-check
+  `--portable` subset with zero host process cases.
+  Contract: [GAMING_RUNTIME.md](contracts/GAMING_RUNTIME.md).
+  Checklist: [GAMING_RUNTIME_ACCEPTANCE.md](GAMING_RUNTIME_ACCEPTANCE.md).
+- Open: Q14 physical launch/return/save regression; stock emulator independent-load
+  verification; device `pf_game_host` (standalone integration); HC1600 save root.
+
+## Q31a — Details Play registry reasons
+
+Branch `feat/pf-gaming-q31-play-blockers`, stacked on Q30. Refs #48.
+
+- The launcher reads an optional discovered registry (`emulator_registry`) and explains a
+  blocked Play: absent executable or core, wrong ABI, unverified stock emulator, missing device
+  resource, unsupported ROM format, not yet checked. Q24 precedence and strings are kept.
+- The desktop rediscovers while Details is open and no launch is pending, so A on a game whose
+  emulator is absent launches nothing and records nothing.
+- Evidence: `play-test` pixel-checks all 13 new reasons in the row and footer (33/33 disabled
+  routes); `desktop-play-trace` adds absent executable and absent core runs whose Details
+  hashes match an independent harness; the Q30 0644 and missing executable runs now end on a
+  disabled Details Play with no launch (hashes `82e2ce5f`/`b32c272d` and `9aeaafbc`/`5efcec0f`,
+  reproduced by the same harness); all other runs keep their Q24 hashes (25 runs, 4 blocked);
+  six mutations of the reason mapping and refresh rules are all detected.
+- Open: physical Details on HC1600 (#48 polish), registry metadata from a file (Q31b).
+
+## Q31b — PFER v1 emulator metadata sidecar
+
+- The shared suite has 45 vectors, covers every row/field bound and the 0/leading-zero cases, and
+  regenerates deterministically under `make test-emulator-meta-vectors`. The file-bound vectors
+  are symbolic recipes so fixture lines stay bounded. Exact 4096 bytes reaches row parsing and
+  returns CORRUPT for its padded malformed body; 4097 returns LIMIT. Under the remaining limits,
+  a valid file is at most 3129 bytes, so a valid 4096-byte `OK` vector is impossible.
+- Desktop traces cover valid metadata with unchanged success frames/history, unverified stock
+  refusal, invalid metadata and missing-row fail-closed paths. The stock reason hashes are
+  `0ab7e964` / `1b28d61f`; a throwaway C renderer independently reproduced both, and PNG review
+  confirmed `STOCK EMULATOR NOT VERIFIED`. On top of Q31a the trace counts its own runs and
+  blocked frames: 29 SDL dummy runs, 9 successes, 5 blocked.
+- Host `make check`, `make test-sanitize`, the desktop/sanitizer trace gates, all Python tests
+  and the pinned MIPS/QEMU `make test-sdk-mipsel` pass. Mutations dropping the file limit and
+  row limit die in the C vector gate; ignoring desktop metadata loading dies in the desktop
+  trace. No physical validation is claimed.
+- Open: request inconsistency for a valid 4096-byte `OK` vector; the other v1 bounds make this
+  unconstructable. HC1600 stock `config.xml` mapping is not done and unverified.

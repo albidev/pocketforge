@@ -420,7 +420,7 @@ static void test_capture(void)
     CHECK(launcher.play_record == 0 && !strcmp(launcher.play_id, first));
     launcher.catalog = &replacement;
     launcher.indexed = 0;
-    pf_desktop_play(&launcher, emu, roms, NULL, &host_loop);
+    pf_desktop_play(&launcher, emu, roms, NULL, NULL, &host_loop);
     CHECK(store.history_count == PF_GS_MAX_HISTORY && !strcmp(store.history[0].game_id, first));
     CHECK(!strcmp(store.history[PF_GS_MAX_HISTORY - 1].game_id, "game:v1:main:0:1"));
     CHECK(store.history[0].play_count == 1 && launcher.gaming_dirty);
@@ -486,6 +486,18 @@ static void test_maps(void)
         }
         CHECK(fclose(log) == 0);
     }
+    FILE *meta_log = tmpfile();
+    CHECK(meta_log != NULL);
+    const pf_emulator_map *loaded = pf_desktop_load_emulators(&emulators, "valid.pfem", meta_log);
+    CHECK(loaded != NULL);
+    CHECK(pf_desktop_load_metadata(&emulators, loaded, "valid.pfer", meta_log) == loaded);
+    CHECK(fgetc(meta_log) == EOF);
+    CHECK(pf_desktop_load_metadata(&emulators, loaded, "invalid.pfer", meta_log) == NULL);
+    rewind(meta_log);
+    char failure[128];
+    CHECK(fgets(failure, sizeof failure, meta_log));
+    CHECK(strstr(failure, "Emulator metadata CORRUPT (invalid.pfer)") != NULL);
+    CHECK(fclose(meta_log) == 0);
     CHECK(feof(vectors) && !ferror(vectors) && cases == 15);
     CHECK(fclose(vectors) == 0);
     printf("desktop PFEM: %u file status vectors agree with Python\n", cases);
@@ -621,7 +633,7 @@ static void test_input_types(void)
             press("AAADA");
             FILE *log = tmpfile();
             CHECK(log != NULL);
-            pf_desktop_play(&launcher, emu, roms, log, &host_loop);
+            pf_desktop_play(&launcher, emu, roms, NULL, log, &host_loop);
             rewind(log);
             char line[128];
             CHECK(fgets(line, sizeof line, log));
@@ -645,7 +657,7 @@ static void test_desktop_rejections(void)
         start();
         map_for("fake", "record");
         press("AAADA");
-        pf_desktop_play(&launcher, roots[i], roms, NULL, &host_loop);
+        pf_desktop_play(&launcher, roots[i], roms, NULL, NULL, &host_loop);
         CHECK(!store.history_count && !launcher.gaming_dirty && !launcher.play_requested);
         snapshot(NULL, "LAST PLAY FAILED");
         check_rom();
@@ -672,7 +684,7 @@ static void test_desktop_rejections(void)
             CHECK(rename(rom_file, "roms/original") == 0);
             CHECK(symlink("original", rom_file) == 0);
         }
-        pf_desktop_play(&launcher, emu, roms, NULL, &host_loop);
+        pf_desktop_play(&launcher, emu, roms, NULL, NULL, &host_loop);
         CHECK(!store.history_count && !launcher.gaming_dirty && !launcher.play_requested);
         snapshot(NULL, "LAST PLAY FAILED");
         CHECK(access("emu/calls", F_OK) == -1);
@@ -684,6 +696,210 @@ static void test_desktop_rejections(void)
         }
         check_rom();
     }
+}
+
+/* Q31: Details Play reasons from a discovered registry. Every reason is pixel-checked in the
+ * reason column and footer, and A must not request a launch while one is shown. */
+static pf_emu_registry reasons_registry;
+static struct {
+    pf_emu_probe_result exe;
+    pf_emu_probe_result core;
+} probe_script;
+
+static pf_emu_probe_result scripted_probe(void *context, pf_emu_role role, const char *root,
+                                          pf_emulator_span path)
+{
+    (void)context;
+    (void)root;
+    (void)path;
+    return role == PF_EMU_ROLE_CORE ? probe_script.core : probe_script.exe;
+}
+
+typedef struct {
+    pf_emu_abi abi;
+    pf_emu_source source;
+    unsigned resources;
+    unsigned priority;
+    const char *extension;
+    uint32_t system;
+    const char *id;
+} reason_record;
+
+static void add_record(const reason_record *r)
+{
+    const char *const extensions[] = {r->extension};
+    pf_emu_descriptor d = {0};
+    d.id = r->id ? r->id : "emu";
+    d.map = &emulators.map;
+    d.system = r->system;
+    d.abi = r->abi ? r->abi : PF_EMU_ABI_HOST;
+    d.source = r->source;
+    d.resources = r->resources ? r->resources : PF_RUNTIME_RES_ALL;
+    d.priority = r->priority;
+    d.extensions = r->extension ? extensions : NULL;
+    d.extension_count = r->extension ? 1u : 0u;
+    CHECK(pf_emu_registry_add(&reasons_registry, &d) == PF_EMU_OK);
+}
+
+static void expect_reason(const char *reason)
+{
+    press("AAAD");
+    CHECK(pf_launcher_screen(&launcher) == PF_SCREEN_DETAILS && launcher.details_focus == 1);
+    snapshot(reason, NULL);
+    press("A");
+    CHECK(launcher.play_requested == !reason);
+    CHECK(!strcmp(launcher.play_reason, reason ? reason : ""));
+    if (!reason) {
+        CHECK(!strcmp(launcher.play_id, first));
+    }
+    disabled += reason != NULL;
+}
+
+static void registry_case(const reason_record *records, size_t count, unsigned available,
+                          int discover, const char *reason)
+{
+    start();
+    CHECK(pf_emu_registry_init(&reasons_registry, PF_EMU_ABI_HOST, available) == PF_EMU_OK);
+    for (size_t i = 0; i < count; i++) {
+        add_record(&records[i]);
+    }
+    if (discover) {
+        pf_emu_probe probe = {scripted_probe, NULL};
+        CHECK(pf_emu_registry_discover(&reasons_registry, span("/emu"), &probe) == PF_EMU_OK);
+    }
+    launcher.emulator_registry = &reasons_registry;
+    expect_reason(reason);
+}
+
+static void test_registry_reasons(void)
+{
+    static const struct {
+        pf_emu_probe_result exe;
+        const char *reason;
+    } probes[] = {
+        {PF_EMU_PROBE_REGULAR, NULL},
+        {PF_EMU_PROBE_MISSING, "EMULATOR NOT INSTALLED"},
+        {PF_EMU_PROBE_NOT_REGULAR, "EMULATOR FILE INVALID"},
+        {PF_EMU_PROBE_NOT_EXECUTABLE, "EMULATOR NOT EXECUTABLE"},
+        {PF_EMU_PROBE_ERROR, "EMULATOR CHECK FAILED"},
+    };
+    const reason_record plain = {0};
+    const char *dot = strrchr(relative, '.');
+    CHECK(dot && dot[1]);
+    char extension[PF_EMU_MAX_EXTENSION + 1];
+    CHECK(strlen(dot + 1) <= PF_EMU_MAX_EXTENSION);
+    strcpy(extension, dot + 1);
+    for (char *c = extension; *c; c++) {
+        if (*c >= 'A' && *c <= 'Z') {
+            *c = (char)(*c - 'A' + 'a');
+        }
+    }
+    map_for("fake", "record");
+    probe_script.core = PF_EMU_PROBE_REGULAR;
+    for (size_t i = 0; i < sizeof probes / sizeof *probes; i++) {
+        probe_script.exe = probes[i].exe;
+        registry_case(&plain, 1, PF_RUNTIME_RES_ALL, 1, probes[i].reason);
+    }
+    probe_script.exe = PF_EMU_PROBE_REGULAR;
+    registry_case(&plain, 1, PF_RUNTIME_RES_ALL, 0, "EMULATOR NOT CHECKED");
+    const reason_record mips = {.abi = PF_EMU_ABI_MIPSEL_O32_HF};
+    registry_case(&mips, 1, PF_RUNTIME_RES_ALL, 1, "EMULATOR ABI MISMATCH");
+    const reason_record stock = {.source = PF_EMU_SOURCE_STOCK};
+    registry_case(&stock, 1, PF_RUNTIME_RES_ALL, 1, "STOCK EMULATOR NOT VERIFIED");
+    registry_case(&plain, 1, PF_RUNTIME_RES_DISPLAY | PF_RUNTIME_RES_INPUT, 1,
+                  "DEVICE RESOURCE UNAVAILABLE");
+    const reason_record other_format = {.extension = "nes"};
+    registry_case(&other_format, 1, PF_RUNTIME_RES_ALL, 1, "FORMAT NOT SUPPORTED");
+    const reason_record same_format = {.extension = extension};
+    registry_case(&same_format, 1, PF_RUNTIME_RES_ALL, 1, NULL);
+    /* A format-compatible available record wins over a preferred blocked one... */
+    const reason_record mixed[] = {
+        {.abi = PF_EMU_ABI_MIPSEL_O32_HF, .priority = 1, .id = "a-blocked"},
+        {.priority = 200, .id = "z-available"},
+    };
+    registry_case(mixed, 2, PF_RUNTIME_RES_ALL, 1, NULL);
+    /* ...and with none available the preferred (lowest priority) blocker explains it. */
+    const reason_record blocked[] = {
+        {.source = PF_EMU_SOURCE_STOCK, .priority = 9, .id = "b-stock"},
+        {.abi = PF_EMU_ABI_MIPSEL_O32_HF, .priority = 3, .id = "c-mips"},
+        {.extension = "nes", .priority = 0, .id = "a-other-format"},
+    };
+    registry_case(blocked, 3, PF_RUNTIME_RES_ALL, 1, "EMULATOR ABI MISMATCH");
+    /* Cores: probed only for rows that declare one. */
+    map_core();
+    probe_script.core = PF_EMU_PROBE_MISSING;
+    registry_case(&plain, 1, PF_RUNTIME_RES_ALL, 1, "CORE NOT INSTALLED");
+    probe_script.core = PF_EMU_PROBE_NOT_REGULAR;
+    registry_case(&plain, 1, PF_RUNTIME_RES_ALL, 1, "CORE FILE INVALID");
+    probe_script.core = PF_EMU_PROBE_REGULAR;
+    registry_case(&plain, 1, PF_RUNTIME_RES_ALL, 1, NULL);
+    map_for("fake", "record");
+    /* Q24 precedence is kept: no record for the system, then unstable ID, then the map. */
+    const char atari[] = "PFEM 1\natari\tfake\t\t{rom}\n";
+    memcpy(emulators.bytes, atari, sizeof atari);
+    CHECK(pf_emulator_parse(&emulators.map, emulators.bytes, sizeof atari - 1) == PF_EMULATOR_OK);
+    const reason_record elsewhere = {.system = 1};
+    registry_case(&elsewhere, 1, PF_RUNTIME_RES_ALL, 1, "NO EMULATOR FOR ARCADE");
+    map_for("fake", "record");
+    start();
+    launcher.emulator_registry = &reasons_registry; /* still serves system 1 only */
+    press("AAAD");
+    launcher.details_id_ok = 0;
+    snapshot("NO EMULATOR FOR ARCADE", NULL);
+    registry_case(&plain, 1, PF_RUNTIME_RES_ALL, 1, NULL);
+    launcher.play_requested = 0;
+    launcher.details_id_ok = 0;
+    snapshot("NO STABLE GAME ID", NULL);
+    launcher.details_id_ok = 1;
+    launcher.emulators = NULL;
+    snapshot("NO EMULATOR MAP", NULL);
+    launcher.emulators = &emulators.map;
+    snapshot(NULL, NULL);
+    press("A");
+    CHECK(launcher.play_requested);
+    snapshot("LAUNCH IN PROGRESS", NULL);
+    /* An empty registry serves nothing. */
+    CHECK(pf_emu_registry_init(&reasons_registry, PF_EMU_ABI_HOST, PF_RUNTIME_RES_ALL)
+          == PF_EMU_OK);
+    launcher.play_requested = 0;
+    snapshot("NO EMULATOR FOR ARCADE", NULL);
+}
+
+/* Q31 desktop refresh: Details reflects the files present now, only while no launch is
+ * pending, and falls back to Q24 reasons when discovery is impossible. */
+static void test_refresh(void)
+{
+    start();
+    map_for("absent", "record");
+    pf_desktop_refresh_emulators(&launcher, emu);
+    CHECK(!launcher.emulator_registry); /* not on Details */
+    press("AAAD");
+    pf_desktop_refresh_emulators(&launcher, emu);
+    CHECK(launcher.emulator_registry);
+    snapshot("EMULATOR NOT INSTALLED", NULL);
+    press("A");
+    CHECK(!launcher.play_requested && !strcmp(launcher.play_reason, "EMULATOR NOT INSTALLED"));
+    map_for("fake", "record");
+    snapshot("EMULATOR NOT INSTALLED", NULL); /* stale until the next refresh */
+    pf_desktop_refresh_emulators(&launcher, emu);
+    snapshot(NULL, NULL);
+    press("A");
+    CHECK(launcher.play_requested);
+    pf_desktop_refresh_emulators(&launcher, emu);
+    CHECK(!launcher.emulator_registry);
+    snapshot("LAUNCH IN PROGRESS", NULL);
+    launcher.play_requested = 0;
+    pf_desktop_refresh_emulators(&launcher, NULL);
+    CHECK(!launcher.emulator_registry);
+    pf_desktop_refresh_emulators(&launcher, "emu"); /* relative root: discovery refuses */
+    CHECK(!launcher.emulator_registry);
+    map_for("absent", "record");
+    snapshot(NULL, NULL); /* Q24 path: launch is attempted and fails in the session */
+    launcher.emulators = NULL;
+    pf_desktop_refresh_emulators(&launcher, emu);
+    CHECK(!launcher.emulator_registry);
+    snapshot("NO EMULATOR MAP", NULL);
+    pf_desktop_refresh_emulators(NULL, emu);
 }
 
 int main(int argc, char **argv)
@@ -714,6 +930,7 @@ int main(int argc, char **argv)
     test_longest_reason();
     test_completion_guards();
     test_saved_finish();
+    test_registry_reasons();
     if (!portable) {
         CHECK(getcwd(root, sizeof root));
         CHECK(snprintf(emu, sizeof emu, "%s/emu", root) < (int)sizeof emu);
@@ -721,6 +938,7 @@ int main(int argc, char **argv)
         CHECK(snprintf(rom_file, sizeof rom_file, "%s/%s", roms, relative) < (int)sizeof rom_file);
         CHECK(stat(rom_file, &original) == 0);
         test_maps();
+        test_refresh();
         test_input_types();
         test_desktop_rejections();
         test_capture();
@@ -732,9 +950,10 @@ int main(int argc, char **argv)
         test_process("record", "missing", PF_RUNTIME_ERR_ADAPTER, PF_RUNTIME_RESULT_FAILED);
     }
     CHECK(scenarios == (portable ? 0u : 4u));
+    CHECK(disabled == 33u); /* 20 Q24 routes + 13 Q31 registry reasons */
     pf_catalog_close(&replacement);
     pf_catalog_close(&catalog);
     printf("play-test: %u checks, 72 status/result pairs, %u/8 state/events, "
-           "%u/20 disabled routes, %u host process cases\n", checks, pairs, disabled, scenarios);
+           "%u/33 disabled routes, %u host process cases\n", checks, pairs, disabled, scenarios);
     return 0;
 }

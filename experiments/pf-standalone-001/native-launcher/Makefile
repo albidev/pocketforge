@@ -265,7 +265,7 @@ CURRENT_SDK = ../../../sdk
 CURRENT_FLAGS = -std=c11 -Wall -Wextra -Werror -Os -I$(CURRENT_SDK)/include -I. -I$(R1) -DPF_NATIVE_CURRENT_SDK
 CURRENT_NAMES = graphics text widgets launcher launcher_saved launcher_view play
 CURRENT_NAMES += launcher_apps catalog storage_id gaming_state_core emulator registry app runtime
-CURRENT_NAMES += connected keyboard qr
+CURRENT_NAMES += connected keyboard qr gaming_registry
 CURRENT_SRC = $(addprefix $(CURRENT_SDK)/src/,$(addsuffix .c,$(CURRENT_NAMES)))
 CURRENT_SRC += $(CURRENT_SDK)/vendor/qrcodegen/qrcodegen.c
 CURRENT_NATIVE_SRC = $(EVDEV_DIR)/evdev_simulated.c $(EVDEV_LINUX) $(EVDEV_DIR)/runtime_input.c

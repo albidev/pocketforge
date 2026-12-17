@@ -70,6 +70,9 @@ def main(argv=None):
     info_cmd.add_argument("path", type=Path)
     emulator_cmd = sub.add_parser("emulator-check", help="Validate a PFEM launch map")
     emulator_cmd.add_argument("path", type=Path)
+    meta_cmd = sub.add_parser("emulator-meta-check", help="Validate a PFER sidecar against PFEM")
+    meta_cmd.add_argument("map", type=Path)
+    meta_cmd.add_argument("meta", type=Path)
     manifest_cmd = sub.add_parser("manifest-check", help="Validate a Q06 app manifest read-only")
     manifest_cmd.add_argument("path")
     apps_index = sub.add_parser("apps-index", help="Compile a host package directory into PFA1")
@@ -215,6 +218,19 @@ def main(argv=None):
                 )
             )
             return 2
+    if args.command == "emulator-meta-check":
+        from . import emulator_meta
+        try:
+            entries = emulator.read_map(args.map)
+            rows = emulator_meta.read_meta(args.meta)
+            status = emulator_meta.cross_check(entries, rows)
+        except emulator.EmulatorError as exc:
+            status = exc.status.name
+        code = {"NO_ADAPTER": 3, "MISSING_METADATA": 12}.get(
+            status, int(emulator.Status[status]) if status in emulator.Status.__members__ else 1
+        )
+        print(json.dumps({"status": status}))
+        return code
     if args.command == "emulator-check":
         try:
             entries = emulator.read_map(args.path)

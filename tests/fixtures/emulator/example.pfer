@@ -1,0 +1,3 @@
+PFER 1
+gb	gb-host	host	configured	0	display,input	10	gb,gbc
+nes	nes-stock	mipsel-o32-hf	stock	0	display,input,audio	20	*

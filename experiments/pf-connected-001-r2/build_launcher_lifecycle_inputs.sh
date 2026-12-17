@@ -23,6 +23,7 @@ HASHES
     core.c status_worker.c status_source.c status_poll_policy.c status_controller.c status_lifecycle.c status_session.c sleep_guard.c sleep_observer.c monotonic_clock.c status_inputs.c usb_discovery.c ../pf-launcher-001-r1/input_ipc.c \
     ../../sdk/src/graphics.c ../../sdk/src/text.c ../../sdk/src/widgets.c \
     ../../sdk/src/launcher.c ../../sdk/src/launcher_saved.c ../../sdk/src/launcher_view.c \
+    ../../sdk/src/gaming_registry.c \
     ../../sdk/src/play.c ../../sdk/src/launcher_apps.c ../../sdk/src/catalog.c \
     ../../sdk/src/storage_id.c ../../sdk/src/gaming_state_core.c ../../sdk/src/emulator.c \
     ../../sdk/src/registry.c ../../sdk/src/connected.c ../../sdk/src/keyboard.c \

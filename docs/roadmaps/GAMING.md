@@ -52,6 +52,8 @@ Status: planned unless explicitly validated in the root roadmap. Dependencies ar
 - Scope: Investigate TreeFrogUI/PicoArch launch contract; implement explicit argv, core mapping, working directory, return and failure handling.
 - Acceptance criteria: Synthetic adapter tests; physical launch and return on representative systems; no shell interpolation.
 - Status: [ ] Pending completion gate
+- Progress: Q20/Q21/Q24 host adapter; Q30 [Gaming Runtime](../contracts/GAMING_RUNTIME.md)
+  registry and session (host + QEMU). Physical launch/return open.
 
 ## G08 — Save compatibility
 
@@ -59,6 +61,8 @@ Status: planned unless explicitly validated in the root roadmap. Dependencies ar
 - Scope: Inventory saves and states, preserve existing naming and paths, opt-in backup and restore.
 - Acceptance criteria: Existing saves load and survive roundtrip; backup restoration verified; no overwrite by default.
 - Status: [ ] Pending completion gate
+- Progress: Q30 per-game save directories, non-destructive assessment and post-run shrink
+  detection (host + QEMU). Stock inventory, backup/restore and device roundtrip open.
 
 ## G09 — Gaming regression
 

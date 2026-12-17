@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <inttypes.h>
 #include <time.h>
@@ -29,6 +30,12 @@ static unsigned samples;
 static uint64_t start_sample;
 static uint64_t second_sample;
 static const long deadline_ms = 21600000;
+static const char *save_line; /* Q30: expected action=play-saves line, or NULL */
+/* Q31: Details hashes (entry, Play focused) when the registry blocks Play, or NULL. */
+static const char *blocked_entry;
+static const char *blocked_focus;
+static char *save_root;
+static const char *meta_file;
 
 static unsigned payloads_released;
 static unsigned payloads_queued;
@@ -266,11 +273,17 @@ static void check_trace(enum input events, const char *expected)
     if (events != MAIN_CLOSE) {
         expect_frame(trace, 1, "accept", "platforms", 0, has_history ? "0481ab79" : "c76bcaa1");
         expect_frame(trace, 2, "accept", "games", 1, "bbb5c574");
-        expect_frame(trace, 3, "accept", "details", 1, expected ? "589f0b07" : "b5f45c78");
-        expect_frame(trace, 4, "down", "details", 1, expected ? "86eba771" : "d72efcf7");
-        const char *result_hash = "d72efcf7";
+        CHECK(!blocked_entry || !expected);
+        expect_frame(trace, 3, "accept", "details", 1,
+                     blocked_entry ? blocked_entry : expected ? "589f0b07" : "b5f45c78");
+        expect_frame(trace, 4, "down", "details", 1,
+                     blocked_focus ? blocked_focus : expected ? "86eba771" : "d72efcf7");
+        const char *result_hash = blocked_focus ? blocked_focus : "d72efcf7";
         if (expected) {
             expect_line(trace, expected);
+            if (save_line) {
+                expect_line(trace, save_line);
+            }
             if (!strcmp(expected, success)) {
                 has_history = 1;
                 result_hash = "4cb5c8da";
@@ -286,19 +299,42 @@ static void check_trace(enum input events, const char *expected)
     CHECK(fclose(trace) == 0);
 }
 
+static unsigned blocked_runs, total_runs;
+
 static void run(char *map, long elapsed, enum input events, const char *expected, unsigned count)
 {
+    blocked_runs += blocked_entry != NULL;
+    total_runs++;
     char *emu = realpath("emu", NULL);
     char *roms = realpath("roms", NULL);
     CHECK(emu && roms);
-    char *args[] = {"desktop", "games.pfc", "--gaming-root", "store", "--emulators", map,
-                    "--emulator-root", emu, "--rom-root", roms, NULL};
+    char *args[16];
+    int argc = 0;
+    args[argc++] = "desktop";
+    args[argc++] = "games.pfc";
+    args[argc++] = "--gaming-root";
+    args[argc++] = "store";
+    args[argc++] = "--emulators";
+    args[argc++] = map;
+    args[argc++] = "--emulator-root";
+    args[argc++] = emu;
+    args[argc++] = "--rom-root";
+    args[argc++] = roms;
+    if (save_root) {
+        args[argc++] = "--save-root";
+        args[argc++] = save_root;
+    }
+    if (meta_file) {
+        args[argc++] = "--emulator-meta";
+        args[argc++] = (char *)meta_file;
+    }
+    args[argc] = NULL;
     input = events;
     samples = 0;
     payloads_released = 0;
     payloads_queued = 0;
     elapsed_ms = elapsed;
-    CHECK(pf_desktop_run(10, args, trace_clock, trace_delay) == 0);
+    CHECK(pf_desktop_run(argc, args, trace_clock, trace_delay) == 0);
     CHECK(payloads_released == payloads_queued);
     free(roms);
     free(emu);
@@ -312,11 +348,95 @@ static void run(char *map, long elapsed, enum input events, const char *expected
     }
     static pf_gaming_state store;
     CHECK(pf_gs_load(&store, "store") == PF_GS_OK);
-    CHECK(store.history_count == 1 && store.history[0].play_count == count);
+    if (store.history_count != 1 || store.history[0].play_count != count) {
+        fprintf(stderr, "history expected=%u observed=%u entries=%zu", count,
+                store.history_count ? store.history[0].play_count : 0u,
+                (size_t)store.history_count);
+        fputc(10, stderr);
+        CHECK(store.history_count == 1 && store.history[0].play_count == count);
+    }
     CHECK(!strcmp(store.history[0].game_id, "game:v1:main:0:- '\";$ test.zip"));
 }
 
+/* Q30 desktop vertical slice: Gaming -> Platform -> Games -> Details -> Play -> emulator
+ * running with PF_SAVE_DIR -> exit -> Details, twice. The second launch must find the first
+ * save and extend it; nothing is deleted or rewritten by PocketForge. */
+static size_t read_slot(const char *path, char *out, size_t size)
+{
+    FILE *slot = fopen(path, "rb");
+    if (!slot) {
+        return 0;
+    }
+    size_t n = fread(out, 1, size - 1u, slot);
+    out[n] = '\0';
+    CHECK(fclose(slot) == 0);
+    return n;
+}
+
+static unsigned test_save_slice(void)
+{
+    if (access("saving.pfem", F_OK) != 0) {
+        return 0; /* driver run without the Q30 saver fixture */
+    }
+    save_root = realpath("saves", NULL);
+    CHECK(save_root);
+    char slot[4096];
+    CHECK(snprintf(slot, sizeof slot,
+                   "%s/main/arcade/-%%20%%27%%22%%3B%%24%%20test.zip%%save/slot.sav",
+                   save_root) < (int)sizeof slot);
+    char *rom = realpath("roms/- '\";$ test.zip", NULL);
+    CHECK(rom);
+    char expected_once[4096];
+    CHECK(snprintf(expected_once, sizeof expected_once, "%s\n", rom) <
+          (int)sizeof expected_once);
+    char bytes[8192];
+    CHECK(read_slot(slot, bytes, sizeof bytes) == 0);
+    save_line = "action=play-saves game=EXITED emulator=arcade before=ABSENT after=PRESENT "
+                "files=1 shrunk=0\n";
+    run("saving.pfem", -1, NORMAL, success, 8);
+    CHECK(read_slot(slot, bytes, sizeof bytes) == strlen(expected_once));
+    CHECK(!strcmp(bytes, expected_once));
+    save_line = "action=play-saves game=EXITED emulator=arcade before=PRESENT after=PRESENT "
+                "files=1 shrunk=0\n";
+    run("saving.pfem", -1, EXIT_BACK, success, 9);
+    CHECK(read_slot(slot, bytes, sizeof bytes) == 2u * strlen(expected_once));
+    CHECK(!strncmp(bytes, expected_once, strlen(expected_once)));
+    /* A save root that is not a directory fails before launch; the save is untouched. */
+    free(save_root);
+    save_root = realpath("games.pfc", NULL);
+    CHECK(save_root);
+    save_line = "action=play-saves game=SAVE emulator=arcade before=ROOT_MISSING after=NONE "
+                "files=0 shrunk=0\n";
+    run("saving.pfem", -1, NORMAL, "action=play status=ARGUMENT result=NONE\n", 9);
+    CHECK(read_slot(slot, bytes, sizeof bytes) == 2u * strlen(expected_once));
+    save_line = NULL;
+    free(save_root);
+    save_root = NULL;
+    free(rom);
+    return 3;
+}
+
 int pf_test_desktop_main(int argc, char **argv);
+
+/* Q30 rejected these before launch as ARGUMENT/NONE. Q31 rediscovers on Details, so Play is
+ * disabled with the reason, A launches nothing and the play history is unchanged. */
+static void test_discovery_rejections(void)
+{
+    struct stat info;
+    CHECK(stat("emu/fake", &info) == 0);
+    CHECK(chmod("emu/fake", 0644) == 0);
+    blocked_entry = "82e2ce5f";
+    blocked_focus = "b32c272d";
+    run("valid.pfem", -1, NORMAL, NULL, 1);
+    CHECK(chmod("emu/fake", 0755) == 0);
+    CHECK(rename("emu/fake", "emu/fake-missing") == 0);
+    blocked_entry = "9aeaafbc";
+    blocked_focus = "5efcec0f";
+    run("valid.pfem", -1, NORMAL, NULL, 1);
+    blocked_entry = NULL;
+    blocked_focus = NULL;
+    CHECK(rename("emu/fake-missing", "emu/fake") == 0);
+}
 
 static void run_apps_trace(int argc, char **argv, const char *screen, const char *hash)
 {
@@ -420,6 +540,7 @@ int main(int argc, char **argv)
     const char *timeout = "action=play status=TIMEOUT result=TIMEOUT\n";
     const char *cancel = "action=play status=CANCELLED result=CANCELLED\n";
     run("valid.pfem", -1, NORMAL, success, 1);
+    test_discovery_rejections();
     run("failing.pfem", -1, NORMAL, failed, 1);
     run("invalid.pfem", -1, NORMAL, NULL, 1);
     alarm(3);
@@ -439,7 +560,35 @@ int main(int argc, char **argv)
     run("valid.pfem", -1, CLOCK_START, timeout, 5);
     run("valid.pfem", -1, CLOCK_POLL, timeout, 5);
     run("valid.pfem", -1, NORMAL, success, 6);
-    puts("desktop-play-trace: 18 SDL dummy runs, 6 successes, 3 cancels, 4 timeouts, "
-         "1 failed exit, 3 rejected maps, 1 main close");
+    meta_file = "valid.pfer";
+    run("valid.pfem", -1, NORMAL, success, 7);
+    meta_file = "stock.pfer";
+    blocked_entry = "0ab7e964";
+    blocked_focus = "1b28d61f";
+    run("valid.pfem", -1, NORMAL, NULL, 7);
+    blocked_entry = NULL;
+    blocked_focus = NULL;
+    meta_file = "invalid.pfer";
+    run("valid.pfem", -1, NORMAL, NULL, 7);
+    meta_file = "missing.pfer";
+    run("valid.pfem", -1, NORMAL, NULL, 7);
+    meta_file = NULL;
+    unsigned save_runs = test_save_slice();
+    /* Q31: an absent executable or core is reported on Details; A launches nothing and the
+     * play history is unchanged. The frames differ from the Q24 enabled and no-map ones. */
+    unsigned plays = save_runs ? 9u : 7u;
+    blocked_entry = "9aeaafbc";
+    blocked_focus = "5efcec0f";
+    run("absent-exe.pfem", -1, NORMAL, NULL, plays);
+    blocked_entry = "540155a4";
+    blocked_focus = "9c80e4cf";
+    run("absent-core.pfem", -1, NORMAL, NULL, plays);
+    blocked_entry = NULL;
+    blocked_focus = NULL;
+    CHECK(total_runs == 26u + save_runs);
+    printf("desktop-play-trace: %u SDL dummy runs, %u successes, 3 cancels, 4 timeouts, "
+           "1 failed exit, 3 rejected maps, 1 main close, %u save-root runs, %u blocked\n",
+           26u + save_runs,
+           7u + (save_runs ? save_runs - 1u : 0u), save_runs, blocked_runs);
     return 0;
 }
