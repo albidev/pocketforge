@@ -72,7 +72,8 @@ class Plan(unittest.TestCase):
 
     def test_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
-             patch.object(p, "KNOWN", {k:p.sha(v) for k,v in self.new.items()}):
+             patch.dict(p.STOCK, {p.CSV: p.sha(self.expected[p.CSV])}), \
+             patch.object(p, "KNOWN", {k:p.sha(v) for k,v in self.new.items() if k != p.CSV}):
             old = self.compare()
             self.assertEqual(self.expected, old)
             new = p.prepare(old, b"elf", b"nes")
@@ -81,11 +82,32 @@ class Plan(unittest.TestCase):
             run, = Path(tmp).iterdir()
             manifest = json.loads((run/"plan.json").read_text())
             self.assertEqual(len(manifest["files"]), 4)
+            self.assertEqual(manifest["files"][p.CSV], {"before": p.sha(old[p.CSV]),
+                                                        "after": p.sha(new[p.CSV])})
             self.assertEqual((run/"before"/p.XML).read_bytes(), old[p.XML])
             self.assertFalse((run/"before"/p.CORE).exists())
             self.assertEqual(self.card, self.ref)
             with self.assertRaises(ValueError):
                 p.prepare(old, b"wrong", b"nes")
+
+    def test_factory_csv_append_only(self):
+        for sep in (b"\n", b"\r\n", b"\r"):
+            for trailing in (False, True):
+                old = b"\xef\xbb\xbfA.nes,\xff,FC" + sep + b"B.nes,\x81,FC" + (sep if trailing else b"")
+                with self.subTest(sep=sep, trailing=trailing), patch.dict(p.STOCK, {p.CSV: p.sha(old)}):
+                    new = p.extended_csv(old)
+                    self.assertEqual(new, old + (p.ROW + sep if trailing else sep + p.ROW))
+                    p.verify_csv(old, new)
+                    for bad in (new[1:], new + sep + p.ROW, new + b"extra", old):
+                        with self.assertRaises(ValueError):
+                            p.verify_csv(old, bad)
+
+    def test_reject_unknown_or_duplicate_csv(self):
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            p.extended_csv(b"unknown\n")
+        for old in (b"", b"bad\x00row", b"POCKETFORGE.NES,old,FC\n"):
+            with patch.dict(p.STOCK, {p.CSV: p.sha(old)}), self.assertRaises(ValueError):
+                p.extended_csv(old)
 
     def test_reject_bad_media(self):
         with contextlib.redirect_stdout(io.StringIO()):

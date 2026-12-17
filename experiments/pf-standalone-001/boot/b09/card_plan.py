@@ -23,12 +23,12 @@ CONFIG = "cubegm/cores/config.xml"
 DT = "cubegm/dtb.bin"
 LIBC = "cubegm/lib/libc.so.6"
 STOCK = {CONFIG: preflight.CONFIG, XML: preflight.LIST,
+         CSV: "04ee303729cc3b3b7fdf79820077b08c20250a0be9436e189a4c947698def365",
          DT: "1fe3c74f776ec2991cde0c13b041ab92cf04f744b33eb1fad2de9f32f66bf543"}
 KNOWN = {
     CORE: "dea7604eb979c2a1d9422f94324db31de14743aab5de054f9ca9744262913c31",
     NES: "1f3040b36605020b6140ab90ee770341d8ca61ef55e977e0a113a86e07a7b6b8",
     XML: "e804e24fd9602fb36560b132382a27e8c6c0f7210ce5659f655abbfbb4083ef2",
-    CSV: "db140e03dfe986598bdd449d07e14127139e5774533565921d9661d9616c63fb",
 }
 ROW = b"PocketForge.nes,PocketForge,FC"
 ENTRY = b'<file name="FC/PocketForge.nes" core="libemu_pocketforge.so" />'
@@ -290,39 +290,61 @@ def fixture(folders, historical):
     raise ValueError("verified synthetic PocketForge.nes not located in local lab")
 
 
+def extended_xml(old):
+    extended = None
+    addition = ENTRY
+    for candidate in proposals(old, addition):
+        if sha(candidate) == KNOWN[XML]:
+            extended = candidate
+            break
+    if extended is None:
+        # The historical local bundle may have used a different whitespace style.
+        for folder in (LAB / "staging/pf000-hardware-v1", LAB / "staging/pf000-baseline-v1"):
+            if not folder.is_dir() or folder.is_symlink():
+                continue
+            for item in folder.rglob("*"):
+                if (item.is_file() and not item.is_symlink() and
+                        len(old) < item.stat().st_size <= len(old) + 256):
+                    data = item.read_bytes()
+                    if sha(data) == KNOWN[XML]:
+                        extended = data
+                        break
+    if extended is None:
+        data = archived_file(LAB / "bliksem2-pre-standalone.img", XML)
+        if data:
+            extended = data
+    check(extended is not None, "cannot reproduce historical " + XML + " from this baseline")
+    if addition not in extended:
+        addition = ENTRY.replace(b" />", b"/>")
+    check(extended.count(addition) == 1, "unexpected insertion " + XML)
+    left, right = extended.split(addition)
+    check(old.startswith(left.rstrip()) and old[len(left.rstrip()):].lstrip() == right.lstrip(),
+          "unrelated catalog edits " + XML)
+    return extended
+
+
+def extended_csv(old):
+    # The R1 post-edit digest belongs to a different experiment. Pin the
+    # actual factory input and derive exactly one reversible row from it.
+    check(sha(old) == STOCK[CSV], "unverified factory FC CSV")
+    check(old and b"pocketforge" not in old.lower() and b"\0" not in old,
+          "empty, duplicate or unsupported FC catalog")
+    endings = re.findall(rb"\r\n|\n|\r", old)
+    sep = endings[-1] if endings else b"\r\n"
+    suffix = ROW + sep if old.endswith(sep) else sep + ROW
+    return old + suffix
+
+
+def verify_csv(old, new):
+    check(sha(old) == STOCK[CSV] and new.startswith(old), "FC catalog prefix changed")
+    check(new.count(ROW) == 1 and new.splitlines() == old.splitlines() + [ROW]
+          and new == extended_csv(old), "expected exactly one new FC row")
+
+
 def prepare(before, core, nes):
     check(sha(core) == KNOWN[CORE] and sha(nes) == KNOWN[NES], "candidate or fixture mismatch")
-    after = {CORE: core, NES: nes}
-    for path, addition in ((XML, ENTRY), (CSV, ROW)):
-        old = before[path]
-        for candidate in proposals(old, addition):
-            if sha(candidate) == KNOWN[path]:
-                after[path] = candidate
-                break
-        if path not in after:
-            # The historical local bundle may have used a different whitespace style.
-            for folder in (LAB / "staging/pf000-hardware-v1", LAB / "staging/pf000-baseline-v1"):
-                if not folder.is_dir() or folder.is_symlink():
-                    continue
-                for item in folder.rglob("*"):
-                    if (item.is_file() and not item.is_symlink() and
-                            len(old) < item.stat().st_size <= len(old) + 256):
-                        data = item.read_bytes()
-                        if sha(data) == KNOWN[path]:
-                            after[path] = data
-                            break
-        if path not in after:
-            data = archived_file(LAB / "bliksem2-pre-standalone.img", path)
-            if data:
-                after[path] = data
-        check(path in after, "cannot reproduce historical " + path + " from this baseline")
-        updated = after[path]
-        if path == XML and addition not in updated:
-            addition = ENTRY.replace(b" />", b"/>")
-        check(updated.count(addition) == 1, "unexpected insertion " + path)
-        left, right = updated.split(addition)
-        check(old.startswith(left.rstrip()) and old[len(left.rstrip()):].lstrip() == right.lstrip(),
-              "unrelated catalog edits " + path)
+    after = {CORE: core, NES: nes, XML: extended_xml(before[XML]), CSV: extended_csv(before[CSV])}
+    verify_csv(before[CSV], after[CSV])
     return after
 
 
@@ -342,6 +364,8 @@ def stage(base, disk, before, after):
                 f.write(content)
             check(dst.read_bytes() == content, "private backup verification failed")
         print("REPLACE" if old is not None else "ADD", path, entry["after"])
+    verify_csv((run / "before" / CSV).read_bytes(), (run / "after" / CSV).read_bytes())
+    print("[PASS] FC catalog unchanged prefix / one new row")
     (run / "plan.json").write_text(json.dumps(manifest, indent=2) + "\n")
     # Exercise forward and reverse changes only on a fresh private host directory.
     with tempfile.TemporaryDirectory(dir=run) as tmp:

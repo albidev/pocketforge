@@ -80,7 +80,13 @@ The inspector expects the lab SanDisk size, 512-byte blocks, and the same
 factory sector zero and FAT boot sector as original.img. It decodes the MBR
 in memory only, checks FAT chains used for the selected files, compares stock
 config, DTB, libc, CSV and per-game XML to the original, rejects existing
-destinations and pins the B09, synthetic NES and both extended registry digests.
+destinations and pins the B09, synthetic NES and extended XML digests.
+The maintainer's 2026-12-17 run at 799e1de matched the factory FC CSV against
+original.img but could not reproduce the historical R1 output digest. Pin the
+observed input SHA-256 (04ee303729cc3b3b7fdf79820077b08c20250a0be9436e189a4c947698def365).
+Append exactly one PocketForge row using the last observed line ending and
+preserving the entire input prefix and final newline convention. Recheck the
+staged copies and record both digests. The new CSV needs physical review.
 It uses only local historical lab assets. Stop on any discrepancy.
 
 The private b09-plan.* directory in lab staging contains the original two
