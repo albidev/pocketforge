@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import preserve
 import trial as cli
 import rehearse as r
 from rehearse import p, v
@@ -71,6 +72,12 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual(record["trial_sha256"], p.sha(trial))
             self.assertEqual(clone.read_bytes(), before)
             self.assertEqual(record["changed_sectors"], 5)
+            inverse = (scope[1], scope[0], scope[2])
+            with self.assertRaisesRegex(ValueError, "invalid change scope"):
+                v.allowed_changes(io.BytesIO(trial), io.BytesIO(before), 100, inverse)
+            allowed = v.allowed_changes(io.BytesIO(trial), io.BytesIO(before), 100, inverse,
+                                        remove={r.HELPER})
+            self.assertNotIn(9, allowed)
             record.update(start_lba=2048, sector_count=100)
             engine = cli.deploy
             with patch.multiple(v, COUNT=100, LENGTH=len(before)), \
@@ -120,6 +127,31 @@ class Rehearsal(unittest.TestCase):
                 result = v.rehearsal(orig, trial, size//512, (hashes(old), r.POST, hashes(protected)))
                 self.assertGreater(result["changed_sectors"], 0)
                 self.assertEqual(trial.read_bytes(), orig.read_bytes())
+                # Stock files may change after the first launch. Exercise a fresh
+                # capture with a private save absent from the B09 backup.
+                v.copy_files(root, trial, r.POST)
+                (root/"save").write_bytes(b"keep me")
+                subprocess.run(["mcopy", "-i", str(trial), str(root/"save"), "::/FC/Test.sav"], check=True)
+                target = root/"recovery"
+                target.mkdir()
+                digest = p.sha(trial.read_bytes())
+                copy = lambda a,b: shutil.copyfile(a,b)
+                with patch.multiple(v, COUNT=size//512, LENGTH=size), \
+                     patch.multiple(r, PRE=hashes(old), PROTECTED=hashes(protected)), \
+                     patch.object(preserve, "clone", side_effect=copy):
+                    recovery = preserve.rehearse(orig, trial, target, digest)
+                self.assertEqual(p.sha(trial.read_bytes()), digest)
+                self.assertNotEqual(recovery["trial_sha256"], p.sha(orig.read_bytes()))
+                image = bytearray(trial.read_bytes())
+                payload = (target/"candidate.bin").read_bytes()
+                off = 0
+                for lba, count in recovery["relative_ranges"]:
+                    image[lba*512:(lba+count)*512] = payload[off:off+count*512]
+                    off += count*512
+                fs = p.Fat(p.local_reader(io.BytesIO(image)), 0, size//512)
+                self.assertEqual(fs.file("FC/Test.sav"), b"keep me")
+                self.assertEqual(fs.file(p.CORE), old[p.CORE])
+                fs.file(r.HELPER, absent=True)
 
 
 if __name__ == "__main__":

@@ -9,8 +9,8 @@ import trial
 from trial import deploy, p, r, v
 
 
-def scan(stream, backup, delta, report):
-    """Compare every sector to the verified trial, without recording card data."""
+def scan(stream, backup, delta, report, capture=None):
+    """Compare every sector. Only the explicit capture workflow keeps local data."""
     edits = {}
     for start, old, new in delta:
         for i in range(0, len(new), v.SECTOR):
@@ -23,6 +23,8 @@ def scan(stream, backup, delta, report):
         expected = bytearray(backup.read(n))
         p.check(len(actual) == len(expected) == n, "short card or backup read")
         digest.update(actual)
+        if capture is not None and actual != expected:
+            capture.save(offset, actual)
         for pos, data in edits.items():
             if offset <= pos < offset + n:
                 expected[pos-offset:pos-offset+v.SECTOR] = data
@@ -30,11 +32,15 @@ def scan(stream, backup, delta, report):
             continue
         for i in range(0, n, v.SECTOR):
             if actual[i:i+v.SECTOR] != expected[i:i+v.SECTOR]:
+                if capture is not None:
+                    capture.mark((offset+i)//v.SECTOR, offset+i in edits)
                 if offset+i in edits:
                     inside += 1
                 else:
                     outside += 1
     value = digest.hexdigest()
+    if capture is not None:
+        capture.digest = value
     if value == report["trial_sha256"]:
         p.check(not (inside or outside), "inconsistent trial comparison")
         state = "B10 EXACT"
@@ -45,7 +51,7 @@ def scan(stream, backup, delta, report):
     return state, inside, outside
 
 
-def inspect(disk, run, delta, report):
+def inspect(disk, run, delta, report, capture=None):
     p.check(re.fullmatch(r"disk[0-9]+", disk), "expected diskN")
     ident = p.identify(disk)
     print("READ ONLY", ident, flush=True)
@@ -59,7 +65,7 @@ def inspect(disk, run, delta, report):
            "bs=1m", "skip=1", "count=14909"]
     print("Reading 14909 MiB. Ctrl-T for progress.", flush=True)
     with (run / "before.fat").open("rb") as backup, subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
-        result = scan(proc.stdout, backup, delta, report)
+        result = scan(proc.stdout, backup, delta, report, capture)
         p.check(proc.stdout.read(1) == b"" and proc.wait() == 0, "card read failed")
     p.check(p.identify(disk) == ident, "disk changed during scan")
     return result

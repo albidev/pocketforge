@@ -108,5 +108,8 @@ rehearsal and exact restore passed. Preserve both backups.
 
 [Physical acceptance failed](b10/README.md#physical-acceptance-failed-on-2026-12-17).
 The helper passed, then the stock menu froze on Quit after X. No further
-R1 launches or reapplication. Compare the experimental partition read-only
-before considering any separately approved recovery. Autonomous boot remains blocked.
+R1 launches or reapplication. The read-only comparison at 11492aa found
+4 changed sectors inside the plan and 1,435 outside. Block the old restore.
+[Preserve the current partition](b10/README.md#preserve-the-changed-partition)
+before offline recovery assessment. No physical writes authorized.
+Autonomous boot remains blocked.

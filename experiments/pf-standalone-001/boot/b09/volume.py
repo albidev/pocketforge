@@ -129,12 +129,14 @@ def inspect(stream, sectors, expected, targets=None, protected=None):
     return fs, touched, dirs
 
 
-def allowed_changes(old, new, sectors, scope=None):
+def allowed_changes(old, new, sectors, scope=None, *, remove=frozenset()):
     pre, post, protected = (PRE, POST, PROTECTED) if scope is None else scope
-    check(pre.keys() <= post.keys() and protected.keys().isdisjoint(post), "invalid change scope")
+    targets = pre.keys() | post.keys()
+    check(pre.keys() - post.keys() == remove and protected.keys().isdisjoint(targets),
+          "invalid change scope")
     b = p.local_reader(old)(0, 1)
-    first, a, dirs = inspect(old, sectors, pre, post, protected)
-    second, z, updated = inspect(new, sectors, post, post, protected)
+    first, a, dirs = inspect(old, sectors, pre, targets, protected)
+    second, z, updated = inspect(new, sectors, post, targets, protected)
     check(dirs == updated, "unrelated directory entries changed")
     check(first.other == first.fat and second.other == second.fat,
           "FAT copies differ")
@@ -193,13 +195,13 @@ def ranges(changed):
     return result
 
 
-def rehearsal(before, clone, sectors, scope=None):
+def rehearsal(before, clone, sectors, scope=None, *, remove=frozenset()):
     length = sectors * SECTOR
     check(before.stat().st_size == clone.stat().st_size == length, "unexpected volume size")
     check(not before.samefile(clone) and clone.is_file() and not clone.is_symlink(),
           "expected independent clone")
     with before.open("rb") as old, clone.open("r+b") as new:
-        allowed = allowed_changes(old, new, sectors, scope)
+        allowed = allowed_changes(old, new, sectors, scope, remove=remove)
         original, candidate, changed = compare(old, new, length, allowed)
         delta = ranges(changed)
         payload = b"".join(p.local_reader(new)(start, count) for start, count in delta)

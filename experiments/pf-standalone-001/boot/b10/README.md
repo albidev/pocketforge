@@ -119,5 +119,36 @@ comparison, not a filesystem health check or diagnosis of the stall.
   legitimate stock saves or history may change the partition. Do not
   override the checks or assume corruption.
 
-The recovery command remains available only with explicit approval and
-live checks. Keep original SD, Connected Bliksem and NOR untouched.
+## Preserve the changed partition
+
+On 2026-12-17 the maintainer reported 4 changed sectors within the B10
+plan and 1,435 outside it at 11492aa. The original sector rollback is
+blocked. These counts establish drift, without identifying its cause.
+Keep the SanDisk out of the console. No further R1 launch or device write.
+
+The earlier comparison retained no card bytes. For a fresh, input-only
+read with the same verified private inputs and current whole disk ID, use
+
+    python3 -B preserve.py diskN b10-plan.NAME BACKUP_SHA256 TRIAL_SHA256
+
+The tool creates a new private APFS clone of the B09 partition backup and
+updates the clone from the full read of the current partition. It names
+the result current.fat only after verifying the SHA-256 against the input
+stream. Keep the entire private capture directory. Never share the images
+or patch. A partial.fat file is incomplete and unsuitable for recovery.
+
+The summary groups sector differences by current allocation. Other data
+can include unrelated directories, files and free space. A changed sector
+within a file allocation can include slack. File hashes separately check
+actual contents for the paired binaries and six protected files. FAT mirror
+agreement alone cannot rule out damage or cross-linked files.
+
+Only if the counts and file checks match does a separate local clone
+receive the verified B09 core from the old backup and lose the B10 helper.
+The rehearsal checks the permitted sectors, FAT changes, unrelated directory
+entries and protected hashes, then undoes the simulated edits and verifies
+the full current partition digest. Its target preserves later changes, so
+the resulting hash can differ from the historical B09 backup. There is no
+device write mode in this tool. Review any failure before proceeding. No
+physical recovery is approved. Keep original SD, Connected Bliksem and NOR
+untouched.
