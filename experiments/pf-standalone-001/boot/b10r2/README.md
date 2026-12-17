@@ -52,7 +52,7 @@ the core on a second private clone. Check permitted FAT changes, protected
 files, unrelated directory entries, full partition diff and exact local undo.
 Keep the capture and reports private. Stop on any mismatch.
 
-## Controlled trial — physical acceptance pending
+## Controlled trial
 
 At dda22b1 the maintainer reported the fresh B09 readback, protected
 file checks, helper absence and exact local undo passed. The rehearsal
@@ -85,9 +85,30 @@ If separately approved, stop immediately on the first failure.
 1. From FC open PocketForge. Confirm B10 R2, READY, NO CHILD and count 0.
 2. Without X, use SELECT + START, Quit and confirm stock menu navigation.
 3. Reopen, release the buttons and press physical X once. Expect SIMULATED,
-   count 1, no child PID or exit. Capture the result. X again must leave count 1.
-4. Use SELECT + START, Quit and confirm stock menu navigation.
-5. Check a stock game round trip and reopen PocketForge to READY at count 0.
+   count 1, no child PID or exit. Capture the result.
+4. Press X again and confirm that the count stays at 1.
+5. Use SELECT + START, Quit and confirm stock menu navigation.
+6. Check a stock game round trip and reopen PocketForge to READY at count 0.
 
 A freeze ends testing. Preserve the card and reassess it read-only. Never
 force an earlier rollback across changed saves or repeat the failed R1 path.
+
+## Physical acceptance on 2026-12-17
+
+The maintainer reported **6/6 PASS** on the experimental SanDisk without
+UART. This record covers console behavior. No R2 write or readback log
+was supplied with the report.
+
+1. PocketForge opened at READY with NO CHILD and count 0.
+2. SELECT + START and Quit before X returned to a responsive stock menu.
+3. After reopening, one X press showed SIMULATED with count 1.
+4. A second X press left the count at 1.
+5. SELECT + START and Quit after X returned to a responsive stock menu.
+6. A stock game opened and exited. PocketForge reopened at READY with count 0.
+
+The R1 freeze did not recur in this control. R2 omits several operations
+together and changes timing, so this result cannot identify the cause.
+Keep R1 blocked and preserve R2 and the private backups. The next proposed
+offline test would open, read, compare and close a fixed synthetic helper
+without checking signals, creating a child or executing the helper.
+

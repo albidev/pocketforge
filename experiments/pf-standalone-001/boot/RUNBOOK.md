@@ -121,7 +121,9 @@ menu after B09 Quit. Keep B10 R1 blocked.
 [No-child Quit control](b10r2/README.md) shares the R1 input and teardown
 path. At dda22b1 the maintainer confirmed the fresh B09 capture,
 protected files, helper absence and exact local undo (28 sectors, five
-ranges). [Guarded R2 trial](b10r2/README.md#controlled-trial--physical-acceptance-pending)
-requires explicit approval and live checks. Test Quit without X first.
-Stop on any failure. Physical R2 acceptance is pending.
-Autonomous boot remains blocked.
+ranges). The maintainer reported [6/6 physical checks passed](b10r2/README.md#physical-acceptance-on-2026-12-17).
+Quit returned to a responsive menu both before and after simulated X.
+The stock game round trip and clean relaunch passed. Preserve R2 and the
+private backups. The R1 freeze remains unexplained. Investigate helper file
+verification offline before reintroducing any child process. No additional
+card operation is authorized. Autonomous boot remains blocked.
