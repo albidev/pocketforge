@@ -11,7 +11,7 @@ Kernel revision: 60c6f073a30428ae437f431c2ccb1798e6a4fb8c
 |---|---|---|---|
 | CPU | MIPS 74Kc, MIPS32r2 LE | HC16xx family | Pending |
 | ABI | O32, hard float | MIPS cross build | Pending native ELF |
-| RAM | 175.6 MiB declared | 256 MiB declared | Pending |
+| RAM | Live DT 47.57 MiB, Linux MemTotal 42.15 MiB | 256 MiB declared | Physical capacity and AVP ownership unknown |
 | AVP | Memory ownership unresolved | Target compatibility unknown | Blocked |
 | UART | UART1, 115200 declared | SoC UART support | Pending |
 | MMC | 4-bit, up to 20 MHz | 4-bit, up to 25 MHz | Pending |
@@ -81,3 +81,24 @@ Maintainer reports a separate SanDisk 32 GB microSD available and UART hardware 
 ### B09-M scoped physical acceptance
 
 2026-12-13: maintainer-reported factory image source checksum and image-sized readback PASS on separate SanDisk 32 GB (31,914,983,424 bytes reported by host). Physical checklist 8/8 PASS: five cold boots, menu navigation, stock game launch and return. Replacement-media baseline gate satisfied for these trials; not a claim of long-term reliability or custom boot compatibility. UART, supported native startup and RAM/AVP ownership remain unresolved. No new image or physical deployment approved.
+
+### B09 without UART — 2026-12-17
+
+The [physical lab handoff](../../../docs/HC1600_HARDWARE_LAB.md#hardware-identity-and-platform)
+records PCB silkscreen R36S-V3.0 dated 2026.07.20. No independent chip or panel
+marking confirmation from the exterior photos. The [TreeFrogUI compatibility guide](https://tzubertowski.github.io/TreeFrogUI/guides/r36s-clones/)
+warns against applying its V2.7 setup on R36SX V3.0. This is a compatibility
+warning, not proof our PCB is that variant. No supported independent boot route
+established. [B09 R1](b09/README.md) targets Linux-visible evidence under stock
+only. Offline tests do not establish active DT memory, AVP ownership, early boot
+policy, physical input or launch authority. UART deferred.
+
+### B09 R1 physical observation — 2026-12-17
+
+[SanDisk stock snapshot](b09/README.md#physical-snapshot-on-2026-12-17)
+shows the smaller DT range `0x02f91e50` and Linux MemTotal 43,160 KiB.
+The 175.57 MiB range in the primary static DTB is unsuitable as an assumption
+for this session. Stock content-mode display observed. The maintainer reports
+[5/5 stock integration checks passed](b09/README.md#physical-acceptance-on-2026-12-17).
+Independent boot,
+loaded DTB identity, physical capacity and AVP boundaries remain open.

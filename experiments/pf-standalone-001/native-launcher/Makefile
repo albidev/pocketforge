@@ -352,3 +352,12 @@ current-candidate-manifest: test-current-sdk-qemu test-current-sdk-preflight-qem
 	sha256sum -c build/CURRENT_CANDIDATE_SHA256SUMS
 
 test-qemu: current-candidate-manifest
+
+# B09 observes the running stock system only. Keep the S05 manifest separate.
+.PHONY: b09-host b09-qemu
+b09-host:
+	$(MAKE) -C ../boot/b09 test
+b09-qemu:
+	$(MAKE) -C ../boot/b09 test-qemu
+test-host: b09-host
+test-qemu: b09-qemu
