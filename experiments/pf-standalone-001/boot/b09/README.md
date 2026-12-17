@@ -167,3 +167,38 @@ freeze or unexpected result. In stock FC, open PocketForge and photograph
 the seven B09 fields. Use SELECT + START and stock Quit, then check normal
 menu and stock game launch/return. Power off normally. No UART, shell,
 independent boot, automated firmware changes or standalone acceptance.
+
+## Physical snapshot on 2026-12-17
+
+The maintainer's photograph of the R36S-V3.0 SanDisk trial shows PocketForge
+B09 R1 running under the stock frontend. All seven fields are legible.
+The photo is retained privately. These are displayed observations from one
+session, without a UART trace or raw procfs dump.
+
+| Display field | Observed value | Scope |
+| --- | --- | --- |
+| LINUX MEMTOTAL | `43160 KIB` | Linux reports 42.15 MiB total managed memory. Free memory was not sampled. |
+| DT LENGTH HEX | `02F91E50` | Zero-based memory range of 49,880,656 bytes (47.57 MiB). |
+| CMD ROOT | `RAM0` | Kernel command line includes `root=/dev/ram0`. |
+| CMD INIT | `LINUXRC` | Kernel command line includes `init=/linuxrc`. |
+| PID 1 NAME | `INIT` | PID 1 comm is `init`. Executable path unknown. |
+| ROOT FS | `ROOTFS` | Mount type reported for the exact root mount is `rootfs`. |
+| SD NOEXEC | `NOT LISTED` | The exact `/mnt/sdcard` mount was found. Its option list omitted `noexec`. |
+
+The observed length matches the smaller static profile associated with
+`Bubbles.scr`. The two static lengths differ by 128 MiB. Neither that
+difference nor the gap between DT length and MemTotal measures installed
+RAM or an AVP reservation. The loaded DTB file and any loader edits remain
+unknown. Do not use the larger memory map as a runtime assumption.
+
+The screenshot supports stock content-mode execution and the diagnostic
+display. It cannot certify the deployment journal, independent ELF execution,
+automatic boot or exclusive resource ownership. No SD root directory is
+established as the active Linux root. The absence of a mount flag cannot
+establish that a particular binary can run.
+
+Next physical checks are stock Quit, menu responsiveness and stock game
+launch/return. Preserve the trial and backup. Normal H.OS changes after boot
+can invalidate a sector restore. Do not force the old delta onto a changed
+volume. Independent boot remains blocked pending a supported startup route
+and verified ownership of memory and devices.

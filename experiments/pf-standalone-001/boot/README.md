@@ -47,7 +47,9 @@ Target board: hc1600a@dbE3100v20.
 - Display: 640x480, nominal 60 Hz.
 - Stock framebuffer: declared 32 bpp.
 - Stock UART reference: 0x18818600.
-- Stock memory declaration: 0x00000000 + 0x0af91e50.
+- Static memory lengths: 0x0af91e50 and 0x02f91e50.
+- [B09 R1 stock session](b09/README.md#physical-snapshot-on-2026-12-17):
+  live DT 0x00000000 + 0x02f91e50, Linux MemTotal 43,160 KiB.
 - Vendor bootmem overlaps the declared Linux memory.
 - AVP memory ownership remains unresolved.
 - R63311 panel support has not been identified upstream.
