@@ -27,7 +27,7 @@ def locate(name, before, trial):
 
 
 def main():
-    return deploy.main(loader=locate, scope=r.SCOPE, label="B10", script=__file__)
+    return deploy.main(loader=locate, scope=r.SCOPE, label="B10", script=__file__, allow_apply=False)
 
 
 if __name__ == "__main__":

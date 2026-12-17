@@ -104,7 +104,9 @@ Independent native execution remains BLOCKED. UART deferred.
 [B10](b10/README.md) tests a manual child ELF under the stock frontend.
 At b18819e the maintainer confirmed the offline Mac stock ABI and both
 candidate hashes. At f0852ae the maintainer reported the 41-sector local
-rehearsal and exact restore passed. Preserve both backups. Follow the
-[controlled B10 trial](b10/README.md#controlled-trial--physical-acceptance-pending)
-only with explicit approval and matching live verification. Physical
-acceptance remains open. Autonomous boot remains blocked.
+rehearsal and exact restore passed. Preserve both backups.
+
+[Physical acceptance failed](b10/README.md#physical-acceptance-failed-on-2026-12-17).
+The helper passed, then the stock menu froze on Quit after X. No further
+R1 launches or reapplication. Compare the experimental partition read-only
+before considering any separately approved recovery. Autonomous boot remains blocked.

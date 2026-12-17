@@ -40,8 +40,10 @@ static void step(unsigned mask)
  * separately under qemu-mipsel, which need not support nested execve. */
 static int status_code;
 static pid_t answer;
+static unsigned waits;
 pid_t __wrap_waitpid(pid_t pid, int *status, int flags)
 {
+    ++waits;
     assert(pid == 123 && flags == WNOHANG);
     *status = status_code;
     if (answer < 0) errno = ECHILD;
@@ -126,6 +128,23 @@ int main(void)
     step(0); step(x); retro_unload_game();
     assert(!probe.pending && probe.state == B10_PASS);
 #else
+    /* Model a collected child followed by menu keys and both teardown calls.
+     * The proprietary stock menu itself is outside this test. */
+    const unsigned menu = (1u << 2) | (1u << 3);
+    answer = 123;
+    status_code = b10_expected(123) << 8;
+    probe = (b10_probe){.parent=4, .pid=123, .pending=true, .state=B10_WAIT};
+    step(0);
+    assert(probe.state == B10_PASS && !probe.pending && waits == 1);
+    step(menu); step(0);
+    retro_unload_game();
+    retro_deinit();
+    assert(waits == 1 && !loaded && !probe.pending);
+    retro_init();
+    assert(retro_load_game(&game));
+    step(menu); step(0);
+    assert(probe.state == B10_READY && !probe.pid && waits == 1);
+    puts("[PASS] B10 no second wait after collected child through teardown");
     outcome(b10_expected(123), B10_PASS);
     outcome(0, B10_BAD_EXIT);
     outcome(201, B10_DENIED);

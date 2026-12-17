@@ -1,5 +1,7 @@
 # PF-BOOT B10 R1 — child ELF without UART
 
+**STOP — stock Quit freezes after X. Do not repeat this trial.**
+
 B09 R1 passed on the experimental SanDisk under the stock frontend. The
 absence of a listed `noexec` option leaves actual ELF execution untested.
 B10 asks whether the running frontend can start a separate Linux process
@@ -75,46 +77,47 @@ basename, hashes, sector counts and outcome. A later write requires a fresh
 comparison of the live partition against this backup. Any intervening boot
 may invalidate the report.
 
-## Controlled trial — physical acceptance pending
+## Physical acceptance failed on 2026-12-17
 
-At f0852ae the maintainer reported the fresh B09 live fingerprints, full
-partition capture and exact local restore passed on the experimental SanDisk.
-The reviewed change covers 41 sectors in six ranges (20,992 bytes), replacing
-the B09 core and adding its paired helper plus FAT metadata. The catalog,
-synthetic NES and stock files remain protected. Keep both backups and the
-private report. No physical B10 result has been reported.
+At f0852ae the maintainer verified the fresh B09 live fingerprints, partition
+capture and exact local restore. The planned FAT32 change covered 41 sectors
+in six ranges, replacing only the B09 core and adding the helper plus metadata.
 
-Run from this directory as a regular macOS user with the original checkout
-and plan. Supply the two complete hashes independently from the reviewed
-rehearsal output, in order. With no mode this checks only local data.
+The SanDisk B10 R1 photo shows ELF PASS, stock PID 578, child PID 605,
+expected and observed exit 61, ERRNO dash. The PID calculation agrees with
+the photographed result. The maintainer reported that after X, SELECT +
+START opened the stock menu and selecting Quit left it frozen on Quit. The
+console was subsequently powered off or restarted. Clean return, the stock
+game round trip and relaunch remain unverified.
 
-    python3 -B trial.py diskN b10-plan.NAME BACKUP_SHA256 TRIAL_SHA256
+ELF PASS requires a successful wait on that child and clears pending before
+rendering. The synthetic lifecycle test checks the menu key combination,
+unload, deinit and reload without a second wait. This cannot establish
+whether the proprietary menu reached those callbacks. Cause remains open.
+The observation establishes execution under stock only. Do not infer a
+general boot capability or attribute the freeze to fork without evidence.
 
-The B10 entry point shares the B09 transaction engine with a separate
-file scope and confirmation. It checks the reviewed digests, sector count,
-range count and pinned artifacts. It reconstructs the trial on an independent
-clone, validates the permitted FAT changes and compares the full images.
-Never invoke the B09 entry point for this plan.
+## Read-only triage
 
-For an explicitly approved write, append `--apply`. Keep the experimental
-SanDisk connected as the sole external physical disk. The privileged helper
-opens the raw disk and drops privileges before running repository code. The
-tool checks the device, MBR, full live partition hash and selected sectors
-before prompting. Check the disk, plan and file list. Only typing the exact
-action, B10 label and disk identifier authorizes a write. Keep the card
-connected until the journal, sector readback, file verification and automatic
-eject complete. A power loss or partial write can corrupt FAT32.
+Keep both backups and the private plan. Do not repeat X, reapply R1 or
+force a restore. The updated trial command refuses apply. Previous
+checkouts may still allow it. With the console fully off, use only the
+experimental SanDisk in the reader. Ignore any request to initialize it.
+Confirm the current whole device identifier. From this directory use
 
-For a separately authorized rollback, use the same command with `--restore`
-instead. This restores B09 and removes only the new helper with the associated
-metadata changes. It permits interrupted transactions only when all affected
-sectors match known old or trial bytes and everything else still matches the
-backup. Stock boot or saves may invalidate this condition. On refusal or
-write failure, stop, keep the backup and journal and do not boot or force
-a restore. Never target original SD, Connected Bliksem or NOR.
+    python3 -B check_card.py diskN b10-plan.NAME BACKUP_SHA256 TRIAL_SHA256
 
-After successful apply and eject, open PocketForge from FC. Require READY
-with no automatic launch. Release the keys, press physical X once, photograph
-the result with both PIDs and exit values. Check that X cannot retrigger.
-Use SELECT + START and Quit, test a stock game round trip and reopen to
-READY. Stop on any error or hang. This tests a stock-launched child only.
+Use the original reviewed hashes as independent inputs. This reconstructs
+the trial on a private APFS clone and reads the card through input-only dd.
+It compares the full FAT32 partition and reports differing sectors inside
+and outside the plan. No card mount or device writes. This is a byte
+comparison, not a filesystem health check or diagnosis of the stall.
+
+* B10 EXACT permits review of a separately authorized guarded B09 restore.
+* B09 EXACT needs no B09 restore.
+* CHANGED or any error means stop and preserve the current card. Even
+  legitimate stock saves or history may change the partition. Do not
+  override the checks or assume corruption.
+
+The recovery command remains available only with explicit approval and
+live checks. Keep original SD, Connected Bliksem and NOR untouched.

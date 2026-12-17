@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import trial as t
+import check_card
 from trial import deploy as engine, p, r, v
 
 
@@ -66,15 +67,44 @@ class Trial(unittest.TestCase):
                 verify.assert_called_once_with(self.run, self.report, r.SCOPE)
                 identify.assert_not_called()
                 call.assert_not_called()
-            with patch.object(t.sys, "argv", ["trial.py", "disk11", *self.args, "--apply"]):
-                with self.assertRaisesRegex(ValueError, "different disk"):
+            for flag in ("--apply", "--app"):
+                with patch.object(t.sys, "argv", args+[flag]), self.assertRaisesRegex(ValueError, "apply blocked"):
                     t.main()
+                identify.assert_not_called()
                 call.assert_not_called()
-            for mode in ("--apply", "--restore"):
-                with patch.object(t.sys, "argv", args+[mode]):
-                    self.assertEqual(t.main(), 0)
-                    self.assertEqual(call.call_args.args[0][-6:],
-                                     [t.sys.executable, str(Path(t.__file__).resolve()), mode, *self.args])
+            with patch.object(t.sys, "argv", args+["--restore"]):
+                self.assertEqual(t.main(), 0)
+                self.assertEqual(call.call_args.args[0][-6:],
+                                 [t.sys.executable, str(Path(t.__file__).resolve()), "--restore", *self.args])
+
+    def test_card_comparison(self):
+        old = bytes(3072)
+        new = bytes(512) + b"A"*1024 + bytes(1536)
+        pins = dict(partition_sha256=p.sha(old), trial_sha256=p.sha(new))
+        def scan(data):
+            return check_card.scan(io.BytesIO(data), io.BytesIO(old),
+                                   [(1, bytes(1024), b"A"*1024)], pins)
+        with patch.multiple(v, LENGTH=len(old), MIB=1024):
+            self.assertEqual(scan(new), ("B10 EXACT", 0, 0))
+            self.assertEqual(scan(old), ("B09 EXACT", 2, 0))
+            self.assertEqual(scan(new[:-1]+b"x"), ("CHANGED - DO NOT RESTORE", 0, 1))
+            self.assertEqual(scan(old[:1024]+new[1024:]), ("CHANGED - DO NOT RESTORE", 1, 0))
+            with self.assertRaisesRegex(ValueError, "short"):
+                scan(new[:-1])
+
+    def test_card_input_only(self):
+        with patch.object(p, "identify", return_value="fixture"), patch.object(r, "headers"), \
+             patch.object(t.subprocess, "run"), patch.object(t.subprocess, "Popen") as popen, \
+             patch.object(check_card, "scan", return_value=("B10 EXACT", 0, 0)):
+            (p.LAB / "original.img").touch()
+            proc = popen.return_value.__enter__.return_value
+            proc.stdout.read.return_value = b""
+            proc.wait.return_value = 0
+            self.assertEqual(check_card.inspect("disk11", self.run, [], {}), ("B10 EXACT", 0, 0))
+            popen.assert_called_once_with(["/usr/bin/sudo", "-n", "/bin/dd", "if=/dev/rdisk11",
+                                           "bs=1m", "skip=1", "count=14909"], stdout=t.subprocess.PIPE)
+            with self.assertRaises(ValueError):
+                check_card.inspect("disk11s1", self.run, [], {})
 
     def test_confirmation(self):
         for phrase in ("", "APPLY B09 disk10", "RESTORE B10 disk10", "APPLY B10 disk11"):

@@ -251,7 +251,7 @@ def device_session(dev, disk, run, report, delta, restore, *, scope=None, label=
             raise
 
 
-def main(*, loader=locate, scope=None, label="B09", script=__file__):
+def main(*, loader=locate, scope=None, label="B09", script=__file__, allow_apply=True):
     parser = argparse.ArgumentParser(description=label + " SanDisk trial. Default is local verification only.")
     parser.add_argument("disk")
     parser.add_argument("plan")
@@ -262,6 +262,7 @@ def main(*, loader=locate, scope=None, label="B09", script=__file__):
     mode.add_argument("--restore", action="store_true")
     parser.add_argument("--fd", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    check(allow_apply or not args.apply, label + " apply blocked after physical Quit freeze")
     disk = args.disk
     check(sys.platform == "darwin" and os.getuid() != 0 and os.geteuid() != 0,
           "use normal macOS user, not sudo")
