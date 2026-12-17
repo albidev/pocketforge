@@ -213,7 +213,7 @@ source import, tests and physical gate distinct.
 | Kernel / userspace evidence | 4.4.186-release modules; Buildroot 2021.05-rc2 |
 | Core ABI | ELF32 LE ET_DYN, O32, PIC, MIPS32r1, hard-float double, FP32 |
 | Display | 640 x 480 submitted by tested content-mode core; RGB565 observed |
-| RAM | physical capacity and active DTB not verified |
+| RAM | [B09 R1](../experiments/pf-standalone-001/boot/b09/README.md#physical-snapshot-on-2026-12-17) live DT length 0x02f91e50, Linux MemTotal 43,160 KiB. Physical capacity and loaded DTB file unverified |
 | Shell / transport | no live shell or USB gadget enumeration demonstrated |
 
 Not an RK3326/ArkOS target. Do not select firmware by case appearance or the

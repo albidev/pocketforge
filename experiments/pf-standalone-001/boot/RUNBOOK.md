@@ -55,3 +55,46 @@ Reconstructing the Docker images from scratch remains open.
 Physical deployment is not supported by this pipeline.
 
 See HARDWARE_COMPATIBILITY.md for target bring-up gates.
+
+## B09 physical evidence handoff (read-only)
+
+1. Identify PCB revision from photographs of the actual unit, using existing photos where available. Record board label, SoC marking if visible, and panel marking if available without further disassembly. Do not infer these from the shell or stock DTB.
+2. Record the experimental card identity, currently retained R2.2c18 candidate, and recent successful cold boots. Do not remove or overwrite the known-good operational candidate. If the media baseline is uncertain, stop before additional boot trials or any writes.
+3. If UART access is available, establish ground, TX pad identity and signal level from board-specific evidence before attaching a compatible receive-only adapter. Do not connect its power or transmit pins. If pinout or voltage is unknown, stop; use photographs and documentation first. Do not send bootloader commands.
+4. Capture an ordinary boot log on the host. Retain the raw transcript locally; record a SHA-256 and sanitized observed boot stages, actual memory reports, and any device discovery lines. Unknown or absent evidence remains unknown. No firmware, secrets or private logs committed.
+5. Review the observed boot route and resource ownership before proposing any native ELF physical test. If no supported route exists, record BLOCKED. No boot image, integrity bypass, NOR writes or original SD writes.
+
+B09 is evidence collection, not deployment. No serial connection or cold boot is required merely to record existing evidence. The software candidate manifest remains separately available in native-launcher.
+
+## B09-M — SanDisk 32 GB replacement-media baseline (2026-12-13)
+
+Maintainer reports a separate SanDisk 32 GB microSD available; UART adapter is not yet available. Neither the new card identity nor its contents, capacity, integrity or boot stability have been verified. UART evidence is deferred, not waived. Preserve the existing Bliksem R2.2c18 operational candidate and original XB-6 card unchanged.
+
+First gate (read-only host inspection): disconnect other removable cards, insert only the SanDisk in the Mac reader, run `diskutil list external physical`, then `diskutil info /dev/diskN` using the newly observed whole-disk identifier. Record reported capacity, external/removable status, device name and existing partition layout. Disk numbers are not persistent; never reuse disk12 by assumption. If the device is ambiguous, stop. Do not initialize, erase or repair the card.
+
+Second gate (plan only, separate explicit authorization): select an existing verified factory backup, verify its recorded SHA-256 and exact byte length, confirm target capacity and current target identity, and obtain owner approval to overwrite only the SanDisk. Use a reviewed reversible media procedure and verify the image-sized readback before any boot trial. Preserve any pre-existing SanDisk data before writing. No partition expansion, kernel replacement or upstream port at this stage.
+
+Third gate: with the unchanged stock baseline on the SanDisk, record repeated cold boots, menu navigation, representative stock game launch and return, and any splash freeze. Stop on first unexpected failure. Media acceptance does not establish independent native execution, AVP ownership, or a supported custom boot path.
+
+Initial disposition: READY for read-only identification only; subsequent authorized acceptance recorded below.
+
+### B09-M acceptance — 2026-12-13
+
+Maintainer reports SanDisk identified as the sole external physical removable whole disk (disk8 at inspection, USB reader generic Micro SD/M2, 31,914,983,424 bytes, 512-byte sectors, initial MBR/FAT32). Factory source original.img: 15,728,640,000 bytes; recorded checksum verification reported OK. Maintainer explicitly authorized overwrite of the SanDisk. Controlled image write and image-sized SHA-256 readback script reported SANDISK FACTORY BASELINE READY, including successful eject. Exact digest and full write transcript not supplied; no claim about unused card capacity or pre-existing data backup.
+
+Physical acceptance reported by maintainer: 8/8 PASS — five consecutive cold boots, stock menu navigation, representative stock game launch and return to menu. No splash freeze reported in these trials. This closes B09-M within the stock replacement-media baseline scope only. Long-term media stability, saves/performance regression, independent ELF startup, physical ownership, actual RAM/AVP ownership and bootloader policy remain open. UART unavailable/deferred. Preserve original XB-6 and retained Connected Bliksem unchanged.
+
+Next gate: B09 hardware identity and supported execution route evidence. Reuse existing board photographs/documentation first; do not install a reference port or change the stock image merely to obtain a boot log. A further physical candidate requires its own reviewed scope, target verification, explicit approval and rollback. No new SD operation performed by this documentation commit.
+
+### B09 without UART — 2026-12-17
+
+The [hardware lab record](../../../docs/HC1600_HARDWARE_LAB.md#hardware-identity-and-platform)
+already records the PCB marking R36S-V3.0 (2026.07.20). The four exterior views
+do not establish chip, panel or pad markings. No need to repeat B09-M.
+See the [B09 R1 offline check and interpretation guide](b09/README.md).
+The [B09 R1 photograph](b09/README.md#physical-snapshot-on-2026-12-17)
+documents all seven fields in a stock session. The maintainer confirmed
+[5/5 physical checks](b09/README.md#physical-acceptance-on-2026-12-17),
+including stock game return and diagnostic relaunch. Preserve the SanDisk and
+backup. No further card operation needed for B09 R1.
+Independent native execution remains BLOCKED. UART deferred.
