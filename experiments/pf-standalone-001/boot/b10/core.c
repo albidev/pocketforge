@@ -1,4 +1,4 @@
-/* B10 R1, a manually triggered FC diagnostic for a fixed child ELF. */
+/* Shared FC lifecycle. R2 links a simulated probe in place of the R1 child. */
 #include "retro.h"
 #include "probe.h"
 #include "pf_text.h"
@@ -31,8 +31,18 @@ static void number(char buf[16], int n)
 
 static void draw(void)
 {
-    char parent[16], pid[16], expect[16], code[16], error[16];
+    char parent[16];
     number(parent, probe.parent);
+#ifdef B10_R2
+    char runs[16];
+    number(runs, (int)probe.runs);
+    const char *labels[] = {"RESULT", "STOCK PID", "MODE", "RUN COUNT",
+                            "CHILD PID", "CHILD EXIT", "TARGET"};
+    const char *values[] = {b10_label(probe.state), parent, "NO CHILD", runs, "-", "-", "NONE"};
+    const char *revision = "B10 R2", *title = "QUIT CONTROL";
+    bool complete = probe.state == B10_SIMULATED;
+#else
+    char pid[16], expect[16], code[16], error[16];
     number(pid, probe.pid ? probe.pid : -1);
     number(expect, probe.pid ? b10_expected(probe.pid) : -1);
     number(code, probe.code);
@@ -40,16 +50,20 @@ static void draw(void)
     const char *labels[] = {"RESULT", "STOCK PID", "CHILD PID", "EXPECTED EXIT",
                             "CHILD EXIT", "ERRNO", "TARGET"};
     const char *values[] = {b10_label(probe.state), parent, pid, expect, code, error, "PFB10.ELF"};
+    const char *revision = "B10 R1", *title = "CHILD ELF TEST";
+    bool complete = probe.state == B10_PASS;
+#endif
+    _Static_assert(PF_LIST_PAGE_ROWS == sizeof values / sizeof values[0], "row mismatch");
     pf_clear(&surface, PF_COLOR_BG);
     pf_text_draw(&surface, PF_MARGIN, 28, "POCKETFORGE", 3, PF_COLOR_GAMING);
-    pf_text_draw_right(&surface, W-PF_MARGIN, 32, "B10 R1", 2, PF_COLOR_DEVELOPER);
-    pf_text_draw(&surface, PF_MARGIN, PF_LIST_TITLE_Y, "CHILD ELF TEST", 3, PF_COLOR_TEXT);
+    pf_text_draw_right(&surface, W-PF_MARGIN, 32, revision, 2, PF_COLOR_DEVELOPER);
+    pf_text_draw(&surface, PF_MARGIN, PF_LIST_TITLE_Y, title, 3, PF_COLOR_TEXT);
     for (unsigned i = 0; i < PF_LIST_PAGE_ROWS; i++) {
         int y = PF_LIST_Y + i * PF_LIST_PITCH;
         pf_rect(&surface, PF_MARGIN, y, PF_CONTENT_W, PF_LIST_ROW_H, PF_COLOR_SURFACE);
         pf_text_draw(&surface, PF_MARGIN+12, y+12, labels[i], 2, PF_COLOR_TEXT);
         unsigned color = i ? PF_COLOR_DEVELOPER :
-                         probe.state == B10_PASS ? PF_COLOR_GAMING : PF_COLOR_CONNECTED;
+                         complete ? PF_COLOR_GAMING : PF_COLOR_CONNECTED;
         pf_text_draw_right(&surface, W-PF_MARGIN-12, y+12, values[i], 2, color);
     }
     const char *hint = probe.state == B10_READY ? (input ? "X  RUN ONCE" : "NO INPUT") :

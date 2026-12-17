@@ -184,6 +184,8 @@ full reads. Interrupted writes can damage FAT32. On any failure stop, keep
 the capture and journal and do not boot or retry. Never use the original
 B10 sector rollback for this changed partition.
 
-Physical recovery remains pending. After verified eject, check that B09
-shows STOCK BOOT SNAPSHOT and can quit to the stock menu. Stop on any
-unexpected behavior. This recovery does not resolve or retry the B10 freeze.
+At 468a808 the maintainer confirmed the guarded B09 recovery on 2026-12-17.
+All 37 sectors in five ranges were covered. Full partition readback matched
+the rehearsed B09 digest, the disk ejected and the maintainer confirmed
+Quit returned to the stock menu without freezing. Keep R1 blocked.
+The [R2 control](../b10r2/README.md) isolates the no-child path offline.

@@ -13,6 +13,7 @@ ELF = build/pfb10.elf
 
 .PHONY: test test-qemu
 test:
+	$(MAKE) -C ../b10r2 test
 	python3 -B test_audit.py
 	python3 -B test_rehearse.py
 	python3 -B test_trial.py
@@ -27,6 +28,7 @@ test:
 	./build/test-status
 
 test-qemu:
+	$(MAKE) -C ../b10r2 test-qemu
 	mkdir -p build/mips
 	$(CROSS_CC) $(MIPS) -msoft-float -nostdlib -static -mno-abicalls -fno-pic \
 	  -Wl,--build-id=none,-e,_start,-z,noexecstack,-s child.S -o $(ELF)

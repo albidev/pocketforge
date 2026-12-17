@@ -1,0 +1,102 @@
+/* Exercise the exact shared callbacks. Stock menu internals are unavailable. */
+#include "../b10/core.c"
+#include <assert.h>
+#include <string.h>
+#include <unistd.h>
+
+static unsigned keys, frames, batches;
+static bool rgb;
+static const unsigned x = 1u << 8, select_key = 1u << 2, start_key = 1u << 3;
+
+static void poll_input(void) {}
+static int16_t button(unsigned port, unsigned device, unsigned i, unsigned id)
+{
+    assert(!port && device == 1 && !i && (id == 2 || id == 3 || id == 8));
+    return (keys >> id) & 1;
+}
+
+static bool environment(unsigned cmd, void *arg)
+{
+    assert(cmd == 10 && *(enum retro_pixel_format *)arg == RETRO_PIXEL_FORMAT_RGB565);
+    return rgb;
+}
+
+static void capture(const void *p, unsigned w, unsigned h, size_t pitch)
+{
+    assert(p && w == 640 && h == 480 && pitch == 1280);
+    assert(((const uint16_t *)p)[0] == (rgb ? 0x10a2 : 0x0842));
+    ++frames;
+}
+
+static size_t sound(const int16_t *p, size_t count)
+{
+    assert(p && count == 800 && p[0] == 0 && p[1599] == 0);
+    ++batches;
+    return count;
+}
+
+static void step(unsigned mask)
+{
+    unsigned prior = frames;
+    keys = mask;
+    retro_run();
+    assert(frames == prior+1 && batches == frames);
+    assert(probe.parent == getpid() && !probe.pid && probe.code == -1 && !probe.error);
+}
+
+static void save(const char *file)
+{
+#ifdef B10_HOST_FRAMES
+    FILE *f = fopen(file, "wb");
+    assert(f && fwrite(frame, sizeof frame, 1, f) == 1 && !fclose(f));
+#else
+    (void)file;
+#endif
+}
+
+int main(void)
+{
+    struct retro_game_info game = {.path="synthetic.nes"};
+    unsigned menu = select_key | start_key;
+    retro_set_environment(environment);
+    retro_set_video_refresh(capture);
+    retro_set_audio_sample_batch(sound);
+    retro_set_input_poll(poll_input);
+    retro_set_input_state(button);
+    for (unsigned i = 0; i < 32; ++i) {
+        rgb = !(i & 1);
+        retro_init();
+        assert(retro_load_game(&game));
+        step(x); step(x); step(0); step(menu); step(x);
+        step(0); step(x | select_key); step(0); step(x | start_key);
+        assert(probe.state == B10_READY && !probe.runs && !probe.pending);
+        if (!i) save("build/ready.rgb565");
+        /* Baseline Quit without a launch. */
+        step(menu); retro_unload_game(); retro_deinit();
+        assert(!loaded && !probe.pending);
+
+        retro_init();
+        assert(retro_load_game(&game));
+        step(0); step(x);
+        assert(probe.state == B10_WAIT && probe.pending && probe.runs == 1);
+        step(x);
+        assert(!probe.pending && probe.state == B10_SIMULATED && probe.runs == 1);
+        assert(!strcmp(b10_label(probe.state), "SIMULATED"));
+        if (!i) save("build/simulated.rgb565");
+        retro_reset(); step(0); step(x); step(0); step(menu);
+        assert(probe.state == B10_SIMULATED && probe.runs == 1);
+        retro_unload_game(); retro_deinit();
+        unsigned prior = frames;
+        retro_run();
+        assert(!loaded && !probe.pending && frames == prior && batches == frames);
+
+        retro_init();
+        assert(retro_load_game(&game));
+        step(0);
+        assert(probe.state == B10_READY && !probe.runs);
+        step(x); retro_unload_game(); retro_deinit();
+        assert(!loaded && !probe.pending);
+    }
+    puts("[PASS] B10 R2 READY, simulated X, menu keys, teardown and reopen x32");
+    return 0;
+}

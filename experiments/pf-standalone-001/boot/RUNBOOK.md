@@ -112,6 +112,13 @@ R1 launches or reapplication. The read-only comparison at 11492aa found
 4 changed sectors inside the plan and 1,435 outside. Block the old restore.
 The maintainer verified the fresh capture and local file-level B09 undo at
 b17fc38. The [guarded recovery](b10/README.md#guarded-b09-recovery-from-the-preserved-partition)
-covers 37 sectors across five ranges. Explicit approval and physical
-verification remain pending. No new B10 run.
+covered 37 sectors across five ranges. At 468a808 the maintainer confirmed
+the recovery, matching full partition SHA-256, eject and a responsive stock
+menu after B09 Quit. Keep B10 R1 blocked.
+
+### B10 R2 — 2026-12-17
+
+[No-child Quit control](b10r2/README.md) shares the R1 input and teardown
+path. Verify the isolated candidate against stock libc, then rehearse on
+a fresh read-only capture. No R2 card writes or physical results yet.
 Autonomous boot remains blocked.
