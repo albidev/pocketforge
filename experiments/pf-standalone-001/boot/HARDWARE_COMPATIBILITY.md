@@ -38,7 +38,7 @@ evidence/BOARD_SHA256SUMS.
 
 ## P0 gates
 
-- Stable replacement SD baseline.
+- Stable replacement SD baseline (B09-M scoped PASS; see acceptance below).
 - Verified UART electrical characteristics and pinout.
 - Passive boot log acquisition.
 - Bootloader identity and supported boot policy.
@@ -65,3 +65,19 @@ No integrity bypass.
 No automatic physical deployment.
 
 The reference kernel is not an approved R36S image.
+
+## B09 — independent execution readiness (2026-12-13)
+
+S05 current SDK software candidate on #111 (head `f6530d7`) passed CI #1013 and Native Launcher #147. No physical native launcher, ownership provider or target boot image is validated.
+
+External reference review: [NZEUS Deck](https://github.com/nzeuslab/nzeus-deck) documents independent Linux on the V2.7 HC16E3100V20 clone; its stated target does not establish V3.0 compatibility. [r36sx-hclinux](https://github.com/ozkaoz/r36sx-hclinux/blob/main/docs/ARCHITECTURE.md) documents a V2.6 E3100 board with separate Linux/AVP memory ownership and panel-specific hardware. Both are comparative references only. The stock DTB board name alone is not sufficient to select an image. No external installer, boot packaging or firmware modification is approved.
+
+B09 gate: confirm the physical PCB revision and markings from existing or new photographs; verify an actual replacement-media baseline independently of the Connected acceptance; if safe UART access is available, collect passive boot logs after verified pinout and electrical levels. Record only observed hardware identifiers and boot milestones. Keep the two static RAM profiles distinct from measured RAM. Do not infer a supported boot path from a reference port. See RUNBOOK.md.
+
+### B09-M media-first disposition
+
+Maintainer reports a separate SanDisk 32 GB microSD available and UART hardware unavailable (2026-12-13). Prioritize read-only identification and a separately authorized, unchanged stock replacement-media baseline on the SanDisk. Preserve the original SD and retained Bliksem R2.2c18 candidate. Card availability is not proof of capacity, identity, integrity or boot stability. UART capture deferred; bootloader policy, AVP ownership and native startup remain unresolved. See RUNBOOK.md, B09-M.
+
+### B09-M scoped physical acceptance
+
+2026-12-13: maintainer-reported factory image source checksum and image-sized readback PASS on separate SanDisk 32 GB (31,914,983,424 bytes reported by host). Physical checklist 8/8 PASS: five cold boots, menu navigation, stock game launch and return. Replacement-media baseline gate satisfied for these trials; not a claim of long-term reliability or custom boot compatibility. UART, supported native startup and RAM/AVP ownership remain unresolved. No new image or physical deployment approved.

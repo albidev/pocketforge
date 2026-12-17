@@ -35,6 +35,13 @@ static void app_init(void *context)
     pf_native_launcher *state = context;
 
     memset(&state->launcher, 0, sizeof state->launcher);
+#ifdef PF_NATIVE_CURRENT_SDK
+    /* Current SDK Connected screen with unavailable status, no hardware backend. */
+    memset(&state->connected, 0, sizeof state->connected);
+    state->connected.usb_discovery_only = 1;
+    state->connected.focus = 0;
+    state->launcher.connected_menu = &state->connected;
+#endif
 
     if (state->catalog_ready) {
         state->launcher.catalog = &state->catalog;
@@ -47,6 +54,16 @@ static void app_handle(void *context, pf_action action)
 {
     pf_native_launcher *state = context;
     pf_launcher_input(&state->launcher, action);
+#ifdef PF_NATIVE_CURRENT_SDK
+    /* Explicit unavailable fallback; never queue status requests for a missing
+     * supervisor. No real USB action is wired in this native build. */
+    if (state->connected.usb_refresh_requested) {
+        state->connected.usb_refresh_requested = 0;
+        memset(&state->connected.usb, 0, sizeof state->connected.usb);
+        if (state->connected.page >= 7 && state->connected.page <= 9)
+            state->connected.status_ui = (pf_status_ui){PF_STATUS_UI_MANUAL_FAILED, 0};
+    }
+#endif
 }
 
 static void app_draw(void *context, pf_surface *surface)

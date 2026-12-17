@@ -257,3 +257,98 @@ test-evdev-qemu: evdev-simulated
 
 test-host: test-evdev-host
 test-qemu: test-evdev-qemu
+
+
+# Current SDK lane: keep the historical R0 snapshot and its reproducible
+# boot artifact checks unchanged. Independent evdev, no stock input IPC.
+CURRENT_SDK = ../../../sdk
+CURRENT_FLAGS = -std=c11 -Wall -Wextra -Werror -Os -I$(CURRENT_SDK)/include -I. -I$(R1) -DPF_NATIVE_CURRENT_SDK
+CURRENT_NAMES = graphics text widgets launcher launcher_saved launcher_view play
+CURRENT_NAMES += launcher_apps catalog storage_id gaming_state_core emulator registry app runtime
+CURRENT_NAMES += connected keyboard qr
+CURRENT_SRC = $(addprefix $(CURRENT_SDK)/src/,$(addsuffix .c,$(CURRENT_NAMES)))
+CURRENT_SRC += $(CURRENT_SDK)/vendor/qrcodegen/qrcodegen.c
+CURRENT_NATIVE_SRC = $(EVDEV_DIR)/evdev_simulated.c $(EVDEV_LINUX) $(EVDEV_DIR)/runtime_input.c
+CURRENT_NATIVE_SRC += native_runtime.c resource_guard.c launcher_app.c fb_blit.c $(CURRENT_SRC)
+
+.PHONY: current-sdk-host current-sdk-mipsel test-current-sdk-host test-current-sdk-qemu
+current-sdk-host: | build
+	$(HOST_CC) $(CURRENT_FLAGS) $(CURRENT_NATIVE_SRC) -o build/native-current-host
+
+current-sdk-mipsel: | build
+	$(CROSS_CC) $(CURRENT_FLAGS) $(MIPS) -static -Wl,-z,noexecstack $(CURRENT_NATIVE_SRC) -o build/native-current-mipsel
+
+test-current-sdk-host: current-sdk-host
+	./build/native-current-host RABLAB
+	./build/native-current-host RDAAAB
+	./build/native-current-host AYAB $(R1)/build/fixture.pfc
+	@set -e; for fault in acquire input present release; do \
+	  PF_SIM_FAULT=$$fault ./build/native-current-host RABLAB >/dev/null; \
+	done
+
+test-current-sdk-qemu: current-sdk-mipsel
+	$(QEMU) -cpu 74Kf build/native-current-mipsel RABLAB
+	$(QEMU) -cpu 74Kf build/native-current-mipsel RDAAAB
+	$(QEMU) -cpu 74Kf build/native-current-mipsel AYAB $(R1)/build/fixture.pfc
+	@set -e; for fault in acquire input present release; do \
+	  PF_SIM_FAULT=$$fault $(QEMU) -cpu 74Kf build/native-current-mipsel RABLAB >/dev/null; \
+	done
+	mipsel-linux-gnu-nm build/native-current-mipsel > build/native-current.symbols
+	! grep -E 'pf_input_attach|pf_input_sample|pf_native_input_poll|pf_usb_net_status|pf_status_local_source' build/native-current.symbols
+	@echo "[PASS] Current SDK native runtime independent of stock input and USB backend"
+
+test-host: test-current-sdk-host
+test-qemu: test-current-sdk-qemu
+
+# S02-R2: distinct read-only hardware capability preflight. Preserve B07.
+.PHONY: current-sdk-preflight-mipsel test-current-sdk-preflight-qemu
+current-sdk-preflight-mipsel: | build
+	$(CROSS_CC) $(CURRENT_FLAGS) $(MIPS) -static -Wl,-z,noexecstack -I$(EVDEV_DIR) current_preflight.c $(EVDEV_LINUX) -o build/native-current-preflight-mipsel
+
+test-current-sdk-preflight-qemu: current-sdk-preflight-mipsel
+	$(QEMU) -cpu 74Kf build/native-current-preflight-mipsel --check
+	@$(QEMU) -cpu 74Kf build/native-current-preflight-mipsel --probe /dev/null /dev/null; rc=$$?; test $$rc -eq 1
+	@$(QEMU) -cpu 74Kf build/native-current-preflight-mipsel --probe; rc=$$?; test $$rc -eq 2
+	$(READELF) -W -l build/native-current-preflight-mipsel > build/native-current-preflight.elf.txt
+	awk '/GNU_STACK/ { found=1; if ($$7 != "RW") exit 1 } END { if (!found) exit 1 }' build/native-current-preflight.elf.txt
+
+test-qemu: test-current-sdk-preflight-qemu
+
+# S03: Linux adapter composition with injected owner and synthetic devices.
+CURRENT_LINUX_SRC = current_linux.c current_owner.c test_current_linux.c backend_fbdev.c
+CURRENT_LINUX_SRC += $(filter-out $(EVDEV_DIR)/evdev_simulated.c,$(CURRENT_NATIVE_SRC))
+.PHONY: test-current-linux-qemu
+test-current-linux-qemu: | build
+	$(CROSS_CC) $(CURRENT_FLAGS) $(MIPS) -static -Wl,-z,noexecstack -I$(EVDEV_DIR) $(CURRENT_LINUX_SRC) -o build/test-current-linux-mipsel
+	$(QEMU) -cpu 74Kf build/test-current-linux-mipsel
+	mipsel-linux-gnu-nm build/test-current-linux-mipsel > build/test-current-linux.symbols
+	! grep -E 'pf_input_attach|pf_input_sample|pf_native_input_poll|pf_usb_net_status|pf_status_local_source' build/test-current-linux.symbols
+
+test-qemu: test-current-linux-qemu
+
+# S04: transactional resource ownership, independent of physical provider.
+.PHONY: test-current-owner-host test-current-owner-qemu
+test-current-owner-host: | build
+	$(HOST_CC) $(CURRENT_FLAGS) -fsanitize=address,undefined current_owner.c test_current_owner.c -o build/test-current-owner-host
+	./build/test-current-owner-host
+
+test-current-owner-qemu: | build
+	$(CROSS_CC) $(CURRENT_FLAGS) $(MIPS) -static -Wl,-z,noexecstack current_owner.c test_current_owner.c -o build/test-current-owner-mipsel
+	$(QEMU) -cpu 74Kf build/test-current-owner-mipsel
+
+test-host: test-current-owner-host
+test-qemu: test-current-owner-qemu
+
+# S05: separate local, non-deployable candidate manifest; do not alter B07.
+CURRENT_CANDIDATE = build/native-current-mipsel build/native-current-preflight-mipsel
+CURRENT_CANDIDATE += build/test-current-linux-mipsel
+.PHONY: current-candidate-manifest
+current-candidate-manifest: test-current-sdk-qemu test-current-sdk-preflight-qemu test-current-linux-qemu test-current-owner-qemu
+	@set -e; for f in $(CURRENT_CANDIDATE); do \
+	  $(READELF) -W -l "$$f" > "$$f.candidate.elf.txt"; \
+	  awk '/GNU_STACK/ { found=1; if ($$7 != "RW") exit 1 } /INTERP/ { exit 1 } END { if (!found) exit 1 }' "$$f.candidate.elf.txt"; \
+	done
+	sha256sum $(CURRENT_CANDIDATE) > build/CURRENT_CANDIDATE_SHA256SUMS
+	sha256sum -c build/CURRENT_CANDIDATE_SHA256SUMS
+
+test-qemu: current-candidate-manifest
