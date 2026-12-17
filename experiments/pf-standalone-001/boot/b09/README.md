@@ -1,0 +1,64 @@
+# B09 R1 — Stock boot snapshot without UART
+
+This diagnostic runs **inside** the stock FC frontend through the existing
+content-mode Libretro ABI. The aim is to observe the running Linux environment
+on the lab R36S-V3.0 without serial access. It cannot run an independent ELF,
+identify the bootloader, grant display ownership or establish AVP boundaries.
+
+## Offline checks
+
+From the repository root run `make -C experiments/pf-standalone-001/boot/b09 test`.
+The parser, mock lifecycle and frame test use synthetic fixtures. The macOS
+test mocks attachment and verifies read-only mode, failure cleanup and symlink
+rejection. The native launcher CI also invokes `test-qemu` in the pinned
+toolchain, which executes the fixture as MIPS code, builds the separate stock
+core, inspects the ELF and prints its SHA-256. No hardware runs in CI.
+
+On a Mac with Docker, Homebrew LLVM, Python 3 and the existing regular file
+`~/Projects/r36s-lab/decoded.img`, use a fresh checkout of the reviewed commit.
+Leave removable cards disconnected. Run from the checkout root:
+
+    bash experiments/pf-standalone-001/boot/b09/offline.sh
+
+This creates a host build directory, builds the pinned toolchain image, then
+runs the cross-checks with the checkout read-only except the new output directory.
+Only the host mounts the **local decoded image** read-only. The preflight checks
+the historical config and registry hashes, checks for name collisions, prints
+hashes and reuses the R1 ABI audit against stock libc. It never invokes the R1
+deployment routine. It does not authenticate the entire decoded image. Stop if
+any check fails, including detach. Share only the hashes and pass/fail results.
+Match the core digest with the Native Launcher CI log before considering a trial.
+
+## Interpreting a future photograph
+
+A successful load samples a fixed list once. Each read is limited to 32 calls
+and at most 8192 bytes plus an EOF check. Values are reduced to fixed categories
+or bounded numbers. No raw boot arguments, mount records, logs or files are saved
+by the core. The stock OS can still update its own files.
+
+| Field | Meaning and limit |
+| --- | --- |
+| LINUX MEMTOTAL | First MemTotal in /proc/meminfo in KiB. Linux-managed memory only. |
+| DT LENGTH HEX | Big-endian size in the single zero-based memory or memory@0 reg pair with 1+1 cells. Compare 0AF91E50 and 02F91E50. A match does not establish physical RAM or identify the loaded file. |
+| CMD ROOT / CMD INIT | Exact root=/dev/ram0 and init=/linuxrc tokens from /proc/cmdline. Arguments are not proof of the effective root or executable. |
+| PID 1 NAME | Allowlisted /proc/1/comm name, not a path or proof of ownership. |
+| ROOT FS | Filesystem type for the exact / entry of /proc/self/mounts. |
+| SD NOEXEC | Exact noexec option at /mnt/sdcard in that namespace. NOT LISTED gives no execution permission or startup guarantee. |
+
+UNKNOWN includes unavailable, unsupported or incomplete sources. MULTIPLE means
+ambiguous records. Never choose a firmware or infer a safe RAM region from this screen.
+
+## Separate physical gate
+
+No installer or authorization for physical writes is included. The factory
+SanDisk does not have the Connected card's prepared FC entry. Do not run its
+core replacement script. Before any trial, require a freshly identified
+experimental target, current file fingerprints and backups, an exact dry-run
+diff and tested rollback of the FC entry, per-content mapping, synthetic fixture
+and diagnostic. Obtain explicit owner approval for that target and diff.
+Preserve global config, integrity metadata, stock cores, games, saves, original
+media, retained Bliksem and NOR. No UART, shell, boot override or power control.
+
+If separately approved and staged, capture one readable frame, use the normal
+stock menu to quit, verify stock gaming and restore the pre-trial state.
+Stop on unexpected behavior. Do not repeat forced boots or swap powered media.

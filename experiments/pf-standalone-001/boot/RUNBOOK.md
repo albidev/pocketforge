@@ -85,3 +85,13 @@ Maintainer reports SanDisk identified as the sole external physical removable wh
 Physical acceptance reported by maintainer: 8/8 PASS — five consecutive cold boots, stock menu navigation, representative stock game launch and return to menu. No splash freeze reported in these trials. This closes B09-M within the stock replacement-media baseline scope only. Long-term media stability, saves/performance regression, independent ELF startup, physical ownership, actual RAM/AVP ownership and bootloader policy remain open. UART unavailable/deferred. Preserve original XB-6 and retained Connected Bliksem unchanged.
 
 Next gate: B09 hardware identity and supported execution route evidence. Reuse existing board photographs/documentation first; do not install a reference port or change the stock image merely to obtain a boot log. A further physical candidate requires its own reviewed scope, target verification, explicit approval and rollback. No new SD operation performed by this documentation commit.
+
+### B09 without UART — 2026-12-17
+
+The [hardware lab record](../../../docs/HC1600_HARDWARE_LAB.md#hardware-identity-and-platform)
+already records the PCB marking R36S-V3.0 (2026.07.20). The four exterior views
+do not establish chip, panel or pad markings. No need to repeat B09-M.
+See the [B09 R1 offline check and interpretation guide](b09/README.md).
+The separate stock diagnostic permits a future observation of live memory and
+mounts. Physical staging is pending an audited diff, rollback and explicit approval.
+Independent native execution remains BLOCKED. No UART activity or card changes.

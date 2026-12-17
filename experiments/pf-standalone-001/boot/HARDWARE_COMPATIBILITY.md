@@ -81,3 +81,14 @@ Maintainer reports a separate SanDisk 32 GB microSD available and UART hardware 
 ### B09-M scoped physical acceptance
 
 2026-12-13: maintainer-reported factory image source checksum and image-sized readback PASS on separate SanDisk 32 GB (31,914,983,424 bytes reported by host). Physical checklist 8/8 PASS: five cold boots, menu navigation, stock game launch and return. Replacement-media baseline gate satisfied for these trials; not a claim of long-term reliability or custom boot compatibility. UART, supported native startup and RAM/AVP ownership remain unresolved. No new image or physical deployment approved.
+
+### B09 without UART — 2026-12-17
+
+The [physical lab handoff](../../../docs/HC1600_HARDWARE_LAB.md#hardware-identity-and-platform)
+records PCB silkscreen R36S-V3.0 dated 2026.07.20. No independent chip or panel
+marking confirmation from the exterior photos. The [TreeFrogUI compatibility guide](https://tzubertowski.github.io/TreeFrogUI/guides/r36s-clones/)
+warns against applying its V2.7 setup on R36SX V3.0. This is a compatibility
+warning, not proof our PCB is that variant. No supported independent boot route
+established. [B09 R1](b09/README.md) targets Linux-visible evidence under stock
+only. Offline tests do not establish active DT memory, AVP ownership, early boot
+policy, physical input or launch authority. UART deferred.
