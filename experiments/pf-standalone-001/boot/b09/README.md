@@ -50,7 +50,7 @@ ambiguous records. Never choose a firmware or infer a safe RAM region from this 
 
 ## Separate physical gate
 
-No installer or authorization for physical writes is included. The factory
+The physical trial requires separate explicit authorization on the Mac. The factory
 SanDisk does not have the Connected card's prepared FC entry. Do not run its
 core replacement script. Before any trial, require a freshly identified
 experimental target, current file fingerprints and backups, an exact dry-run
@@ -121,6 +121,49 @@ requires its full SHA-256 to equal the backup. Only the clone is then removed.
 Keep the private volume.* directory with before.fat, candidate.bin and
 volume.json outside Git. Share only the summary. This is a partition backup,
 not a device image. Never flash those files directly. The trial digest may
-vary with mtools timestamps. No physical apply or physical restoration is
-implemented here. A later write needs explicit approval, fresh verification
-of the target and current contents and recovery for interrupted operations.
+vary with mtools timestamps. The rehearsal never applies the patch. See the separate physical procedure below.
+
+## Guarded SanDisk trial
+
+The maintainer reported the B09 FAT32 rehearsal and exact local restore PASS
+at d8b8584 (CI #1027 and Native Launcher #156). Full hashes and range counts
+are local. No physical deployment, launch or recovery result is claimed.
+
+Use this only for the already inspected SanDisk. Disconnect other storage,
+keep the console off, and decline macOS initialization. Never give these tools
+the original SD, a Bliksem card, NOR or a generic flash image. Do not mount,
+swap or unplug media during the procedure. Keep the Mac powered and awake.
+Use an interactive Terminal in this directory as the normal lab user.
+Run `diskutil list external physical` again. Substitute the current whole-disk
+ID and the exact private plan name. The volume report is selected only when
+there is exactly one completed rehearsal.
+
+- `python3 -B deploy.py diskN b09-plan.XXXXXXXX` checks the local plan, backup,
+  approved FAT sectors, four candidate files and both volume hashes. No card I/O.
+- `python3 -B deploy.py diskN b09-plan.XXXXXXXX --apply` requires the original
+  plan ID, verified external disk and a full live partition hash match.
+  A short isolated system Python command uses sudo to open one raw descriptor,
+  drops privileges and starts the verifier as the caller. Never run the full
+  script as root. The password authorizes device access. Writing requires
+  a separate exact `APPLY B09 diskN` confirmation after inspection.
+- Keep the backup, candidate, JSON and operation journal private. Only the
+  rehearsed sectors are written. Sector zero, partition boot sector and space
+  outside the FAT partition are excluded. The tool checks all changed sectors
+  and selected files again before eject. This is not a power-loss-atomic update.
+- On interruption, mismatch, missing eject confirmation or error, do not boot,
+  reapply, format, repair or substitute an image. Keep the evidence. Recheck
+  the current whole-disk ID. The recovery command is
+  `python3 -B deploy.py diskN b09-plan.XXXXXXXX --restore` with the separate
+  `RESTORE B09 diskN` confirmation. It accepts a renumbered SanDisk only
+  after the same identity and content checks. Each affected sector must
+  be the exact original or trial version. All other partition bytes must
+  still match the backup. A torn sector or any unexpected writes, including
+  post-boot settings or saves, require fresh read-only capture and review.
+  There is no force option.
+
+After a verified apply and successful eject, insert the SanDisk in the
+powered-off console's OS slot. Boot once without ESP32. Stop at any splash
+freeze or unexpected result. In stock FC, open PocketForge and photograph
+the seven B09 fields. Use SELECT + START and stock Quit, then check normal
+menu and stock game launch/return. Power off normally. No UART, shell,
+independent boot, automated firmware changes or standalone acceptance.

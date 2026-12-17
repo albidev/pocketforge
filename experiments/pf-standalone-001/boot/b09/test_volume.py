@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import deploy as d
 import card_plan as p
 import test_card_plan as fixture
 import volume as v
@@ -102,6 +103,14 @@ class Volume(unittest.TestCase):
                 report = v.rehearsal(original, clone, size//512)
                 self.assertGreater(report["changed_sectors"], 0)
                 self.assertEqual(original.read_bytes(), clone.read_bytes())
+                report.update(start_lba=2048, sector_count=size//512)
+                def copy(argv, **kwargs):
+                    shutil.copyfile(*argv[-2:])
+                with patch.multiple(v, COUNT=size//512, LENGTH=size), \
+                     patch.object(d.subprocess, "run", side_effect=copy):
+                    original.rename(root/"before.fat")
+                    delta = d.verified_delta(root, report)
+                    self.assertEqual(len(delta), len(report["relative_ranges"]))
                 (root/"after"/p.CORE).write_bytes(b"bad")
                 with self.assertRaisesRegex(ValueError, "invalid local plan"):
                     v.validate_plan(root, "disk10")
