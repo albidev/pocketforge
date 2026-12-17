@@ -62,3 +62,31 @@ media, retained Bliksem and NOR. No UART, shell, boot override or power control.
 If separately approved and staged, capture one readable frame, use the normal
 stock menu to quit, verify stock gaming and restore the pre-trial state.
 Stop on unexpected behavior. Do not repeat forced boots or swap powered media.
+
+## Card plan
+
+The maintainer reported B09 R1 offline ABI PASS (15 stock imports and 25 exports)
+and a SHA-256 match to the Native Launcher #152 core at 8898873. The ejected
+device in that check was the local decoded image. No physical B09 trial yet.
+
+Use the same lab checkout with its verified build. Recheck the sole external
+physical disk first. From this directory, as your normal macOS user, run
+`python3 -B card_plan.py diskN` with the freshly confirmed identifier.
+The only privileged I/O is bounded dd input from the USB reader. No output
+device, mount, partition edit, automatic application or physical restore.
+Do not swap media or initialize an unrecognized disk.
+
+The inspector expects the lab SanDisk size, 512-byte blocks, and the same
+factory sector zero and FAT boot sector as original.img. It decodes the MBR
+in memory only, checks FAT chains used for the selected files, compares stock
+config, DTB, libc, CSV and per-game XML to the original, rejects existing
+destinations and pins the B09, synthetic NES and both extended registry digests.
+It uses only local historical lab assets. Stop on any discrepancy.
+
+The private b09-plan.* directory in lab staging contains the original two
+files, four proposed files and plan.json. Keep it off GitHub. The check
+simulates replacing and restoring files in a temporary Mac directory only.
+It does not check all sectors, prove FAT write or power-loss safety, or
+create a full disk backup. A physical trial still needs a reviewed write
+method, fresh target and before-hash verification, recovery plan and explicit
+approval. Share the console output only.
