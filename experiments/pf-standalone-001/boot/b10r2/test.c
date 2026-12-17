@@ -4,6 +4,16 @@
 #include <string.h>
 #include <unistd.h>
 
+#ifdef B10_R3
+#define EXPECTED_STATE B10_FILE_OK
+#define EXPECTED_LABEL "FILE MATCH"
+#define RESULT_FRAME "build/match.rgb565"
+#else
+#define EXPECTED_STATE B10_SIMULATED
+#define EXPECTED_LABEL "SIMULATED"
+#define RESULT_FRAME "build/simulated.rgb565"
+#endif
+
 static unsigned keys, frames, batches;
 static bool rgb;
 static const unsigned x = 1u << 8, select_key = 1u << 2, start_key = 1u << 3;
@@ -80,11 +90,11 @@ int main(void)
         step(0); step(x);
         assert(probe.state == B10_WAIT && probe.pending && probe.runs == 1);
         step(x);
-        assert(!probe.pending && probe.state == B10_SIMULATED && probe.runs == 1);
-        assert(!strcmp(b10_label(probe.state), "SIMULATED"));
-        if (!i) save("build/simulated.rgb565");
+        assert(!probe.pending && probe.state == EXPECTED_STATE && probe.runs == 1);
+        assert(!strcmp(b10_label(probe.state), EXPECTED_LABEL));
+        if (!i) save(RESULT_FRAME);
         retro_reset(); step(0); step(x); step(0); step(menu);
-        assert(probe.state == B10_SIMULATED && probe.runs == 1);
+        assert(probe.state == EXPECTED_STATE && probe.runs == 1);
         retro_unload_game(); retro_deinit();
         unsigned prior = frames;
         retro_run();
@@ -97,6 +107,6 @@ int main(void)
         step(x); retro_unload_game(); retro_deinit();
         assert(!loaded && !probe.pending);
     }
-    puts("[PASS] B10 R2 READY, simulated X, menu keys, teardown and reopen x32");
+    puts("[PASS] " EXPECTED_LABEL ", READY, menu keys, teardown and reopen x32");
     return 0;
 }

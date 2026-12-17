@@ -1,4 +1,4 @@
-/* Shared FC lifecycle. R2 links a simulated probe in place of the R1 child. */
+/* Shared FC lifecycle. R2 simulates X, R3 only verifies the fixed file. */
 #include "retro.h"
 #include "probe.h"
 #include "pf_text.h"
@@ -33,7 +33,19 @@ static void draw(void)
 {
     char parent[16];
     number(parent, probe.parent);
-#ifdef B10_R2
+#if defined(B10_R2) && defined(B10_R3)
+#error "select one control"
+#elif defined(B10_R3)
+    char runs[16], error[16];
+    number(runs, (int)probe.runs);
+    number(error, probe.error ? probe.error : -1);
+    const char *labels[] = {"RESULT", "STOCK PID", "MODE", "RUN COUNT",
+                            "ACCESS", "ERRNO", "TARGET"};
+    const char *values[] = {b10_label(probe.state), parent, "NO CHILD", runs,
+                            "READ ONLY", error, "PFB10.ELF"};
+    const char *revision = "B10 R3", *title = "ELF FILE CHECK";
+    bool complete = probe.state == B10_FILE_OK;
+#elif defined(B10_R2)
     char runs[16];
     number(runs, (int)probe.runs);
     const char *labels[] = {"RESULT", "STOCK PID", "MODE", "RUN COUNT",

@@ -127,3 +127,13 @@ The stock game round trip and clean relaunch passed. Preserve R2 and the
 private backups. The R1 freeze remains unexplained. Investigate helper file
 verification offline before reintroducing any child process. No additional
 card operation is authorized. Autonomous boot remains blocked.
+
+### B10 R3 — 2026-12-17
+
+[File verification control](b10r3/README.md) keeps the R2 callbacks and
+adds one read-only comparison of the fixed R1 helper through EOF and close.
+There is no signal query or child path. Host lifecycle x32 and injected
+I/O tests passed. Require green Native Launcher, Mac stock ABI and a fresh
+[local rehearsal](b10r3/README.md#optional-read-only-rehearsal) from the
+accepted R2 SanDisk. Preserve R2 and review both fresh digests before any
+separate physical proposal. No R3 card writer or physical result yet.
