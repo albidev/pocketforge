@@ -50,6 +50,31 @@ commit. Stop on any difference. No card or administrator access is needed.
   Synchronous file reads and fork can stall. Poll limits give no wall
   clock guarantee. The stock kernel and frontend remain untested here.
 
+## B10 R1 offline result and local rehearsal
+
+At `b18819e` the six CI jobs passed. Native Launcher #163 observed
+PID/exit 701/93, 703/95 and 705/33 under QEMU. The maintainer reported
+the Mac stock audit passed with 16 versioned imports, 25 exports and both
+CI hashes on 2026-12-17. This covers the offline candidate only.
+
+Power off the console before removing the experimental SanDisk. Disconnect
+other external media. Keep the B09 backup. On the Mac use the same verified
+build directory after fast-forwarding this branch. Check the current whole
+disk with `diskutil list external physical`. From this directory run
+`python3 -B rehearse.py diskN` with that explicit identifier. Use a normal
+user with mtools, APFS clone support and at least 17 GB free. The local
+factory reference is `~/Projects/r36s-lab/original.img`. Only dd input
+reads run with elevated privileges. No card mount, apply or restore mode.
+
+The rehearsal checks the pinned pair, USB geometry, MBR, boot sector and
+live B09 hashes. It takes a fresh FAT32 partition backup, rechecks it,
+modifies only a private clone, compares all sectors, saves a local patch
+and restores the clone to the full backup hash. Keep the private plan,
+backup and report off GitHub. Stop on any mismatch. Share only the plan
+basename, hashes, sector counts and outcome. A later write requires a fresh
+comparison of the live partition against this backup. Any intervening boot
+may invalidate the report.
+
 ## Physical gate — pending
 
 Keep the B09 SanDisk and rollback intact. The proposed change would replace

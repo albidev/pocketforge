@@ -59,11 +59,11 @@ def backup(disk, dst):
     dst.chmod(0o400)
 
 
-def copy_files(plan, dest):
+def copy_files(plan, dest, targets=None):
     # Only the private disposable clone is ever passed to mcopy.
     check(dest.is_file() and not dest.is_symlink() and dest.stat().st_nlink == 1,
           "expected a private regular file")
-    for path in POST:
+    for path in (POST if targets is None else targets):
         subprocess.run(["mcopy", "-i", str(dest), "-o", str(plan / "after" / path),
                         "::/" + path], check=True, stdin=subprocess.DEVNULL)
 
@@ -101,10 +101,12 @@ def directory_files(fs, folder, targets):
     return keep
 
 
-def inspect(stream, sectors, expected):
+def inspect(stream, sectors, expected, targets=None, protected=None):
+    targets = POST if targets is None else targets
+    protected = PROTECTED if protected is None else protected
     read = p.local_reader(stream)
     fs = p.Fat(read, 0, sectors)
-    for path, digest in PROTECTED.items():
+    for path, digest in protected.items():
         check(sha(fs.file(path)) == digest, "protected file changed " + path)
     # Cache only the ancestors before recording target directory and file extents.
     cubegm = location(fs.directory(fs.root)["cubegm"][0])
@@ -116,10 +118,10 @@ def inspect(stream, sectors, expected):
         return read(lba, count)
     fs.read = track
     dirs = {}
-    for folder in ("FC", "cubegm/cores"):
+    for folder in sorted({str(Path(path).parent) for path in targets}):
         paths = [path for path in expected if path.startswith(folder + "/")]
         dirs[folder] = directory_files(fs, folder, paths)
-    for path in POST:
+    for path in targets:
         if path in expected:
             check(sha(fs.file(path)) == expected[path], "unexpected FAT file " + path)
         else:
@@ -127,10 +129,12 @@ def inspect(stream, sectors, expected):
     return fs, touched, dirs
 
 
-def allowed_changes(old, new, sectors):
+def allowed_changes(old, new, sectors, scope=None):
+    pre, post, protected = (PRE, POST, PROTECTED) if scope is None else scope
+    check(pre.keys() <= post.keys() and protected.keys().isdisjoint(post), "invalid change scope")
     b = p.local_reader(old)(0, 1)
-    first, a, dirs = inspect(old, sectors, PRE)
-    second, z, updated = inspect(new, sectors, POST)
+    first, a, dirs = inspect(old, sectors, pre, post, protected)
+    second, z, updated = inspect(new, sectors, post, post, protected)
     check(dirs == updated, "unrelated directory entries changed")
     check(first.other == first.fat and second.other == second.fat,
           "FAT copies differ")
@@ -189,13 +193,13 @@ def ranges(changed):
     return result
 
 
-def rehearsal(before, clone, sectors):
+def rehearsal(before, clone, sectors, scope=None):
     length = sectors * SECTOR
     check(before.stat().st_size == clone.stat().st_size == length, "unexpected volume size")
     check(not before.samefile(clone) and clone.is_file() and not clone.is_symlink(),
           "expected independent clone")
     with before.open("rb") as old, clone.open("r+b") as new:
-        allowed = allowed_changes(old, new, sectors)
+        allowed = allowed_changes(old, new, sectors, scope)
         original, candidate, changed = compare(old, new, length, allowed)
         delta = ranges(changed)
         payload = b"".join(p.local_reader(new)(start, count) for start, count in delta)
