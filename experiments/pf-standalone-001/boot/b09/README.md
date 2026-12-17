@@ -67,7 +67,7 @@ Stop on unexpected behavior. Do not repeat forced boots or swap powered media.
 
 The maintainer reported B09 R1 offline ABI PASS (15 stock imports and 25 exports)
 and a SHA-256 match to the Native Launcher #152 core at 8898873. The ejected
-device in that check was the local decoded image. No physical B09 trial yet.
+device in that check was the local decoded image. This check preceded the physical trial.
 
 Use the same lab checkout with its verified build. Recheck the sole external
 physical disk first. From this directory, as your normal macOS user, run
@@ -102,7 +102,7 @@ approval. Share the console output only.
 On 2026-12-17 the maintainer reported the four-file plan and local file
 rollback PASS. The verified FC output was
 `0f46ac81c201f73b85fdccac29a9fe3d9ffc52cda9ce4b229780463d95c88bc0`.
-CI #1026 and Native Launcher #155 passed at 9113a5a. No physical deployment.
+CI #1026 and Native Launcher #155 passed at 9113a5a. The file plan did not write the card.
 
 With Homebrew mtools, an APFS staging directory and at least 17 GB free, run
 `python3 -B volume.py diskN b09-plan.XXXXXXXX` here as a normal macOS user.
@@ -127,7 +127,7 @@ vary with mtools timestamps. The rehearsal never applies the patch. See the sepa
 
 The maintainer reported the B09 FAT32 rehearsal and exact local restore PASS
 at d8b8584 (CI #1027 and Native Launcher #156). Full hashes and range counts
-are local. No physical deployment, launch or recovery result is claimed.
+are local. The rehearsal covered local recovery only.
 
 Use this only for the already inspected SanDisk. Disconnect other storage,
 keep the console off, and decline macOS initialization. Never give these tools
@@ -197,8 +197,25 @@ automatic boot or exclusive resource ownership. No SD root directory is
 established as the active Linux root. The absence of a mount flag cannot
 establish that a particular binary can run.
 
-Next physical checks are stock Quit, menu responsiveness and stock game
-launch/return. Preserve the trial and backup. Normal H.OS changes after boot
+## Physical acceptance on 2026-12-17
+
+The maintainer confirmed all five follow-up checks passed on the SanDisk
+under stock H.OS. The photograph above documents the initial snapshot.
+The checklist is a separate maintainer report.
+
+| Check | Result |
+| --- | --- |
+| SELECT + START and Quit to the stock menu | PASS |
+| Navigate the stock menu | PASS |
+| Launch a stock game | PASS |
+| Exit the game and return to the menu | PASS |
+| Reopen PocketForge B09 R1 | PASS |
+
+This closes the B09 R1 stock diagnostic trial (5/5). The earlier B09-M
+factory-media test (8/8) remains separate. No claim about save persistence,
+long-term stability, physical rollback or an independent ELF follows.
+
+Preserve the trial and backup. Normal H.OS changes after boot
 can invalidate a sector restore. Do not force the old delta onto a changed
 volume. Independent boot remains blocked pending a supported startup route
 and verified ownership of memory and devices.

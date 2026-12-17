@@ -98,5 +98,7 @@ policy, physical input or launch authority. UART deferred.
 [SanDisk stock snapshot](b09/README.md#physical-snapshot-on-2026-12-17)
 shows the smaller DT range `0x02f91e50` and Linux MemTotal 43,160 KiB.
 The 175.57 MiB range in the primary static DTB is unsuitable as an assumption
-for this session. Stock content-mode display observed. Independent boot,
+for this session. Stock content-mode display observed. The maintainer reports
+[5/5 stock integration checks passed](b09/README.md#physical-acceptance-on-2026-12-17).
+Independent boot,
 loaded DTB identity, physical capacity and AVP boundaries remain open.

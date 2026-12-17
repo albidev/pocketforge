@@ -93,6 +93,8 @@ already records the PCB marking R36S-V3.0 (2026.07.20). The four exterior views
 do not establish chip, panel or pad markings. No need to repeat B09-M.
 See the [B09 R1 offline check and interpretation guide](b09/README.md).
 The [B09 R1 photograph](b09/README.md#physical-snapshot-on-2026-12-17)
-documents all seven fields in a stock session. Check normal stock Quit, menu
-and game launch/return. No need to recapture or redeploy for this reading.
+documents all seven fields in a stock session. The maintainer confirmed
+[5/5 physical checks](b09/README.md#physical-acceptance-on-2026-12-17),
+including stock game return and diagnostic relaunch. Preserve the SanDisk and
+backup. No further card operation needed for B09 R1.
 Independent native execution remains BLOCKED. UART deferred.
