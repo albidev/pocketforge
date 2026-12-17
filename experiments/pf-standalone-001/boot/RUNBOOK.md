@@ -110,6 +110,8 @@ rehearsal and exact restore passed. Preserve both backups.
 The helper passed, then the stock menu froze on Quit after X. No further
 R1 launches or reapplication. The read-only comparison at 11492aa found
 4 changed sectors inside the plan and 1,435 outside. Block the old restore.
-[Preserve the current partition](b10/README.md#preserve-the-changed-partition)
-before offline recovery assessment. No physical writes authorized.
+The maintainer verified the fresh capture and local file-level B09 undo at
+b17fc38. The [guarded recovery](b10/README.md#guarded-b09-recovery-from-the-preserved-partition)
+covers 37 sectors across five ranges. Explicit approval and physical
+verification remain pending. No new B10 run.
 Autonomous boot remains blocked.

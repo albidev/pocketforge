@@ -51,10 +51,10 @@ def checked_ranges(report):
     return total*v.SECTOR
 
 
-def verified_delta(run, report, scope=None):
+def verified_delta(run, report, scope=None, *, recovery=False):
     length = checked_ranges(report)
     patch = run / "candidate.bin"
-    backup = run / "before.fat"
+    backup = run / ("current.fat" if recovery else "before.fat")
     check(patch.stat().st_size == length and backup.stat().st_size == v.LENGTH,
           "local file size mismatch")
     data = patch.read_bytes()
@@ -75,7 +75,8 @@ def verified_delta(run, report, scope=None):
                 check(new.write(trial) == len(trial), "short local write")
                 delta.append((start, original, trial))
             new.flush()
-            allowed = v.allowed_changes(old, new, v.COUNT, scope)
+            removed = scope[0].keys() - scope[1].keys() if recovery else set()
+            allowed = v.allowed_changes(old, new, v.COUNT, scope, remove=removed)
             a, b, changed = v.compare(old, new, v.LENGTH, allowed)
             check(v.ranges(changed) == report["relative_ranges"], "unexpected sector set")
             check(a == report["partition_sha256"] and b == report["trial_sha256"],
@@ -204,7 +205,21 @@ os.execv(exe, [exe, "-B", script, disk, plan, *pins, mode, "--fd", str(fd)])
 """
 
 
-def device_session(dev, disk, run, report, delta, restore, *, scope=None, label="B09"):
+def verify_recovered(dev, expected):
+    print("Reading back the complete recovered partition...", flush=True)
+    digest = hashlib.sha256()
+    dev.seek(v.START * v.SECTOR)
+    for offset in range(0, v.LENGTH, v.MIB):
+        n = min(v.MIB, v.LENGTH - offset)
+        block = dev.read(n)
+        check(len(block) == n, "short partition readback")
+        digest.update(block)
+    check(digest.hexdigest() == expected, "recovered partition SHA256 mismatch")
+    print("[PASS] RECOVERED SHA256", expected, flush=True)
+
+
+def device_session(dev, disk, run, report, delta, restore, *, scope=None, label="B09", recovery=False):
+    check(not (recovery and restore), "recovery cannot reinstall the failed trial")
     pre, post, protected = (v.PRE, v.POST, v.PROTECTED) if scope is None else scope
     who = p.identify(disk)
     node = "/dev/r" + disk
@@ -221,13 +236,16 @@ def device_session(dev, disk, run, report, delta, restore, *, scope=None, label=
           "different factory MBR")
     edits = verify_live(dev, delta, report, restore)
     guard()
-    action = "restore" if restore else "apply"
-    print("[PASS] verified target", who, "plan", run.parent.name, flush=True)
+    action = "recover" if recovery else ("restore" if restore else "apply")
+    name = run.name if recovery else run.parent.name
+    print("[PASS] verified target", who, "plan", name, flush=True)
     print("Sectors to write", sum(len(e[2])//512 for e in edits), "ranges", len(edits))
-    print("Backup", run / "before.fat", "SHA256", report["partition_sha256"])
+    backup = run / ("current.fat" if recovery else "before.fat")
+    print("Backup", backup, "SHA256", report["partition_sha256"])
     print(label, "file changes plus FAT metadata")
-    for path in post:
-        verb = "REPLACE" if path in pre else ("REMOVE" if restore else "ADD")
+    source, expected = (post, pre) if restore else (pre, post)
+    for path in sorted(source.keys() | expected.keys()):
+        verb = "REMOVE" if path not in expected else ("REPLACE" if path in source else "ADD")
         print(verb, path)
     print("Do not remove the card or interrupt writes. A failed write can corrupt FAT32.")
     confirm(action, disk, label)
@@ -239,27 +257,36 @@ def device_session(dev, disk, run, report, delta, restore, *, scope=None, label=
             transact(dev, list(reversed(edits)), journal, guard)
             dev.seek(v.START*v.SECTOR)
             fs = p.Fat(p.local_reader(dev), v.START, v.COUNT)
-            expected = pre if restore else post
             for path, digest in {**protected, **expected}.items():
                 check(sha(fs.file(path)) == digest, "live verification failed " + path)
-            if restore:
-                for path in post.keys() - pre.keys():
-                    fs.file(path, absent=True)
+            for path in source.keys() - expected.keys():
+                fs.file(path, absent=True)
+            if recovery:
+                check(fs.fat == fs.other, "FAT mirrors differ after recovery")
+                verify_recovered(dev, report["trial_sha256"])
+                journal.write("PARTITION OK " + report["trial_sha256"] + "\n")
+                journal.flush()
+                os.fsync(journal.fileno())
             guard()
         except BaseException:
-            print("STOP: do not boot. Keep the backup and journal. Use guarded --restore only.")
+            print("STOP: do not boot. Keep the backup and journal. Do not retry or force a restore.")
             raise
 
 
-def main(*, loader=locate, scope=None, label="B09", script=__file__, allow_apply=True):
+def main(*, loader=locate, scope=None, label="B09", script=__file__, allow_apply=True, recovery=False):
     parser = argparse.ArgumentParser(description=label + " SanDisk trial. Default is local verification only.")
     parser.add_argument("disk")
     parser.add_argument("plan")
     if scope is not None:
         parser.add_argument("pins", nargs=2, metavar="SHA256", help="backup and trial digests from rehearsal")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--apply", action="store_true")
-    mode.add_argument("--restore", action="store_true")
+    if recovery:
+        parser.allow_abbrev = False
+        parser.set_defaults(restore=False)
+        parser.add_argument("--recover", dest="apply", action="store_true")
+    else:
+        mode = parser.add_mutually_exclusive_group()
+        mode.add_argument("--apply", action="store_true")
+        mode.add_argument("--restore", action="store_true")
     parser.add_argument("--fd", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
     check(allow_apply or not args.apply, label + " apply blocked after physical Quit freeze")
@@ -275,21 +302,24 @@ def main(*, loader=locate, scope=None, label="B09", script=__file__, allow_apply
         check(sys.stdin.isatty(), "an interactive terminal is required")
         # macOS authorizes raw device access here. A second, target-specific
         # confirmation is still required before the first sector can change.
+        flag = "--recover" if recovery else ("--apply" if args.apply else "--restore")
         return subprocess.call(["/usr/bin/sudo", "/usr/bin/python3", "-I", "-S", "-c",
                                 OPEN_DEVICE, disk, sys.executable, str(Path(script).resolve()),
-                                "--apply" if args.apply else "--restore", args.plan, *pins])
+                                flag, args.plan, *pins])
     print("Checking backup, local trial and permitted sector set...", flush=True)
-    delta = verified_delta(run, report, scope)
+    delta = verified_delta(run, report, scope, recovery=True) if recovery else verified_delta(run, report, scope)
     print("[PASS] trial", report["trial_sha256"], flush=True)
     if not (args.apply or args.restore):
         print("[PASS] local verification only / no device access")
         return 0
     check(args.fd is not None and args.fd >= 3, "missing device descriptor")
     with os.fdopen(args.fd, "r+b", buffering=0) as dev:
-        device_session(dev, disk, run, report, delta, args.restore, scope=scope, label=label)
+        device_session(dev, disk, run, report, delta, args.restore, scope=scope, label=label,
+                       recovery=recovery)
     p.identify(disk)
     subprocess.run(["/usr/sbin/diskutil", "eject", "/dev/"+disk], check=True)
-    print("[PASS]", label, "RESTORED" if args.restore else "APPLIED", "/ VERIFIED / EJECTED")
+    result = "RECOVERED" if recovery else ("RESTORED" if args.restore else "APPLIED")
+    print("[PASS]", label, result, "/ VERIFIED / EJECTED")
     return 0
 
 

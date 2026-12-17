@@ -152,3 +152,38 @@ the resulting hash can differ from the historical B09 backup. There is no
 device write mode in this tool. Review any failure before proceeding. No
 physical recovery is approved. Keep original SD, Connected Bliksem and NOR
 untouched.
+
+## Guarded B09 recovery from the preserved partition
+
+At b17fc38 the maintainer reported a verified capture. Both FAT mirrors
+and all eight checked files matched. Changes within the previous plan were
+one directory sector, two FAT sectors and one FSInfo sector. Outside it,
+one directory sector and 1,434 other data sectors differed. Their origin
+and the Quit freeze remain unexplained. Local recovery with exact local
+undo passed for 37 sectors in five ranges (18,944 bytes).
+
+Keep the SanDisk connected and preserve the entire capture, original plans
+and backups. From this directory use the current and local B09 digests
+recorded in the preservation output, in that order. The default is local.
+
+    python3 -B recover.py diskN b10-capture.NAME CURRENT_SHA256 LOCAL_B09_SHA256
+
+This replays candidate.bin on an independent clone of current.fat. Both
+full image hashes, the file scope, range set, FAT changes and protected
+files must match. Only after explicit approval for that SanDisk and scope,
+append `--recover`. The same local checks run again before device changes.
+The tool verifies the sole external USB device, MBR, whole partition and
+affected sectors. Confirm only the reviewed capture, disk and 37 sectors
+in five ranges. The typed confirmation is `RECOVER B09 diskN`.
+
+The operation puts back the B09 core, removes pfb10.elf and updates the
+required FAT32 metadata. It journals writes, verifies sector readback,
+files and FAT mirrors, then hashes the complete live partition against
+LOCAL_B09_SHA256 before ejecting. Keep the card connected throughout both
+full reads. Interrupted writes can damage FAT32. On any failure stop, keep
+the capture and journal and do not boot or retry. Never use the original
+B10 sector rollback for this changed partition.
+
+Physical recovery remains pending. After verified eject, check that B09
+shows STOCK BOOT SNAPSHOT and can quit to the stock menu. Stop on any
+unexpected behavior. This recovery does not resolve or retry the B10 freeze.

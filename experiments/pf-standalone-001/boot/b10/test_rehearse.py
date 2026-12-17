@@ -90,6 +90,19 @@ class Rehearsal(unittest.TestCase):
                     edits = engine.verify_live(device, delta, record, restore)
                     engine.transact(device, edits, journal, lambda: None, lambda dev: None)
                     self.assertEqual(device.getvalue(), prefix + expected)
+                # Reconstruct the inverse on a separate post-freeze capture.
+                recovered = root / "recovery"
+                recovered.mkdir()
+                current, dest = recovered / "current.fat", recovered / "trial.fat"
+                current.write_bytes(trial)
+                dest.write_bytes(before)
+                inv = v.rehearsal(current, dest, 100, inverse, remove={r.HELPER})
+                inv.update(start_lba=2048, sector_count=100)
+                reverse = engine.verified_delta(recovered, inv, inverse, recovery=True)
+                self.assertEqual(reverse, [(i, new, old) for i, old, new in delta])
+                self.assertEqual(current.read_bytes(), trial)
+                with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                    engine.verified_delta(recovered, dict(inv, trial_sha256="bad"), inverse, recovery=True)
         allowed = v.allowed_changes(io.BytesIO(before), io.BytesIO(trial), 100, scope)
         self.assertNotIn(5, allowed)  # FC directory
         self.assertNotIn(9, allowed)  # FC catalog
@@ -141,6 +154,12 @@ class Rehearsal(unittest.TestCase):
                      patch.object(preserve, "clone", side_effect=copy):
                     recovery = preserve.rehearse(orig, trial, target, digest)
                 self.assertEqual(p.sha(trial.read_bytes()), digest)
+                shutil.copyfile(trial, target/"current.fat")
+                recovery.update(start_lba=2048, sector_count=size//512)
+                with patch.multiple(v, COUNT=size//512, LENGTH=size), \
+                     patch.object(subprocess, "run", side_effect=lambda argv, **kw: shutil.copyfile(*argv[-2:])):
+                    cli.deploy.verified_delta(target, recovery, (hashes(new), hashes(old), hashes(protected)),
+                                              recovery=True)
                 self.assertNotEqual(recovery["trial_sha256"], p.sha(orig.read_bytes()))
                 image = bytearray(trial.read_bytes())
                 payload = (target/"candidate.bin").read_bytes()

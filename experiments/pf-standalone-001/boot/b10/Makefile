@@ -17,6 +17,7 @@ test:
 	python3 -B test_rehearse.py
 	python3 -B test_trial.py
 	python3 -B test_preserve.py
+	python3 -B test_recover.py
 	mkdir -p build/host
 	$(HOST_CC) $(FLAGS) fixture.c -o build/fixture.elf
 	od -An -v -tu1 build/fixture.elf | awk '{for(i=1;i<=NF;i++)printf "%s,",$$i;print ""}' > build/host/image.inc
