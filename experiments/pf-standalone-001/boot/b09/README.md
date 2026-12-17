@@ -96,3 +96,31 @@ It does not check all sectors, prove FAT write or power-loss safety, or
 create a full disk backup. A physical trial still needs a reviewed write
 method, fresh target and before-hash verification, recovery plan and explicit
 approval. Share the console output only.
+
+## Volume rehearsal (Mac, no physical writes)
+
+On 2026-12-17 the maintainer reported the four-file plan and local file
+rollback PASS. The verified FC output was
+`0f46ac81c201f73b85fdccac29a9fe3d9ffc52cda9ce4b229780463d95c88bc0`.
+CI #1026 and Native Launcher #155 passed at 9113a5a. No physical deployment.
+
+With Homebrew mtools, an APFS staging directory and at least 17 GB free, run
+`python3 -B volume.py diskN b09-plan.XXXXXXXX` here as a normal macOS user.
+Use the same plan name and freshly confirmed whole-disk ID. Re-run the file
+plan on any identity change. Do not initialize, mount or swap the card.
+
+The command validates the four input files and two backups, rechecks the
+current card against original.img and reads just the FAT32 partition (start
+2048, 30533632 sectors) into a private before.fat. It never outputs to a
+device. An APFS clone receives the four changes using mcopy. The check compares
+both volumes, limits the changed sectors to the selected file and directory
+extents, their FAT links and FSInfo counters, and checks unrelated directory
+entries and protected files. It saves the local delta, restores the clone and
+requires its full SHA-256 to equal the backup. Only the clone is then removed.
+
+Keep the private volume.* directory with before.fat, candidate.bin and
+volume.json outside Git. Share only the summary. This is a partition backup,
+not a device image. Never flash those files directly. The trial digest may
+vary with mtools timestamps. No physical apply or physical restoration is
+implemented here. A later write needs explicit approval, fresh verification
+of the target and current contents and recovery for interrupted operations.

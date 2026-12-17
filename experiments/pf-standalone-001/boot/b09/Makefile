@@ -13,6 +13,7 @@ SO = build/libemu_pocketforge.so
 test:
 	python3 -B test_preflight.py
 	python3 -B test_card_plan.py
+	python3 -B test_volume.py
 	mkdir -p build
 	$(HOST_CC) $(FLAGS) -DPF_B09_TEST $(SRC) test.c -o build/test
 	./build/test
