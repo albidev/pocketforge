@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import trial as cli
 import rehearse as r
 from rehearse import p, v
 import test_card_plan as fixture
@@ -70,6 +71,18 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual(record["trial_sha256"], p.sha(trial))
             self.assertEqual(clone.read_bytes(), before)
             self.assertEqual(record["changed_sectors"], 5)
+            record.update(start_lba=2048, sector_count=100)
+            engine = cli.deploy
+            with patch.multiple(v, COUNT=100, LENGTH=len(before)), \
+                 patch.object(subprocess, "run", side_effect=lambda argv, **kw: shutil.copyfile(*argv[-2:])), \
+                 tempfile.TemporaryFile(mode="w+") as journal:
+                delta = engine.verified_delta(root, record, scope)
+                prefix = bytes(2048 * 512)
+                device = io.BytesIO(prefix + before)
+                for restore, expected in [(False, trial), (True, before)]:
+                    edits = engine.verify_live(device, delta, record, restore)
+                    engine.transact(device, edits, journal, lambda: None, lambda dev: None)
+                    self.assertEqual(device.getvalue(), prefix + expected)
         allowed = v.allowed_changes(io.BytesIO(before), io.BytesIO(trial), 100, scope)
         self.assertNotIn(5, allowed)  # FC directory
         self.assertNotIn(9, allowed)  # FC catalog

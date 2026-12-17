@@ -75,17 +75,46 @@ basename, hashes, sector counts and outcome. A later write requires a fresh
 comparison of the live partition against this backup. Any intervening boot
 may invalidate the report.
 
-## Physical gate — pending
+## Controlled trial — physical acceptance pending
 
-Keep the B09 SanDisk and rollback intact. The proposed change would replace
-only the B09 core and add its paired helper, preserving the existing FC
-entry. B09 deployment scripts target a different baseline. Do not reuse
-them to install B10. Require a reviewed plan, fresh identification and
-backup of the current experimental card, exact rollback rehearsal and
-explicit write approval first. Never touch original SD, Connected Bliksem
-or NOR.
+At f0852ae the maintainer reported the fresh B09 live fingerprints, full
+partition capture and exact local restore passed on the experimental SanDisk.
+The reviewed change covers 41 sectors in six ranges (20,992 bytes), replacing
+the B09 core and adding its paired helper plus FAT metadata. The catalog,
+synthetic NES and stock files remain protected. Keep both backups and the
+private report. No physical B10 result has been reported.
 
-After that separate gate, require READY with no automatic launch, one X
-press, a photograph showing distinct PIDs and matching exits, no retrigger,
-SELECT + START and Quit, a stock game round trip and a clean return to
-READY on reopening. Stop on any error or hang. No physical B10 result yet.
+Run from this directory as a regular macOS user with the original checkout
+and plan. Supply the two complete hashes independently from the reviewed
+rehearsal output, in order. With no mode this checks only local data.
+
+    python3 -B trial.py diskN b10-plan.NAME BACKUP_SHA256 TRIAL_SHA256
+
+The B10 entry point shares the B09 transaction engine with a separate
+file scope and confirmation. It checks the reviewed digests, sector count,
+range count and pinned artifacts. It reconstructs the trial on an independent
+clone, validates the permitted FAT changes and compares the full images.
+Never invoke the B09 entry point for this plan.
+
+For an explicitly approved write, append `--apply`. Keep the experimental
+SanDisk connected as the sole external physical disk. The privileged helper
+opens the raw disk and drops privileges before running repository code. The
+tool checks the device, MBR, full live partition hash and selected sectors
+before prompting. Check the disk, plan and file list. Only typing the exact
+action, B10 label and disk identifier authorizes a write. Keep the card
+connected until the journal, sector readback, file verification and automatic
+eject complete. A power loss or partial write can corrupt FAT32.
+
+For a separately authorized rollback, use the same command with `--restore`
+instead. This restores B09 and removes only the new helper with the associated
+metadata changes. It permits interrupted transactions only when all affected
+sectors match known old or trial bytes and everything else still matches the
+backup. Stock boot or saves may invalidate this condition. On refusal or
+write failure, stop, keep the backup and journal and do not boot or force
+a restore. Never target original SD, Connected Bliksem or NOR.
+
+After successful apply and eject, open PocketForge from FC. Require READY
+with no automatic launch. Release the keys, press physical X once, photograph
+the result with both PIDs and exit values. Check that X cannot retrigger.
+Use SELECT + START and Quit, test a stock game round trip and reopen to
+READY. Stop on any error or hang. This tests a stock-launched child only.

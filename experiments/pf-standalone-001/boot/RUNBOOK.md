@@ -103,6 +103,8 @@ Independent native execution remains BLOCKED. UART deferred.
 
 [B10](b10/README.md) tests a manual child ELF under the stock frontend.
 At b18819e the maintainer confirmed the offline Mac stock ABI and both
-candidate hashes. Run the [local rehearsal](b10/README.md#b10-r1-offline-result-and-local-rehearsal)
-against the accepted B09 SanDisk in read-only mode. Preserve both backups.
-Physical acceptance remains open. No card write authorized. Autonomous boot remains blocked.
+candidate hashes. At f0852ae the maintainer reported the 41-sector local
+rehearsal and exact restore passed. Preserve both backups. Follow the
+[controlled B10 trial](b10/README.md#controlled-trial--physical-acceptance-pending)
+only with explicit approval and matching live verification. Physical
+acceptance remains open. Autonomous boot remains blocked.
