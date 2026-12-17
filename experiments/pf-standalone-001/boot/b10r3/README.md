@@ -3,6 +3,29 @@
 The maintainer reported [6/6 R2 checks passed](../b10r2/README.md#physical-acceptance-on-2026-12-17).
 R1 still froze on Quit after a successful child exit. Keep R1 blocked.
 
+## Intermittent Quit freeze on 2026-12-17
+
+**Physical acceptance blocked. Do not repeat R3 or run older installers.**
+
+The maintainer reported all six checks passed on the first run. On later
+runs SELECT + START opened the stock menu, but choosing Quit sometimes
+left the menu frozen on Quit. This also happened before pressing X.
+The maintainer had to power off or restart. The number of attempts,
+success rate and prior session history are unknown.
+
+R3 never runs a child. In READY before X it has no pending operation and
+has not opened the helper in that session. Neither a child nor that
+session's file check is required for the observed symptom. This does not
+establish the cause of the R1 incident or a fault in the stock frontend.
+The last visible menu cannot locate the stall relative to core unload.
+
+The shared R2/R3 harness exercises both button orders, held and released
+menu keys before X and after the result, and unload-first and deinit-first
+sequences. It checks continued frame polling and no new probe run. It
+cannot drive the real stock menu or prove that Quit completed on hardware.
+Keep the card, backup and journal intact. Review the shared lifecycle
+offline before proposing another physical trial.
+
 ## Question
 
 Does stock Quit still work after X verifies the same fixed helper as R1?
@@ -16,9 +39,8 @@ or CLOSE FAILED. FILE MATCH requires a successful close. No descriptor is
 retained for teardown. R3 never checks signal dispositions, starts a child,
 executes the file, waits for a PID or writes to the filesystem.
 
-A successful trial would cover file verification and Quit in this build.
-It would leave signal checks, process execution, timing and memory effects
-open. Neither this control nor R1 demonstrates autonomous boot.
+Timing, memory effects and frontend state remain open. Neither this control
+nor R1 demonstrates autonomous boot.
 
 ## Offline verification
 
@@ -40,6 +62,8 @@ The offline check requires a fresh build directory. It verifies both files
 and checks imports against the read-only local decoded image. Stop on errors.
 
 ## Optional read-only rehearsal
+
+Historical procedure only. No further rehearsal is requested.
 
 After the Mac check, power off before moving the experimental SanDisk.
 Decline initialization requests. Choose its current whole-disk identifier
@@ -65,26 +89,18 @@ at rehearsal time. From this directory as a regular macOS user, run
 
     python3 -B run_r3.py diskN b10r3-plan.NAME PARTITION_SHA256 TRIAL_SHA256
 
-The default only reconstructs and checks the local trial. The approved
-file scope replaces the R2 core and adds the pinned synthetic pfb10.elf.
-After explicit target selection, append `--apply` only for an authorized
-trial on the same SanDisk. The command checks the factory MBR and full
-live partition, then requires `APPLY B10 R3 diskN`. Cancel on any mismatch.
-Keep the card connected during journaled writes, file and FAT checks,
-full partition readback and automatic eject. Interrupted writes can
-corrupt FAT32. Boot only after the verified eject message.
+The default checks the local plan only. The current command rejects
+`--apply` before loading the plan or opening a device. Previously cloned
+versions do not contain this guard. Avoid the f38d69b installer.
 
-A separately authorized `--restore` uses the same arguments and requires
-`RESTORE B10 R3 diskN`. It restores R2 and removes the helper. Unexpected
-bytes or unrelated changes, including new saves, block this operation.
-After any failure keep the card and journal for read-only inspection.
-Never force restoration or repeat an interrupted write blindly.
+A separately authorized `--restore` still requires full live verification
+and typed consent. Power cycling or stock saves may have changed sectors
+outside the plan. Do not attempt a blind rollback. Preserve the current
+state for read-only inspection first.
 
-## Pending physical checks
+## Historical physical checklist
 
-A separate review and explicit authorization are required for a physical
-trial. Stop at the first discrepancy or freeze. Preserve the card and
-reassess it read-only. Do not retry R1 or force rollback over changed saves.
+The first run passed. Do not repeat these checks while the hold is in effect.
 
 1. Open from FC and confirm B10 R3, READY, NO CHILD, READ ONLY and count 0.
 2. Before X use SELECT + START and Quit. Check stock navigation.

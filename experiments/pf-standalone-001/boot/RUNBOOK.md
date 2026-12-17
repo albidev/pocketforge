@@ -136,6 +136,10 @@ There is no signal query or child path. At 29dc819 CI #1045 and Native
 Launcher #174 passed, including host and MIPS lifecycle x32 and I/O tests.
 The maintainer reported the fresh [local rehearsal](b10r3/README.md#optional-read-only-rehearsal)
 from R2 passed with exact undo, 39 sectors in six ranges and no card writes.
-The [guarded R3 trial](b10r3/README.md#guarded-r3-trial) requires both
-independent digests, verified media and explicit authorization. Preserve
-the private R2 capture. Test Quit before X first. R3 hardware pending.
+At f38d69b the maintainer reported an initial 6/6, then an
+[intermittent freeze on stock Quit](b10r3/README.md#intermittent-quit-freeze-on-2026-12-17),
+including before X. SELECT + START opened the menu. Power-off or restart
+was required. R3 acceptance is blocked. Do not retry or use earlier
+installation commands. Preserve the SanDisk, R2 backup and journal.
+Review the shared callback path offline. No further card operation is
+authorized. The common cause, if any, with R1 remains unknown.

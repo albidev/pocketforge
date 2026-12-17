@@ -79,24 +79,36 @@ class Trial(unittest.TestCase):
             with patch.object(t.sys, "argv", args+["--app"]), contextlib.redirect_stderr(io.StringIO()), \
                  self.assertRaises(SystemExit):
                 t.main()
-            with patch.object(t.sys, "argv", ["run_r3.py", "disk11", *self.args, "--apply"]), \
+            with patch.object(t.sys, "argv", ["run_r3.py", "disk11", *self.args]), \
                  self.assertRaisesRegex(ValueError, "different disk"):
                 t.main()
             identify.assert_not_called()
             call.assert_not_called()
-            for flag in ("--apply", "--restore"):
-                with patch.object(t.sys, "argv", args+[flag]):
-                    self.assertEqual(t.main(), 0)
-                    self.assertEqual(call.call_args.args[0][-6:],
-                                     [t.sys.executable, str(Path(t.__file__).resolve()), flag, *self.args])
+            with patch.object(t.sys, "argv", args + ["--restore"]):
+                self.assertEqual(t.main(), 0)
+                self.assertEqual(call.call_args.args[0][-6:],
+                                 [t.sys.executable, str(Path(t.__file__).resolve()), "--restore", *self.args])
 
-    def test_require_r3_confirmation(self):
+    def test_quit_hold_blocks_apply_before_plan_or_device(self):
+        with patch.object(t, "locate") as locate, patch.object(p, "identify") as identify, \
+             patch.object(t.subprocess, "call") as call, patch.object(deploy.os, "fdopen") as fdopen:
+            for extra in ([], ["--fd", "3"]):
+                args = ["run_r3.py", "disk10", *self.args, "--apply", *extra]
+                with patch.object(t.sys, "argv", args), self.assertRaisesRegex(
+                        ValueError, "B10 R3 apply blocked after physical Quit freeze"):
+                    t.main()
+            locate.assert_not_called()
+            identify.assert_not_called()
+            call.assert_not_called()
+            fdopen.assert_not_called()
+
+    def test_require_r3_restore_confirmation(self):
         with patch.object(t.sys.stdin, "isatty", return_value=True):
-            for bad in ("", "APPLY B10 disk10", "APPLY B10 R2 disk10", "APPLY B10 R3 disk11", "RESTORE B10 R3 disk10"):
+            for bad in ("", "APPLY B10 R3 disk10", "RESTORE B10 R2 disk10", "RESTORE B10 R3 disk11"):
                 with patch("builtins.input", return_value=bad), self.assertRaises(ValueError):
-                    deploy.confirm("apply", "disk10", "B10 R3")
-            with patch("builtins.input", return_value="APPLY B10 R3 disk10"):
-                deploy.confirm("apply", "disk10", "B10 R3")
+                    deploy.confirm("restore", "disk10", "B10 R3")
+            with patch("builtins.input", return_value="RESTORE B10 R3 disk10"):
+                deploy.confirm("restore", "disk10", "B10 R3")
 
 
 if __name__ == "__main__":

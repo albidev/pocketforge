@@ -1,4 +1,4 @@
-"""Verify the R2 to R3 plan locally by default. Share the guarded SanDisk transaction."""
+"""Keep local verification and guarded rollback. R3 reapplication is blocked."""
 import json
 import re
 import subprocess
@@ -43,7 +43,7 @@ def locate(name, before, trial):
 
 def main():
     return deploy.main(loader=locate, scope=SCOPE, label="B10 R3", script=__file__,
-                       full_readback=True)
+                       allow_apply=False, full_readback=True)
 
 
 if __name__ == "__main__":
