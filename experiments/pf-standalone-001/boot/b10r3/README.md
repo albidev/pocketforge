@@ -53,8 +53,32 @@ partition, verifies a fresh private capture, both FATs, the accepted R2 core,
 six protected files and absence of the helper. Only a second local clone
 receives the new core and fixed data file. The rehearsal checks the allowed
 sector set and exact undo. Retain all backups and both new SHA-256 values.
-No card writer is provided here. Stop after the report. Earlier plans and
-writers do not apply to R3.
+Stop after the report. Earlier plans and writers do not apply to R3.
+
+## Guarded R3 trial
+
+At 29dc819 the maintainer reported a successful R3 rehearsal from R2 with
+exact local undo and no writes to the experimental SanDisk. The reviewed
+delta covers 39 sectors in six ranges (19,968 bytes). Keep the backup,
+plan and journal private. Use the two SHA-256 values recorded separately
+at rehearsal time. From this directory as a regular macOS user, run
+
+    python3 -B run_r3.py diskN b10r3-plan.NAME PARTITION_SHA256 TRIAL_SHA256
+
+The default only reconstructs and checks the local trial. The approved
+file scope replaces the R2 core and adds the pinned synthetic pfb10.elf.
+After explicit target selection, append `--apply` only for an authorized
+trial on the same SanDisk. The command checks the factory MBR and full
+live partition, then requires `APPLY B10 R3 diskN`. Cancel on any mismatch.
+Keep the card connected during journaled writes, file and FAT checks,
+full partition readback and automatic eject. Interrupted writes can
+corrupt FAT32. Boot only after the verified eject message.
+
+A separately authorized `--restore` uses the same arguments and requires
+`RESTORE B10 R3 diskN`. It restores R2 and removes the helper. Unexpected
+bytes or unrelated changes, including new saves, block this operation.
+After any failure keep the card and journal for read-only inspection.
+Never force restoration or repeat an interrupted write blindly.
 
 ## Pending physical checks
 

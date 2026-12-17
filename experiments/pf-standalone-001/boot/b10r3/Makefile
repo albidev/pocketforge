@@ -17,6 +17,7 @@ EMBED = od -An -v -tu1 $< | awk '{for(i=1;i<=NF;i++)printf "%s,",$$i;print ""}'
 .PHONY: test test-qemu
 test: build/host/image.inc
 	python3 -B test_plan.py -v
+	python3 -B test_run_r3.py -v
 	cp build/fixture.elf build/check-input.elf
 	$(HOST_CC) $(FLAGS) -Ibuild/host -DB10_HOST_FRAMES -DB10_R3_TEST $(COMMON) ../b10r2/test.c -o build/test
 	./build/test

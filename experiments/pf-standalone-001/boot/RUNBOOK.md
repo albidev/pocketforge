@@ -132,8 +132,10 @@ card operation is authorized. Autonomous boot remains blocked.
 
 [File verification control](b10r3/README.md) keeps the R2 callbacks and
 adds one read-only comparison of the fixed R1 helper through EOF and close.
-There is no signal query or child path. Host lifecycle x32 and injected
-I/O tests passed. Require green Native Launcher, Mac stock ABI and a fresh
-[local rehearsal](b10r3/README.md#optional-read-only-rehearsal) from the
-accepted R2 SanDisk. Preserve R2 and review both fresh digests before any
-separate physical proposal. No R3 card writer or physical result yet.
+There is no signal query or child path. At 29dc819 CI #1045 and Native
+Launcher #174 passed, including host and MIPS lifecycle x32 and I/O tests.
+The maintainer reported the fresh [local rehearsal](b10r3/README.md#optional-read-only-rehearsal)
+from R2 passed with exact undo, 39 sectors in six ranges and no card writes.
+The [guarded R3 trial](b10r3/README.md#guarded-r3-trial) requires both
+independent digests, verified media and explicit authorization. Preserve
+the private R2 capture. Test Quit before X first. R3 hardware pending.

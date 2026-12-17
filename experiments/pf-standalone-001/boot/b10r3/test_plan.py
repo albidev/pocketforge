@@ -1,3 +1,4 @@
+import io
 from pathlib import Path
 import shutil
 import subprocess
@@ -73,8 +74,9 @@ class Plan(unittest.TestCase):
             pair = {p.CORE:b"R3"*7500, r.HELPER:b"fixture"*128}
             digest = p.sha(pair[p.CORE])
             base = p.sha(original.read_bytes())
+            keep_hashes = {k:p.sha(b) for k,b in keep.items()}
             with patch.object(plan, "R2", p.sha(old)), \
-                 patch.object(r, "PROTECTED", {k:p.sha(b) for k,b in keep.items()}), \
+                 patch.object(r, "PROTECTED", keep_hashes), \
                  patch.dict(r.POST, {r.HELPER:p.sha(pair[r.HELPER])}), \
                  patch.multiple(v, COUNT=size//512, LENGTH=size), \
                  patch.object(plan.preserve, "clone", side_effect=shutil.copyfile):
@@ -83,18 +85,34 @@ class Plan(unittest.TestCase):
                 report = plan.rehearse(root, pair, digest, base)
                 self.assertEqual(p.sha(original.read_bytes()), base)
                 self.assertGreater(report["changed_sectors"], 0)
-                payload = (root / "candidate.bin").read_bytes()
-                trial = bytearray(original.read_bytes())
-                pos = 0
-                for sector, count in report["relative_ranges"]:
-                    start, n = sector*512, count*512
-                    trial[start:start+n] = payload[pos:pos+n]
-                    pos += n
-                self.assertEqual(pos, len(payload))
-                self.assertEqual(p.sha(trial), report["trial_sha256"])
-                fs = p.Fat(lambda i,n: bytes(trial[i*512:(i+n)*512]), 0, v.COUNT)
-                for path, data in {**keep, **pair, "FC/Test.sav":b"save"}.items():
-                    self.assertEqual(fs.file(path), data)
+                report.update(start_lba=v.START, sector_count=v.COUNT)
+                scope = ({p.CORE:plan.R2}, {p.CORE:digest, r.HELPER:r.POST[r.HELPER]}, keep_hashes)
+                with patch.object(subprocess, "run", side_effect=lambda argv, **kw: shutil.copyfile(*argv[-2:])):
+                    delta = plan.deploy.verified_delta(root, report, scope)
+                prefix = bytes(v.START * v.SECTOR)
+                dev = io.BytesIO(prefix + original.read_bytes())
+                with tempfile.TemporaryFile(mode="w+") as log:
+                    for restore, target in ((False, report["trial_sha256"]), (True, base)):
+                        edits = plan.deploy.verify_live(dev, delta, report, restore)
+                        plan.deploy.transact(dev, edits, log, lambda: None, lambda device: None)
+                        plan.deploy.verify_recovered(dev, target, result="PARTITION")
+                        fs = p.Fat(p.local_reader(dev), v.START, v.COUNT)
+                        self.assertEqual(fs.fat, fs.other)
+                        expected = {p.CORE:old} if restore else pair
+                        for path, data in {**keep, **expected, "FC/Test.sav":b"save"}.items():
+                            self.assertEqual(fs.file(path), data)
+                        if restore:
+                            fs.file(r.HELPER, absent=True)
+                        else:
+                            # A new byte outside the trial must block the old rollback.
+                            dev.seek(len(prefix))
+                            first = dev.read(1)
+                            dev.seek(len(prefix))
+                            dev.write(bytes([first[0] ^ 1]))
+                            with self.assertRaisesRegex(ValueError, "outside the plan"):
+                                plan.deploy.verify_live(dev, delta, report, True)
+                            dev.seek(len(prefix))
+                            dev.write(first)
                 run("mcopy", str(root/"input"), "::/"+r.HELPER)
                 with self.assertRaisesRegex(ValueError, "existing destination"):
                     plan.rehearse(root, pair, digest, base)
