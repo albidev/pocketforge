@@ -118,19 +118,31 @@ class Plan(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "short read"):
                 read(0, 2)
 
-    def test_identity(self):
-        data = {"WholeDisks":["disk10"], "AllDisksAndPartitions":[{}]}
-        info = {"DeviceIdentifier":"disk10", "Whole":True, "Internal":False,
-                "Removable":True, "BusProtocol":"USB", "DeviceBlockSize":512, "TotalSize":p.SIZE}
-        for change in ({}, {"Internal":True}, {"TotalSize":p.SIZE-512}, {"DeviceIdentifier":"disk9"},
-                       {"MountPoint":"/Volumes/test"}, {"Removable":False}):
-            with patch.object(p.subprocess, "check_output",
-                              side_effect=[plistlib.dumps(data), plistlib.dumps({**info, **change})]):
-                if change:
-                    with self.assertRaises(ValueError):
-                        p.identify("disk10")
-                else:
-                    self.assertEqual(p.identify("disk10")[1], p.SIZE)
+    def identify(self, *, whole=("disk10",), item=None, **fields):
+        entry = {"DeviceIdentifier": "disk10", **(item or {})}
+        data = {"WholeDisks": list(whole), "AllDisksAndPartitions": [entry]}
+        info = {"DeviceIdentifier": "disk10", "Internal": False, "Removable": True,
+                "BusProtocol": "USB", "DeviceBlockSize": 512, "TotalSize": p.SIZE, **fields}
+        with patch.object(p.subprocess, "check_output",
+                          side_effect=[plistlib.dumps(data), plistlib.dumps(info)]):
+            return p.identify("disk10")
+
+    def test_info_without_whole(self):
+        for fields in ({}, {"WholeDisk": True, "ParentWholeDisk": "disk10"},
+                       {"Whole": True, "PartOfWhole": "disk10"}):
+            with self.subTest(fields=fields):
+                self.assertEqual(self.identify(**fields)[:2], ("disk10", p.SIZE))
+
+    def test_reject_conflicting_identity(self):
+        for change in ({"Internal": True}, {"TotalSize": p.SIZE-512}, {"DeviceIdentifier": "disk9"},
+                       {"MountPoint": "/Volumes/test"}, {"Removable": False}, {"Mounted": True},
+                       {"Whole": False}, {"WholeDisk": False}, {"Whole": True, "WholeDisk": False},
+                       {"ParentWholeDisk": "disk8"}, {"PartOfWhole": "disk9"},
+                       {"BusProtocol": "PCI"}, {"DeviceBlockSize": 4096},
+                       {"whole": ()}, {"whole": ("disk10", "disk11")},
+                       {"item": {"DeviceIdentifier": "disk9"}}, {"item": {"Partitions": [{}]}}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.identify(**change)
 
 
 if __name__ == "__main__":

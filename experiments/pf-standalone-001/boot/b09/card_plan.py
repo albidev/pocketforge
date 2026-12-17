@@ -45,18 +45,33 @@ def sha(data):
 
 def identify(disk):
     check(re.fullmatch(r"disk[0-9]+", disk), "use a whole disk identifier")
+
     def query(*args):
         return plistlib.loads(subprocess.check_output(["/usr/sbin/diskutil", *args]))
+
     ext = query("list", "-plist", "external", "physical")
-    check(ext["WholeDisks"] == [disk], "expected exactly one external physical disk")
+    check(ext.get("WholeDisks") == [disk], "expected exactly one external physical disk")
+    items = ext.get("AllDisksAndPartitions", [])
+    check(len(items) == 1 and items[0].get("DeviceIdentifier") == disk,
+          "external disk listing does not match " + disk)
     info = query("info", "-plist", disk)
-    check(info["DeviceIdentifier"] == disk and info["Whole"] and not info["Internal"]
-          and info.get("RemovableMedia", info.get("Removable")) is True
-          and info.get("BusProtocol") == "USB" and info["DeviceBlockSize"] == 512
-          and info.get("TotalSize", info.get("Size")) == SIZE,
-          "unexpected reader, capacity, block size or location")
-    items = ext["AllDisksAndPartitions"]
-    check(len(items) == 1 and not items[0].get("Partitions") and not info.get("MountPoint"),
+    # WholeDisks and the top-level entry establish whole-disk identity.
+    # Some info plists omit Whole. Reject any contradictory optional flags.
+    check(info.get("DeviceIdentifier") == disk, "disk identifier changed")
+    for key in ("Whole", "WholeDisk"):
+        if key in info:
+            check(info[key] is True, "not a whole disk according to " + key)
+    for key in ("ParentWholeDisk", "PartOfWhole"):
+        if key in info:
+            check(info[key] == disk, "unexpected " + key)
+    check(info.get("Internal") is False, "expected Internal=false")
+    check(info.get("RemovableMedia", info.get("Removable")) is True,
+          "expected RemovableMedia or Removable=true")
+    check(info.get("BusProtocol") == "USB", "expected USB BusProtocol")
+    check(info.get("DeviceBlockSize") == 512, "expected DeviceBlockSize=512")
+    check(info.get("TotalSize", info.get("Size")) == SIZE, "unexpected SanDisk byte capacity")
+    check(not items[0].get("Partitions") and not items[0].get("MountPoint")
+          and not info.get("MountPoint") and not info.get("Mounted"),
           "unexpected partitions or mounted disk")
     return disk, SIZE, info.get("MediaName", "")
 
