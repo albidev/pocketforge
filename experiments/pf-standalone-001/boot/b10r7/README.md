@@ -71,7 +71,7 @@ Both targets run through the corresponding B10 R5 make targets in CI.
   normal order. USB ioctls are wrapped in both suites. Neither executable
   links physical device discovery. Run these named tests serially.
 
-The next offline gate is to measure the effect of stalled transport calls
+See [R8](../b10r8/README.md) for the effect of stalled transport calls
 on collection and delivery. A safe independent launch and stop mechanism,
 stock ABI verification of any future actual candidate, exclusive USB
 ownership and physical acceptance remain open. R1/R3 remain blocked.

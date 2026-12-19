@@ -93,6 +93,12 @@ int main(void)
     check(R7_EXPIRED, 10);
     reset(); spacing = 5999;
     check(R7_DONE, 11);
+    /* A synchronous adapter blocks collection past the gap, even with
+     * the entire remaining trace already queued at time zero. */
+    reset(); begin_cost = 21000;
+    check(R7_PARTIAL, 0);
+    assert(reads == 1 && now == 21000);
+    puts("[PASS] R7 baseline: 1 of 11 consumed after 21s stalled begin");
     reset(); begin_cost = 45000;
     check(R7_OFFLINE, 0);
     reset(); broken_clock = 1;

@@ -18,6 +18,7 @@ test:
 	$(HOST_CC) $(FLAGS) $(FRONT) pair.c -Wl,--wrap=socket,--wrap=sendto -o build/frontend
 	timeout 5s build/unit
 	timeout 45s python3 -B test_split.py -v
+	$(MAKE) -C ../b10r8 test
 
 test-qemu:
 	mkdir -p build
@@ -26,3 +27,4 @@ test-qemu:
 	$(CROSS_CC) $(FLAGS) $(MIPS) $(FRONT) -o build/frontend-mips
 	timeout 10s $(QEMU) -cpu 74Kf build/unit-mips
 	QEMU=$(QEMU) sh split.sh
+	$(MAKE) -C ../b10r8 test-qemu

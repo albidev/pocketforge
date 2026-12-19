@@ -7,6 +7,22 @@ remains useful but predates this session. Evidence is maintainer terminal output
 physical observations and a photo of DIAG 001 running; this PR does not rerun them.
 No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
+## B10 R8 stalled USB transport — 2026-12-19
+
+[Experiment and verification](../experiments/pf-standalone-001/boot/b10r8/README.md).
+The R7 virtual-clock control consumed one of 11 queued events when
+begin took 21 s. In the independent R8 collector test, events 2–11
+were generated only after OPEN or SEND stalled. The driver received
+all 11 before unblocking the worker. Stalled CLOSE and release also
+preserved the snapshot. All 12 host cases passed including worker exit,
+partial and invalid sequences. Local ASan and UBSan passed with leak
+detection disabled.
+
+No physical tests. The snapshot is volatile and a missing worker
+report leaves delivery and cleanup unknown. Keep R6 installed, leave
+stock startup alone and keep R1/R3 blocked. Next exercise the R5
+frontend, R8 collector and Mac parser together using synthetic I/O.
+
 ## B10 R7 independent relay timing — 2026-12-19
 
 [Session contract and tests](../experiments/pf-standalone-001/boot/b10r7/README.md).
@@ -18,8 +34,7 @@ traces. ASan and UBSan passed locally with leak detection disabled.
 The Mac parser was exercised with synthetic bytes. No stock process,
 real gateway, SD or boot change. Keep R6 installed and R1/R3 blocked.
 
-Next test collection and delivery under stalled transport calls offline.
-The current loop checks time between calls. It cannot interrupt a hung
+R8 tests stalled transport calls offline. The R7 loop checks time between calls. It cannot interrupt a hung
 adapter. Independent startup, USB ownership, physical tracing and the
 cause of intermittent Quit freezes remain unresolved.
 
