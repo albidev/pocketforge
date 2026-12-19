@@ -68,6 +68,42 @@ socket buffers and page tables. Fork may share pages. Do not equate
 the sum with RSS, use QEMU host RSS as target memory, or infer available
 headroom from B09 MemTotal.
 
+## Stock loader result on 2026-12-19
+
+At [719db03](https://github.com/albidev/pocketforge/commit/719db033369aae760a06d1ee552a5796ed5b7106)
+the maintainer ran `python3 -B stock.py` on the lab Mac. Both registry
+checks and the libc and loader fingerprints passed. The private image
+was detached before execution. MIPS QEMU loaded the fixtures with eager
+binding and the factory libraries. The core exported 25 entry points.
+
+| Stock-linked fixture | Versioned imports | File bytes | PT_LOAD bytes | Zero bytes | 4 KiB pages |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| r5.so | 10 | 18172 | 1855792 | 1846484 | 454 |
+| frontend | 4 | 6552 | 3328 | 28 | 2 |
+| relay | 32 | 23588 | 18624 | 244 | 6 |
+
+SHA-256 of the three locally built test artifacts
+
+```text
+65d3c9fd03de2169c9d2caa36785c26f663d6482690c1a63c1cedb7e35b58012  r5.so
+be3d63187b62a37b3cd6c90df6423d03b16a69dbc05f79051f675f8e98eba7a2  frontend
+3320d3894a4f437ed15958db44da1fcbb09acb400a69a11e8b24ace1551e54f1  relay
+```
+
+Compared with [Native Launcher #205](https://github.com/albidev/pocketforge/actions/runs/50506890990),
+the core digest matched. Each executable differed in digest and was
+32 bytes smaller on disk and in summed PT_LOAD sizes. Page counts and
+import counts matched. These are separate builds.
+
+- Duplicate bind returned BUSY and idle expiry started no worker.
+- Normal and reverse teardown each retained and acknowledged 11 events
+  with one simulated close, one release and a reaped worker.
+- A stalled send retained and queued 11 events. The worker was reaped
+  with delivery unconfirmed. The subsequent reverse run rebound cleanly.
+
+The final stock offline check passed. The launcher was external, USB
+was simulated and no physical card was accessed.
+
 ## Decision before hardware
 
 The external test driver is the only proven launch authority in this

@@ -18,8 +18,15 @@ accounting and the mocked stock preflight. ASan and UBSan passed
 with leak detection disabled. Ordinary host PSS samples were 167–169
 KiB armed and 239–254 KiB active. These are not console measurements.
 
-Run the private loader check on the lab Mac separately from the CI
-sysroot. A verified H.OS launch mechanism, target memory headroom,
+[Stock loader check](../experiments/pf-standalone-001/boot/b10r10/README.md#stock-loader-result-on-2026-12-19)
+passed on the lab Mac at 719db03 in PR #118. Dynamic MIPS QEMU verified
+25 exports, duplicate rejection and idle expiry with no worker. Both
+teardown orders completed 11/11. The stalled run retained all 11 with
+delivery unconfirmed and reaped the worker before a successful rebind.
+The mock relay had 18,624 PT_LOAD bytes spanning six 4 KiB pages.
+
+Next assess independent launch and stop options offline without changing
+stock services. A verified H.OS launch mechanism, target memory headroom,
 exclusive USB access and recovery remain open. No startup or media
 change. Keep R6 installed and R1/R3 blocked.
 
