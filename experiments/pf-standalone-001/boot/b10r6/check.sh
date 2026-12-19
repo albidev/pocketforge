@@ -6,6 +6,7 @@ phase=initialization
 trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "STOP R6 $phase ($rc)" >&2; fi' EXIT
 case "$1" in
     toolchain) lib=/usr/mipsel-linux-gnu/lib; out=build/r6-ci ;;
+    candidate) lib=/usr/mipsel-linux-gnu/lib; out=/out ;;
     stock)
         lib=/stock; out=/out
         (cd "$lib"; sha256sum -c <<'HASHES'

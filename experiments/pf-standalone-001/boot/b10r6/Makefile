@@ -6,6 +6,7 @@ SRC = core.c $(SDK)/src/graphics.c $(SDK)/src/text.c
 .PHONY: test test-qemu
 test:
 	python3 -B test_stock.py
+	python3 -B test_sandisk.py -v
 	mkdir -p build
 	$(HOST_CC) $(FLAGS) -fvisibility=hidden -fPIC -shared -Wl,--no-undefined,--version-script=$(R1)/exports.map $(SRC) observe.c -o build/r6.so
 	$(HOST_CC) $(FLAGS) $(SDK)/src/graphics.c $(SDK)/src/text.c test.c -o build/test

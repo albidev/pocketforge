@@ -73,9 +73,9 @@ and libc are staged privately. The image detaches before QEMU. The container
 has no network, no USB device and temporary outputs. Keep vendor files
 private. CI uses the separate public toolchain sysroot.
 
-No installer or physical run is provided. Preserve the SanDisk and the
-private recovery images. R1/R3 remain blocked. Physical work requires
-separate approval, fresh target verification, rehearsal and rollback.
+The offline tests do not access the SanDisk. Keep all private recovery
+images. R1/R3 remain blocked. The separate transition below requires
+owner approval, fresh target verification, rehearsal and rollback.
 Even a complete photo cannot establish independent relay startup, clean
 shutdown or USB ownership. Do not edit startup scripts or change cubevol.
 
@@ -95,3 +95,50 @@ the test container. No console, USB or card was involved. Native Launcher
 #191 stopped on a duplicate POSIX feature macro in the host test. The
 follow-up guard respects the host's existing definition. The host shared
 object compared byte-identical across the guard in a local build.
+
+## One supervised R3 to R6 transition
+
+The owner confirmed the experimental SanDisk still has R3. Keep the
+console off and the XIAO disconnected. Use the reviewed checkout on the
+lab Mac with local Docker Desktop, APFS staging, mtools, the original
+image and the private R3 rehearsal directory. Insert only the 31.9 GB
+SanDisk and decline initialization. Do not select any other device.
+
+    python3 -B sandisk.py b10r3-plan.NAME --install
+
+Without --install the default stops after rehearsal. An installation
+includes that rehearsal, so do not run both. This uses the pinned
+toolchain and runs check.sh with synthetic files in an isolated container.
+The ELF must match both the stock run and Native Launcher #192 at 4068683.
+No new physical deployment is needed for additional photos of this screen.
+
+1. Select the current whole disk from the fresh external listing. Check
+   the 31,914,983,424 byte size and 512 byte blocks. Abort on any doubt.
+2. The R3 before image supplies an APFS seed and a hash-checked R2 fallback
+   core. A fresh complete partition capture and local readback are mandatory.
+   The transition requires R3, the known helper, both FATs and ten protected
+   files including the three startup references. Preserve the private plan.
+3. Rehearse replacing only libemu_pocketforge.so and removing pfb10.elf on
+   a clone. Verify the allowed FAT changes and exact full-volume undo.
+   The R6-specific limit is 256 changed sectors in at most 32 ranges.
+4. The recovery engine reconstructs the trial and rechecks the full card.
+   Inspect the target, changes and hashes. The explicit write prompt uses
+   RECOVER B10 R6 followed by the selected disk identifier because this
+   transaction retires the blocked R3 helper. No automatic write or retry.
+5. Keep the card connected until full partition readback and ejection pass.
+   A write interruption risks corruption. On errors preserve the capture
+   and journal, do not boot or force a restore. An unsuccessful read-only
+   check never authorizes a different target.
+
+After verified ejection, insert the SanDisk with the console off. Open
+FC / PocketForge once. Photograph B10 R6 including the root and all rows.
+Do not press X. Then try SELECT + START and Quit once and report menu
+responsiveness. Stop on the first discrepancy or freeze. No repeat R3,
+boot hook, R5 relay, UART, original SD or NOR operation is part of this test.
+
+The byte-exact undo is local only. Do not put R3 back on hardware. If a
+separate recovery to the accepted R2 is explicitly approved after R6, use
+--fallback instead of --install with the same seed. It takes a fresh
+capture, requires intact R6 and no helper and rehearses the R2 core change
+against current files, including intervening saves. It never writes the old
+partition image. Interrupted or mixed states need separate read-only review.

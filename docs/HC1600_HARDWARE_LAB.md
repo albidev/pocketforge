@@ -16,7 +16,11 @@ and checks its filesystem type and mount ID. Synthetic host checks passed
 including both exit orders. At 5a470f7 the maintainer reported stock QEMU
 PASS with three factory references, 25 exports, 13 core imports and 32
 synthetic cycles. TMPFS describes the fixture. Physical evidence pending.
-No deployment, boot change or Quit retry. File equality does not prove execution.
+The owner confirmed R3 is still on the experimental SanDisk and approved
+one [direct R6 transition](../experiments/pf-standalone-001/boot/b10r6/README.md#one-supervised-r3-to-r6-transition).
+Require a fresh backup, exact local undo, target-specific confirmation
+and verified ejection. R3 reinstallation remains blocked. Never roll back
+over new saves. No physical result yet. File equality does not prove execution.
 
 ## B10 R5 update — 2026-12-19
 
