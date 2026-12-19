@@ -24,7 +24,12 @@ UNKNOWN for inittab, rcS and rcK. The maintainer reported one successful
 Quit without a freeze. Mount IDs, physical volume and actual script
 execution remain unverified. No partition readback transcript supplied.
 Keep the SanDisk on R6. No R1/R3 retry, restore or startup modification.
-Review the verified factory scripts offline next.
+
+The [offline init review](../experiments/pf-standalone-001/boot/b10r6/INIT_FLOW.md)
+matched both dispatchers to Buildroot 2021.05. The factory inittab differs.
+The rcK shutdown association still needs a line-level check.
+An idle R5 relay timed out after 20 s on a host with mock USB. Boot and
+shutdown cannot be assumed to bracket a game session. Next verify the factory inittab rows offline. Keep R6 installed.
 
 ## B10 R5 update — 2026-12-19
 

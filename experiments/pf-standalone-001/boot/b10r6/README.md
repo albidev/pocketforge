@@ -32,9 +32,9 @@ digest were not supplied with this observation. CI and Native Launcher
 passed all six jobs for 46f9308 in PR #118.
 
 Keep R6 installed. No repeated Quit test, restore or script edits.
-Next, inspect the startup and shutdown references offline against the
-same verified image. Seek independent evidence of execution and USB
-release before considering a relay launch.
+The [offline init review](INIT_FLOW.md) identifies the two Buildroot
+dispatchers and the relay timing constraints. The rcK shutdown association still needs a line-level check.
+Seek independent evidence of execution and USB release before any trial.
 
 ## Reference and scope
 
