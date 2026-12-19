@@ -78,3 +78,20 @@ private recovery images. R1/R3 remain blocked. Physical work requires
 separate approval, fresh target verification, rehearsal and rollback.
 Even a complete photo cannot establish independent relay startup, clean
 shutdown or USB ownership. Do not edit startup scripts or change cubevol.
+
+## Offline acceptance on 2026-12-19
+
+At 5a470f7 the maintainer reported three matching reference hashes and
+verified factory registry, libc and loader. The stock QEMU audit passed
+with 25 core exports and 13/24/3 versioned imports for the core, test and
+loader fixture. Temporary r6.so SHA-256 for that run only
+
+    ab23c5900ee8f31e5c7c683b68c2a2e37cdfeb7c649950ae83ae7cecfeb25191
+
+Eager loading and absent-content rejection passed. The fixture reported
+TMPFS, a matching synthetic inittab on its root mount, negative input
+checks and 32 cycles with both formats and exit orders. TMPFS describes
+the test container. No console, USB or card was involved. Native Launcher
+#191 stopped on a duplicate POSIX feature macro in the host test. The
+follow-up guard respects the host's existing definition. The host shared
+object compared byte-identical across the guard in a local build.

@@ -13,7 +13,9 @@ At 15df002 the maintainer confirmed the offline inventory of the factory
 SD copy. The three hashes are pinned in [R6](../experiments/pf-standalone-001/boot/b10r6/README.md).
 The separate read-only observer compares each file under PID 1's root
 and checks its filesystem type and mount ID. Synthetic host checks passed
-including both exit orders. Stock preflight and physical evidence pending.
+including both exit orders. At 5a470f7 the maintainer reported stock QEMU
+PASS with three factory references, 25 exports, 13 core imports and 32
+synthetic cycles. TMPFS describes the fixture. Physical evidence pending.
 No deployment, boot change or Quit retry. File equality does not prove execution.
 
 ## B10 R5 update — 2026-12-19

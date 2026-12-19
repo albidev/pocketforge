@@ -1,5 +1,7 @@
 /* Isolated B09-style observer. Only retro_load_game samples the fixed inputs. */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include "retro.h"
 #include "observe.h"
 #include "pf_text.h"
