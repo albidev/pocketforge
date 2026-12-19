@@ -63,6 +63,27 @@ def discover():
     return ports(plistlib.loads(data))
 
 
+def settle(fd):
+    """Consume only pre-request bytes. Never use them to satisfy a request."""
+    deadline = time.monotonic() + 3.0
+    total = 0
+    for _ in range(128):
+        if deadline - time.monotonic() < 0.4:
+            break
+        if not select.select([fd], [], [], 0.4)[0]:
+            return total
+        try:
+            chunk = os.read(fd, min(1024, 16384 - total))
+        except BlockingIOError:
+            continue
+        if not chunk:
+            raise Stop("USB disconnect before handshake")
+        total += len(chunk)
+        if total >= 16384:
+            break
+    raise Stop(f"serial input still active ({total} bytes), no commands sent")
+
+
 @contextlib.contextmanager
 def board():
     path = discover()
@@ -88,9 +109,9 @@ def board():
             cfg[6][termios.VMIN], cfg[6][termios.VTIME] = 1, 0
             try:
                 termios.tcsetattr(fd, termios.TCSANOW, cfg)
-                # Refuse stale bytes instead of interpreting them as a reply.
-                if select.select([fd], [], [], 0.25)[0]:
-                    raise Stop("serial input busy, wait for the XIAO to settle and retry")
+                discarded = settle(fd)
+                if discarded:
+                    print(f"USB quiet after discarding {discarded} pre-request bytes")
                 yield fd
             finally:
                 termios.tcsetattr(fd, termios.TCSANOW, old)

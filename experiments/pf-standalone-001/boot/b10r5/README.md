@@ -27,7 +27,10 @@ callout under 303a:1001 in IORegistry. This is a shared identifier, not proof
 of identity. An exclusive raw serial session restores its settings on exit.
 Only HELLO 1, CFG MODE and NET STATUS are sent. Expect NET 1 1 1 and PASS.
 No endpoint probe, config mutation, flash, card, private logs or login link.
-On busy input close competing tools and wait. Report only status or STOP.
+Before the first request discard pending bytes privately until 400 ms
+of quiet, with a 3 s, 128 read and 16 KiB budget. A disconnect or exhausted
+budget stops the session before any command. The reply parser stays strict.
+On persistent input close competing tools and wait. Report only status or STOP.
 
 ## Separate one-shot transport check
 

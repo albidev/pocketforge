@@ -14,6 +14,40 @@ import bridge as b
 
 
 class Bridge(unittest.TestCase):
+    def test_pre_request_data_is_never_an_ack(self):
+        busy, quiet = ([4], [], []), ([], [], [])
+        with patch.object(b.select, "select", side_effect=[busy, busy, quiet, busy]), \
+                patch.object(os, "read", side_effect=[b"OK 1\n", b"private\n", b"ERR\n"]), \
+                patch.object(os, "write", return_value=8) as write, \
+                contextlib.redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(b.settle(4), 13)
+            write.assert_not_called()
+            with self.assertRaisesRegex(b.Stop, "development gateway"):
+                b.check(4)
+            write.assert_called_once_with(4, b"HELLO 1\n")
+            self.assertNotIn("private", log.getvalue())
+
+    def test_quiet_and_busy_limits(self):
+        with patch.object(b.select, "select", return_value=([], [], [])), \
+                patch.object(os, "read") as read:
+            self.assertEqual(b.settle(4), 0)
+            read.assert_not_called()
+        with patch.object(b.select, "select", return_value=([4], [], [])), \
+                patch.object(os, "write") as write:
+            for block, count in [(b"x"*1024, 16), (b"x", 128)]:
+                with patch.object(os, "read", return_value=block) as read:
+                    with self.assertRaisesRegex(b.Stop, "still active"):
+                        b.settle(4)
+                    self.assertEqual(read.call_count, count)
+            with patch.object(os, "read", return_value=b""):
+                with self.assertRaisesRegex(b.Stop, "disconnect"):
+                    b.settle(4)
+            with patch.object(b.time, "monotonic", side_effect=[0, 0, 2.8]), \
+                    patch.object(os, "read", side_effect=BlockingIOError):
+                with self.assertRaisesRegex(b.Stop, "still active"):
+                    b.settle(4)
+            write.assert_not_called()
+
     def test_serial_child_properties(self):
         path = "/dev/cu.usbmodem1101"
         def registry(command, timeout):

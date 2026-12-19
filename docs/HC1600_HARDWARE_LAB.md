@@ -14,7 +14,9 @@ The maintainer compared IORegistry output with and without -l. Only the
 full property inventory included the modem callout under 303a:1001.
 The utility now requests child properties and distinguishes missing USB
 identity from missing serial ports or ambiguous matches.
-Retry the inventory-only `--detect` before the development/NET check.
+Inventory-only `--detect` passed on the Mac at 6ca2f9f. The subsequent
+USB check stopped on pending input before HELLO. Retry after the bounded
+pre-request drain. No endpoint, firmware or card operation.
 
 [OTG trace lab](../experiments/pf-standalone-001/boot/b10r5/README.md)
 uses the development XIAO ESP32-S3 and a Mac receiver. Next is the
