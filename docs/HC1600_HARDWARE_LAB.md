@@ -7,6 +7,15 @@ remains useful but predates this session. Evidence is maintainer terminal output
 physical observations and a photo of DIAG 001 running; this PR does not rerun them.
 No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
+## B10 R6 observer — 2026-12-19
+
+At 15df002 the maintainer confirmed the offline inventory of the factory
+SD copy. The three hashes are pinned in [R6](../experiments/pf-standalone-001/boot/b10r6/README.md).
+The separate read-only observer compares each file under PID 1's root
+and checks its filesystem type and mount ID. Synthetic host checks passed
+including both exit orders. Stock preflight and physical evidence pending.
+No deployment, boot change or Quit retry. File equality does not prove execution.
+
 ## B10 R5 update — 2026-12-19
 
 The first Mac attempt stopped during discovery with one XIAO reported.
