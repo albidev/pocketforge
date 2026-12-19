@@ -42,8 +42,11 @@ The Mac accepted the expected peer, sent PF5 and verified one SMOKE and EOF.
 No settings write in this smoke-only session. Keep the matching endpoint.
 Rollback to EMPTY was not exercised. No firmware or SD install.
 The separate relay reader passed synthetic host diagnostics with fragmented
-logs and invalid replies. Check clock_gettime in the stock ABI review.
-Relay startup on H.OS, stock ABI and physical console trace are open.
+logs and invalid replies. New offline.py checks the stock
+loader and libc, the clock and stat64 imports, shared core and independent
+relay fixture with synthetic USB. The CI sysroot is a separate control.
+No verified independent H.OS launch path. Do not assume the SD rcS runs.
+Stock result, relay startup on H.OS and physical trace remain open.
 R1/R3 remain blocked. UART set aside.
 
 ## B10 R4 update — 2026-12-19

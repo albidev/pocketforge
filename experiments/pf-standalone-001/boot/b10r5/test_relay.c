@@ -8,7 +8,7 @@ void saturated(void);
 static enum { NORMAL, REVERSE, STALE, PROTECTED, OFFLINE, LOST, SHORT_WRITE,
               STUCK, BAD_BANNER, BAD_CLOSE, FAILED_RELEASE, GAP, LOGGED, FLOOD,
               OVERSIZE, DUPLICATE, EMBEDDED, BAD_PREFIX, LOGGED_HANDSHAKE } mode;
-static unsigned sends, starts, opens, closes, releases, reads;
+static unsigned sends, opens, closes, releases, reads;
 static const char *answer;
 static char output[128];
 #define LOG_ROW "\033[0;32mI (2019) synthetic: abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnop\033[0m\r\n"
@@ -17,6 +17,8 @@ static char output[128];
 #define LONG_TEXT "0123456789012345678901234567890123456789012345678901234567890123"
 #define BLOCK LONG_TEXT LONG_TEXT LONG_TEXT LONG_TEXT
 
+#ifndef R5_SPLIT
+static unsigned starts;
 int __wrap_poll(struct pollfd *set, nfds_t count, int wait)
 {
     assert(count==1 && wait==20000);
@@ -29,6 +31,8 @@ int __wrap_poll(struct pollfd *set, nfds_t count, int wait)
     set->revents = POLLIN;
     return 1;
 }
+
+#endif
 
 int __wrap_ioctl(int fd, unsigned long op, ...)
 {
@@ -97,6 +101,36 @@ int __wrap_ioctl(int fd, unsigned long op, ...)
     return (int)t->len;
 }
 
+#ifdef R5_SPLIT
+/* Run in its own process. Real bind, poll and recv. Only USB is simulated.
+ * Never link USB discovery into this fixture. */
+int main(int argc, char **argv)
+{
+    assert(argc==2);
+    int idle = !strcmp(argv[1],"idle");
+    int reverse = !strcmp(argv[1],"reverse");
+    assert(idle || reverse || !strcmp(argv[1],"normal"));
+    mode=LOGGED;
+    long long start=now_ms();
+    assert(start>=0);
+    r5_claim(7,1,0x82,2);
+    assert(opens==1 && closes==1 && releases==1);
+    if (idle) {
+        assert(!completed && !sends && now_ms()-start>=19900);
+        puts("[PASS] idle relay timed out, closed and released");
+    } else {
+        assert(completed && sends==11);
+        for(unsigned i=1;i<=11;i++){
+            unsigned event=reverse && i>=8 ? (i<10 ? i+2 : i-2) : i;
+            char want[16];
+            assert(snprintf(want,sizeof want,"R5:%02u:%02u\n",i,event)==9);
+            assert(!memcmp(want,output+9*(i-1),9));
+        }
+        puts("[PASS] 11 ordered markers, close and release");
+    }
+    return 0;
+}
+#else
 int main(void)
 {
     simulated_frontend(0); /* absent */
@@ -130,3 +164,5 @@ int main(void)
     }
     puts("[PASS] R5 mock OTG, callback orders, missing/full relay and USB faults");
 }
+
+#endif

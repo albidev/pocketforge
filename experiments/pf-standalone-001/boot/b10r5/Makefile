@@ -22,6 +22,7 @@ test:
 	python3 -B test_bridge.py -v
 	python3 -B test_endpoint.py -v
 	python3 -B test_mac_trial.py -v
+	python3 -B test_offline.py -v
 
 test-qemu:
 	mkdir -p build
@@ -33,3 +34,4 @@ test-qemu:
 	$(CROSS_CC) $(FLAGS) $(MIPS) -static $(TEST) -o build/test-mips
 	$(RUN) $(QEMU) -cpu 74Kf build/test-mips
 	sha256sum build/relay-mips build/r5-mips.so
+	sh -ex split.sh toolchain
