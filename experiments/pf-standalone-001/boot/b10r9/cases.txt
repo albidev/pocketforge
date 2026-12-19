@@ -1,0 +1,11 @@
+normal    complete 11 123456789ab 99 accepted
+reverse   complete 11 1234567ab89 99 accepted
+consumed  complete 10 12345689ab  90 accepted
+both      complete 10 123456ab89  90 accepted
+resume    complete 11 1234567ab89 99 accepted
+stall     unknown  11 123456789ab  9 partial
+close     unknown  11 123456789ab 99 accepted
+lost      unknown  11 123456789ab 99 accepted
+truncate  complete 11 123456789ab 95 truncated
+bad-ready failed   11 123456789ab  0 partial
+normal    complete 11 123456789ab 99 accepted

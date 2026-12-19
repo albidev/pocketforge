@@ -71,19 +71,32 @@ int supervise(int input, int gate, worker_fn worker, r7_limits limits, unsigned 
     int q[2];
     if (!drain_ms || drain_ms > 60000 ||
         socketpair(AF_UNIX, SOCK_DGRAM, 0, q)) return 2;
+    /* A failed send to the disconnected queue can discard a pending
+     * datagram travelling in the opposite direction. Keep the final
+     * report separate, including when a handshake fails mid-trace. */
+    int reports[2];
+    if (socketpair(AF_UNIX, SOCK_DGRAM, 0, reports)) {
+        close(q[0]);
+        close(q[1]);
+        return 2;
+    }
     pid_t pid = fork();
     if (pid < 0) {
+        close(reports[0]);
+        close(reports[1]);
         close(q[0]);
         close(q[1]);
         return 2;
     }
     if (!pid) {
         close(input);
+        close(reports[0]);
         close(q[0]);
         delivery result = worker(q[1], gate);
-        ssize_t n = send(q[1], &result, sizeof result, MSG_NOSIGNAL | MSG_DONTWAIT);
+        ssize_t n = send(reports[1], &result, sizeof result, MSG_NOSIGNAL | MSG_DONTWAIT);
         _exit(n == sizeof result ? 0 : 2);
     }
+    close(reports[1]);
     close(gate);
     close(q[1]);
     output_fd = q[0];
@@ -94,7 +107,8 @@ int supervise(int input, int gate, worker_fn worker, r7_limits limits, unsigned 
     int delivered = send(input, &local, sizeof local, flags) == sizeof local;
 
     outcome out = {0};
-    out.state = receive_report(q[0], &out.reply, drain_ms);
+    out.state = receive_report(reports[0], &out.reply, drain_ms);
+    close(reports[0]);
     close(q[0]);
     /* Only the private synthetic child is targeted. Never infer a USB
      * CLOSE, peer receipt or interface release from process death. */

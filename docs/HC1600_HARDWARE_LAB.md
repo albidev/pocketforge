@@ -7,6 +7,21 @@ remains useful but predates this session. Evidence is maintainer terminal output
 physical observations and a photo of DIAG 001 running; this PR does not rerun them.
 No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
+## B10 R9 offline callback delivery — 2026-12-19
+
+[Case table and limits](../experiments/pf-standalone-001/boot/b10r9/README.md).
+The R5 test frontend, R8 collector and simulated gateway fed the R5
+Mac parser on Linux. All 11 host cases passed. A lost worker report
+still allowed a full 99-byte receipt. Cutting four bytes caused receiver
+rejection despite a complete local worker report. An invalid banner
+uncovered a lost failure report when the event queue disconnected.
+The collector now uses a separate socket pair for the report. Local
+ASan and UBSan passed with leak detection disabled.
+
+No card or physical gateway access. Keep R6 installed and R1/R3 blocked.
+Next assess the process lifecycle, resource budget and stock ABI offline.
+No demonstrated autonomous launch or resolution of the Quit freeze.
+
 ## B10 R8 stalled USB transport — 2026-12-19
 
 [Experiment and verification](../experiments/pf-standalone-001/boot/b10r8/README.md).
@@ -20,8 +35,7 @@ detection disabled.
 
 No physical tests. The snapshot is volatile and a missing worker
 report leaves delivery and cleanup unknown. Keep R6 installed, leave
-stock startup alone and keep R1/R3 blocked. Next exercise the R5
-frontend, R8 collector and Mac parser together using synthetic I/O.
+stock startup alone and keep R1/R3 blocked. R9 joins the frontend, collector and receiver offline.
 
 ## B10 R7 independent relay timing — 2026-12-19
 

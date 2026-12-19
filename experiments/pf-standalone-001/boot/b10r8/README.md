@@ -63,5 +63,6 @@ The input still has best-effort delivery and no session identity. A kernel
 driver stuck in uninterruptible sleep may outlive a kill request. The
 tests only block a userspace mock. No actual startup, exclusive interface
 ownership, stock ABI, memory headroom or physical Quit result is implied.
-Next exercise the unchanged R5 frontend with this collector and verify
-the Mac parser over an isolated local stream, including lost reports.
+[R9](../b10r9/README.md) connects the R5 frontend and receiver. It also
+separates the worker report from the event queue so an early disconnect
+cannot discard a failure report through a later queue send.
