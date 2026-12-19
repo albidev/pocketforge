@@ -138,6 +138,50 @@ class Bridge(unittest.TestCase):
             self.assertEqual([x.args[1] for x in tx.call_args_list],
                              [b"HELLO 1", b"CFG MODE", b"NET STATUS"])
 
+    def test_stream_skips_only_complete_diagnostics(self):
+        diagnostic = b"\x1b[0;32mI (2019) net: private " + b"x"*135 + b"\x1b[0m\r\n"
+        with patch.object(b.select, "select", return_value=([1], [], [])), \
+                patch.object(os, "read", side_effect=[diagnostic[:64], diagnostic[64:]+b"OK ",
+                                                     b"OPEN\nW (2) private", b" text\n"]), \
+                patch.object(os, "write", return_value=5) as send, \
+                contextlib.redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(b.exchange(1, b"OPEN"), b"OK OPEN")
+            send.assert_called_once_with(1, b"OPEN\n")
+            self.assertIn("OPEN / skipped 2", log.getvalue())
+            self.assertNotIn("private", log.getvalue())
+
+    def test_stream_stops_on_ambiguity_and_floods(self):
+        bad = [[b"private" + b"x"*70 + b"OK OPEN\n"], [b"OK OPEN\nOK OPEN\n"],
+               [b"I (10) embedded OK OPEN\n", b""], [b"X"*512]*2,
+               [b"I (3) usb\n"]*33, [b"W (2) " + b"z"*505 + b"\n"]*17]
+        with patch.object(b.select, "select", return_value=([1], [], [])):
+            for frames in bad:
+                with patch.object(os, "read", side_effect=frames), \
+                        patch.object(os, "write", return_value=5) as send, \
+                        self.assertRaisesRegex(b.Stop, "OPEN /") as exc:
+                    b.exchange(1, b"OPEN")
+                self.assertNotIn("private", str(exc.exception))
+                send.assert_called_once()
+        with patch.object(b.select, "select", return_value=([], [], [])), \
+                patch.object(os, "write", return_value=5), \
+                self.assertRaisesRegex(b.Stop, "RECV / USB timeout"):
+            b.exchange(1, b"RECV")
+
+    def test_stream_does_not_change_config_framing(self):
+        with patch.object(b.select, "select", return_value=([1], [], [])), \
+                patch.object(os, "read", return_value=b"W (2) log\nOK CONFIG\n"), \
+                patch.object(os, "write", return_value=11), self.assertRaisesRegex(b.Stop, "mixed"):
+            b.exchange(1, b"CFG CANCEL")
+
+    def test_keep_first_error_if_cleanup_fails(self):
+        with patch.object(b, "exchange", side_effect=[
+                b"OK 1", b"CFG DEVELOPMENT", b"NET 1 1 1", b"OK OPEN",
+                b"DATA 5046350a", b.Stop("SEND / USB timeout"), b.Stop("CLOSE / USB timeout")
+        ]) as exchange, self.assertRaisesRegex(b.Stop, "SEND / USB timeout"):
+            b.check(1, True)
+        self.assertEqual(exchange.call_args_list[-1].args[1], b"CLOSE")
+        self.assertEqual(sum(call.args[1].startswith(b"SEND ") for call in exchange.call_args_list), 1)
+
     def test_gateway_errors(self):
         for replies in ([b"ERR"], [b"OK 1", b"CFG PROTECTED"],
                         [b"OK 1", b"CFG DEVELOPMENT", b"NET 1 1 0"],

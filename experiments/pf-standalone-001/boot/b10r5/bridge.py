@@ -140,11 +140,60 @@ def serial_session(path, node, *, startup=False):
         os.close(fd)
 
 
+# Same ESP-IDF console prefix as the development setup CLI. Only complete
+# lines are discarded. Never search within a line for an acknowledgement.
+LOG_PREFIX = re.compile(rb"^(?:\x1b\[[0-9;]{0,16}m){0,4}[EWIDV] \([0-9]{1,16}\) ")
+
+
+def stream_reply(fd, end):
+    pending = bytearray()
+    reply = None
+    skipped = total = 0
+    while True:
+        wait = end - time.monotonic()
+        if wait <= 0 or not select.select([fd], [], [], wait)[0]:
+            raise Stop("USB timeout")
+        chunk = os.read(fd, 512)
+        if not chunk:
+            raise Stop("USB disconnect")
+        total += len(chunk)
+        if total > 8192:
+            raise Stop("stream input budget exceeded")
+        pending.extend(chunk)
+        while b"\n" in pending:
+            line, _, pending = pending.partition(b"\n")
+            if len(line) > 1023:
+                raise Stop("oversize serial line")
+            if LOG_PREFIX.match(line):
+                skipped += 1
+                if skipped > 32:
+                    raise Stop("too many diagnostic lines")
+                continue
+            if reply is not None:
+                raise Stop("mixed response")
+            if len(line) > 63:
+                raise Stop(f"unrecognized serial line ({len(line)} bytes)")
+            reply = bytes(line)
+        if len(pending) > 1023:
+            raise Stop("oversize serial line")
+        if reply is not None and not pending:
+            return reply, skipped
+
+
 def exchange(fd, cmd):
     wire = cmd + b"\n"
     if os.write(fd, wire) != len(wire):
         raise Stop("short USB write")
     end = time.monotonic() + 4
+    if cmd in (b"OPEN", b"RECV", b"CLOSE") or cmd.startswith(b"SEND "):
+        phase = cmd.split()[0].decode("ascii")
+        try:
+            reply, skipped = stream_reply(fd, end)
+        except Stop as exc:
+            raise Stop(f"{phase} / {exc}") from None
+        if skipped:
+            print(f"USB {phase} / skipped {skipped} ESP-IDF log lines", flush=True)
+        return reply
     line = bytearray()
     while len(line) < 64:
         wait = end - time.monotonic()
@@ -173,11 +222,15 @@ def check(fd, smoke=False):
     if not smoke:
         print("[PASS] USB development gateway / NET only / endpoint untested")
         return
+    print("USB OPEN / waiting for gateway", flush=True)
     reply = exchange(fd, b"OPEN")
     if reply == b"ERR PROBE_DISABLED":
         raise Stop("no configured Tailnet endpoint")
+    if reply in (b"ERR UNREACHABLE", b"ERR BUSY", b"ERR OFFLINE"):
+        raise Stop("OPEN / " + reply.decode("ascii"))
     if reply != b"OK OPEN":
-        raise Stop("stream unavailable")
+        raise Stop("OPEN / unexpected response")
+    print("USB OPEN acknowledged / waiting for PF5", flush=True)
     try:
         banner = b""
         for _ in range(12):
@@ -193,11 +246,18 @@ def check(fd, smoke=False):
                 break
         else:
             raise Stop("receiver not ready")
+        print("USB RECV verified PF5 / sending one SMOKE", flush=True)
         if exchange(fd, b"SEND " + SMOKE.hex().encode()) != b"OK SEND":
             raise Stop("send failed")
     finally:
-        if exchange(fd, b"CLOSE") != b"OK CLOSE":
-            raise Stop("stream cleanup unknown")
+        previous = sys.exc_info()[1]
+        try:
+            if exchange(fd, b"CLOSE") != b"OK CLOSE":
+                raise Stop("CLOSE / stream cleanup unknown")
+        except (Stop, OSError):
+            if previous is None:
+                raise
+            print("USB CLOSE unconfirmed / wait for stream expiry", flush=True)
     print("Gateway acknowledged SMOKE. Verify receipt on the Mac.")
 
 

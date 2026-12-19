@@ -32,6 +32,10 @@ at 5e165bb stopped on 9,127 pending bytes at the first reset, before staging.
 The maintainer subsequently reported NET 1 1 1 and stored MATCH MAC TCP
 43105. Setup stopped before saving or connecting. The saved target is
 confirmed. The available transcript does not identify which run wrote it.
+Smoke-only then reported two startup retries, NET 1 1 0 at +10 s and
+NET 1 1 1 at +13 s. The stream check stopped with "reply too long".
+The original log does not establish a cable fault, command phase or delivery.
+Check the phase and the independent Mac receiver on the next smoke-only run.
 Rollback to EMPTY requires a matching stored pair. No firmware or SD install.
 Mac transport receipt, relay startup on H.OS, stock
 ABI and hardware acceptance are open. R1/R3 remain blocked. UART set aside.

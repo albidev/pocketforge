@@ -166,6 +166,7 @@ def receive(server, peer):
             raise Stop("unexpected Tailnet peer")
         conn.settimeout(8)
         conn.sendall(bridge.READY)
+        print("Mac accepted expected gateway / PF5 sent", flush=True)
         data = bytearray()
         while len(data) <= len(bridge.SMOKE):
             part = conn.recv(len(bridge.SMOKE) + 1 - len(data))
@@ -174,6 +175,7 @@ def receive(server, peer):
             data.extend(part)
         if data != bridge.SMOKE:
             raise Stop("missing, incomplete or extra event")
+        print("Mac verified one SMOKE and EOF", flush=True)
 
 
 def smoke(fd, server, peer):

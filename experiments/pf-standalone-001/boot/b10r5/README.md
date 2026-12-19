@@ -106,6 +106,18 @@ also covers pending input at the next trial start. The standalone bridge
 check retains its original short limits. A persistent stream still stops
 the trial. No input from a drain counts as a protocol acknowledgement.
 
+The first reported smoke-only attempt reached NET 1 1 1 after reset,
+then stopped with "reply too long". The previous reader stopped at 64
+bytes without LF. No command phase, line content or receipt was captured.
+The Mac now separates complete ESP-IDF diagnostics from OPEN, RECV, SEND
+and CLOSE replies using the development CLI log prefix. Per request the
+limits are 4 seconds, 8192 bytes, 32 diagnostics and 1024 bytes per line
+including LF. Protocol replies still fit in 64 bytes with LF. Unknown
+oversized lines and mixed replies fail. No payload is printed. Config
+and handshake exchanges keep their strict framing. A Mac receipt is
+reported independently of USB cleanup. No automatic retry of any event.
+The Linux relay has separate framing and still needs independent validation.
+
 If interrupted after saving, inspect with endpoint.py first. Never repeat
 an uncertain save. For a confirmed match only, repeat the transport without
 a configuration write with `"$py" -B mac_trial.py smoke`. To restore the
