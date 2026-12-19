@@ -78,6 +78,11 @@ The script checks for one online pocketforge-gateway peer, reserves TCP
 43105 only on this Mac's Tailnet IPv4, and pins the USB port and serial.
 Confirm XIAO. Only EMPTY permits the dry run for setup. SAVE R5 commits
 the proposed endpoint. To cancel, press Enter at the dry run prompt.
+If setup finds MATCH MAC TCP 43105, it stops without saving or testing.
+The earlier "unexpected stored destination" message also covered this case.
+Use smoke mode below only if the expected receipt is still pending. Do not
+clear an already matching destination just to repeat setup.
+
 The firmware stages IP and port after CFG CANCEL and rewrites its NVS
 configuration record once, including existing Wi-Fi profiles. No credentials
 are entered or sent over the provisioning protocol. The private ROM check

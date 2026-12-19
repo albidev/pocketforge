@@ -29,7 +29,9 @@ stopped before staging. The maintainer then reported 292 pending bytes,
 NET 1 1 1 and gateway online. The old message did not distinguish a timeout
 from unexpected serial data. The next run
 at 5e165bb stopped on 9,127 pending bytes at the first reset, before staging.
-Allow a bounded startup drain and retry only the read-only handshake.
+The maintainer subsequently reported NET 1 1 1 and stored MATCH MAC TCP
+43105. Setup stopped before saving or connecting. The saved target is
+confirmed. The available transcript does not identify which run wrote it.
 Rollback to EMPTY requires a matching stored pair. No firmware or SD install.
 Mac transport receipt, relay startup on H.OS, stock
 ABI and hardware acceptance are open. R1/R3 remain blocked. UART set aside.

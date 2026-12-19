@@ -94,6 +94,17 @@ class Trial(unittest.TestCase):
                 m.wait_net(1)
         self.assertTrue(set(self.commands()) <= {b"HELLO 1", b"CFG MODE"})
 
+    def test_setup_already_matches_preserves_state_without_sending(self):
+        self.read.return_value = m.MATCH
+        with patch.object(m.socket, "socket") as sock, patch.object(m, "smoke") as smoke:
+            with self.assertRaisesRegex(m.Stop, "already configured.*mac_trial.py smoke"):
+                m.trial("setup")
+            sock.return_value.__enter__.return_value.listen.assert_not_called()
+            self.answer.assert_not_called()
+            self.usb.assert_not_called()
+            self.wait.assert_not_called()
+            smoke.assert_not_called()
+
     def test_setup(self):
         self.read.side_effect = ["EMPTY", m.MATCH]
         self.usb.side_effect = [b"OK CONFIG"]*3 + [b"OK REBOOT_REQUIRED"]

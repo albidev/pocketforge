@@ -205,6 +205,9 @@ def trial(mode):
         same_board(target)
         before = endpoint.private_read(target[0], mac)
         print("STORED ENDPOINT", before)
+        if mode == "setup" and before == MATCH:
+            raise Stop("already configured for this Mac / no change or connection / "
+                       "use mac_trial.py smoke only if receipt is still pending")
         expected = "EMPTY" if mode == "setup" else MATCH
         if before != expected:
             raise Stop("unexpected stored destination / no change or connection")
