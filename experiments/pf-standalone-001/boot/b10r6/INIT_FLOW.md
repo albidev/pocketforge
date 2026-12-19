@@ -147,3 +147,19 @@ device discovery without treating discovery as exclusive ownership.
 Keep the core independent of the relay.
 Actual startup execution, USB ownership and the R1/R3 freeze remain open.
 No boot changes, physical replay or card operations follow from this review.
+
+### Reproduce the service inventory
+
+On the lab Mac run `python3 -B services.py` here with no arguments.
+The command uses the R5 read-only image mount, verifies the registry and
+three startup hashes, and requires the seven known prefixes. Output includes
+short service filenames, SHA-256, public Buildroot 2021.05 script matches,
+line numbers with fixed tags, and aggregate mdev.conf token counts.
+The respawn summary suppresses unknown arguments. No commands are run
+from the image. Keep the report private until reviewed.
+
+Only the reference comparison tests complete file equality. Shell tokens
+can occur in strings, comments and branches that never run. S10 lines
+label simple whole-line scans and hotplug assignments separately. Other
+lines and unrecognized shell constructs require further interpretation.
+The host tests use synthetic files only.
