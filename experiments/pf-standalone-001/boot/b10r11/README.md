@@ -47,16 +47,50 @@ Keep the image, vendor content and configuration values private.
   skipped. Links, oversize files and missing paths remain distinct.
 - Three XML paths produce allowlisted field counts and the presence of
   file and driver attributes on autorun elements. Values are suppressed.
+  PARSED means one XML document. Only after Expat reports a second item
+  after a complete root (code 9), the reader tries a temporary parent
+  around UTF-8 siblings in memory. FRAGMENT requires at least two elements
+  and only whitespace between them. The original bytes stay untouched.
+  Invalid markup, DTDs and entity declarations remain excluded.
   The mdev counts are substrings on non-comment rows. BOTH_IDS reports
   co-occurrence only. Missing tokens cannot exclude generic rules.
 
+## Owner image result on 2026-12-19
+
+The owner Mac completed the read-only inventory at 3e0ed56. Both registry
+hashes, inittab, rcS, rcK, S41 and hcdaemon matched. The attached image
+was ejected. No physical SD, services or USB devices were accessed.
+
+- All five script paths were missing. The direct cubegm directory had
+  zero other names ending in .sh. This rules out relying on an existing
+  icube.sh at that location in this image.
+- The rootfs driver contained the icubemp_start.sh path followed by a
+  space. hcprojector contained an icube_start.sh token. The scan found
+  no selected literal in cubevol or hcdaemon. Both packaged rkgame and
+  driver.so were skipped as non-ELF. Runtime callers remain unknown.
+- Of 14 mdev rows, nine contained USB and one contained ttyUSB. None
+  contained 303a, 1001 or ttyACM. Generic rules could still match.
+- setting.xml, cores/config.xml and cores/filelist.xml all returned
+  UNPARSED in the first reader. An owner-side follow-up found Expat
+  code 9 in all three. Each parsed as a UTF-8 fragment under an in-memory
+  parent. The follow-up used a diagnostic snippet on the image. The
+  integrated reader was tested separately with synthetic siblings.
+
+| Factory file under cubegm | Inline diagnostic result |
+| --- | --- |
+| setting.xml | One autorun element with empty file and driver attributes |
+| cores/config.xml | No selected launch fields |
+| cores/filelist.xml | 136 file elements carrying a core attribute, no autorun token |
+
+These are factory settings. The scan establishes neither the state of
+the experimental card nor the behavior of the frontend with a nonempty
+entry. No per-game relay trigger was identified.
+
 ## Decision after the scan
 
-A PASS confirms that the inventory finished. Record any missing, opaque
-or unparsed inputs. If an exact local script and a referring component
-are present, assess ordering and shutdown from the same build offline.
-Otherwise leave the launch gate open and seek evidence of the actual
-frontend parent and available interfaces before extending the relay.
+A PASS confirms that the inventory finished. Leave the launch gate open.
+Next review existing evidence for the frontend parent and available
+interfaces offline before extending the relay.
 A live trial would still need verified ownership, target memory headroom,
 bounded recovery, explicit approval and rollback. Do not edit startup,
 autorun, hotplug rules, services or catalogs to obtain evidence.

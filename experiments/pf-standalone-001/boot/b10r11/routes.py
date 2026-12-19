@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from xml.parsers.expat import errors
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "b10r6"))
 import hcdaemon as r6
@@ -26,15 +27,42 @@ def counts(values):
     return " ".join(f"{key}={value}" for key, value in sorted(values.items())) or "-"
 
 
+def fragment(data):
+    # Expat already accepted the declaration and a complete first element.
+    # Only the UTF-8 sibling form is supported. Preserve comments and PIs.
+    body = data.removeprefix(b"\xef\xbb\xbf")
+    decl = re.match(rb"<\?xml\s[^?]*\?>", body)
+    if decl:
+        enc = re.search(rb"""encoding\s*=\s*['"]([^'"]+)['"]""", decl[0])
+        if enc and enc[1].lower() not in (b"utf-8", b"utf8"):
+            return None
+        body = body[decl.end():]
+    try:
+        tree = ET.fromstring(b"<inventory>" + body + b"</inventory>")
+    except ET.ParseError:
+        return None
+    if len(tree) < 2 or (tree.text or "").strip() or any((e.tail or "").strip() for e in tree):
+        return None
+    return tree
+
+
 def registry(data):
     # Reject DTDs, entity definitions and alternate-width encodings before parsing.
     if len(data) > MAX_XML:
         return "TOO_LARGE"
     if b"\x00" in data or re.search(rb"<!\s*(DOCTYPE|ENTITY)", data, re.I):
         return "UNSUPPORTED"
+    kind = "PARSED"
     try:
         tree = ET.fromstring(data)
-    except (ValueError, LookupError, ET.ParseError):
+    except ET.ParseError as exc:
+        if exc.code != errors.codes[errors.XML_ERROR_JUNK_AFTER_DOC_ELEMENT]:
+            return "UNPARSED"
+        tree = fragment(data)
+        if tree is None:
+            return "UNPARSED"
+        kind = "FRAGMENT"
+    except (ValueError, LookupError):
         return "UNPARSED"
     hits = Counter()
     for element in tree.iter():
@@ -52,7 +80,7 @@ def registry(data):
                 hits[key.upper() + "_" + state] += 1
         if tag == "file" and "core" in element.attrib:
             hits["FILE_CORE"] += 1
-    return "PARSED " + counts(hits)
+    return kind + " " + counts(hits)
 
 
 def script(data):

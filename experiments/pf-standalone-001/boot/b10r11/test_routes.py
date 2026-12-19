@@ -11,6 +11,30 @@ import routes as r
 
 
 class Shapes(unittest.TestCase):
+    def test_factory_fragment_shapes(self):
+        prefix = b'<?xml version="1.0" encoding="UTF-8"?>'
+        settings = prefix + b'<other/><autorun file="" driver=""/>'
+        self.assertEqual(r.registry(settings),
+                         "FRAGMENT DRIVER_EMPTY=1 FILE_EMPTY=1 TAG_AUTORUN=1")
+        self.assertEqual(r.registry(b'\xef\xbb\xbf' + prefix + b'\r\n<a/>\r\n<b/>'),
+                         "FRAGMENT -")
+        files = prefix + b'\n<file name="private" core="secret"/>' * 136
+        self.assertEqual(r.registry(files), "FRAGMENT FILE_CORE=136")
+
+    def test_fragment_boundaries(self):
+        self.assertEqual(r.registry(b'<!-- <autorun/> --><x/><y/>'), "FRAGMENT -")
+        self.assertEqual(r.registry(b'<?xml-stylesheet href="private"?><x/><y/>'),
+                         "FRAGMENT -")
+        self.assertEqual(r.registry(b'<x/><autorun file="secret"/>'),
+                         "FRAGMENT DRIVER_ABSENT=1 FILE_SET=1 TAG_AUTORUN=1")
+        self.assertEqual(r.registry(b'<x><y/></x>'), "PARSED -")
+        for data in (b'<x/>trailing', b'<x/> private <y/>', b'<x/><y/>tail',
+                     b'<x/><y>', b'<x/><?xml version="1.0"?><y/>', b'<x/><y>&fake;</y>',
+                     b'<?xml version="1.0" encoding="ISO-8859-1"?><x/><y/>'):
+            with self.subTest(data=data):
+                self.assertEqual(r.registry(data), "UNPARSED")
+        self.assertEqual(r.registry(b'<x/><!DOCTYPE x><y/>'), "UNSUPPORTED")
+
     def test_autorun_and_registry(self):
         xml = b'''<config><autorun file="/private/test" driver="" />
             <autorun driver="secret"/><file name="private" core="secret"/>

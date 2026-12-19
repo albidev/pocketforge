@@ -13,9 +13,15 @@ No vendor binaries, personal catalog, dumps, or ROM images are published here.
 The external lab supervisor can order the launch. The matching R6
 startup files alone do not establish an equivalent mechanism on this
 console. A separate R36SX trace motivates checking icube.sh separately
-from the switching scripts. Nine synthetic inventory tests passed.
-Owner image comparison pending. Keep R6 installed, R1/R3 blocked and
-stock services unchanged. No physical deployment or USB access.
+from the switching scripts. Owner Mac inventory passed at 3e0ed56.
+All five scripts were absent. Driver and hcprojector literals alone
+do not establish a caller. The separate read-only diagnostic found three
+UTF-8 XML fragments. The sole factory autorun had empty file and driver
+attributes. 136 file elements carried a core attribute. No independent
+pre-launch route was verified. The integrated fragment reader passed
+11 synthetic tests. Review existing evidence for the frontend parent
+and interfaces offline. Keep R6 installed, R1/R3 blocked and stock
+services unchanged. No physical deployment or USB access.
 
 ## B10 R10 independent relay lifecycle — 2026-12-19
 
