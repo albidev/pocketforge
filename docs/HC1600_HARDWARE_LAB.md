@@ -7,6 +7,14 @@ remains useful but predates this session. Evidence is maintainer terminal output
 physical observations and a photo of DIAG 001 running; this PR does not rerun them.
 No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
+## B10 R4 update — 2026-12-19
+
+The maintainer reports a DSD TECH SH-U09C2 and a multimeter available.
+macOS listed a USB serial port. No UART frames, pin assignment or signal
+level have been verified. See the [adapter-only checks](../experiments/pf-standalone-001/boot/b10r4/README.md#adapter-only-checks-on-macos).
+The intermittent stock Quit freeze before X keeps the SanDisk on hold.
+Preserve the media and private backups. Do not retry R1 or R3.
+
 ## Executive status
 
 - REA-056 R0: maintainer reports PF-LAUNCHER-001 physical acceptance 9/9 PASS, including navigation, X isolation, FN, stock Quit/relaunch and stock game launch. Real shared SDK Home works under H.OS. Catalog, actual Play, save preservation, exact artifact readback and stable boot remain open. See [R0 acceptance](HC1600_EXPERIMENTS.md#rea-056--pf-launcher-001-r0-physical-acceptance-99-pass).

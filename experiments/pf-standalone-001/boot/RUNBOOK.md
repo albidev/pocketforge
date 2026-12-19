@@ -143,3 +143,16 @@ was required. R3 acceptance is blocked. Do not retry or use earlier
 installation commands. Preserve the SanDisk, R2 backup and journal.
 Review the shared callback path offline. No further card operation is
 authorized. The common cause, if any, with R1 remains unknown.
+
+### B10 R4 — 2026-12-19
+
+[Offline no-X observer and passive reader](b10r4/README.md) exercise
+separate interfaces. On Linux both host libraries completed the 32-case
+matrix through dlclose. Four serial tests passed on pseudo-terminals.
+No real Quit or UART stream is simulated by those results.
+
+The maintainer reports a USB serial device listed on macOS and a DSD TECH
+SH-U09C2 available. Only check the disconnected adapter at this stage.
+Confirm the board TX pad and logic level before proposing a connection.
+The stock DTB serial path does not prove runtime output. No R1 or R3
+retry, new card write, rollback, forced boot or merge.
