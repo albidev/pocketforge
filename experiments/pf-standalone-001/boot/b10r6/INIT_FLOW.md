@@ -29,13 +29,26 @@ The comparison covers individual files only. The firmware revision remains separ
 
 ## Factory inittab
 
-[Earlier factory inspection](../../../../docs/HC1600_FIRMWARE_FINDINGS.md)
-records an rcS startup and a respawn entry for cubevol. The verified R5
-inventory also contains shutdown and rcK tokens. The inventory stores
-a set per file. It cannot prove they are on the same line, identify
-wrappers or put rcK before an unmount. Treat shutdown to rcK as a
-hypothesis until a per-entry check of the factory copy. The different
-public inittab cannot fill in missing rows.
+The maintainer rechecked the local decoded image read-only. Registry and
+factory fingerprints passed (3/3). The image was detached. The per-line
+report split inittab into four fields, compared the trimmed process field
+to three fixed paths and returned only action names, exact matches and
+selected tokens. Its simple comment filter was not a shell parser.
+
+| Lines | Action | Evidence from the factory copy |
+| --- | --- | --- |
+| 17–21 | sysinit | mount, mount, mkdir, mount, swapon tokens in that order. Targets and flags were suppressed. |
+| 22–25 | sysinit | Four rows without a recognized token. Their commands are unknown. |
+| 26 | sysinit | hostname token |
+| 28 | sysinit | Exact process field `/etc/init.d/rcS` |
+| 37 | shutdown | Exact process field `/etc/init.d/rcK` |
+| 38–39 | shutdown | swapoff then umount tokens |
+| 40 | respawn | cubevol token. The process field did **not** match the bare path `/usr/bin/cubevol`. |
+
+Line 40 might include options, redirection, a different path or a wrapper.
+The check does not distinguish these cases. There is no basis for claiming
+that init directly supervises the cubevol binary itself. The row number
+does not put respawn after shutdown in time. Actions run in different phases.
 
 The [BusyBox init implementation](https://sources.debian.org/src/busybox/1:1.37.0-6/init/init.c/)
 is a reference for the action semantics. With inittab support and normal
@@ -63,12 +76,27 @@ Both dispatchers wait for each invocation to return. A service can itself
 start asynchronous work. Neither dispatcher verifies readiness or enforces
 a per-service timeout.
 
-R5 found seven S entries with two digits, five mentioning start, three
-mentioning stop, three mentioning both and one mentioning mdev. This
-leaves two with neither literal. That does not establish that only three
-implement stop. The inventory used a narrower pattern than the scripts.
-No rc.local file was found. A mention of mdev cannot establish that the
-XIAO has enumerated or that its USB interface is free.
+The same read reported seven matching entries. All seven lack a `.sh`
+suffix, so each regular file takes the direct command branch at line 23.
+The table groups the two S02 entries because the scan hid suffixes.
+
+| Prefix | Count | Literal tags | Implication |
+| --- | ---: | --- | --- |
+| S01 | 1 | START, STOP | First prefix at startup, last at shutdown |
+| S02 | 2 | START, STOP on each | Order within the pair depends on the full names |
+| S10 | 1 | MDEV | A reference alone cannot establish USB readiness |
+| S21 | 1 | START | Stop handling unknown |
+| S23 | 1 | START | Stop handling unknown |
+| S41 | 1 | None | Both behaviors unknown |
+
+For these names, the expected prefix order at startup is
+`S01 → S02 × 2 → S10 → S21 → S23 → S41`. On orderly shutdown the
+expected order is `S41 → S23 → S21 → S10 → S02 × 2 → S01`, before
+the entries mentioning swapoff and umount. This assumes ordinary filename
+handling and the same directory contents at each phase. File modes,
+successful starts and behavior with a stop argument were not observed.
+All seven can receive stop even though only three contain the literal.
+The earlier static inventory found no rc.local.
 
 ## Consequences for the OTG trace
 
@@ -112,8 +140,10 @@ passed on the unchanged code at e119062.
 
 ## Remaining question
 
-Verify the factory inittab action and target on each relevant line,
-including the order of shutdown operations. Keep the report limited to
-known service names and line numbers. Keep the core independent of the relay.
+For a further offline review, classify the line 40 command form and
+the argument handling of the seven existing services, especially whether
+any work is unconditional on stop. Check how the S10 entry relates to
+device discovery without treating discovery as exclusive ownership.
+Keep the core independent of the relay.
 Actual startup execution, USB ownership and the R1/R3 freeze remain open.
 No boot changes, physical replay or card operations follow from this review.

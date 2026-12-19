@@ -33,7 +33,8 @@ passed all six jobs for 46f9308 in PR #118.
 
 Keep R6 installed. No repeated Quit test, restore or script edits.
 The [offline init review](INIT_FLOW.md) identifies the two Buildroot
-dispatchers and the relay timing constraints. The rcK shutdown association still needs a line-level check.
+dispatchers and the relay timing constraints.
+Factory inittab maps sysinit to rcS (28) and shutdown to rcK (37).
 Seek independent evidence of execution and USB release before any trial.
 
 ## Reference and scope
