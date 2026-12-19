@@ -43,14 +43,19 @@ selected tokens. Its simple comment filter was not a shell parser.
 | 28 | sysinit | Exact process field `/etc/init.d/rcS` |
 | 37 | shutdown | Exact process field `/etc/init.d/rcK` |
 | 38–39 | shutdown | swapoff then umount tokens |
-| 40 | respawn | cubevol token. The process field did **not** match the bare path `/usr/bin/cubevol`. |
+| 40 | respawn | `/usr/bin/cubevol` with stdout directed to `/dev/console` and stderr duplicated to stdout. |
 
-Line 40 might include options, redirection, a different path or a wrapper.
-The check does not distinguish these cases. There is no basis for claiming
-that init directly supervises the cubevol binary itself. The row number
-does not put respawn after shutdown in time. Actions run in different phases.
+The focused check matched the entire trimmed process field, including
+the order of redirections. It found no explicit wrapper, additional
+argument or background operator. This accounts for the earlier mismatch
+against a bare path. The destination alone does not identify a physical
+UART or provide a log to the OTG relay. With the [BusyBox 1.33.0 reference
+parser](https://github.com/mirror/busybox/blob/1_33_0/init/init.c#L442-L475)
+shell metacharacters select a shell command prefixed with exec. This
+does not establish the live PID tree. Line 40 belongs to a different
+phase from the preceding shutdown rows.
 
-The [BusyBox init implementation](https://sources.debian.org/src/busybox/1:1.37.0-6/init/init.c/)
+The [BusyBox init implementation](https://github.com/mirror/busybox/blob/1_33_0/init/init.c#L593-L614)
 is a reference for the action semantics. With inittab support and normal
 startup, init waits for sysinit actions before entering the respawn loop.
 A respawn entry can be started again after it exits. Shutdown entries
@@ -76,27 +81,88 @@ Both dispatchers wait for each invocation to return. A service can itself
 start asynchronous work. Neither dispatcher verifies readiness or enforces
 a per-service timeout.
 
-The same read reported seven matching entries. All seven lack a `.sh`
-suffix, so each regular file takes the direct command branch at line 23.
-The table groups the two S02 entries because the scan hid suffixes.
+## Seven factory services
 
-| Prefix | Count | Literal tags | Implication |
-| --- | ---: | --- | --- |
-| S01 | 1 | START, STOP | First prefix at startup, last at shutdown |
-| S02 | 2 | START, STOP on each | Order within the pair depends on the full names |
-| S10 | 1 | MDEV | A reference alone cannot establish USB readiness |
-| S21 | 1 | START | Stop handling unknown |
-| S23 | 1 | START | Stop handling unknown |
-| S41 | 1 | None | Both behaviors unknown |
+The maintainer ran [services.py](services.py) at e37eb65 on the private
+decoded image and followed up with fixed checks for line 40, the final
+S10 lines, the two module lists and the S41 command form. Both reads
+passed the three startup fingerprints and detached the image. No vendor
+script ran. R6 did not hash these seven files on the live console.
 
-For these names, the expected prefix order at startup is
-`S01 → S02 × 2 → S10 → S21 → S23 → S41`. On orderly shutdown the
-expected order is `S41 → S23 → S21 → S10 → S02 × 2 → S01`, before
-the entries mentioning swapoff and umount. This assumes ordinary filename
-handling and the same directory contents at each phase. File modes,
-successful starts and behavior with a stop argument were not observed.
-All seven can receive stop even though only three contain the literal.
-The earlier static inventory found no rc.local.
+All seven names take the direct command branch. The table follows
+ordinary C-locale startup order. Shutdown would visit them bottom to top.
+SHA-256 prefixes identify the observed files. The first three matched
+public Buildroot 2021.05 by full digest. Findings for the other four
+come from static line indicators and the focused checks.
+
+| Entry | SHA-256 prefix | Startup evidence | With a stop argument |
+| --- | --- | --- | --- |
+| [S01syslogd](https://github.com/buildroot/buildroot/blob/69f79f2a2ee1417e19c1ead2c9226e11753c06cb/package/busybox/S01syslogd) | ad6ad88add71 | Starts the system logger | Requests termination by PID file |
+| [S02klogd](https://github.com/buildroot/buildroot/blob/69f79f2a2ee1417e19c1ead2c9226e11753c06cb/package/busybox/S02klogd) | e2f967bf7859 | Starts the kernel logger | Requests termination by PID file |
+| [S02sysctl](https://github.com/buildroot/buildroot/blob/69f79f2a2ee1417e19c1ead2c9226e11753c06cb/package/busybox/S02sysctl#L84-L94) | a989161398e7 | Applies sysctl configuration | Explicit no-op. No restoration of previous settings |
+| S10mdev | ea2eb843f8b0 | Device filesystem setup, hotplug registration, scan | No visible argument dispatch. Setup may run again |
+| S21dsc | f59c898eceb3 | Start branch with one insmod line referencing dsc.ko | Empty default line, no explicit unload observed |
+| S23kmod | 1d8d5f42a419 | Start branch with six insmod lines | Empty default line, no explicit unload observed |
+| S41hcdaemon | 6ff64c2292fe | Single active line launching hcdaemon in the background | Same launch attempt if interpreted. No stop handler |
+
+S21 and S23 contain argument and case indicators. Their exit lines were
+not classified as plain success. A zero exit or successful module load
+cannot be inferred. Distinct S23 references in order were `hcmusb.ko`,
+`dw_mmc-pltfm-hc.ko`, `persistent-memory-fs.ko`, `checkadc.ko`,
+`keyadc.ko` and `new_bl_h18l232b.ko`. Repeated filename occurrences
+do not count as separate loads. The [earlier module inventory](../../../../docs/HC1600_FIRMWARE_FINDINGS.md)
+also lists hcmusb in modules.builtin. Neither observation establishes
+which copy, if any, initializes the controller or when the XIAO is ready.
+
+### Behavior when invoked with stop
+
+- S41 has no shebang and one active line. The sole command matched
+  hcdaemon plus a background operator without arguments. The script
+  ignores stop. [BusyBox ash](https://github.com/mirror/busybox/blob/1_33_0/shell/ash.c#L8128-L8155)
+  can interpret an executable text file after ENOEXEC. Permissions,
+  mount options and the actual shell matter. A second launch attempt is possible.
+  The number of running instances remains unknown. The daemon might
+  reject duplicates or already have exited.
+- S10 contains 17 active lines and no dollar sign. It differs from
+  [Buildroot S10mdev](https://github.com/buildroot/buildroot/blob/69f79f2a2ee1417e19c1ead2c9226e11753c06cb/package/busybox/S10mdev). Lines 3–15 mention tmpfs,
+  devtmpfs, mknod and devpts with conditional branches. Line 19 matches
+  a hotplug helper assignment to /sbin/mdev. Line 23 mentions a sysfs
+  mount. The final line, 25, matches an mdev scan. The focused check
+  covered the tail omitted by the original 16-line summary. No
+  start/stop dispatch was visible. Conditions and mount state can
+  still change the outcome between invocations.
+
+### What S10 can establish
+
+The [Buildroot reference](https://github.com/buildroot/buildroot/blob/69f79f2a2ee1417e19c1ead2c9226e11753c06cb/package/busybox/busybox.mk)
+selects BusyBox 1.33.0. That provides a comparison point, not a version
+measurement on this device. In [mdev](https://github.com/mirror/busybox/blob/1_33_0/util-linux/mdev.c#L90-L137)
+an initial sysfs scan is distinct from registering a helper for subsequent
+hotplug events. Neither proves which driver owns the XIAO interface. A
+generic rule can match without mentioning a given USB ID. Substring
+counts in mdev.conf do not establish which rules would apply. The image
+had zero matching lines for 303a, 1001 and ttyACM, one for ttyUSB, nine
+for usb and ten for modalias. These case-insensitive counts can overlap
+and exclude blank lines and whole-line comments.
+
+[The R5 discovery code](../../../pf-connected-001-r2/usb_discovery.c#L463-L545)
+requires a complete inventory and a single 303a:1001 candidate under
+`/sys/bus/usb/devices`. It validates the interface and the corresponding
+`/dev/bus/usb` device and checks descriptors. A ttyACM node is not a
+prerequisite. The [relay](../b10r5/relay.c#L168-L175) still has to claim
+the interface, complete the protocol and release it. Static boot files
+cannot confirm any of those events.
+
+### Preserve the supervisor and input path
+
+[REA-046 and REA-047](../../../../docs/HC1600_HARDWARE_LAB.md#rea-046--native-cubevol-input-producer-static-analysis)
+identify panel input, USB joystick event handling and an eight-byte
+shared memory input path in cubevol. The joystick reader does not establish
+a claim on the XIAO serial interface. Restarting or replacing cubevol
+could disrupt input and alter the stock environment under observation. Keep the
+core independent of the relay. There is still no evidence that a boot
+script follows a single game's launch and Quit, or that it caused the
+intermittent R1/R3 hang. No SD change or new physical run is required.
 
 ## Consequences for the OTG trace
 
@@ -138,15 +204,12 @@ the actual socket name or physical USB ownership. The existing split QEMU
 fixture covers idle cleanup and rebind. CI #1067 and Native Launcher #194
 passed on the unchanged code at e119062.
 
-## Remaining question
+## Next offline step
 
-For a further offline review, classify the line 40 command form and
-the argument handling of the seven existing services, especially whether
-any work is unconditional on stop. Check how the S10 entry relates to
-device discovery without treating discovery as exclusive ownership.
-Keep the core independent of the relay.
-Actual startup execution, USB ownership and the R1/R3 freeze remain open.
-No boot changes, physical replay or card operations follow from this review.
+Review hcdaemon's identity and single-instance behavior from existing
+static artifacts before drawing conclusions about a second launch.
+Do not start or replace it. Keep R6 installed. No independent relay
+launch, media write or live replay follows from this analysis.
 
 ### Reproduce the service inventory
 
@@ -162,4 +225,7 @@ Only the reference comparison tests complete file equality. Shell tokens
 can occur in strings, comments and branches that never run. S10 lines
 label simple whole-line scans and hotplug assignments separately. Other
 lines and unrecognized shell constructs require further interpretation.
-The host tests use synthetic files only.
+The updated reporter retains the end of long S10 summaries, checks
+the exact redirection and background forms and lists known module
+basenames. Six synthetic service tests passed locally. The maintainer's
+two reads predate these reporting refinements.

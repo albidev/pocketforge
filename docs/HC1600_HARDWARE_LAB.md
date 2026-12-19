@@ -30,7 +30,12 @@ matched both dispatchers to Buildroot 2021.05. The factory inittab differs.
 Factory inittab maps sysinit to rcS (28) and shutdown to rcK (37).
 An idle R5 relay timed out after 20 s on a host with mock USB. Boot and
 shutdown cannot be assumed to bracket a game session.
-Next classify the cubevol respawn command and service stop handling offline. Keep R6 installed.
+The [seven-service inventory](../experiments/pf-standalone-001/boot/b10r6/INIT_FLOW.md#seven-factory-services)
+found console redirection on the cubevol respawn row. S10 sets up mdev
+before S23 references hcmusb. S41 has one background launch and no
+stop dispatch. A shutdown launch attempt is possible if interpreted.
+There is no evidence for a second instance or a link to game Quit.
+Keep R6 installed. Review hcdaemon offline only.
 
 ## B10 R5 update — 2026-12-19
 

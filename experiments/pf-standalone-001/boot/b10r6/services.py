@@ -63,7 +63,8 @@ def respawn(data):
         fields = line.strip().split(":", 3)
         if line.lstrip().startswith("#") or len(fields) != 4 or fields[2] != "respawn":
             continue
-        command = fields[3].strip()
+        original = fields[3].strip()
+        command = original.partition("#")[0].strip()
         if not re.search(r"\bcubevol\b", command):
             continue
         lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
@@ -73,8 +74,13 @@ def respawn(data):
         except ValueError:
             tokens = ["UNPARSED"]
         raw = "BARE" if command == "/usr/bin/cubevol" else "OTHER_FORM"
-        meta = "SHELL_CHARS" if re.search(r"""[|&;<>$()`'"*?\\]""", command) else "PLAIN"
-        rows.append(f"L{n} respawn {raw} {meta} " + " ".join(tokens[:32]))
+        if re.fullmatch(r"/usr/bin/cubevol\s*>\s*/dev/console\s+2>&1", original):
+            raw = "CONSOLE_STDOUT_STDERR"
+        # Compare with BusyBox 1.33.0 init.c. This is a reference build only.
+        special = set("""~`!$^&*()=|\\{}[];"'<>?""")
+        meta = "SHELL_CHARS" if special.intersection(command) else "PLAIN"
+        suffix = " TRUNCATED" if len(tokens) > 32 else ""
+        rows.append(f"L{n} respawn {raw} {meta} " + " ".join(tokens[:32]) + suffix)
     return rows or ["NO CUBEVOL ROW"]
 
 
@@ -87,11 +93,34 @@ def s10_shape(data):
             continue
         if re.fullmatch(r"(?:/sbin/)?mdev\s+-s", s):
             labels.append("SCAN")
-        elif re.fullmatch(r"""echo\s+['"]?/sbin/mdev['"]?\s*>\s*/proc/sys/kernel/hotplug""", s):
+        elif re.fullmatch(r"""echo\s+(['"]?)/sbin/mdev\1\s*>\s*/proc/sys/kernel/hotplug""", s):
             labels.append("SET_HOTPLUG")
         else:
             labels.append("OTHER")
-    return " ".join(labels[:16]) + (" TRUNCATED" if len(labels) > 16 else "")
+    if len(labels) > 32:
+        labels = labels[:16] + ["TRUNCATED"] + labels[-16:]
+    return " ".join(labels)
+
+
+def service_shape(name, data):
+    lines = [s.strip() for s in data.decode("ascii", "replace").splitlines()
+             if s.strip() and not s.lstrip().startswith("#")]
+    flags = [f"lines={len(lines)}", f"shebang={data.startswith(b'#!')}",
+             f"dollar={any('$' in s for s in lines)}"]
+    if name == "S41hcdaemon" and len(lines) == 1 and re.fullmatch(
+            r"(?:/(?:usr/)?s?bin/)?hcdaemon\s*&", lines[0]):
+        flags.append("SINGLE_HCDAEMON_BACKGROUND")
+    if name in ("S21dsc", "S23kmod"):
+        known = ("dsc.ko", "hcmusb.ko", "dw_mmc-pltfm-hc.ko",
+                 "persistent-memory-fs.ko", "checkadc.ko", "keyadc.ko",
+                 "new_bl_h18l232b.ko")
+        refs = set(re.findall(r"/([a-zA-Z0-9_.-]{1,48}\.ko)\b", "\n".join(lines)))
+        flags.extend(m for m in known if m in refs)
+        if refs.difference(known):
+            flags.append("OTHER_MODULE")
+        if any(re.fullmatch(r"\*\)\s*(?::\s*)?(?:;;)?", s) for s in lines):
+            flags.append("EMPTY_DEFAULT_LINE")
+    return " ".join(flags)
 
 
 def indicators(data):
@@ -120,6 +149,7 @@ def inspect_services(etc):
         digest = hashlib.sha256(data).hexdigest()
         label = path.name if re.fullmatch(r"S[0-9]{2}[a-zA-Z0-9_.-]{1,32}", path.name) else path.name[:3]
         rows.append(f"{i} {label} {digest} BR={REFERENCE.get(digest, 'NO_MATCH')}")
+        rows.append(service_shape(path.name, data))
         rows.append(indicators(data) or "NO TAGS")
         if path.name.startswith("S10"):
             rows.append("S10 lines " + s10_shape(data))

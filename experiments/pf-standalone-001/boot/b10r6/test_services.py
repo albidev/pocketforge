@@ -33,6 +33,14 @@ class ServiceReview(unittest.TestCase):
         self.assertIn("BARE PLAIN", services.respawn(b"::respawn:/usr/bin/cubevol")[0])
         self.assertIn("UNPARSED", services.respawn(b"::respawn:'cubevol")[0])
 
+    def test_strict_shapes(self):
+        self.assertEqual(services.s10_shape(b'echo "/sbin/mdev > /proc/sys/kernel/hotplug'), "OTHER")
+        self.assertEqual(services.s10_shape(b'echo "/sbin/mdev" > /proc/sys/kernel/hotplug'), "SET_HOTPLUG")
+        self.assertIn("BARE PLAIN", services.respawn(b"::respawn:/usr/bin/cubevol # note")[0])
+        self.assertEqual(services.respawn(b"::respawn:other # cubevol"), ["NO CUBEVOL ROW"])
+        self.assertIn("SHELL_CHARS", services.respawn(b"::respawn:VAR=value cubevol")[0])
+        self.assertIn("TRUNCATED", services.respawn(b"::respawn:cubevol" + 32 * b" arg")[0])
+
     def test_no_payloads(self):
         (self.etc / "inittab").write_text("::respawn:/bin/sh -c 'cubevol hidden'\n")
         (self.d / "S103").write_text("echo hidden\n# /sbin/mdev -s\n")
@@ -40,6 +48,21 @@ class ServiceReview(unittest.TestCase):
         self.assertIn("/bin/sh -c OTHER", result)
         self.assertNotIn("hidden", result)
         self.assertNotIn("SCAN", result)
+
+    def test_service_shapes(self):
+        prefix = b"::respawn:/usr/bin/cubevol >/dev/console 2>&1"
+        self.assertIn("CONSOLE_STDOUT_STDERR", services.respawn(prefix)[0])
+        self.assertNotIn("CONSOLE_STDOUT_STDERR", services.respawn(prefix + b" &")[0])
+        scan = services.s10_shape(b"opaque\n" * 36 + b"/sbin/mdev -s")
+        self.assertIn("TRUNCATED", scan)
+        self.assertTrue(scan.endswith(" SCAN"))
+        for cmd in (b"hcdaemon &", b"/usr/bin/hcdaemon&"):
+            self.assertIn("SINGLE_HCDAEMON_BACKGROUND", services.service_shape("S41hcdaemon", cmd))
+        for cmd in (b"echo hcdaemon &", b"hcdaemon $1 &", b"test\nhcdaemon &"):
+            self.assertNotIn("SINGLE_HCDAEMON_BACKGROUND", services.service_shape("S41hcdaemon", cmd))
+        report = services.service_shape("S23kmod", b"/x/hcmusb.ko /x/private.ko\n*) ;;\n")
+        self.assertIn("hcmusb.ko OTHER_MODULE EMPTY_DEFAULT_LINE", report)
+        self.assertNotIn("private", report)
 
     def test_new_service_and_invalid_files(self):
         extra = self.d / "Sxy"
