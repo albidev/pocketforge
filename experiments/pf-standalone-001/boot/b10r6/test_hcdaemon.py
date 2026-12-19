@@ -27,6 +27,17 @@ def synthetic():
 
 
 class TestDaemon(unittest.TestCase):
+    def test_substring_context(self):
+        blob = b"\0/dev/mem\0/proc/cpuinfo\0clock block UNLOCK\0private-value"
+        result = hc.indicators(blob)
+        self.assertIn("LOCK CONTEXT BLOCK CLOCK UNLOCK", result)
+        self.assertIn("NUL STRINGS /dev/mem /proc/cpuinfo", result)
+        self.assertNotIn("private", str(result))
+        self.assertIn("LOCK CONTEXT OTHER_PREFIX SUFFIX TOKEN", hc.indicators(b"lock flock locked"))
+        self.assertNotIn("MATCH OBSERVED S41 CANDIDATE", hc.describe(blob))
+        with patch.object(hc, "OBSERVED", hashlib.sha256(blob).hexdigest()):
+            self.assertIn("PROC cpuinfo", hc.describe(blob))
+
     def test_known_indicators_only(self):
         rows = hc.describe(synthetic())
         self.assertIn("FORMAT ELF32 LE MIPS EXEC", rows)

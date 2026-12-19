@@ -9,6 +9,7 @@ from services import offline, read_text, startup, verify_refs
 
 
 S41 = "6ff64c2292fe03749954546e055def82c54e7063989011928fccc5135676813a"
+OBSERVED = "742d4b7b33c761808d331962f11e69a12eb2e57002047076a241e7d022070e41"
 LIMIT = 16 * 1024 * 1024
 BINS = ("usr/bin", "usr/sbin", "bin", "sbin")
 PEERS = ("rootfs/usr/bin/cubevol", "rootfs/usr/bin/rkgame",
@@ -26,6 +27,18 @@ msgget msgsnd msgrcv mq_open pipe pipe2 mkfifo socket socketpair bind
 listen accept connect send sendto recv recvfrom recvmsg inotify_init
 inotify_add_watch epoll_wait prctl dlopen dlsym syslog openlog
 mount umount umount2 reboot sync opendir readdir readdir64
+__libc_start_main __gmon_start__ __errno_location __stack_chk_fail __cxa_finalize
+_ITM_deregisterTMCloneTable _ITM_registerTMCloneTable __register_frame_info
+__deregister_frame_info __libc_csu_init __libc_csu_fini __assert_fail abort
+close fclose fflush fgets fseek ftell fputs fgetc fscanf fgetpos fread fwrite
+stdin stdout stderr puts putchar sprintf snprintf sscanf __isoc99_sscanf __isoc99_fscanf
+strtok strtok_r strcmp strncmp strcasecmp strncpy strcpy strlen strstr strcat
+strerror strdup strchr strrchr strtol strtoul strtoull atoi atol memchr memcmp
+memcpy memmove memset malloc realloc free calloc time gettimeofday clock_gettime
+__xstat __xstat64 __fxstat __fxstat64 chmod getuid geteuid sysconf
+mmap64 munmap msync lseek lseek64 pread64 pwrite64 readv getpagesize
+sigemptyset getpgrp setpgid getpgid syscall getdtablesize
+shmctl sem_init sem_wait sem_trywait sem_post creat64 mkstemp
 """.split())
 LIBS = set("libc.so.6 libpthread.so.0 libm.so.6 libdl.so.2 librt.so.1 libgcc_s.so.1 libstdc++.so.6 driver.so libhcfota.so".split())
 MARKERS = {
@@ -122,13 +135,52 @@ def elf32(data):
                    "DEFINED FUNCTION SUBSTRINGS " + joined(funcs)]
 
 
+def indicators(data):
+    """Split ambiguous substrings without exposing arbitrary device or log text."""
+    groups = {
+        "PROC": "cpuinfo meminfo interrupts iomem mounts cmdline stat uptime loadavg modules device-tree sys self pid fd version",
+        "TOPICS": "cpu ddr dram sdram pll clock frequency freq dvfs voltage temperature thermal fan idle utilization usage load "
+                  "gpu display lcd panel backlight hdmi video audio codec vdec avp i2c gpio pinmux irqs irq adc pwm "
+                  "reset sleep wake watchdog kernel memory cache debug timer tick register status error pidfile pidof flock",
+    }
+    data = data.lower()
+    rows = []
+    for label, terms in groups.items():
+        prefix = b"/proc/" if label == "PROC" else b""
+        rows.append(label + " " + joined(t for t in terms.split() if prefix + t.encode() in data))
+    kinds = set()
+    for m in re.finditer(b"lock", data):
+        i = m.start()
+        left = data[max(0, i-2):i]
+        if left.endswith(b"c"):
+            kinds.add("CLOCK")
+        elif left.endswith(b"b"):
+            kinds.add("BLOCK")
+        elif left == b"un":
+            kinds.add("UNLOCK")
+        elif re.fullmatch(rb"[a-z0-9]", left[-1:]):
+            kinds.add("OTHER_PREFIX")
+        elif re.fullmatch(rb"[a-z0-9]", data[i+4:i+5]):
+            kinds.add("SUFFIX")
+        else:
+            kinds.add("TOKEN")
+    rows.append("LOCK CONTEXT " + joined(kinds))
+    rows.append("NUL STRINGS " + joined(t for t in ("/dev/mem", "/proc/cpuinfo", "/proc/stat")
+                                        if b"\0" + t.encode() + b"\0" in data))
+    return rows
+
+
 def describe(data):
-    rows = [f"BYTES {len(data)} SHA256 {hashlib.sha256(data).hexdigest()}"]
+    digest = hashlib.sha256(data).hexdigest()
+    rows = [f"BYTES {len(data)} SHA256 {digest}"]
     rows += elf32(data) if data.startswith(b"\x7fELF") else [
         "FORMAT SHEBANG" if data.startswith(b"#!") else "FORMAT OTHER"]
     lower = data.lower()
     for group, terms in MARKERS.items():
         rows.append(group + " " + joined(t for t in terms.split() if t.encode() in lower))
+    if digest == OBSERVED:
+        rows.append("MATCH OBSERVED S41 CANDIDATE")
+        rows.extend(indicators(data))
     return rows
 
 
