@@ -17,6 +17,7 @@ test:
 	$(HOST_CC) $(FLAGS) $(TEST) build/frontend.o -o build/lab
 	timeout -k 2s 40s python3 -B check.py
 	$(MAKE) -C ../b10r10 test
+	$(MAKE) -C ../b10r12 test
 
 test-qemu:
 	mkdir -p build
@@ -24,3 +25,4 @@ test-qemu:
 	$(CROSS_CC) $(FLAGS) $(MIPS) $(TEST) build/frontend-mips.o -o build/lab-mips
 	QEMU=$(QEMU) sh check.sh
 	$(MAKE) -C ../b10r10 test-qemu
+	$(MAKE) -C ../b10r12 test-qemu

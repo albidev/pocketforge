@@ -23,6 +23,10 @@ def local_docker():
 
 
 def main():
+    run_check(HERE, "R10")
+
+
+def run_check(directory, revision):
     image = offline.local_image()
     docker = local_docker()
     # Resolve the public toolchain before exposing any private files.
@@ -30,16 +34,16 @@ def main():
         docker + ["build", "--quiet", str(offline.REPO / "toolchain")], text=True).strip()
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", tool):
         raise SystemExit("STOP expected one pinned toolchain image ID")
-    with tempfile.TemporaryDirectory(prefix="pf-r10-", dir=offline.preflight.LAB/"staging") as temp:
+    with tempfile.TemporaryDirectory(prefix=f"pf-{revision.lower()}-", dir=offline.preflight.LAB/"staging") as temp:
         offline.inspect_image(image, Path(temp))
         subprocess.run(docker + [
             "run", "--rm", "--network", "none", "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges", "--read-only",
             "--tmpfs", "/tmp:rw,size=128m", "--tmpfs", "/out:rw,exec,size=64m",
             "-v", f"{offline.REPO}:/work:ro", "-v", f"{temp}:/stock:ro",
-            "-w", "/work/" + str(HERE.relative_to(offline.REPO)),
+            "-w", "/work/" + str(directory.relative_to(offline.REPO)),
             tool, "sh", "check.sh", "stock"], check=True)
-    print("[PASS] B10 R10 STOCK OFFLINE ONLY / NO CARD OR USB ACCESS")
+    print(f"[PASS] B10 {revision} STOCK OFFLINE ONLY / NO CARD OR USB ACCESS")
 
 
 if __name__ == "__main__":

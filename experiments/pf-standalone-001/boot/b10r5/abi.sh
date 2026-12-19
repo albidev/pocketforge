@@ -1,4 +1,4 @@
-# Sourced by R5 and R10 from their respective boot directories.
+# Sourced by R5, R10 and R12 from their respective boot directories.
 # The caller selects toolchain or stock and supplies the program list.
 case "$1" in
     toolchain) lib=/usr/mipsel-linux-gnu/lib; out=build/split-ci ;;
@@ -36,6 +36,10 @@ program() {
 }
 
 verify_abi() {
+case "$1" in
+    r5.so|r12.so) core_name=$1 ;;
+    *) echo "STOP unexpected core" >&2; exit 1 ;;
+esac
 "$elf" -W --dyn-syms "$lib/libc.so.6" "$lib/ld.so.1" > "$out/providers"
 awk '/retro_/ {gsub(/;/,"");print $1}' "$r1/exports.map" | sort > "$out/exports"
 test "$(wc -l < "$out/exports")" -eq 25
@@ -51,7 +55,7 @@ for name in "$@"; do
     grep -q 'CPR1 size: 32' "$f.abi"
     grep -q 'GNU_STACK.* RW ' "$f.abi"
     if grep -Eq 'RPATH|RUNPATH|TEXTREL' "$f.abi"; then exit 1; fi
-    if test "$name" = r5.so; then
+    if test "$name" = "$core_name"; then
         grep -q 'Type:.*DYN' "$f.abi"
         if grep -q 'INTERP' "$f.abi"; then exit 1; fi
         printf '%s\n' libc.so.6 > "$out/expected"
@@ -62,7 +66,7 @@ for name in "$@"; do
         grep -q 'Type:.*EXEC' "$f.abi"
         grep -Fq '[Requesting program interpreter: /lib/ld.so.1]' "$f.abi"
         printf '%s\n' ld.so.1 libc.so.6 > "$out/expected"
-        if test "$name" = frontend; then echo r5.so >> "$out/expected"; fi
+        if test "$name" = frontend; then echo "$core_name" >> "$out/expected"; fi
     fi
     awk '/\(NEEDED\)/ {gsub(/[][]/,"",$NF);print $NF}' "$f.abi" | sort > "$out/actual"
     cmp "$out/expected" "$out/actual"

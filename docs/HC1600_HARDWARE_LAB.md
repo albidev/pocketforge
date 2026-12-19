@@ -7,6 +7,19 @@ remains useful but predates this session. Evidence is maintainer terminal output
 physical observations and a photo of DIAG 001 running; this PR does not rerun them.
 No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
+## B10 R12 process ancestry and USB snapshot — 2026-12-19
+
+[Offline candidate and test procedure](../experiments/pf-standalone-001/boot/b10r12/README.md).
+R1 identified the frontend as a parent of its test child. Neither R1
+nor R6 identified the frontend's own parent. R12 combines a bounded
+PID / PPID walk with sysfs interface and driver link metadata for one
+303a:1001 match. No USB claims, subprocesses or per-frame reads.
+Host fixtures passed including cycles, missing entries, duplicate USB
+matches, both pixel formats and 32 load cycles. ASan and UBSan passed
+with leak detection disabled. The preview is synthetic. Next check
+the stock loader offline. No console observations or physical access.
+Keep R6 installed and R1/R3 blocked.
+
 ## B10 R11 independent launch review — 2026-12-19
 
 [Launch decision and inventory](../experiments/pf-standalone-001/boot/b10r11/README.md).
@@ -19,8 +32,7 @@ do not establish a caller. The separate read-only diagnostic found three
 UTF-8 XML fragments. The sole factory autorun had empty file and driver
 attributes. 136 file elements carried a core attribute. No independent
 pre-launch route was verified. The integrated fragment reader passed
-11 synthetic tests. Review existing evidence for the frontend parent
-and interfaces offline. Keep R6 installed, R1/R3 blocked and stock
+11 synthetic tests. R12 follows up on the missing parent evidence. Keep R6 installed, R1/R3 blocked and stock
 services unchanged. No physical deployment or USB access.
 
 ## B10 R10 independent relay lifecycle — 2026-12-19
