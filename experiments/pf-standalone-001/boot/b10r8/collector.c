@@ -66,7 +66,8 @@ static int reap(pid_t pid, int *status)
     return 0;
 }
 
-int supervise(int input, int gate, worker_fn worker, r7_limits limits, unsigned drain_ms)
+static int run(int input, int gate, worker_fn worker, r7_limits limits,
+               unsigned drain_ms, snapshot *trace, outcome *result)
 {
     int q[2];
     if (!drain_ms || drain_ms > 60000 ||
@@ -97,14 +98,16 @@ int supervise(int input, int gate, worker_fn worker, r7_limits limits, unsigned 
         _exit(n == sizeof result ? 0 : 2);
     }
     close(reports[1]);
-    close(gate);
+    if (gate >= 0) close(gate);
     close(q[1]);
     output_fd = q[0];
     local = (snapshot){0};
     const r7_transport sink = {millis, ok, retain, ok};
     local.result = r7_run(input, &sink, limits);
     int flags = MSG_NOSIGNAL | MSG_DONTWAIT;
-    int delivered = send(input, &local, sizeof local, flags) == sizeof local;
+    int delivered = 1;
+    if (trace) *trace = local;
+    else delivered = send(input, &local, sizeof local, flags) == sizeof local;
 
     outcome out = {0};
     out.state = receive_report(reports[0], &out.reply, drain_ms);
@@ -122,8 +125,21 @@ int supervise(int input, int gate, worker_fn worker, r7_limits limits, unsigned 
     }
     if (out.state == REPORTED && (!WIFEXITED(status) || WEXITSTATUS(status)))
         out.state = WORKER_ERROR;
-    if (send(input, &out, sizeof out, flags) != sizeof out) return 2;
+    if (result) *result = out;
+    else if (send(input, &out, sizeof out, flags) != sizeof out) return 2;
     return delivered && out.reaped && out.state == REPORTED &&
            local.result == R7_DONE && local.queued == local.count &&
            out.reply.result == R7_DONE && out.reply.acked == local.count ? 0 : 1;
+}
+
+int supervise(int input, int gate, worker_fn worker, r7_limits limits, unsigned drain_ms)
+{
+    return run(input, gate, worker, limits, drain_ms, NULL, NULL);
+}
+
+int supervise_local(int input, worker_fn worker, r7_limits limits, unsigned drain_ms,
+                    snapshot *trace, outcome *result)
+{
+    if (!trace || !result) return 2;
+    return run(input, -1, worker, limits, drain_ms, trace, result);
 }

@@ -16,9 +16,11 @@ test:
 	$(HOST_CC) $(FLAGS) -Dmain=r5_frontend -c $(R5)/test_frontend.c -o build/frontend.o
 	$(HOST_CC) $(FLAGS) $(TEST) build/frontend.o -o build/lab
 	timeout -k 2s 40s python3 -B check.py
+	$(MAKE) -C ../b10r10 test
 
 test-qemu:
 	mkdir -p build
 	$(CROSS_CC) $(FLAGS) $(MIPS) -Dmain=r5_frontend -c $(R5)/test_frontend.c -o build/frontend-mips.o
 	$(CROSS_CC) $(FLAGS) $(MIPS) $(TEST) build/frontend-mips.o -o build/lab-mips
 	QEMU=$(QEMU) sh check.sh
+	$(MAKE) -C ../b10r10 test-qemu

@@ -7,6 +7,22 @@ remains useful but predates this session. Evidence is maintainer terminal output
 physical observations and a photo of DIAG 001 running; this PR does not rerun them.
 No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
+## B10 R10 independent relay lifecycle — 2026-12-19
+
+[Launch contract and resource measurements](../experiments/pf-standalone-001/boot/b10r10/README.md).
+The external Linux test driver launches a one-shot listener before
+the R5 frontend. Only a valid first marker starts a worker. Local
+tests covered idle, invalid input, partial trace, both teardown orders
+and a stuck synthetic worker. Six host tests passed including ELF
+accounting and the mocked stock preflight. ASan and UBSan passed
+with leak detection disabled. Ordinary host PSS samples were 167–169
+KiB armed and 239–254 KiB active. These are not console measurements.
+
+Run the private loader check on the lab Mac separately from the CI
+sysroot. A verified H.OS launch mechanism, target memory headroom,
+exclusive USB access and recovery remain open. No startup or media
+change. Keep R6 installed and R1/R3 blocked.
+
 ## B10 R9 offline callback delivery — 2026-12-19
 
 [Case table and limits](../experiments/pf-standalone-001/boot/b10r9/README.md).
@@ -19,7 +35,7 @@ The collector now uses a separate socket pair for the report. Local
 ASan and UBSan passed with leak detection disabled.
 
 No card or physical gateway access. Keep R6 installed and R1/R3 blocked.
-Next assess the process lifecycle, resource budget and stock ABI offline.
+R10 tests an independent launch and measures resources offline.
 No demonstrated autonomous launch or resolution of the Quit freeze.
 
 ## B10 R8 stalled USB transport — 2026-12-19

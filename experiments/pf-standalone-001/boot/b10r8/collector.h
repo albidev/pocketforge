@@ -26,4 +26,8 @@ typedef struct {
 typedef delivery (*worker_fn)(int queue, int gate);
 int supervise(int input, int gate, worker_fn worker, r7_limits limits,
               unsigned drain_ms);
+/* Standalone relay. Keep results local, never reply on the input channel.
+ * No test gate. Both output objects are required and valid on return 0 or 1. */
+int supervise_local(int input, worker_fn worker, r7_limits limits, unsigned drain_ms,
+                    snapshot *trace, outcome *result);
 #endif
