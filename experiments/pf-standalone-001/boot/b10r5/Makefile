@@ -25,6 +25,7 @@ test:
 	python3 -B test_offline.py -v
 	python3 -B test_startup.py -v
 	$(MAKE) -C ../b10r6 test
+	$(MAKE) -C ../b10r7 test
 
 test-qemu:
 	mkdir -p build
@@ -38,3 +39,4 @@ test-qemu:
 	sha256sum build/relay-mips build/r5-mips.so
 	sh -ex split.sh toolchain
 	$(MAKE) -C ../b10r6 test-qemu
+	$(MAKE) -C ../b10r7 test-qemu

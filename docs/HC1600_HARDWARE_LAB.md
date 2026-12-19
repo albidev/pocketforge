@@ -7,6 +7,22 @@ remains useful but predates this session. Evidence is maintainer terminal output
 physical observations and a photo of DIAG 001 running; this PR does not rerun them.
 No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
+## B10 R7 independent relay timing — 2026-12-19
+
+[Session contract and tests](../experiments/pf-standalone-001/boot/b10r7/README.md).
+The synthetic relay can arm before launch without claiming USB, retain
+a complete session during gateway startup and deliver the first six
+events before Quit when ready. Host virtual deadlines and eight process
+tests passed, including both teardown orders and rejection of incomplete
+traces. ASan and UBSan passed locally with leak detection disabled.
+The Mac parser was exercised with synthetic bytes. No stock process,
+real gateway, SD or boot change. Keep R6 installed and R1/R3 blocked.
+
+Next test collection and delivery under stalled transport calls offline.
+The current loop checks time between calls. It cannot interrupt a hung
+adapter. Independent startup, USB ownership, physical tracing and the
+cause of intermittent Quit freezes remain unresolved.
+
 ## B10 R6 observer — 2026-12-19
 
 At 15df002 the maintainer confirmed the offline inventory of the factory
@@ -42,7 +58,7 @@ found one candidate at rootfs/usr/bin/hcdaemon among five paths. S41
 uses PATH. The 6,532-byte MIPS executable contains a /dev/mem string
 and imports mmap64 and munmap. No demonstrated duplicate guard, USB
 ownership or connection to Quit. Preserve the service and do not run
-it for diagnosis. Keep the next session timing work on synthetic inputs.
+it for diagnosis.
 
 ## B10 R5 update — 2026-12-19
 
