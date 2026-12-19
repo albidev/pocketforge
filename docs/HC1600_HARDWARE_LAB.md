@@ -46,7 +46,12 @@ logs and invalid replies. New offline.py checks the stock
 loader and libc, the clock and stat64 imports, shared core and independent
 relay fixture with synthetic USB. The CI sysroot is a separate control.
 No verified independent H.OS launch path. Do not assume the SD rcS runs.
-Stock result, relay startup on H.OS and physical trace remain open.
+At d6a9141 CI 6/6 and the maintainer's [offline stock loader check](../experiments/pf-standalone-001/boot/b10r5/README.md#stock-loader-result-on-2026-12-19)
+passed with 25 exports, clock and stat64, 11 ordered markers in each
+teardown order, idle cleanup and rebind. USB was simulated. The real relay
+exited on an invalid mode before discovery. A read-only static inventory
+of the factory SD copy can supply fingerprints for comparison. H.OS relay
+startup, stop, USB ownership and physical trace remain open.
 R1/R3 remain blocked. UART set aside.
 
 ## B10 R4 update — 2026-12-19

@@ -1,4 +1,5 @@
 """Mac only. Private R5 stock-loader check against the local decoded image."""
+from contextlib import contextmanager
 from pathlib import Path
 import subprocess
 import sys
@@ -15,11 +16,15 @@ LIBS = {
 }
 
 
-def stage(root, directory):
+def check_registry(root):
     cores = root / "cubegm/cores"
     if (preflight.digest(cores / "config.xml") != preflight.CONFIG or
             preflight.digest(cores / "filelist.xml") != preflight.LIST):
         raise SystemExit("STOP unexpected factory registry")
+
+
+def stage(root, directory):
+    check_registry(root)
     for name, digest in LIBS.items():
         source = root / "cubegm/lib" / name
         if preflight.digest(source) != digest:
@@ -33,7 +38,8 @@ def stage(root, directory):
     print("[PASS] factory registry, libc and loader hashes", flush=True)
 
 
-def inspect_image(image, directory):
+@contextmanager
+def mounted_image(image):
     # The mountpoint must never be inside a recursive cleanup operation.
     point = Path(tempfile.mkdtemp(prefix="pf-r5-mount-"))
     try:
@@ -41,7 +47,7 @@ def inspect_image(image, directory):
                         str(point), "-imagekey", "diskimage-class=CRawDiskImage",
                         str(image)], check=True)
         try:
-            stage(point, directory)
+            yield point
         finally:
             subprocess.run(["hdiutil", "detach", str(point)], check=True)
     finally:
@@ -49,12 +55,22 @@ def inspect_image(image, directory):
             point.rmdir()
 
 
-def main():
+def inspect_image(image, directory):
+    with mounted_image(image) as root:
+        stage(root, directory)
+
+
+def local_image():
     if sys.platform != "darwin" or len(sys.argv) != 1:
         raise SystemExit("STOP use macOS without arguments")
     image = preflight.LAB / "decoded.img"
     if not image.is_file() or image.is_symlink():
         raise SystemExit("STOP expected regular local decoded.img")
+    return image
+
+
+def main():
+    image = local_image()
     subprocess.run(["docker", "info"], check=True, stdout=subprocess.DEVNULL)
     # Build only the pinned public toolchain before making private inputs available.
     tool = subprocess.check_output(["docker", "build", "--quiet", str(REPO/"toolchain")],

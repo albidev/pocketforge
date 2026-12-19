@@ -23,6 +23,7 @@ test:
 	python3 -B test_endpoint.py -v
 	python3 -B test_mac_trial.py -v
 	python3 -B test_offline.py -v
+	python3 -B test_startup.py -v
 
 test-qemu:
 	mkdir -p build
