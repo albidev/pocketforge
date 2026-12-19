@@ -30,36 +30,50 @@ class Stop(Exception):
 def ports(nodes):
     # A nested USB device begins a new identity, even below a matching hub.
     found = set()
+    matched = False
 
     def visit(item, match=False):
+        nonlocal matched
         if "idVendor" in item or "idProduct" in item:
             match = (item.get("idVendor"), item.get("idProduct")) == (0x303A, 0x1001)
+            matched |= match
         path = item.get("IOCalloutDevice", "")
-        if match and re.fullmatch(r"/dev/cu\.usbmodem[A-Za-z0-9_-]+", path):
+        if match and isinstance(path, str) and re.fullmatch(r"/dev/cu\.usbmodem[A-Za-z0-9_-]+", path):
             found.add(path)
         for child in item.get("IORegistryEntryChildren", []):
             visit(child, match)
 
     for node in nodes:
         visit(node)
-    if len(found) != 1:
-        raise Stop("connect only one XIAO ESP32-S3 (303a:1001) by USB to the Mac")
+    if not matched:
+        raise Stop("no USB device 303a:1001 detected, check XIAO and data cable")
+    if not found:
+        raise Stop("303a:1001 detected but no matching /dev/cu.usbmodem* callout")
+    if len(found) > 1:
+        raise Stop(f"{len(found)} matching serial ports, leave only the lab XIAO connected")
     return found.pop()
+
+
+def discover():
+    if sys.platform != "darwin":
+        raise Stop("USB check requires macOS")
+    # -c selects USB roots. -l also includes properties of their serial children.
+    data = subprocess.check_output(
+        ["/usr/sbin/ioreg", "-a", "-l", "-r", "-c", "IOUSBHostDevice"], timeout=8)
+    return ports(plistlib.loads(data))
 
 
 @contextlib.contextmanager
 def board():
-    if sys.platform != "darwin":
-        raise Stop("USB check requires macOS")
-    data = subprocess.check_output(["/usr/sbin/ioreg", "-a", "-r", "-c", "IOUSBHostDevice"],
-                                   timeout=8)
-    path = ports(plistlib.loads(data))
+    path = discover()
     print("ESP32 USB candidate", path)
-    if input("Only the lab XIAO connected, console unplugged. Type XIAO to confirm: ") != "XIAO":
-        raise Stop("cancelled")
     node = os.lstat(path)
     if not stat.S_ISCHR(node.st_mode):
         raise Stop("invalid serial node")
+    if input("Only the lab XIAO connected, console unplugged. Type XIAO to confirm: ") != "XIAO":
+        raise Stop("cancelled")
+    if discover() != path:
+        raise Stop("USB selection changed during confirmation")
     fd = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_NOCTTY)
     try:
         actual = os.fstat(fd)
@@ -209,12 +223,15 @@ def listen(local, peer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--detect", action="store_true", help="check USB inventory without opening a port")
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--listen", nargs=2, metavar=("MAC_IP", "ESP_IP"))
     mode.add_argument("--smoke", action="store_true",
                       help="only with the approved lab Mac already provisioned as endpoint")
     args = parser.parse_args()
-    if args.listen:
+    if args.detect:
+        print("[PASS] USB candidate", discover(), "/ port not opened")
+    elif args.listen:
         listen(*args.listen)
     else:
         if args.smoke and input("Authorized lab Mac already configured on TCP 43105? Type SMOKE: ") != "SMOKE":

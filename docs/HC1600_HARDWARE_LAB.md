@@ -9,6 +9,13 @@ No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
 ## B10 R5 update — 2026-12-19
 
+The first Mac attempt stopped during discovery with one XIAO reported.
+The maintainer compared IORegistry output with and without -l. Only the
+full property inventory included the modem callout under 303a:1001.
+The utility now requests child properties and distinguishes missing USB
+identity from missing serial ports or ambiguous matches.
+Retry the inventory-only `--detect` before the development/NET check.
+
 [OTG trace lab](../experiments/pf-standalone-001/boot/b10r5/README.md)
 uses the development XIAO ESP32-S3 and a Mac receiver. Next is the
 USB-only development and NET check on the Mac. No new firmware, endpoint

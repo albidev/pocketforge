@@ -11,7 +11,16 @@ Disconnect the console and other boards. Use the existing development XIAO
 ESP32-S3, USB data cable, no TTL leads. Wait for login to settle. Close serial
 monitors. Run from this directory on the Mac with Python 3, no dependencies.
 
+    python3 -B bridge.py --detect
     python3 -B bridge.py --check
+
+The first command reads the USB registry without opening a serial port.
+It distinguishes no matching USB identity, a missing modem callout and
+multiple distinct matching ports. Earlier builds used one generic message
+for all three cases. On macOS request descendant properties with ioreg -l
+so the serial child can provide its IOCalloutDevice. Never substitute an
+unrelated serial adapter. The second command rechecks selection after the
+operator confirms the board.
 
 Confirm XIAO only for the expected device. The utility requires one USB modem
 callout under 303a:1001 in IORegistry. This is a shared identifier, not proof

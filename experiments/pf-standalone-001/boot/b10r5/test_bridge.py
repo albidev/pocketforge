@@ -3,7 +3,10 @@ import contextlib
 import io
 import os
 from pathlib import Path
+import plistlib
 import socket
+import stat
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +14,47 @@ import bridge as b
 
 
 class Bridge(unittest.TestCase):
+    def test_serial_child_properties(self):
+        path = "/dev/cu.usbmodem1101"
+        def registry(command, timeout):
+            self.assertEqual(command[0], "/usr/sbin/ioreg")
+            self.assertLessEqual(timeout, 8)
+            # The Mac reported the same IDs at three successive levels with -l.
+            ids = {"idVendor": 12346, "idProduct": 4097}
+            leaf = dict(ids, IOCalloutDevice=path) if "-l" in command else {}
+            interface = dict(ids, IORegistryEntryChildren=[leaf])
+            board = dict(ids, IORegistryEntryChildren=[interface])
+            return plistlib.dumps([board, board])
+
+        with patch.object(sys, "platform", "darwin"), \
+                patch.object(b.subprocess, "check_output", side_effect=registry), \
+                patch.object(sys, "argv", ["bridge.py", "--detect"]), \
+                patch.object(os, "open") as opening, \
+                contextlib.redirect_stdout(io.StringIO()) as log:
+            b.main()
+            opening.assert_not_called()
+            self.assertIn(path, log.getvalue())
+
+    def test_missing_usb_vs_missing_callout(self):
+        with self.assertRaisesRegex(b.Stop, "no USB device"):
+            b.ports([])
+        board = {"idVendor": 0x303a, "idProduct": 0x1001}
+        with self.assertRaisesRegex(b.Stop, "no matching"):
+            b.ports([board])
+        other = {"idVendor": 1, "idProduct": 2, "IOCalloutDevice": "/dev/cu.usbmodem11"}
+        with self.assertRaisesRegex(b.Stop, "no matching"):
+            b.ports([dict(board, IORegistryEntryChildren=[other])])
+        with self.assertRaisesRegex(b.Stop, "2 matching"):
+            b.ports([dict(board, IOCalloutDevice=f"/dev/cu.usbmodem{i}") for i in (1, 2)])
+
+    def test_change_during_confirmation(self):
+        with patch.object(b, "discover", side_effect=["/dev/cu.usbmodem1", "/dev/cu.usbmodem2"]), \
+                patch.object(os, "lstat", return_value=os.stat_result((stat.S_IFCHR,) + (0,)*9)), \
+                patch("builtins.input", return_value="XIAO"), patch.object(os, "open") as opening, \
+                self.assertRaisesRegex(b.Stop, "selection changed"), b.board():
+            self.fail("unexpected serial access")
+        opening.assert_not_called()
+
     def test_device_selection(self):
         def device(vid, path):
             return {"idVendor": vid, "idProduct": 0x1001,
