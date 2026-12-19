@@ -74,11 +74,48 @@ def recheck(target, addresses):
         raise Stop("Tailnet selection changed")
 
 
+def wait_net(fd):
+    # Only the read-only post-reset handshake may be repeated. Never accept
+    # a substring, a delayed NET line, or a partial exchange as readiness.
+    start = time.monotonic()
+    noise = 0
+    last = None
+    report = 0
+    while time.monotonic() - start < 150:
+        try:
+            hello = bridge.exchange(fd, b"HELLO 1")
+            if hello != b"OK 1":
+                raise Stop("unexpected startup reply")
+            mode = bridge.exchange(fd, b"CFG MODE")
+            if mode != b"CFG DEVELOPMENT":
+                raise Stop("development mode not confirmed after reset")
+            net = bridge.exchange(fd, b"NET STATUS")
+            if net not in (b"NET 0 0 0", b"NET 1 0 0", b"NET 1 1 0", b"NET 1 1 1"):
+                raise Stop("unexpected startup reply")
+        except Stop as exc:
+            if str(exc) not in ("mixed response", "reply too long", "unexpected startup reply"):
+                raise
+            noise += 1
+            if noise > 3:
+                raise Stop("unexpected serial replies during startup") from None
+            print("Startup serial noise / retrying read-only handshake", flush=True)
+        else:
+            elapsed = int(time.monotonic() - start)
+            if net != last or elapsed >= report:
+                print(f"USB +{elapsed}s", net.decode("ascii"), flush=True)
+                last, report = net, elapsed + 10
+            if net == b"NET 1 1 1":
+                return
+        time.sleep(2)
+        bridge.settle(fd)
+    raise Stop("NET readiness timeout after reset / check last USB status")
+
+
 @contextlib.contextmanager
 def after_reset(target):
     # The ROM session requested a hard reset. Wait for the same USB device.
     print("Waiting for the same XIAO and NET 1 1 1...", flush=True)
-    time.sleep(5)
+    time.sleep(16)
     path = target[0]
     for _ in range(15):
         if os.path.exists(path):
@@ -90,18 +127,8 @@ def after_reset(target):
         raise Stop("invalid serial node")
     with bridge.serial_session(path, node) as fd:
         same_board(target)
-        deadline = time.monotonic() + 60
-        while True:
-            if bridge.exchange(fd, b"HELLO 1") != b"OK 1" or \
-                    bridge.exchange(fd, b"CFG MODE") != b"CFG DEVELOPMENT":
-                raise Stop("development handshake failed after reset")
-            net = bridge.exchange(fd, b"NET STATUS")
-            if net == b"NET 1 1 1":
-                break
-            if net not in (b"NET 0 0 0", b"NET 1 0 0", b"NET 1 1 0") or time.monotonic() >= deadline:
-                raise Stop("gateway did not become ready after reset")
-            time.sleep(2)
-            bridge.settle(fd)
+        wait_net(fd)
+        same_board(target)
         print("[PASS] same XIAO / NET 1 1 1")
         yield fd
 

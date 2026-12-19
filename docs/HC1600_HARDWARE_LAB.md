@@ -24,6 +24,10 @@ uses the development XIAO ESP32-S3 and a Mac receiver. The maintainer
 confirmed EMPTY at aec6f4a and one online gateway with a USB serial number.
 The owner approved a development settings save for this Mac and one
 synthetic transmission. Setup requires a fresh EMPTY check and readback.
+At d6a4e84 the dry run passed and the first post-reset readiness check
+stopped before staging. The maintainer then reported 292 pending bytes,
+NET 1 1 1 and gateway online. The old message did not distinguish a timeout
+from unexpected serial data. Retry only the read-only startup handshake.
 Rollback to EMPTY requires a matching stored pair. No firmware or SD install.
 Mac transport receipt, relay startup on H.OS, stock
 ABI and hardware acceptance are open. R1/R3 remain blocked. UART set aside.

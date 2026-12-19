@@ -86,6 +86,14 @@ The trial requires NET readiness, the expected peer and address, the PF5
 banner, one exact SMOKE record, clean EOF and the USB acknowledgements.
 The receiver starts automatically. No console or OTG verification is implied.
 
+The first physical attempt stopped before staging. The USB check subsequently
+returned NET 1 1 1 with 292 pending bytes. The old diagnostic could mean
+either a startup reply mismatch or a timeout. After a reset, allow 16 s
+for boot and poll readiness for up to 150 s. Print only validated NET
+transitions and periodic status. At most three retries for noisy startup
+frames require a fresh read-only handshake. A bad mode or disconnect stops
+the trial. No automatic retry of any save or transmission.
+
 If interrupted after saving, inspect with endpoint.py first. Never repeat
 an uncertain save. For a confirmed match only, repeat the transport without
 a configuration write with `"$py" -B mac_trial.py smoke`. To restore the

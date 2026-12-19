@@ -60,8 +60,38 @@ class Trial(unittest.TestCase):
                 patch.object(m.bridge, "serial_session", return_value=contextlib.nullcontext(3)), \
                 patch.object(m.bridge, "settle"), real_reset(TARGET) as fd:
             self.assertEqual(fd, 3)
-        self.assertEqual(self.pick.call_count, 2)
+        self.assertEqual(self.pick.call_count, 3)
         self.assertEqual(self.commands(), [b"HELLO 1", b"CFG MODE", b"NET STATUS"]*2)
+
+    def test_reject_noise_then_require_fresh_triple(self):
+        triple = [b"OK 1", b"CFG DEVELOPMENT", b"NET 1 1 1"]
+        self.usb.side_effect = triple[:2] + [b"private-startup-line", m.Stop("mixed response")] + triple
+        with patch.object(m.time, "sleep"), patch.object(m.bridge, "settle") as settle:
+            m.wait_net(1)
+        self.assertEqual(settle.call_count, 2)
+        self.assertEqual(self.commands()[-3:], [b"HELLO 1", b"CFG MODE", b"NET STATUS"])
+        self.assertNotIn("private-startup-line", self.log.getvalue())
+
+    def test_slow_net_and_timeout(self):
+        replies = [b"OK 1", b"CFG DEVELOPMENT", b"NET 1 1 0"]
+        self.usb.side_effect = replies + replies[:2] + [b"NET 1 1 1"]
+        with patch.object(m.time, "sleep"), patch.object(m.bridge, "settle"), \
+                patch.object(m.time, "monotonic", side_effect=[0, 0, 1, 82, 83]):
+            m.wait_net(1)
+        self.assertIn("USB +83s NET 1 1 1", self.log.getvalue())
+        self.usb.side_effect = replies
+        with patch.object(m.time, "sleep"), patch.object(m.bridge, "settle"), \
+                patch.object(m.time, "monotonic", side_effect=[0, 0, 1, 151]), \
+                self.assertRaisesRegex(m.Stop, "timeout"):
+            m.wait_net(1)
+
+    def test_bad_mode_disconnect_or_persistent_noise_stops(self):
+        for replies in ([b"OK 1", b"CFG PROTECTED"], [m.Stop("USB disconnect")], [b"bad"]*4):
+            self.usb.side_effect = replies
+            with patch.object(m.time, "sleep"), patch.object(m.bridge, "settle"), \
+                    self.assertRaises(m.Stop):
+                m.wait_net(1)
+        self.assertTrue(set(self.commands()) <= {b"HELLO 1", b"CFG MODE"})
 
     def test_setup(self):
         self.read.side_effect = ["EMPTY", m.MATCH]
