@@ -98,3 +98,61 @@ documents all seven fields in a stock session. The maintainer confirmed
 including stock game return and diagnostic relaunch. Preserve the SanDisk and
 backup. No further card operation needed for B09 R1.
 Independent native execution remains BLOCKED. UART deferred.
+
+### B10 R1 without UART — 2026-12-17
+
+[B10](b10/README.md) tests a manual child ELF under the stock frontend.
+At b18819e the maintainer confirmed the offline Mac stock ABI and both
+candidate hashes. At f0852ae the maintainer reported the 41-sector local
+rehearsal and exact restore passed. Preserve both backups.
+
+[Physical acceptance failed](b10/README.md#physical-acceptance-failed-on-2026-12-17).
+The helper passed, then the stock menu froze on Quit after X. No further
+R1 launches or reapplication. The read-only comparison at 11492aa found
+4 changed sectors inside the plan and 1,435 outside. Block the old restore.
+The maintainer verified the fresh capture and local file-level B09 undo at
+b17fc38. The [guarded recovery](b10/README.md#guarded-b09-recovery-from-the-preserved-partition)
+covered 37 sectors across five ranges. At 468a808 the maintainer confirmed
+the recovery, matching full partition SHA-256, eject and a responsive stock
+menu after B09 Quit. Keep B10 R1 blocked.
+
+### B10 R2 — 2026-12-17
+
+[No-child Quit control](b10r2/README.md) shares the R1 input and teardown
+path. At dda22b1 the maintainer confirmed the fresh B09 capture,
+protected files, helper absence and exact local undo (28 sectors, five
+ranges). The maintainer reported [6/6 physical checks passed](b10r2/README.md#physical-acceptance-on-2026-12-17).
+Quit returned to a responsive menu both before and after simulated X.
+The stock game round trip and clean relaunch passed. Preserve R2 and the
+private backups. The R1 freeze remains unexplained. Investigate helper file
+verification offline before reintroducing any child process. No additional
+card operation is authorized. Autonomous boot remains blocked.
+
+### B10 R3 — 2026-12-17
+
+[File verification control](b10r3/README.md) keeps the R2 callbacks and
+adds one read-only comparison of the fixed R1 helper through EOF and close.
+There is no signal query or child path. At 29dc819 CI #1045 and Native
+Launcher #174 passed, including host and MIPS lifecycle x32 and I/O tests.
+The maintainer reported the fresh [local rehearsal](b10r3/README.md#optional-read-only-rehearsal)
+from R2 passed with exact undo, 39 sectors in six ranges and no card writes.
+At f38d69b the maintainer reported an initial 6/6, then an
+[intermittent freeze on stock Quit](b10r3/README.md#intermittent-quit-freeze-on-2026-12-17),
+including before X. SELECT + START opened the menu. Power-off or restart
+was required. R3 acceptance is blocked. Do not retry or use earlier
+installation commands. Preserve the SanDisk, R2 backup and journal.
+Review the shared callback path offline. No further card operation is
+authorized. The common cause, if any, with R1 remains unknown.
+
+### B10 R4 — 2026-12-19
+
+[Offline no-X observer and passive reader](b10r4/README.md) exercise
+separate interfaces. On Linux both host libraries completed the 32-case
+matrix through dlclose. Four serial tests passed on pseudo-terminals.
+No real Quit or UART stream is simulated by those results.
+
+The maintainer reports a USB serial device listed on macOS and a DSD TECH
+SH-U09C2 available. Only check the disconnected adapter at this stage.
+Confirm the board TX pad and logic level before proposing a connection.
+The stock DTB serial path does not prove runtime output. No R1 or R3
+retry, new card write, rollback, forced boot or merge.

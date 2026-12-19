@@ -441,6 +441,12 @@ static void probe_header(pf_usb_snapshot *r,const char *path,unsigned bus,unsign
             if(got<0)r->usbfs_live_descriptor=PF_USB_UNKNOWN;
             else r->usbfs_live_descriptor=pf_usb_header_matches(expected,response,(size_t)got)?PF_USB_PRESENT:PF_USB_ABSENT;
         }
+#ifdef PF_B10_R5_RELAY
+        if(live==5&&r->usbfs_live_descriptor==PF_USB_PRESENT){
+            extern void r5_claim(int,unsigned,unsigned,unsigned);
+            r5_claim(fd,iface,in,out);
+        }
+#endif
         if(live==2&&r->usbfs_live_descriptor==PF_USB_PRESENT)led_once(r,fd,iface,in,out);
         if((live==3||live==4)&&r->usbfs_live_descriptor==PF_USB_PRESENT)
             net_status_once(r,fd,iface,in,out,live==4);
@@ -472,7 +478,11 @@ static void usbfs_metadata(pf_usb_snapshot *r,const char *root,const char *candi
     r->usbfs_write=path_access(path,W_OK);
     if(probe&&r->usbfs_descriptor==PF_USB_PRESENT){
         unsigned iface=0,in=0,out=0;
-        if(probe==3||probe==4||probe==5){
+        if(probe==3||probe==4||probe==5
+#ifdef PF_B10_R5_RELAY
+           ||probe==6
+#endif
+        ){
 #if defined(__linux__)
             if(!led_interface(root,candidate,&iface,&in,&out)){
                 r->led_interface=PF_USB_UNKNOWN;return;
@@ -595,3 +605,11 @@ pf_usb_snapshot pf_usb_wifi_detail(const char *sys_usb,const char *dev,
                                   const char *sys_drivers,const char *sys_modules){
     return discover(sys_usb,dev,sys_drivers,sys_modules,5);
 }
+
+#ifdef PF_B10_R5_RELAY
+/* Only linked into the separate Linux B10 lab executable. */
+int r5_discover(void){
+    pf_usb_snapshot r=discover("/sys/bus/usb/devices","/dev","/sys/bus/usb/drivers","/sys/module",6);
+    return r.usbfs_closed==PF_USB_PRESENT;
+}
+#endif

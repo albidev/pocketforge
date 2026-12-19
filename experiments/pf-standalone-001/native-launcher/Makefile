@@ -361,3 +361,16 @@ b09-qemu:
 	$(MAKE) -C ../boot/b09 test-qemu
 test-host: b09-host
 test-qemu: b09-qemu
+
+# B10 requires Linux procfs and a GNU-compatible linker for the process tests.
+.PHONY: b10-host b10-qemu
+b10-host:
+ifeq ($(shell uname -s),Linux)
+	$(MAKE) -C ../boot/b10 test
+else
+	@echo "SKIP B10 Linux process tests on this host"
+endif
+b10-qemu:
+	$(MAKE) -C ../boot/b10 test-qemu
+test-host: b10-host
+test-qemu: b10-qemu

@@ -7,6 +7,86 @@ remains useful but predates this session. Evidence is maintainer terminal output
 physical observations and a photo of DIAG 001 running; this PR does not rerun them.
 No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
+## B10 R6 observer — 2026-12-19
+
+At 15df002 the maintainer confirmed the offline inventory of the factory
+SD copy. The three hashes are pinned in [R6](../experiments/pf-standalone-001/boot/b10r6/README.md).
+The separate read-only observer compares each file under PID 1's root
+and checks its filesystem type and mount ID. Synthetic host checks passed
+including both exit orders. At 5a470f7 the maintainer reported stock QEMU
+PASS with three factory references, 25 exports, 13 core imports and 32
+synthetic cycles. TMPFS describes the fixture.
+
+The [physical R6 observation](../experiments/pf-standalone-001/boot/b10r6/README.md#physical-observation-on-2026-12-19)
+followed the [single R3 to R6 transition](../experiments/pf-standalone-001/boot/b10r6/README.md#one-supervised-r3-to-r6-transition)
+in #118. The photo shows RAMFS for the root of PID 1 and MATCH / FAT /
+UNKNOWN for inittab, rcS and rcK. The maintainer reported one successful
+Quit without a freeze. Mount IDs, physical volume and actual script
+execution remain unverified. No partition readback transcript supplied.
+Keep the SanDisk on R6. No R1/R3 retry, restore or startup modification.
+
+The [offline init review](../experiments/pf-standalone-001/boot/b10r6/INIT_FLOW.md)
+matched both dispatchers to Buildroot 2021.05. The factory inittab differs.
+Factory inittab maps sysinit to rcS (28) and shutdown to rcK (37).
+An idle R5 relay timed out after 20 s on a host with mock USB. Boot and
+shutdown cannot be assumed to bracket a game session.
+Next classify the cubevol respawn command and service stop handling offline. Keep R6 installed.
+
+## B10 R5 update — 2026-12-19
+
+The first Mac attempt stopped during discovery with one XIAO reported.
+The maintainer compared IORegistry output with and without -l. Only the
+full property inventory included the modem callout under 303a:1001.
+The utility now requests child properties and distinguishes missing USB
+identity from missing serial ports or ambiguous matches.
+Inventory-only `--detect` passed on the Mac at 6ca2f9f. The subsequent
+USB check stopped on pending input before HELLO. At 0da0d72 the
+maintainer reported 64 bytes discarded, quiet input, development handshake
+and NET 1 1 1 PASS. CI 6/6 PASS. No endpoint probe or card operation.
+
+[OTG trace lab](../experiments/pf-standalone-001/boot/b10r5/README.md)
+uses the development XIAO ESP32-S3 and a Mac receiver. The maintainer
+confirmed EMPTY at aec6f4a and one online gateway with a USB serial number.
+The owner approved a development settings save for this Mac and one
+synthetic transmission. Setup requires a fresh EMPTY check and readback.
+At d6a4e84 the dry run passed and the first post-reset readiness check
+stopped before staging. The maintainer then reported 292 pending bytes,
+NET 1 1 1 and gateway online. The old message did not distinguish a timeout
+from unexpected serial data. The next run
+at 5e165bb stopped on 9,127 pending bytes at the first reset, before staging.
+The maintainer subsequently reported NET 1 1 1 and stored MATCH MAC TCP
+43105. Setup stopped before saving or connecting. The saved target is
+confirmed. The available transcript does not identify which run wrote it.
+Smoke-only then reported two startup retries, NET 1 1 0 at +10 s and
+NET 1 1 1 at +13 s. The stream check stopped with "reply too long".
+The original log does not establish a cable fault, command phase or delivery.
+At 334ad25 the maintainer reported Mac transport PASS with the same setup.
+Two startup retries preceded NET 1 1 0 at +10 s and NET 1 1 1 at +13 s.
+The reader filtered four ESP-IDF log lines during OPEN and one during CLOSE.
+The Mac accepted the expected peer, sent PF5 and verified one SMOKE and EOF.
+No settings write in this smoke-only session. Keep the matching endpoint.
+Rollback to EMPTY was not exercised. No firmware or SD install.
+The separate relay reader passed synthetic host diagnostics with fragmented
+logs and invalid replies. New offline.py checks the stock
+loader and libc, the clock and stat64 imports, shared core and independent
+relay fixture with synthetic USB. The CI sysroot is a separate control.
+No verified independent H.OS launch path. Do not assume the SD rcS runs.
+At d6a9141 CI 6/6 and the maintainer's [offline stock loader check](../experiments/pf-standalone-001/boot/b10r5/README.md#stock-loader-result-on-2026-12-19)
+passed with 25 exports, clock and stat64, 11 ordered markers in each
+teardown order, idle cleanup and rebind. USB was simulated. The real relay
+exited on an invalid mode before discovery. A read-only static inventory
+of the factory SD copy can supply fingerprints for comparison. H.OS relay
+startup, stop, USB ownership and physical trace remain open.
+R1/R3 remain blocked. UART set aside.
+
+## B10 R4 update — 2026-12-19
+
+The maintainer reports a DSD TECH SH-U09C2 and a multimeter available.
+macOS listed a USB serial port. No UART frames, pin assignment or signal
+level have been verified. See the [adapter-only checks](../experiments/pf-standalone-001/boot/b10r4/README.md#adapter-only-checks-on-macos).
+The intermittent stock Quit freeze before X keeps the SanDisk on hold.
+Preserve the media and private backups. Do not retry R1 or R3.
+
 ## Executive status
 
 - REA-056 R0: maintainer reports PF-LAUNCHER-001 physical acceptance 9/9 PASS, including navigation, X isolation, FN, stock Quit/relaunch and stock game launch. Real shared SDK Home works under H.OS. Catalog, actual Play, save preservation, exact artifact readback and stable boot remain open. See [R0 acceptance](HC1600_EXPERIMENTS.md#rea-056--pf-launcher-001-r0-physical-acceptance-99-pass).
