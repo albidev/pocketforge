@@ -15,12 +15,16 @@ The separate read-only observer compares each file under PID 1's root
 and checks its filesystem type and mount ID. Synthetic host checks passed
 including both exit orders. At 5a470f7 the maintainer reported stock QEMU
 PASS with three factory references, 25 exports, 13 core imports and 32
-synthetic cycles. TMPFS describes the fixture. Physical evidence pending.
-The owner confirmed R3 is still on the experimental SanDisk and approved
-one [direct R6 transition](../experiments/pf-standalone-001/boot/b10r6/README.md#one-supervised-r3-to-r6-transition).
-Require a fresh backup, exact local undo, target-specific confirmation
-and verified ejection. R3 reinstallation remains blocked. Never roll back
-over new saves. No physical result yet. File equality does not prove execution.
+synthetic cycles. TMPFS describes the fixture.
+
+The [physical R6 observation](../experiments/pf-standalone-001/boot/b10r6/README.md#physical-observation-on-2026-12-19)
+followed the [single R3 to R6 transition](../experiments/pf-standalone-001/boot/b10r6/README.md#one-supervised-r3-to-r6-transition)
+in #118. The photo shows RAMFS for the root of PID 1 and MATCH / FAT /
+UNKNOWN for inittab, rcS and rcK. The maintainer reported one successful
+Quit without a freeze. Mount IDs, physical volume and actual script
+execution remain unverified. No partition readback transcript supplied.
+Keep the SanDisk on R6. No R1/R3 retry, restore or startup modification.
+Review the verified factory scripts offline next.
 
 ## B10 R5 update — 2026-12-19
 

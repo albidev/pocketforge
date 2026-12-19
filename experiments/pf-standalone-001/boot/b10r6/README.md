@@ -6,6 +6,36 @@ match the factory SD copy byte for byte by SHA-256? Does its open descriptor
 refer to the same mount as the root directory of PID 1? Neither result proves
 which scripts ran or whether changing a file would affect startup.
 
+## Physical observation on 2026-12-19
+
+The maintainer photographed B10 R6 on the console. The screen showed
+`RAMFS` for the root of PID 1 and `SCRIPT EXECUTION UNKNOWN`.
+
+| Path relative to PID 1 root | VS FACTORY | FILESYSTEM | MOUNT |
+| --- | --- | --- | --- |
+| /etc/inittab | MATCH | FAT | UNKNOWN |
+| /etc/init.d/rcS | MATCH | FAT | UNKNOWN |
+| /etc/init.d/rcK | MATCH | FAT | UNKNOWN |
+
+All three files resolved to FAT at observation time and matched the
+factory hashes. The open root and the files therefore have different
+filesystem types. R6 reports the mount column independently using the
+two descriptor mount IDs. UNKNOWN means the observer could not compare
+the pair. A missing root ID alone could explain all three rows. The
+screen does not identify a physical volume, reveal the mount layout
+or show which files init used earlier in the boot sequence.
+
+The maintainer reported one successful SELECT + START → Quit without
+a freeze. This is a pass for this exit only. The intermittent R1/R3
+failure remains unresolved. The deployment log and partition readback
+digest were not supplied with this observation. CI and Native Launcher
+passed all six jobs for 46f9308 in PR #118.
+
+Keep R6 installed. No repeated Quit test, restore or script edits.
+Next, inspect the startup and shutdown references offline against the
+same verified image. Seek independent evidence of execution and USB
+release before considering a relay launch.
+
 ## Reference and scope
 
 The maintainer observed the following static references with R5 startup.py
@@ -97,6 +127,8 @@ follow-up guard respects the host's existing definition. The host shared
 object compared byte-identical across the guard in a local build.
 
 ## One supervised R3 to R6 transition
+
+Historical procedure for the completed trial. Do not repeat on R6.
 
 The owner confirmed the experimental SanDisk still has R3. Keep the
 console off and the XIAO disconnected. Use the reviewed checkout on the
