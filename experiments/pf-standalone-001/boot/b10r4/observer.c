@@ -117,7 +117,7 @@ int main(int argc, char **argv)
 {
     if (argc != 2 || (strcmp(argv[1], "r2") && strcmp(argv[1], "r3"))) return 2;
     setbuf(stdout, NULL);
-#ifdef MIPS_CANDIDATES
+#if defined(__mips__) || defined(__mips)
     const char *path = !strcmp(argv[1], "r2") ? "../b10r2/build/libemu_pocketforge.so" :
                                                "../b10r3/build/libemu_pocketforge.so";
 #else
