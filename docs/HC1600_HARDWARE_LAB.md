@@ -7,6 +7,16 @@ remains useful but predates this session. Evidence is maintainer terminal output
 physical observations and a photo of DIAG 001 running; this PR does not rerun them.
 No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
+## B10 R11 independent launch review — 2026-12-19
+
+[Launch decision and inventory](../experiments/pf-standalone-001/boot/b10r11/README.md).
+The external lab supervisor can order the launch. The matching R6
+startup files alone do not establish an equivalent mechanism on this
+console. A separate R36SX trace motivates checking icube.sh separately
+from the switching scripts. Nine synthetic inventory tests passed.
+Owner image comparison pending. Keep R6 installed, R1/R3 blocked and
+stock services unchanged. No physical deployment or USB access.
+
 ## B10 R10 independent relay lifecycle — 2026-12-19
 
 [Launch contract and resource measurements](../experiments/pf-standalone-001/boot/b10r10/README.md).
@@ -25,8 +35,7 @@ teardown orders completed 11/11. The stalled run retained all 11 with
 delivery unconfirmed and reaped the worker before a successful rebind.
 The mock relay had 18,624 PT_LOAD bytes spanning six 4 KiB pages.
 
-Next assess independent launch and stop options offline without changing
-stock services. A verified H.OS launch mechanism, target memory headroom,
+R11 evaluates launch options offline. A verified H.OS launch mechanism, target memory headroom,
 exclusive USB access and recovery remain open. No startup or media
 change. Keep R6 installed and R1/R3 blocked.
 

@@ -9,6 +9,7 @@ test:
 	    ../../../../sdk/src/graphics.c ../../../../sdk/src/text.c ../b10/core.c \
 	    ../b10r5/test_frontend.c ../b10r7/pair.c -Wl,--wrap=socket,--wrap=sendto -o build/frontend
 	timeout -k 2s 35s python3 -B test.py
+	python3 -B ../b10r11/test_routes.py
 
 test-qemu:
 	sh check.sh toolchain
