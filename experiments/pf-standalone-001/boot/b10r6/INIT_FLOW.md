@@ -229,3 +229,20 @@ The updated reporter retains the end of long S10 summaries, checks
 the exact redirection and background forms and lists known module
 basenames. Six synthetic service tests passed locally. The maintainer's
 two reads predate these reporting refinements.
+
+### Reproduce the S41 binary review
+
+Run `python3 -B hcdaemon.py` in this directory on the lab Mac with no
+arguments. It reuses the read-only decoded image mount and registry and
+startup checks, then requires the exact S41 hash and single background
+command form. Candidate lookup covers the four standard bin and sbin
+directories in the factory rootfs plus cubegm. An absolute path match
+is relative to this tree. Bare commands still depend on the live PATH.
+
+The report includes byte counts, SHA-256, selected ELF32 little-endian
+MIPS symbol and library names, and fixed substring indicators. It checks
+known peer files for the daemon name only in ELF candidates. No arbitrary
+strings, debug data or target code are exported or executed. Each file
+is limited to 16 MiB. Section parsing is bounded and can be unavailable.
+Imports and strings show possible capabilities, never observed calls,
+exclusive access, or a working single-instance guard.
