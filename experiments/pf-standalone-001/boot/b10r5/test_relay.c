@@ -6,10 +6,16 @@
 void simulated_frontend(unsigned);
 void saturated(void);
 static enum { NORMAL, REVERSE, STALE, PROTECTED, OFFLINE, LOST, SHORT_WRITE,
-              STUCK, BAD_BANNER, BAD_CLOSE, FAILED_RELEASE, GAP } mode;
+              STUCK, BAD_BANNER, BAD_CLOSE, FAILED_RELEASE, GAP, LOGGED, FLOOD,
+              OVERSIZE, DUPLICATE, EMBEDDED, BAD_PREFIX, LOGGED_HANDSHAKE } mode;
 static unsigned sends, starts, opens, closes, releases, reads;
 static const char *answer;
 static char output[128];
+#define LOG_ROW "\033[0;32mI (2019) synthetic: abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnop\033[0m\r\n"
+#define FOUR LOG_ROW LOG_ROW LOG_ROW LOG_ROW
+#define EIGHT FOUR FOUR
+#define LONG_TEXT "0123456789012345678901234567890123456789012345678901234567890123"
+#define BLOCK LONG_TEXT LONG_TEXT LONG_TEXT LONG_TEXT
 
 int __wrap_poll(struct pollfd *set, nfds_t count, int wait)
 {
@@ -46,7 +52,8 @@ int __wrap_ioctl(int fd, unsigned long op, ...)
         }
         assert(answer && *answer);
         size_t n=strlen(answer);
-        if (n>3) n=3;
+        size_t limit=(mode==DUPLICATE || mode==OVERSIZE || mode==FLOOD || mode==LOGGED) ? 64 : 3;
+        if (n>limit) n=limit;
         assert(n<=t->len);
         memcpy(t->data,answer,n);
         answer+=n;
@@ -55,12 +62,23 @@ int __wrap_ioctl(int fd, unsigned long op, ...)
     assert(t->ep==2 && t->len<=24);
     char cmd[25]={0};
     memcpy(cmd,t->data,t->len);
-    if (!strcmp(cmd,"HELLO 1\n")) answer="OK 1\n";
+    if (!strcmp(cmd,"HELLO 1\n")) answer=mode==LOGGED_HANDSHAKE ? "W (1) log\nOK 1\n" : "OK 1\n";
     else if (!strcmp(cmd,"CFG MODE\n")) answer=mode==PROTECTED?"CFG PROTECTED\n":"CFG DEVELOPMENT\n";
     else if (!strcmp(cmd,"NET STATUS\n")) answer=mode==OFFLINE?"NET 1 1 0\n":"NET 1 1 1\n";
-    else if (!strcmp(cmd,"OPEN\n")) { ++opens; answer="OK OPEN\n"; }
+    else if (!strcmp(cmd,"OPEN\n")) {
+        ++opens;
+        switch (mode) {
+        case LOGGED: answer=FOUR "OK OPEN\n"; break;
+        case FLOOD: answer=EIGHT EIGHT EIGHT EIGHT LOG_ROW "OK OPEN\n"; break;
+        case OVERSIZE: answer="W (42) " BLOCK BLOCK BLOCK BLOCK "\nOK OPEN\n"; break;
+        case DUPLICATE: answer="OK OPEN\nOK OPEN\n"; break;
+        case EMBEDDED: answer="I (42) OK OPEN\nERR BUSY\n"; break;
+        case BAD_PREFIX: answer="I (x) fake\nOK OPEN\n"; break;
+        default: answer="OK OPEN\n";
+        }
+    }
     else if (!strcmp(cmd,"RECV\n")) answer=mode==BAD_BANNER?"DATA 01020304\n":"DATA 5046350a\n";
-    else if (!strcmp(cmd,"CLOSE\n")) { ++closes; answer=mode==BAD_CLOSE?"ERR BUSY\n":"OK CLOSE\n"; }
+    else if (!strcmp(cmd,"CLOSE\n")) { ++closes; answer=mode==BAD_CLOSE?"ERR BUSY\n":mode==LOGGED?LOG_ROW "OK CLOSE\n":"OK CLOSE\n"; }
     else {
         assert(opens==1 && !closes && !strncmp(cmd,"SEND ",5) && t->len==24 && cmd[23]=='\n');
         assert(++sends<=11);
@@ -83,14 +101,16 @@ int main(void)
 {
     simulated_frontend(0); /* absent */
     saturated();
-    for (mode=NORMAL; mode<=GAP; ++mode) {
+    for (mode=NORMAL; mode<=LOGGED_HANDSHAKE; ++mode) {
         sends=starts=opens=closes=releases=reads=0;
         completed=0;
         memset(output,0,sizeof output);
         r5_claim(7,1,0x82,2);
-        assert(completed==(mode==NORMAL || mode==REVERSE));
-        assert(releases==1 && closes==opens);
-        if (mode==STALE || mode==PROTECTED || mode==OFFLINE) assert(!opens);
+        assert(completed==(mode==NORMAL || mode==REVERSE || mode==LOGGED));
+        assert(releases==1);
+        if (mode>=FLOOD && mode<=BAD_PREFIX) assert(opens==1 && !closes && !sends);
+        else assert(closes==opens);
+        if (mode==STALE || mode==PROTECTED || mode==OFFLINE || mode==LOGGED_HANDSHAKE) assert(!opens);
         if (mode==GAP || mode==BAD_BANNER) assert(!sends);
         if (mode==LOST || mode==SHORT_WRITE || mode==STUCK) assert(sends==1);
         if (completed) {

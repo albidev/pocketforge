@@ -35,10 +35,16 @@ confirmed. The available transcript does not identify which run wrote it.
 Smoke-only then reported two startup retries, NET 1 1 0 at +10 s and
 NET 1 1 1 at +13 s. The stream check stopped with "reply too long".
 The original log does not establish a cable fault, command phase or delivery.
-Check the phase and the independent Mac receiver on the next smoke-only run.
-Rollback to EMPTY requires a matching stored pair. No firmware or SD install.
-Mac transport receipt, relay startup on H.OS, stock
-ABI and hardware acceptance are open. R1/R3 remain blocked. UART set aside.
+At 334ad25 the maintainer reported Mac transport PASS with the same setup.
+Two startup retries preceded NET 1 1 0 at +10 s and NET 1 1 1 at +13 s.
+The reader filtered four ESP-IDF log lines during OPEN and one during CLOSE.
+The Mac accepted the expected peer, sent PF5 and verified one SMOKE and EOF.
+No settings write in this smoke-only session. Keep the matching endpoint.
+Rollback to EMPTY was not exercised. No firmware or SD install.
+The separate relay reader passed synthetic host diagnostics with fragmented
+logs and invalid replies. Check clock_gettime in the stock ABI review.
+Relay startup on H.OS, stock ABI and physical console trace are open.
+R1/R3 remain blocked. UART set aside.
 
 ## B10 R4 update — 2026-12-19
 
