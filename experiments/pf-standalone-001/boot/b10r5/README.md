@@ -32,6 +32,38 @@ of quiet, with a 3 s, 128 read and 16 KiB budget. A disconnect or exhausted
 budget stops the session before any command. The reply parser stays strict.
 On persistent input close competing tools and wait. Report only status or STOP.
 
+## Optional stored destination check on the owner's development XIAO
+
+When provisioning history is unclear, the owner can explicitly authorize
+one local USB read and reset. Keep the console unplugged. Use macOS with
+the trusted esptool 5 Python environment (5.7.0 in the lab). For pyenv,
+select the interpreter beside the real executable, outside the shims.
+
+    "$(dirname "$(pyenv which esptool)")/python" -B endpoint.py
+
+Confirm XIAO only for the known unprotected lab board. The command repeats
+the application handshake, checks the serial device and enters the S3 ROM.
+It rejects secure download, secure boot, encrypted flash and mismatched
+partition layouts. It requests a hard reset on leaving the ROM session.
+If interrupted, unplug and reconnect the XIAO alone. The gateway may
+resume its normal Wi-Fi and Tailnet activity on boot.
+
+The reader checks the known single-app table and scans live NVS headers,
+skipping unrelated payloads. It checks the gateway namespace, blob index,
+chunks, lengths and CRCs. The current record takes priority. A corrupt or
+ambiguous current key blocks legacy fallback. The selected blob contains
+private Wi-Fi data in process memory. Use a trusted Mac without tracing.
+No dump, address, credential or driver exception goes to the terminal or
+a log. Python cannot guarantee erasure of every in-memory copy. No stub,
+flash program, erase, CFG mutation, OPEN or PROBE. The comparison uses
+local Tailscale IPv4 if available. Only the stored destination is checked.
+Profile validity, effective connectivity and receipt remain untested.
+
+- EMPTY means both address and port are unset. Stop before provisioning.
+- MATCH MAC TCP 43105 means the saved pair matches this Mac. Check lab
+  authorization and the receiver before a separate transport test.
+- OTHER TARGET, MAC IP UNKNOWN or STOP means preserve settings and stop.
+
 ## Separate one-shot transport check
 
 Existing development firmware implements OPEN, RECV, SEND and CLOSE against

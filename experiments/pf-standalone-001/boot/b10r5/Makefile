@@ -20,6 +20,7 @@ test:
 	$(HOST_CC) $(FLAGS) -DB10_HOST_FRAMES $(TEST) -o build/test
 	$(RUN) build/test
 	python3 -B test_bridge.py -v
+	python3 -B test_endpoint.py -v
 
 test-qemu:
 	mkdir -p build
