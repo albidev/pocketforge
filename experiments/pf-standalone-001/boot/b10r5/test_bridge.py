@@ -48,6 +48,28 @@ class Bridge(unittest.TestCase):
                     b.settle(4)
             write.assert_not_called()
 
+    def test_startup_burst_and_bounds(self):
+        busy, quiet = ([4], [], []), ([], [], [])
+        # Synthetic 9127-byte burst fragmented beyond the ordinary read limit.
+        packets = [b"x"*64]*142 + [b"x"*39]
+        with patch.object(b.select, "select", side_effect=[busy]*len(packets)+[quiet]), \
+                patch.object(os, "read", side_effect=packets), patch.object(os, "write") as tx:
+            self.assertEqual(b.settle(4, startup=True), 9127)
+            tx.assert_not_called()
+        with patch.object(b.select, "select", return_value=busy), \
+                patch.object(os, "read", return_value=b"x"*1024) as rx, \
+                patch.object(os, "write") as tx:
+            with self.assertRaisesRegex(b.Stop, "still active"):
+                b.settle(4, startup=True)
+            self.assertEqual(rx.call_count, 512)
+            with patch.object(b.time, "monotonic", side_effect=[0, 0, 90]), \
+                    self.assertRaisesRegex(b.Stop, "still active"):
+                b.settle(4, startup=True)
+            with patch.object(os, "read", return_value=b""), \
+                    self.assertRaisesRegex(b.Stop, "disconnect"):
+                b.settle(4, startup=True)
+            tx.assert_not_called()
+
     def test_serial_child_properties(self):
         path = "/dev/cu.usbmodem1101"
         def registry(command, timeout):

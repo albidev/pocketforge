@@ -67,29 +67,37 @@ def discover():
     return ports(inventory())
 
 
-def settle(fd):
+def settle(fd, *, startup=False):
     """Consume only pre-request bytes. Never use them to satisfy a request."""
-    deadline = time.monotonic() + 3.0
+    # Boot logs can arrive in hundreds of small endpoint transfers.
+    timeout, reads, limit, quiet = (90, 16384, 524288, 0.8) if startup else (3, 128, 16384, 0.4)
+    start = time.monotonic()
+    deadline = start + timeout
+    report = start + 10
     total = 0
-    for _ in range(128):
-        if deadline - time.monotonic() < 0.4:
+    for _ in range(reads):
+        now = time.monotonic()
+        if now >= report:
+            print(f"Waiting for USB quiet / {total} bytes discarded", flush=True)
+            report = now + 10
+        if deadline - now < quiet:
             break
-        if not select.select([fd], [], [], 0.4)[0]:
+        if not select.select([fd], [], [], quiet)[0]:
             return total
         try:
-            chunk = os.read(fd, min(1024, 16384 - total))
+            chunk = os.read(fd, min(1024, limit - total))
         except BlockingIOError:
             continue
         if not chunk:
             raise Stop("USB disconnect before handshake")
         total += len(chunk)
-        if total >= 16384:
+        if total >= limit:
             break
     raise Stop(f"serial input still active ({total} bytes), no commands sent")
 
 
 @contextlib.contextmanager
-def board():
+def board(*, startup=False):
     path = discover()
     print("ESP32 USB candidate", path)
     node = os.lstat(path)
@@ -99,12 +107,12 @@ def board():
         raise Stop("cancelled")
     if discover() != path:
         raise Stop("USB selection changed during confirmation")
-    with serial_session(path, node) as fd:
+    with serial_session(path, node, startup=startup) as fd:
         yield fd
 
 
 @contextlib.contextmanager
-def serial_session(path, node):
+def serial_session(path, node, *, startup=False):
     """Exclusive session on a previously verified device node."""
     fd = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_NOCTTY)
     try:
@@ -120,7 +128,7 @@ def serial_session(path, node):
             cfg[6][termios.VMIN], cfg[6][termios.VTIME] = 1, 0
             try:
                 termios.tcsetattr(fd, termios.TCSANOW, cfg)
-                discarded = settle(fd)
+                discarded = settle(fd, startup=startup)
                 if discarded:
                     print(f"USB quiet after discarding {discarded} pre-request bytes")
                 yield fd

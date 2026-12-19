@@ -26,6 +26,7 @@ class Trial(unittest.TestCase):
         self.board = stack.enter_context(patch.object(m.bridge, "board"))
         self.wait = stack.enter_context(patch.object(m, "after_reset"))
         self.read = stack.enter_context(patch.object(m.endpoint, "private_read"))
+        self.quiet = stack.enter_context(patch.object(m.bridge, "settle", return_value=0))
         self.check = stack.enter_context(patch.object(m.bridge, "check"))
         self.answer = stack.enter_context(patch("builtins.input", return_value="SAVE R5"))
 

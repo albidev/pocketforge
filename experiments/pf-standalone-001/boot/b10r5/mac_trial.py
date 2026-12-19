@@ -107,7 +107,7 @@ def wait_net(fd):
             if net == b"NET 1 1 1":
                 return
         time.sleep(2)
-        bridge.settle(fd)
+        bridge.settle(fd, startup=True)
     raise Stop("NET readiness timeout after reset / check last USB status")
 
 
@@ -125,7 +125,7 @@ def after_reset(target):
     node = os.lstat(path)
     if not stat.S_ISCHR(node.st_mode):
         raise Stop("invalid serial node")
-    with bridge.serial_session(path, node) as fd:
+    with bridge.serial_session(path, node, startup=True) as fd:
         same_board(target)
         wait_net(fd)
         same_board(target)
@@ -140,6 +140,7 @@ def configure(fd, target, addresses, clear):
     commands = [b"CFG CLEAR ENDPOINT"] if clear else [
         f"CFG IP {mac}".encode(), f"CFG PORT {bridge.PORT}".encode()]
     recheck(target, addresses)
+    bridge.settle(fd, startup=True)
     try:
         for cmd in [b"CFG CANCEL", *commands]:
             if bridge.exchange(fd, cmd) != b"OK CONFIG":
@@ -198,7 +199,7 @@ def trial(mode):
             except OSError:
                 raise Stop("cannot reserve this Mac's Tailnet TCP 43105") from None
         print("USB inspection resets the XIAO. Keep only this board connected.")
-        with bridge.board() as fd:
+        with bridge.board(startup=True) as fd:
             same_board(target)
             bridge.check(fd)
         same_board(target)
@@ -226,6 +227,7 @@ def trial(mode):
                 print("[PASS] empty destination restored / no stream")
             else:
                 recheck(target, addresses)
+                bridge.settle(fd, startup=True)
                 smoke(fd, server, peer)
 
 

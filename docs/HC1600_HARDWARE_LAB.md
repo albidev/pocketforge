@@ -27,7 +27,9 @@ synthetic transmission. Setup requires a fresh EMPTY check and readback.
 At d6a4e84 the dry run passed and the first post-reset readiness check
 stopped before staging. The maintainer then reported 292 pending bytes,
 NET 1 1 1 and gateway online. The old message did not distinguish a timeout
-from unexpected serial data. Retry only the read-only startup handshake.
+from unexpected serial data. The next run
+at 5e165bb stopped on 9,127 pending bytes at the first reset, before staging.
+Allow a bounded startup drain and retry only the read-only handshake.
 Rollback to EMPTY requires a matching stored pair. No firmware or SD install.
 Mac transport receipt, relay startup on H.OS, stock
 ABI and hardware acceptance are open. R1/R3 remain blocked. UART set aside.

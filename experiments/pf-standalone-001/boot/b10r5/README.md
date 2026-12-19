@@ -94,6 +94,13 @@ transitions and periodic status. At most three retries for noisy startup
 frames require a fresh read-only handshake. A bad mode or disconnect stops
 the trial. No automatic retry of any save or transmission.
 
+The next physical attempt stopped on 9,127 pending bytes before the first
+post-reset request. The Mac trial now drains startup bursts privately for
+up to 90 s, 16,384 reads or 512 KiB, requiring 800 ms of silence. This
+also covers pending input at the next trial start. The standalone bridge
+check retains its original short limits. A persistent stream still stops
+the trial. No input from a drain counts as a protocol acknowledgement.
+
 If interrupted after saving, inspect with endpoint.py first. Never repeat
 an uncertain save. For a confirmed match only, repeat the transport without
 a configuration write with `"$py" -B mac_trial.py smoke`. To restore the
