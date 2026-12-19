@@ -204,13 +204,6 @@ the actual socket name or physical USB ownership. The existing split QEMU
 fixture covers idle cleanup and rebind. CI #1067 and Native Launcher #194
 passed on the unchanged code at e119062.
 
-## Next offline step
-
-Review hcdaemon's identity and single-instance behavior from existing
-static artifacts before drawing conclusions about a second launch.
-Do not start or replace it. Keep R6 installed. No independent relay
-launch, media write or live replay follows from this analysis.
-
 ### Reproduce the service inventory
 
 On the lab Mac run `python3 -B services.py` here with no arguments.
@@ -229,6 +222,57 @@ The updated reporter retains the end of long S10 summaries, checks
 the exact redirection and background forms and lists known module
 basenames. Six synthetic service tests passed locally. The maintainer's
 two reads predate these reporting refinements.
+
+## Offline S41 target review
+
+The maintainer ran [hcdaemon.py](hcdaemon.py) at 8ca2782 on the Mac
+against the read-only decoded image on 2026-12-19. The startup hashes
+passed 3/3, the S41 digest matched and the image was detached. The
+target was read as data only. No script, loader or daemon ran from it.
+
+| Question | Factory observation |
+| --- | --- |
+| What does S41 select? | A bare hcdaemon command resolved through PATH, with a background operator. |
+| Which file was present? | Only `rootfs/usr/bin/hcdaemon` among the five candidates. The other three bin/sbin paths and `cubegm/hcdaemon` were missing. |
+| How can we identify it? | 6,532 bytes. SHA-256 `742d4b7b33c761808d331962f11e69a12eb2e57002047076a241e7d022070e41`. |
+| What kind of file? | ELF32 little-endian MIPS executable. Dynamic section and dynamic symbols present. No full symbol table reported. The only DT_NEEDED entry was libc.so.6. |
+| Which peer names appeared? | No literal cubevol, rkgame, cubegm or driver.so in the candidate. No literal hcdaemon in the factory rootfs copies of cubevol or driver.so. |
+
+The observed location makes the file a plausible target.
+The live PATH, file identity, permissions and successful launch remain
+unverified. The R6 photo covered three init files only. The copy of
+rkgame under rootfs/usr/bin was missing. The two cubegm files for
+rkgame and driver.so were skipped as non-ELF. Do not treat skipped
+files as negative matches or as equivalent to rootfs binaries.
+
+### What the candidate suggests
+
+The maintainer's follow-up with the verified reporter from 1a8d160
+matched the same full digest. The expanded vocabulary recognized 17
+distinct names among 19 named undefined entries in the dynamic symbol
+table. Two entries remain unclassified.
+
+| Evidence | Interpretation and limits |
+| --- | --- |
+| NUL-delimited `/dev/mem` plus open64, mmap64 and munmap | Consistent with a low-level hardware task. The report cannot pair an open with a mapping or establish permissions, reads or writes to that device. Never launch it as a test. |
+| access, close, fclose, fgets, fopen64, memset, perror, read, sleep, strcmp, usleep and write | File access, comparison and delays are possible. No observed loop, file target or timing. |
+| `__gmon_start__` and `__libc_start_main` | Runtime-related names. No evidence of daemon policy. |
+| Raw `/proc/` substring, no selected proc suffix | The path is unidentified. No evidence for a specific PID check or CPU monitor. |
+| Only OTHER_PREFIX in the lock check | The bytes immediately before the matches include an alphanumeric prefix. No standalone lock token. The check did not identify a clock, block or unlock fragment. |
+
+There were no selected flock, lockf, fcntl, bind, semget or pidfile
+indicators. Absence of these names does not rule out a file check,
+an unlisted import, direct system calls or another guard. No selected
+process launch, USB, watchdog or named joystick IPC indicators were
+reported. Generic names and byte fragments can occur in unrelated
+data. String absence cannot exclude indirect communication.
+
+**Decision.** Preserve S41 and its candidate. The script can attempt
+another launch on orderly shutdown if interpreted. The binary's response
+to a second launch is unknown. A background command does not establish a
+long-lived process, an active second instance or a per-game lifecycle.
+The observed material gives no basis to assign the R1/R3 Quit hang to
+this component or to use it for the OTG relay.
 
 ### Reproduce the S41 binary review
 

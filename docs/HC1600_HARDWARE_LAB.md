@@ -35,7 +35,14 @@ found console redirection on the cubevol respawn row. S10 sets up mdev
 before S23 references hcmusb. S41 has one background launch and no
 stop dispatch. A shutdown launch attempt is possible if interpreted.
 There is no evidence for a second instance or a link to game Quit.
-Keep R6 installed. Review hcdaemon offline only.
+Keep R6 installed.
+
+[Offline hcdaemon review](../experiments/pf-standalone-001/boot/b10r6/INIT_FLOW.md#offline-s41-target-review)
+found one candidate at rootfs/usr/bin/hcdaemon among five paths. S41
+uses PATH. The 6,532-byte MIPS executable contains a /dev/mem string
+and imports mmap64 and munmap. No demonstrated duplicate guard, USB
+ownership or connection to Quit. Preserve the service and do not run
+it for diagnosis. Keep the next session timing work on synthetic inputs.
 
 ## B10 R5 update — 2026-12-19
 
