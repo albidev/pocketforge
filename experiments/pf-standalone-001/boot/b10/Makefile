@@ -16,6 +16,7 @@ test:
 	$(MAKE) -C ../b10r2 test
 	$(MAKE) -C ../b10r3 test
 	$(MAKE) -C ../b10r4 test
+	$(MAKE) -C ../b10r5 test
 	python3 -B test_audit.py
 	python3 -B test_rehearse.py
 	python3 -B test_trial.py
@@ -33,6 +34,7 @@ test-qemu:
 	$(MAKE) -C ../b10r2 test-qemu
 	$(MAKE) -C ../b10r3 test-qemu
 	$(MAKE) -C ../b10r4 test-qemu
+	$(MAKE) -C ../b10r5 test-qemu
 	mkdir -p build/mips
 	$(CROSS_CC) $(MIPS) -msoft-float -nostdlib -static -mno-abicalls -fno-pic \
 	  -Wl,--build-id=none,-e,_start,-z,noexecstack,-s child.S -o $(ELF)

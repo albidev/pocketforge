@@ -5,6 +5,18 @@
 #include "pf_theme.h"
 #include <stdio.h>
 
+#ifdef B10_R5
+#ifndef B10_R2
+#error R5 only instruments the simulated control
+#endif
+#include "trace.h"
+void r5_begin(void);
+void r5_mark(enum r5_event);
+#else
+#define r5_begin() ((void)0)
+#define r5_mark(e) ((void)0)
+#endif
+
 #define API __attribute__((visibility("default")))
 #define W PF_SCREEN_W
 #define H PF_SCREEN_H
@@ -51,7 +63,11 @@ static void draw(void)
     const char *labels[] = {"RESULT", "STOCK PID", "MODE", "RUN COUNT",
                             "CHILD PID", "CHILD EXIT", "TARGET"};
     const char *values[] = {b10_label(probe.state), parent, "NO CHILD", runs, "-", "-", "NONE"};
+#ifdef B10_R5
+    const char *revision = "B10 R5", *title = "OTG QUIT CONTROL";
+#else
     const char *revision = "B10 R2", *title = "QUIT CONTROL";
+#endif
     bool complete = probe.state == B10_SIMULATED;
 #else
     char pid[16], expect[16], code[16], error[16];
@@ -106,28 +122,34 @@ API void retro_set_input_poll(retro_input_poll_t cb){poll=cb;}
 API void retro_set_input_state(retro_input_state_t cb){input=cb;}
 API void retro_set_audio_sample(retro_audio_sample_t cb){audio_sample=cb;}
 API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb){audio=cb;}
-API void retro_init(void){unload();}
-API void retro_deinit(void){unload();}
+API void retro_init(void){r5_begin();unload();r5_mark(INIT_END);}
+API void retro_deinit(void){r5_mark(DEINIT_ENTER);unload();r5_mark(DEINIT_END);}
 API void retro_get_system_info(struct retro_system_info *i){*i=(struct retro_system_info){"PocketForge B10","0.1","nes",true,false};}
 API void retro_get_system_av_info(struct retro_system_av_info *i){*i=(struct retro_system_av_info){{W,H,W,H,4.0f/3.0f},{60.0,48000.0}};}
 API void retro_set_controller_port_device(unsigned p,unsigned d){(void)p;(void)d;}
 API bool retro_load_game(const struct retro_game_info *game)
 {
+    r5_mark(LOAD_ENTER);
     unload();
-    if (!game || !video || probe.pending) return false;
+    if (!game || !video || probe.pending) {
+        r5_mark(LOAD_FAILED);
+        return false;
+    }
     b10_reset(&probe);
     format = RETRO_PIXEL_FORMAT_RGB565;
     if (!env || !env(10, &format)) format = RETRO_PIXEL_FORMAT_0RGB1555;
     loaded = true;
     dirty = true;
+    r5_mark(LOAD_OK);
     return true;
 }
 API bool retro_load_game_special(unsigned t,const struct retro_game_info *g,size_t n){(void)t;(void)g;(void)n;return false;}
-API void retro_unload_game(void){unload();}
+API void retro_unload_game(void){r5_mark(UNLOAD_ENTER);unload();r5_mark(UNLOAD_END);}
 API void retro_reset(void){armed=false;}
 API void retro_run(void)
 {
     if (!loaded || !video) return;
+    r5_mark(FIRST_RUN_ENTER);
     if (poll) poll();
     enum b10_state previous = probe.state;
     if (probe.pending) b10_poll(&probe);
@@ -136,6 +158,7 @@ API void retro_run(void)
          * Suppress a simultaneous stock-menu shortcut. */
         bool down = input(0, 1, 0, 8) != 0;
         bool menu = input(0, 1, 0, 2) != 0 || input(0, 1, 0, 3) != 0;
+        if (menu) r5_mark(MENU_KEY);
         if (down && armed && !menu) b10_start(&probe);
         armed = !down && !menu;
     }
@@ -146,6 +169,7 @@ API void retro_run(void)
     video(frame, W, H, W*sizeof(uint16_t));
     if (audio) (void)audio(silence, 800);
     else if (audio_sample) for (unsigned i = 0; i < 800; i++) audio_sample(0,0);
+    r5_mark(FIRST_RUN_END);
 }
 API size_t retro_serialize_size(void){return 0;}
 API bool retro_serialize(void *p,size_t n){(void)p;(void)n;return false;}

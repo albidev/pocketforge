@@ -7,6 +7,14 @@ remains useful but predates this session. Evidence is maintainer terminal output
 physical observations and a photo of DIAG 001 running; this PR does not rerun them.
 No vendor binaries, personal catalog, dumps, or ROM images are published here.
 
+## B10 R5 update — 2026-12-19
+
+[OTG trace lab](../experiments/pf-standalone-001/boot/b10r5/README.md)
+uses the development XIAO ESP32-S3 and a Mac receiver. Next is the
+USB-only development and NET check on the Mac. No new firmware, endpoint
+change or SD install. Mac transport receipt, relay startup on H.OS, stock
+ABI and hardware acceptance are open. R1/R3 remain blocked. UART set aside.
+
 ## B10 R4 update — 2026-12-19
 
 The maintainer reports a DSD TECH SH-U09C2 and a multimeter available.
