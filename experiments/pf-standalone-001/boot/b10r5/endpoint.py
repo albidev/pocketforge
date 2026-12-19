@@ -154,9 +154,7 @@ def local_ip():
     return None
 
 
-def main():
-    if len(sys.argv) != 1 or sys.platform != "darwin":
-        sys.exit("STOP: use endpoint.py on macOS without arguments")
+def private_read(path, local):
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     with open(os.devnull, "w") as sink:
         try:
@@ -166,14 +164,6 @@ def main():
                 require(esptool.__version__.startswith("5."))
         except (Exception, SystemExit):
             sys.exit("STOP: run with the Python environment containing esptool 5")
-        local = local_ip()
-        path = bridge.discover()
-        before = os.lstat(path)
-        print("Read stored destination in RAM only. USB reset and reboot required.")
-        with bridge.board() as fd:
-            require(os.path.samestat(before, os.fstat(fd)))
-            bridge.check(fd)
-        require(bridge.discover() == path and os.path.samestat(before, os.lstat(path)))
         print("Checking stored destination privately...", flush=True)
         try:
             with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
@@ -182,7 +172,21 @@ def main():
             sys.exit("STOP: unverified board or storage / preserve settings")
         except (Exception, SystemExit, KeyboardInterrupt):
             sys.exit("STOP: USB ROM session incomplete / reconnect XIAO to Mac")
-    print("STORED ENDPOINT", result)
+    return result
+
+
+def main():
+    if len(sys.argv) != 1 or sys.platform != "darwin":
+        sys.exit("STOP: use endpoint.py on macOS without arguments")
+    local = local_ip()
+    path = bridge.discover()
+    before = os.lstat(path)
+    print("Read stored destination in RAM only. USB reset and reboot required.")
+    with bridge.board() as fd:
+        require(os.path.samestat(before, os.fstat(fd)))
+        bridge.check(fd)
+    require(bridge.discover() == path and os.path.samestat(before, os.lstat(path)))
+    print("STORED ENDPOINT", private_read(path, local))
 
 
 if __name__ == "__main__":

@@ -54,13 +54,17 @@ def ports(nodes):
     return found.pop()
 
 
-def discover():
+def inventory():
     if sys.platform != "darwin":
         raise Stop("USB check requires macOS")
     # -c selects USB roots. -l also includes properties of their serial children.
     data = subprocess.check_output(
         ["/usr/sbin/ioreg", "-a", "-l", "-r", "-c", "IOUSBHostDevice"], timeout=8)
-    return ports(plistlib.loads(data))
+    return plistlib.loads(data)
+
+
+def discover():
+    return ports(inventory())
 
 
 def settle(fd):
@@ -95,6 +99,13 @@ def board():
         raise Stop("cancelled")
     if discover() != path:
         raise Stop("USB selection changed during confirmation")
+    with serial_session(path, node) as fd:
+        yield fd
+
+
+@contextlib.contextmanager
+def serial_session(path, node):
+    """Exclusive session on a previously verified device node."""
     fd = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_NOCTTY)
     try:
         actual = os.fstat(fd)

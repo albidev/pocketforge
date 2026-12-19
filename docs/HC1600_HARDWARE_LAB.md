@@ -20,10 +20,12 @@ maintainer reported 64 bytes discarded, quiet input, development handshake
 and NET 1 1 1 PASS. CI 6/6 PASS. No endpoint probe or card operation.
 
 [OTG trace lab](../experiments/pf-standalone-001/boot/b10r5/README.md)
-uses the development XIAO ESP32-S3 and a Mac receiver. The stored target
-is unknown. The owner authorized local inspection with a USB reset. Check
-only the stored destination on the development board. No new firmware, endpoint
-change or SD install. Mac transport receipt, relay startup on H.OS, stock
+uses the development XIAO ESP32-S3 and a Mac receiver. The maintainer
+confirmed EMPTY at aec6f4a and one online gateway with a USB serial number.
+The owner approved a development settings save for this Mac and one
+synthetic transmission. Setup requires a fresh EMPTY check and readback.
+Rollback to EMPTY requires a matching stored pair. No firmware or SD install.
+Mac transport receipt, relay startup on H.OS, stock
 ABI and hardware acceptance are open. R1/R3 remain blocked. UART set aside.
 
 ## B10 R4 update — 2026-12-19

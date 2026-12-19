@@ -21,6 +21,7 @@ test:
 	$(RUN) build/test
 	python3 -B test_bridge.py -v
 	python3 -B test_endpoint.py -v
+	python3 -B test_mac_trial.py -v
 
 test-qemu:
 	mkdir -p build

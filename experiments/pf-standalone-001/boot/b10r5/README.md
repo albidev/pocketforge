@@ -64,6 +64,37 @@ Profile validity, effective connectivity and receipt remain untested.
   authorization and the receiver before a separate transport test.
 - OTHER TARGET, MAC IP UNKNOWN or STOP means preserve settings and stop.
 
+## Owner-approved Mac trial with automatic readback
+
+Use a trusted lab Mac with Tailscale CLI, esptool 5 and only the authorized
+development XIAO attached. Keep console and storage disconnected. Do not
+change USB devices or use a second client during the trial. The local
+inspection privacy and reset constraints above apply to every mode.
+
+    py="$(dirname "$(pyenv which esptool)")/python"
+    "$py" -B mac_trial.py setup
+
+The script checks for one online pocketforge-gateway peer, reserves TCP
+43105 only on this Mac's Tailnet IPv4, and pins the USB port and serial.
+Confirm XIAO. Only EMPTY permits the dry run for setup. SAVE R5 commits
+the proposed endpoint. To cancel, press Enter at the dry run prompt.
+The firmware stages IP and port after CFG CANCEL and rewrites its NVS
+configuration record once, including existing Wi-Fi profiles. No credentials
+are entered or sent over the provisioning protocol. The private ROM check
+verifies the stored pair and resets into the application. Do not unplug.
+The trial requires NET readiness, the expected peer and address, the PF5
+banner, one exact SMOKE record, clean EOF and the USB acknowledgements.
+The receiver starts automatically. No console or OTG verification is implied.
+
+If interrupted after saving, inspect with endpoint.py first. Never repeat
+an uncertain save. For a confirmed match only, repeat the transport without
+a configuration write with `"$py" -B mac_trial.py smoke`. To restore the
+previously empty destination on this same authorized device and Mac, use
+`"$py" -B mac_trial.py clear` and confirm CLEAR R5. That separate action
+requires a match, sends CFG CLEAR ENDPOINT and saves once, verifies EMPTY
+and checks NET after reset. It does not open a stream. This restores the
+endpoint fields, not a byte-for-byte NVS image. Stop on any other target.
+
 ## Separate one-shot transport check
 
 Existing development firmware implements OPEN, RECV, SEND and CLOSE against
