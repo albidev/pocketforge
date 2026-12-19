@@ -29,8 +29,10 @@ class Lifecycle(unittest.TestCase):
     def relay(self, mode="observe"):
         with contextlib.ExitStack() as stack:
             rx, tx = [stack.enter_context(x) for x in socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)]
+            # Avoid readline() buffering the final report ahead of the
+            # descriptor reads performed by communicate(timeout=...).
             p = stack.enter_context(subprocess.Popen(["build/relay", mode], stdin=rx,
-                                                    stdout=subprocess.PIPE))
+                                                    stdout=subprocess.PIPE, bufsize=0))
             rx.close()
             try:
                 self.assertEqual(p.stdout.readline(), b"R10 ARMED\n")
@@ -65,6 +67,14 @@ class Lifecycle(unittest.TestCase):
             sample("active", [p.pid, worker])
             self.check_exit(p, 1, "R10 PARTIAL retained=6 acked=6 close=1 release=1 reaped=1")
             self.assertFalse(Path(f"/proc/{worker}").exists())
+
+    def test_exit_before_worker_line_is_read(self):
+        # Both short lines must still be readable after the relay exits.
+        with self.relay() as (p, tx):
+            subprocess.run(["build/frontend", "normal"], stdin=tx, timeout=4, check=True)
+            p.wait(timeout=7)
+            self.worker_pid(p)
+            self.check_exit(p, 0, "R10 DONE retained=11 acked=11 close=1 release=1 reaped=1")
 
     def test_processes(self):
         for mode, order in (("observe", "normal"), ("stall", "normal"), ("observe", "reverse")):
